@@ -291,7 +291,7 @@ impl Render for SettingsFormView {
                 .font_family(mono_font.clone())
                 .text_size(px(11.5))
                 .font_bold()
-                .text_color(pal.green)
+                .text_color(pal.status_ok)
                 .child(Icon::new(IconName::ShieldCheck).size(px(13.0)))
                 .child(format!("{latency_ms}ms OK (HTTP {http_status})"))
                 .into_any_element(),

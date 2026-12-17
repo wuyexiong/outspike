@@ -40,6 +40,9 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new(platform_shortcut!(","), OpenSettings, None),
         KeyBinding::new(platform_shortcut!("n"), NewNichePack, None),
         KeyBinding::new(platform_shortcut!("e"), ExportCsv, None),
+        KeyBinding::new(platform_shortcut!("shift-e"), ExportJson, None),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("ctrl-e", ExportCsv, None),
         KeyBinding::new(platform_shortcut!("r"), RefreshRadar, None),
         KeyBinding::new(platform_shortcut!("b"), ToggleSidebar, None),
         KeyBinding::new(platform_shortcut!("i"), ToggleInspector, None),

@@ -13,6 +13,9 @@ fi
 cargo bundle --release --target "${TARGET}"
 APP_DIR="target/${TARGET}/release/bundle/osx/${APP_NAME}.app"
 test -d "${APP_DIR}"
+plutil -replace NSDownloadsFolderUsageDescription -string \
+  "Outspike exports filtered YouTube outlier CSV and JSON reports directly to your Downloads folder." \
+  "${APP_DIR}/Contents/Info.plist"
 
 # 3. Run first-frame GPU smoke check in isolated temporary config directory
 SMOKE_TMP_DIR="$(mktemp -d)"

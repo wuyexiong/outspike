@@ -6,8 +6,8 @@ use gpui_kit::component::{Icon, StyledExt as _, Theme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ElementId, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, TestSupportExt as _, Window, div, img, px, relative, rgb, rgba,
+    ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, TestSupportExt as _, Window, div, img, px, relative, rgb, rgba,
 };
 use outspike_core::{
     i18n::Locale,
@@ -16,8 +16,101 @@ use outspike_core::{
 };
 use std::sync::Arc;
 
-pub const CARD_THUMB_HEIGHT: gpui_kit::Pixels = px(160.0);
-const CARD_TOP_RADIUS: gpui_kit::Pixels = px(9.0);
+/// Baseline 16:9 thumbnail stage height for a ~286px reference card.
+pub const CARD_THUMB_HEIGHT: Pixels = px(160.0);
+
+/// Responsive geometry & typography tokens derived from the live column card width
+/// across 1, 2, 3, 4, and 5+ horizontal columns.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CardLayoutMetrics {
+    pub card_width: Pixels,
+    pub thumb_height: Pixels,
+    pub thumb_aspect_ratio: f32,
+    pub row_height: Pixels,
+    pub card_radius: Pixels,
+    pub top_radius: Pixels,
+    pub overlay_inset: Pixels,
+    pub pill_scale: f32,
+    pub show_mined_pill: bool,
+    pub bookmark_pad: Pixels,
+    pub bookmark_icon_size: Pixels,
+    pub body_px: Pixels,
+    pub body_py: Pixels,
+    pub body_gap: Pixels,
+    pub title_font_size: Pixels,
+    pub title_box_height: Pixels,
+    pub meta_font_size: Pixels,
+    pub metrics_px: Pixels,
+    pub metrics_py: Pixels,
+    pub metric_val_size: Pixels,
+    pub metric_lbl_size: Pixels,
+}
+
+impl Default for CardLayoutMetrics {
+    fn default() -> Self {
+        Self::from_card_width(286.0)
+    }
+}
+
+impl CardLayoutMetrics {
+    /// Computes exact 16:9 proportional cover dimensions and adaptive card typography/spacing
+    /// for any rendered card width (`card_w`).
+    pub fn from_card_width(card_w: f32) -> Self {
+        let clamped_w = card_w.max(220.0);
+        // Subtract 2px (left + right 1px card border) so the inner cover stage is exact 16:9.
+        let inner_w = (clamped_w - 2.0).max(160.0);
+        let thumb_h = (inner_w * 9.0 / 16.0).round();
+        let thumb_aspect_ratio = inner_w / thumb_h.max(1.0);
+
+        let scale = (clamped_w / 300.0).clamp(0.86, 1.18);
+        let card_r = (10.0 * scale).round().clamp(8.0, 12.0);
+        let top_r = (card_r - 1.0).max(7.0);
+        let title_fs = (13.0 * scale).clamp(11.8, 14.5);
+        let title_box_h = (title_fs * 1.35 * 2.0).ceil();
+        let body_h = (136.0 * scale).round().clamp(118.0, 162.0);
+
+        Self {
+            card_width: px(clamped_w),
+            thumb_height: px(thumb_h),
+            thumb_aspect_ratio,
+            row_height: px(thumb_h + body_h),
+            card_radius: px(card_r),
+            top_radius: px(top_r),
+            overlay_inset: px((8.0 * scale).round().clamp(6.0, 10.0)),
+            pill_scale: scale.clamp(0.86, 1.12),
+            show_mined_pill: clamped_w >= 268.0,
+            bookmark_pad: px((4.0 * scale).round().clamp(3.5, 5.5)),
+            bookmark_icon_size: px((12.0 * scale).clamp(10.5, 13.5)),
+            body_px: px((12.0 * scale).round().clamp(9.0, 15.0)),
+            body_py: px((10.0 * scale).round().clamp(8.0, 12.5)),
+            body_gap: px((6.0 * scale).round().clamp(4.5, 8.0)),
+            title_font_size: px(title_fs),
+            title_box_height: px(title_box_h),
+            meta_font_size: px((11.2 * scale).clamp(10.2, 12.4)),
+            metrics_px: px((8.0 * scale).round().clamp(6.0, 11.0)),
+            metrics_py: px((5.5 * scale).clamp(4.5, 7.2)),
+            metric_val_size: px((11.5 * scale).clamp(10.2, 12.8)),
+            metric_lbl_size: px((9.5 * scale).clamp(8.5, 10.5)),
+        }
+    }
+}
+
+/// Resolves the canonical clickable YouTube channel URL for a given outlier video.
+pub fn resolve_youtube_channel_url(video: &VideoOutlier) -> String {
+    let direct = video.channel_url.trim();
+    if !direct.is_empty() {
+        return direct.to_owned();
+    }
+    let handle = video.channel_handle.trim();
+    if handle.starts_with('@') {
+        return format!("https://www.youtube.com/{handle}");
+    }
+    let cid = video.channel_id.trim();
+    if !cid.is_empty() {
+        return format!("https://www.youtube.com/channel/{cid}");
+    }
+    video.url.clone()
+}
 
 /// High-frequency 120Hz `RenderOnce` video card rendered inside `v_virtual_list`.
 /// Strictly adheres to `BC-09` (applies `.rounded_t(...)` directly on `gpui::img(path)`).
@@ -26,6 +119,7 @@ pub struct OutlierCard {
     item: Arc<VideoOutlier>,
     selected: bool,
     locale: Locale,
+    layout: CardLayoutMetrics,
 }
 
 impl OutlierCard {
@@ -34,7 +128,14 @@ impl OutlierCard {
             item,
             selected,
             locale,
+            layout: CardLayoutMetrics::default(),
         }
+    }
+
+    #[must_use]
+    pub const fn with_layout(mut self, layout: CardLayoutMetrics) -> Self {
+        self.layout = layout;
+        self
     }
 }
 
@@ -49,6 +150,8 @@ fn format_age_label(age_days: f64, locale: Locale) -> SharedString {
 fn render_metric_cell(
     value: String,
     label: &'static str,
+    val_size: Pixels,
+    lbl_size: Pixels,
     mono_font: SharedString,
     pal: &OutspikePalette,
 ) -> impl IntoElement {
@@ -59,7 +162,7 @@ fn render_metric_cell(
         .child(
             div()
                 .font_family(mono_font)
-                .text_size(px(11.5))
+                .text_size(val_size)
                 .font_bold()
                 .text_color(pal.text)
                 .truncate()
@@ -67,7 +170,7 @@ fn render_metric_cell(
         )
         .child(
             div()
-                .text_size(px(9.5))
+                .text_size(lbl_size)
                 .text_color(pal.text_muted)
                 .truncate()
                 .child(label),
@@ -81,14 +184,18 @@ impl RenderOnce for OutlierCard {
         let strings = self.locale.strings();
         let item = self.item;
         let selected = self.selected;
+        let layout = self.layout;
 
         let card_id = ElementId::Name(format!("outlier-card-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
+        let channel_link_id = ElementId::Name(format!("outlier-channel-{}", item.video_id).into());
 
         let border_col = if selected { pal.accent } else { pal.border };
         let placeholder_surface = pal.bg_elevated;
         let placeholder_ink = pal.text_muted;
         let handle_fallback: SharedString = item.channel_handle.clone().into();
+        let top_radius = layout.top_radius;
+        let thumb_height = layout.thumb_height;
 
         let thumb_debug_id = format!("outlier-thumb-img-{}", item.video_id);
         let stage_debug_id = format!("outlier-thumb-stage-{}", item.video_id);
@@ -96,24 +203,23 @@ impl RenderOnce for OutlierCard {
 
         let thumb_layer = match item.local_thumb_path.clone() {
             Some(local_path) => img(local_path)
-                // BC-09 + Taffy aspect-ratio guard: gpui::img injects intrinsic aspect_ratio (e.g. 4:3 on hqdefault.jpg),
-                // which stretches in-flow flex children past THUMB_HEIGHT into the title area below.
-                // Pinning absolute bounds + min_h_0 + max_h locks the cover strictly to the top 160px stage.
+                // BC-09 + Full-Width Proportional 16:9 Stage Guard:
+                // `gpui::img` injects intrinsic image aspect_ratio (e.g. 4:3 on `hqdefault.jpg`) ONLY when
+                // `style.aspect_ratio.is_none()`. Explicitly pinning `.aspect_ratio(layout.thumb_aspect_ratio)`
+                // with `.inset_0().size_full()` guarantees the cover fills 100% left-to-right across 2..5+ columns
+                // with zero right-side whitespace while preserving exact 16:9 proportionality.
                 .id(ElementId::Name(thumb_debug_id.into()))
                 .absolute()
-                .top_0()
-                .left_0()
+                .inset_0()
                 .w_full()
-                .h(CARD_THUMB_HEIGHT)
-                .min_w_0()
-                .min_h_0()
-                .max_h(CARD_THUMB_HEIGHT)
-                .rounded_t(CARD_TOP_RADIUS)
+                .h_full()
+                .aspect_ratio(layout.thumb_aspect_ratio)
+                .rounded_t(top_radius)
                 .object_fit(ObjectFit::Cover)
                 .with_fallback(move || {
                     v_flex()
                         .size_full()
-                        .rounded_t(CARD_TOP_RADIUS)
+                        .rounded_t(top_radius)
                         .bg(placeholder_surface)
                         .items_center()
                         .justify_center()
@@ -135,7 +241,7 @@ impl RenderOnce for OutlierCard {
                 .into_any_element(),
             None => v_flex()
                 .size_full()
-                .rounded_t(CARD_TOP_RADIUS)
+                .rounded_t(top_radius)
                 .bg(placeholder_surface)
                 .items_center()
                 .justify_center()
@@ -157,6 +263,7 @@ impl RenderOnce for OutlierCard {
         let is_bookmarked = item.is_bookmarked;
         let item_for_bookmark = Arc::clone(&item);
         let item_for_select = Arc::clone(&item);
+        let channel_url = resolve_youtube_channel_url(&item);
 
         let subs_text = format!(
             "{} · {} {}",
@@ -169,13 +276,15 @@ impl RenderOnce for OutlierCard {
         let views_str = format_compact_views(item.views);
         let median_str = format_compact_views(item.median_views);
         let velocity_str = format!("{}/d", format_compact_views(item.views_per_day));
+        let inset = layout.overlay_inset;
 
         v_flex()
             .id(card_id)
+            .test_support()
             .flex_1()
             .min_w_0()
             .h_full()
-            .rounded(px(10.0))
+            .rounded(layout.card_radius)
             .overflow_hidden()
             .bg(pal.bg_card)
             .border_1()
@@ -187,60 +296,76 @@ impl RenderOnce for OutlierCard {
                 GlobalStore::get(cx).update(cx, |store, cx| store.select_video(Some(chosen), cx));
             })
             .child(
-                // Top Section: Dedicated 16:9 Thumbnail Stage (strictly clipped to CARD_THUMB_HEIGHT; zero title overlap)
+                // Top Section: Proportional 16:9 Full-Bleed Thumbnail Stage (100% card width, zero right gap)
                 div()
                     .id(ElementId::Name(stage_debug_id.into()))
                     .test_support()
                     .relative()
                     .w_full()
-                    .h(CARD_THUMB_HEIGHT)
-                    .max_h(CARD_THUMB_HEIGHT)
+                    .h(thumb_height)
+                    .max_h(thumb_height)
                     .flex_shrink_0()
                     .overflow_hidden()
                     .bg(pal.bg_elevated)
-                    .rounded_t(CARD_TOP_RADIUS)
+                    .rounded_t(top_radius)
                     .child(thumb_layer)
                     .child(
-                        // Top-left: Outlier Multiplier / STREAK + optional MINED pill
+                        // Top overlay bar: left Outlier Multiplier (+ optional MINED) & right Views/Subs ratio
                         h_flex()
                             .absolute()
-                            .top(px(8.0))
-                            .left(px(8.0))
+                            .top(inset)
+                            .left(inset)
+                            .right(inset)
                             .items_center()
+                            .justify_between()
                             .gap_1()
-                            .child(MetricPill::outlier_primary(
-                                item.outlier_multiplier,
-                                item.is_consistent_winner,
-                                self.locale,
-                            ))
-                            .when(item.source_mode == SourceMode::Mined, |el| {
-                                el.child(MetricPill::mined(self.locale))
-                            }),
-                    )
-                    .child(
-                        // Top-right: Views / Subs ratio pill
-                        div()
-                            .absolute()
-                            .top(px(8.0))
-                            .right(px(8.0))
-                            .child(MetricPill::views_to_subs(item.views_to_subs, self.locale)),
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .min_w_0()
+                                    .child(
+                                        MetricPill::outlier_primary(
+                                            item.outlier_multiplier,
+                                            item.is_consistent_winner,
+                                            self.locale,
+                                        )
+                                        .scale(layout.pill_scale),
+                                    )
+                                    .when(
+                                        layout.show_mined_pill
+                                            && item.source_mode == SourceMode::Mined,
+                                        |el| {
+                                            el.child(
+                                                MetricPill::mined(self.locale)
+                                                    .scale(layout.pill_scale),
+                                            )
+                                        },
+                                    ),
+                            )
+                            .child(
+                                div().flex_shrink_0().child(
+                                    MetricPill::views_to_subs(item.views_to_subs, self.locale)
+                                        .scale(layout.pill_scale),
+                                ),
+                            ),
                     )
                     .child(
                         // Bottom-left: Quick Bookmark button (stops propagation so card selection isn't hijacked)
                         div()
                             .id(bookmark_id)
                             .absolute()
-                            .bottom(px(7.0))
-                            .left(px(8.0))
-                            .p(px(4.0))
+                            .bottom(inset)
+                            .left(inset)
+                            .p(layout.bookmark_pad)
                             .rounded(px(4.0))
                             .bg(if is_bookmarked {
-                                pal.lime_badge_bg
+                                pal.spike_badge_bg
                             } else {
                                 rgba(0x0a0c_10cc).into()
                             })
                             .text_color(if is_bookmarked {
-                                pal.lime_badge_fg
+                                pal.spike_badge_fg
                             } else {
                                 rgb(0x00ff_ffff).into()
                             })
@@ -259,20 +384,19 @@ impl RenderOnce for OutlierCard {
                                 } else {
                                     IconName::Bookmark
                                 })
-                                .size(px(12.0)),
+                                .size(layout.bookmark_icon_size),
                             ),
                     )
                     .child(
                         // Bottom-right: Video duration pill
-                        div()
-                            .absolute()
-                            .bottom(px(7.0))
-                            .right(px(7.0))
-                            .child(MetricPill::duration(item.duration_fmt.clone())),
+                        div().absolute().bottom(inset).right(inset).child(
+                            MetricPill::duration(item.duration_fmt.clone())
+                                .scale(layout.pill_scale),
+                        ),
                     ),
             )
             .child(
-                // Bottom Section: Opaque Card Body strictly below the cover (2-line title, channel + subs + age, 3-col metrics)
+                // Bottom Section: Adaptive Card Body (2-line title, clickable channel + subs + age, 3-col metrics)
                 v_flex()
                     .w_full()
                     .flex_1()
@@ -280,20 +404,21 @@ impl RenderOnce for OutlierCard {
                     .bg(pal.bg_card)
                     .border_t_1()
                     .border_color(pal.border)
-                    .px(px(12.0))
-                    .py(px(10.0))
+                    .px(layout.body_px)
+                    .py(layout.body_py)
                     .justify_between()
-                    .gap(px(6.0))
+                    .gap(layout.body_gap)
                     .child(
                         v_flex()
                             .w_full()
-                            .gap(px(5.0))
+                            .gap(px(4.5))
                             .child(
                                 div()
                                     .id(ElementId::Name(title_debug_id.into()))
                                     .test_support()
                                     .w_full()
-                                    .text_size(px(13.0))
+                                    .min_h(layout.title_box_height)
+                                    .text_size(layout.title_font_size)
                                     .font_bold()
                                     .line_height(relative(1.34))
                                     .text_color(pal.text)
@@ -308,14 +433,33 @@ impl RenderOnce for OutlierCard {
                                     .items_center()
                                     .justify_between()
                                     .gap_2()
-                                    .text_size(px(11.2))
+                                    .text_size(layout.meta_font_size)
                                     .child(
-                                        div()
+                                        h_flex()
+                                            .id(channel_link_id)
+                                            .test_support()
                                             .flex_1()
                                             .min_w_0()
+                                            .items_center()
+                                            .gap(px(3.5))
+                                            .cursor_pointer()
                                             .text_color(pal.text_sec)
-                                            .truncate()
-                                            .child(subs_text),
+                                            .hover(|s| s.text_color(pal.accent))
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation();
+                                            })
+                                            .on_click(move |_, _window, cx| {
+                                                cx.stop_propagation();
+                                                cx.open_url(&channel_url);
+                                            })
+                                            .child(div().min_w_0().truncate().child(subs_text))
+                                            .child(
+                                                Icon::new(IconName::ExternalLink)
+                                                    .size(px((layout.meta_font_size.as_f32()
+                                                        * 0.88)
+                                                        .clamp(9.0, 11.0)))
+                                                    .flex_shrink_0(),
+                                            ),
                                     )
                                     .child(
                                         div()
@@ -330,29 +474,157 @@ impl RenderOnce for OutlierCard {
                             .w_full()
                             .items_center()
                             .gap_1()
-                            .px(px(8.0))
-                            .py(px(5.5))
+                            .px(layout.metrics_px)
+                            .py(layout.metrics_py)
                             .rounded(px(6.0))
                             .bg(pal.bg_elevated)
                             .child(render_metric_cell(
                                 views_str,
                                 strings.metric_views,
+                                layout.metric_val_size,
+                                layout.metric_lbl_size,
                                 mono_font.clone(),
                                 &pal,
                             ))
                             .child(render_metric_cell(
                                 median_str,
                                 strings.metric_channel_median,
+                                layout.metric_val_size,
+                                layout.metric_lbl_size,
                                 mono_font.clone(),
                                 &pal,
                             ))
                             .child(render_metric_cell(
                                 velocity_str,
                                 strings.metric_views_per_day,
+                                layout.metric_val_size,
+                                layout.metric_lbl_size,
                                 mono_font,
                                 &pal,
                             )),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CardLayoutMetrics, format_age_label, resolve_youtube_channel_url};
+    use gpui_kit::px;
+    use outspike_core::{
+        i18n::Locale,
+        models::{ContentStyle, SourceMode, VideoOutlier},
+    };
+
+    fn make_sample_video() -> VideoOutlier {
+        VideoOutlier {
+            video_id: "vid_unit_1".to_owned(),
+            url: "https://www.youtube.com/watch?v=vid_unit_1".to_owned(),
+            title: "Sample Outlier".to_owned(),
+            description: String::new(),
+            channel_id: "UC_unit_creator".to_owned(),
+            channel_title: "Unit Creator".to_owned(),
+            channel_handle: "@unitcreator".to_owned(),
+            channel_url: "https://www.youtube.com/@unitcreator".to_owned(),
+            published_at: "2026-12-10".to_owned(),
+            age_days: 6.4,
+            duration_sec: 720,
+            duration_fmt: "12:00".to_owned(),
+            views: 420_000,
+            likes: 18_000,
+            comments: 950,
+            views_per_day: 65_000,
+            thumbnail_url: String::new(),
+            local_thumb_path: None,
+            pack_id: "indie_saas".to_owned(),
+            lane_label: "Indie SaaS".to_owned(),
+            matched_query: "micro saas".to_owned(),
+            source_mode: SourceMode::Search,
+            content_style: ContentStyle::Teardown,
+            subs: 9_800,
+            channel_video_count: 18,
+            median_views: 5_200,
+            recent_longform_count: 12,
+            outlier_multiplier: 80.7,
+            views_to_subs: 42.8,
+            is_consistent_winner: false,
+            effective_outlier_score: 80.7,
+            teardown_priority_score: 92.0,
+            recent_uploads: Vec::new(),
+            is_bookmarked: false,
+        }
+    }
+
+    #[test]
+    fn card_layout_metrics_scales_16x9_cover_and_typography_across_2_to_5_columns() {
+        // Representative card widths for 5-col (252px), 4-col (292px), 3-col (340px), 2-col (410px), 1-col (500px)
+        let widths = [252.0_f32, 292.0, 340.0, 410.0, 500.0];
+        let mut prev_thumb_h = px(0.0);
+        let mut prev_row_h = px(0.0);
+        let mut prev_title_fs = px(0.0);
+
+        for w in widths {
+            let m = CardLayoutMetrics::from_card_width(w);
+            let expected_inner_w = w - 2.0;
+            let expected_thumb_h = (expected_inner_w * 9.0 / 16.0).round();
+            assert_eq!(m.card_width, px(w));
+            assert_eq!(m.thumb_height, px(expected_thumb_h));
+            assert!(
+                (m.thumb_aspect_ratio - (16.0 / 9.0)).abs() < 0.015,
+                "thumb_aspect_ratio ({}) must remain proportional 16:9 at width {w}",
+                m.thumb_aspect_ratio
+            );
+            assert!(
+                m.row_height > m.thumb_height + m.title_box_height + px(48.0),
+                "row_height ({:?}) must leave room for 2-line title + meta + 3-col metrics at width {w}",
+                m.row_height
+            );
+            assert!(m.thumb_height >= prev_thumb_h);
+            assert!(m.row_height >= prev_row_h);
+            assert!(m.title_font_size >= prev_title_fs);
+            prev_thumb_h = m.thumb_height;
+            prev_row_h = m.row_height;
+            prev_title_fs = m.title_font_size;
+        }
+
+        // Crowded 5-column cards (< 268px) hide secondary MINED pill to prevent badge overlap
+        assert!(!CardLayoutMetrics::from_card_width(252.0).show_mined_pill);
+        assert!(CardLayoutMetrics::from_card_width(292.0).show_mined_pill);
+        // Ultra-narrow input clamps safely at 220px floor
+        assert_eq!(
+            CardLayoutMetrics::from_card_width(120.0).card_width,
+            px(220.0)
+        );
+    }
+
+    #[test]
+    fn resolve_youtube_channel_url_covers_direct_handle_channel_id_and_fallback() {
+        let mut v = make_sample_video();
+        v.channel_url = "  https://www.youtube.com/@unitcreator  ".to_owned();
+        assert_eq!(
+            resolve_youtube_channel_url(&v),
+            "https://www.youtube.com/@unitcreator"
+        );
+
+        v.channel_url.clear();
+        assert_eq!(
+            resolve_youtube_channel_url(&v),
+            "https://www.youtube.com/@unitcreator"
+        );
+
+        v.channel_handle = "non_at_handle".to_owned();
+        assert_eq!(
+            resolve_youtube_channel_url(&v),
+            "https://www.youtube.com/channel/UC_unit_creator"
+        );
+
+        v.channel_id.clear();
+        assert_eq!(
+            resolve_youtube_channel_url(&v),
+            "https://www.youtube.com/watch?v=vid_unit_1"
+        );
+
+        assert_eq!(format_age_label(0.1, Locale::En).as_ref(), "1d ago");
+        assert_eq!(format_age_label(6.4, Locale::ZhCn).as_ref(), "6天前");
     }
 }

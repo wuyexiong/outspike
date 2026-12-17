@@ -13,6 +13,7 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputEvent, InputState},
     kbd::Kbd,
+    notification::{Notification, NotificationType},
     resizable::{h_resizable, resizable_panel},
     spinner::Spinner,
     v_flex,
@@ -98,6 +99,37 @@ impl WorkspaceView {
                     });
                     cx.notify();
                 }
+                StoreEvent::ExportCompleted {
+                    path,
+                    count,
+                    format,
+                } => {
+                    let locale = cx.global::<GlobalStore>().read(cx).locale;
+                    let reveal_target = path.clone();
+                    let toast_msg: SharedString = match locale {
+                        Locale::En => format!(
+                            "Exported {} outliers ({}) to {} (Click to reveal)",
+                            count,
+                            format.label(),
+                            path.display()
+                        )
+                        .into(),
+                        Locale::ZhCn => format!(
+                            "已导出 {} 条黑马结果 ({}) 至 {}（点击在访达中定位）",
+                            count,
+                            format.label(),
+                            path.display()
+                        )
+                        .into(),
+                    };
+                    let note = Notification::new()
+                        .with_type(NotificationType::Success)
+                        .message(toast_msg)
+                        .on_click(move |_, _, cx| {
+                            cx.reveal_path(&reveal_target);
+                        });
+                    window.push_notification(note, cx);
+                }
                 StoreEvent::Notify { kind, message } => {
                     window.push_notification((*kind, message.clone()), cx);
                 }
@@ -157,6 +189,7 @@ impl WorkspaceView {
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.persist_sidebar_and_inspector_visibility(sb, insp, cx);
         });
+        self.radar_grid_view.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
 
@@ -167,6 +200,7 @@ impl WorkspaceView {
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.persist_sidebar_and_inspector_visibility(sb, insp, cx);
         });
+        self.radar_grid_view.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
 
@@ -332,8 +366,14 @@ impl WorkspaceView {
                     )
                     .child(
                         div()
+                            .id("topbar-quick-search-box")
                             .w(px(396.0))
                             .h(TOPBAR_CONTROL_HEIGHT)
+                            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                if this.quick_search.focus_handle(cx).is_focused(window) {
+                                    window.blur(cx);
+                                }
+                            }))
                             .child(fixed_height_input(
                                 Input::new(&self.quick_search)
                                     .id("topbar-quick-search")
@@ -404,7 +444,7 @@ impl WorkspaceView {
                                 }
                             })
                             .child(div().size(px(6.5)).rounded(px(99.0)).bg(if proxy_active {
-                                pal.green
+                                pal.status_ok
                             } else {
                                 pal.text_muted
                             }))
@@ -550,7 +590,7 @@ impl WorkspaceView {
                     .min_w_0()
                     .when(scanning, |el| el.child(Spinner::new().xsmall()))
                     .when(!scanning, |el| {
-                        el.child(div().size(px(6.0)).rounded(px(99.0)).bg(pal.green))
+                        el.child(div().size(px(6.0)).rounded(px(99.0)).bg(pal.status_ok))
                     })
                     .child(div().truncate().child(left_status)),
             )

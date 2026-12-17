@@ -10,8 +10,8 @@ use outspike_core::i18n::Locale;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PillTone {
-    /// Signature `#c8ff00` electric lime outlier multiplier pill.
-    LimeOutlier,
+    /// Signature `#2563EB` electric cobalt blue outlier multiplier pill.
+    CobaltOutlier,
     /// `#ff5226` mega outlier (`>= 100x`) pill.
     MegaOutlier,
     /// `#fbbf24` consistent winner (`STREAK`) pill.
@@ -30,15 +30,23 @@ pub struct MetricPill {
     label: SharedString,
     icon: Option<IconName>,
     tone: PillTone,
+    scale: f32,
 }
 
 impl MetricPill {
+    #[must_use]
+    pub const fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale.clamp(0.84, 1.2);
+        self
+    }
+
     pub fn outlier_primary(multiplier: f64, is_streak: bool, locale: Locale) -> Self {
         if is_streak && multiplier < 10.0 {
             Self {
                 label: SharedString::new_static(locale.strings().badge_streak),
                 icon: Some(IconName::Flame),
                 tone: PillTone::StreakWinner,
+                scale: 1.0,
             }
         } else if multiplier >= 100.0 {
             let formatted = if multiplier >= 1000.0 {
@@ -50,12 +58,14 @@ impl MetricPill {
                 label: formatted.into(),
                 icon: Some(IconName::Zap),
                 tone: PillTone::MegaOutlier,
+                scale: 1.0,
             }
         } else {
             Self {
                 label: format!("{multiplier:.1}x").into(),
                 icon: Some(IconName::TrendingUp),
-                tone: PillTone::LimeOutlier,
+                tone: PillTone::CobaltOutlier,
+                scale: 1.0,
             }
         }
     }
@@ -71,6 +81,7 @@ impl MetricPill {
             label: format!("{num} {suffix}").into(),
             icon: None,
             tone: PillTone::DarkOverlay,
+            scale: 1.0,
         }
     }
 
@@ -79,6 +90,7 @@ impl MetricPill {
             label: duration_fmt.into(),
             icon: None,
             tone: PillTone::Duration,
+            scale: 1.0,
         }
     }
 
@@ -87,6 +99,7 @@ impl MetricPill {
             label: SharedString::new_static(locale.strings().badge_mined),
             icon: None,
             tone: PillTone::Mined,
+            scale: 1.0,
         }
     }
 }
@@ -95,9 +108,10 @@ impl RenderOnce for MetricPill {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
+        let s = self.scale;
 
         let (bg, fg, border): (Hsla, Hsla, Option<Hsla>) = match self.tone {
-            PillTone::LimeOutlier => (pal.lime_badge_bg, pal.lime_badge_fg, None),
+            PillTone::CobaltOutlier => (pal.spike_badge_bg, pal.spike_badge_fg, None),
             PillTone::MegaOutlier => (pal.mega_bg, rgb(0x00ff_ffff).into(), None),
             PillTone::StreakWinner => (pal.streak_bg, pal.streak_fg, None),
             PillTone::DarkOverlay => (
@@ -115,18 +129,18 @@ impl RenderOnce for MetricPill {
 
         h_flex()
             .items_center()
-            .gap_1()
-            .px(px(6.5))
-            .py(px(2.0))
-            .rounded(px(4.0))
+            .gap(px((3.5 * s).round()))
+            .px(px((6.5 * s).round()))
+            .py(px((2.0 * s).max(1.5)))
+            .rounded(px((4.0 * s).max(3.5)))
             .bg(bg)
             .text_color(fg)
             .font_family(mono_font)
-            .text_size(px(10.5))
+            .text_size(px(10.5 * s))
             .font_bold()
             .when_some(border, |el, b_col| el.border_1().border_color(b_col))
             .when_some(self.icon, |el, ic| {
-                el.child(Icon::new(ic).size(px(11.0)).text_color(fg))
+                el.child(Icon::new(ic).size(px(11.0 * s)).text_color(fg))
             })
             .child(self.label)
     }

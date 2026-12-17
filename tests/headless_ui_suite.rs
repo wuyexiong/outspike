@@ -3,14 +3,20 @@ extern crate gpui_kit as gpui;
 use gpui_kit::base::Root;
 use gpui_kit::component::{Theme, ThemeMode, WindowExt as _};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, Entity, Focusable as _, TestAppContext, WindowHandle, px, size};
+use gpui_kit::{
+    AppContext as _, Entity, Focusable as _, Hsla, ScrollDelta, TestAppContext, WindowHandle,
+    point, px, rgb, size,
+};
 use outspike::{
     actions, bind_workspace_global_actions,
-    components::CARD_THUMB_HEIGHT,
+    components::resolve_youtube_channel_url,
     core::{
-        export::{ExportFormat, OutlierExportRow},
+        export::{CSV_UTF8_BOM, ExportFormat, OutlierExportRow},
         i18n::Locale,
-        models::{ContentStyle, FilterSpec, NichePack, SortBy, SourceMode, VideoOutlier},
+        models::{
+            ContentStyle, FilterSpec, HotComment, NichePack, SortBy, SourceMode, TranscriptSegment,
+            VideoOutlier,
+        },
         niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_PETS_ANIMALS},
     },
     dialogs::{open_pack_editor_dialog_with_handle, open_settings_dialog},
@@ -21,10 +27,10 @@ use outspike::{
         settings::AppSettings,
     },
     theme::{
-        self, DESKTOP_BASE_FONT_SIZE, FILTER_CONTROL_HEIGHT, FORM_CONTROL_HEIGHT,
+        self, DESKTOP_BASE_FONT_SIZE, FILTER_CONTROL_HEIGHT, FORM_CONTROL_HEIGHT, OutspikePalette,
         SIDEBAR_ITEM_HEIGHT, TOPBAR_CONTROL_HEIGHT,
     },
-    views::WorkspaceView,
+    views::{InspectorTab, WorkspaceView},
 };
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -326,6 +332,10 @@ fn filter_bar_recomputes_snapshots_and_exports_json_and_csv_to_downloads(cx: &mu
 
     let csv_raw =
         std::fs::read_to_string(&csv_files[0]).unwrap_or_else(|e| panic!("read csv: {e}"));
+    assert!(
+        csv_raw.starts_with(CSV_UTF8_BOM),
+        "exported CSV must start with UTF-8 BOM for Excel/Numbers compatibility"
+    );
     assert!(csv_raw.contains("1,vid_alpha_1,"));
     assert!(csv_raw.contains("Adobe Charged Him to Cancel"));
 }
@@ -842,7 +852,7 @@ fn write_4x3_bmp_fixture(path: &std::path::Path) {
 fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4x3_cover(
     cx: &mut TestAppContext,
 ) {
-    let (temp, _paths, window, _ws) = mount_isolated_workspace(cx);
+    let (temp, _paths, window, ws) = mount_isolated_workspace(cx);
     let thumb_file = temp.path().join("hqdefault_4x3.bmp");
     write_4x3_bmp_fixture(&thumb_file);
 
@@ -868,45 +878,146 @@ fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4
         390_000,
         41.0,
     );
+    let v3 = make_fixture_outlier(
+        "vid_col3_test",
+        "Solo Founder Bootstraps Boring Utility",
+        "ch_col3",
+        PACK_INDIE_SAAS,
+        5_200,
+        290_000,
+        35.0,
+    );
+    let v4 = make_fixture_outlier(
+        "vid_col4_test",
+        "Reverse Engineering High Retention Storytelling",
+        "ch_col4",
+        PACK_INDIE_SAAS,
+        4_800,
+        260_000,
+        32.0,
+    );
+    let v5 = make_fixture_outlier(
+        "vid_col5_test",
+        "Zero-Ad Organic Packaging Teardown Case Study",
+        "ch_col5",
+        PACK_INDIE_SAAS,
+        3_900,
+        240_000,
+        30.0,
+    );
 
-    // 1. Seed cards with a real 480x360 (4:3) cover image on disk
+    // 1. Seed 5 cards with a real 480x360 (4:3) cover image on disk so 2, 3, 4, and 5-column layouts are all populated
     let seed_step = cx.update_window(window.into(), |_, window, cx| {
         GlobalStore::get(cx).update(cx, |store, cx| {
-            store.seed_test_outliers(&[v1.clone(), v2.clone()], cx);
+            store.seed_test_outliers(
+                &[v1.clone(), v2.clone(), v3.clone(), v4.clone(), v5.clone()],
+                cx,
+            );
         });
         window.render_frame(cx);
     });
     assert!(seed_step.is_ok());
 
-    // Let GPUI's background image decoder load the 480x360 BMP so `Img` applies intrinsic aspect_ratio
+    // Let GPUI's background image decoder load the 480x360 BMP so `Img` knows intrinsic 4:3 dimensions
     cx.run_until_parked();
 
-    let verify_cover_and_filter_step = cx.update_window(window.into(), |_, window, cx| {
-        window.render_frame(cx);
+    let toggle_sb = if cfg!(target_os = "macos") {
+        "cmd-b"
+    } else {
+        "ctrl-b"
+    };
+    let toggle_insp = if cfg!(target_os = "macos") {
+        "cmd-i"
+    } else {
+        "ctrl-i"
+    };
 
-        // Verify cover image bounds NEVER stretch past CARD_THUMB_HEIGHT (160px) and title starts strictly below cover!
-        let stage_bounds = window.find("outlier-thumb-stage-vid_cover_test").bounds();
-        let img_bounds = window.find("outlier-thumb-img-vid_cover_test").bounds();
-        let title_bounds = window.find("outlier-title-vid_cover_test").bounds();
+    // Assert full-width 16:9 proportional cover (zero right-side gap!) + non-overlapping title across 2, 3, 4, and 5 columns:
+    // - Initial (sidebar ON, inspector ON at 1440px) -> 2 columns
+    // - Toggle sidebar OFF (sidebar OFF, inspector ON) -> 3 columns
+    // - Toggle sidebar ON + inspector OFF -> 4 columns
+    // - Toggle sidebar OFF (sidebar OFF, inspector OFF) -> 5 columns
+    let column_transitions: [(Option<&str>, Option<&str>, usize); 4] = [
+        (None, None, 2),
+        (Some(toggle_sb), None, 3),
+        (Some(toggle_sb), Some(toggle_insp), 4),
+        (Some(toggle_sb), None, 5),
+    ];
 
-        assert_eq!(stage_bounds.size.height, CARD_THUMB_HEIGHT);
-        assert_eq!(
-            img_bounds.size.height, CARD_THUMB_HEIGHT,
-            "4:3 thumbnail image must stay clamped to CARD_THUMB_HEIGHT instead of overflowing behind title: {img_bounds:?}"
-        );
-        assert!(
-            title_bounds.origin.y >= stage_bounds.bottom(),
-            "card title ({title_bounds:?}) must render strictly below video cover ({stage_bounds:?})"
-        );
-        assert!(
-            title_bounds.origin.y >= img_bounds.bottom(),
-            "card title ({title_bounds:?}) must never overlap painted image ({img_bounds:?})"
-        );
+    for (k1, k2, expected_cols) in column_transitions {
+        if let Some(key) = k1 {
+            let step = cx.update_window(window.into(), |_, window, cx| {
+                window.press(key, cx);
+            });
+            assert!(step.is_ok());
+        }
+        if let Some(key) = k2 {
+            let step = cx.update_window(window.into(), |_, window, cx| {
+                window.press(key, cx);
+            });
+            assert!(step.is_ok());
+        }
+        cx.run_until_parked();
+
+        let verify_cols = cx.update_window(window.into(), |_, window, cx| {
+            // Render twice so the live canvas width sensor flushes next-frame column geometry
+            window.render_frame(cx);
+            window.render_frame(cx);
+
+            let cols = ws.read(cx).radar_grid_view().read(cx).active_column_count();
+            assert_eq!(
+                cols, expected_cols,
+                "expected {expected_cols} columns at current pane configuration"
+            );
+
+            let card_bounds = window.find("outlier-card-vid_cover_test").bounds();
+            let stage_bounds = window.find("outlier-thumb-stage-vid_cover_test").bounds();
+            let img_bounds = window.find("outlier-thumb-img-vid_cover_test").bounds();
+            let title_bounds = window.find("outlier-title-vid_cover_test").bounds();
+
+            let expected_stage_w = card_bounds.size.width - px(2.0);
+            let expected_16x9_h = px((stage_bounds.size.width.as_f32() * 9.0 / 16.0).round());
+
+            assert!(
+                (stage_bounds.size.width - expected_stage_w).abs() <= px(0.5),
+                "[{expected_cols} cols] cover stage width ({stage_bounds:?}) must fill 100% of inner card width ({card_bounds:?})"
+            );
+            assert!(
+                (stage_bounds.size.height - expected_16x9_h).abs() <= px(1.0),
+                "[{expected_cols} cols] cover stage height ({stage_bounds:?}) must scale proportionally at 16:9 ({expected_16x9_h:?})"
+            );
+            assert!(
+                (img_bounds.size.width - stage_bounds.size.width).abs() <= px(0.5),
+                "[{expected_cols} cols] 4:3 cover image width ({img_bounds:?}) must span 100% left-to-right of stage ({stage_bounds:?}) with zero right-side empty gap"
+            );
+            assert!(
+                (img_bounds.size.height - stage_bounds.size.height).abs() <= px(0.5),
+                "[{expected_cols} cols] 4:3 cover image height ({img_bounds:?}) must match 16:9 stage ({stage_bounds:?})"
+            );
+            assert!(
+                title_bounds.origin.y >= stage_bounds.bottom(),
+                "[{expected_cols} cols] card title ({title_bounds:?}) must render strictly below video cover ({stage_bounds:?})"
+            );
+            assert!(
+                title_bounds.origin.y >= img_bounds.bottom(),
+                "[{expected_cols} cols] card title ({title_bounds:?}) must never overlap painted image ({img_bounds:?})"
+            );
+            assert!(window.find("outlier-channel-vid_cover_test").visible());
+        });
+        assert!(verify_cols.is_ok());
+    }
+
+    // Restore sidebar & inspector
+    let restore_panes = cx.update_window(window.into(), |_, window, cx| {
+        window.press(toggle_sb, cx);
+        window.press(toggle_insp, cx);
     });
-    assert!(verify_cover_and_filter_step.is_ok());
+    assert!(restore_panes.is_ok());
+    cx.run_until_parked();
 
     // 2a. Type a partial keyword in topbar-quick-search -> top filter-bar Reset button clears topbar-quick-search
     let type_partial = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
         window.click("topbar-quick-search", cx);
         window.input("GPUI", cx);
     });
@@ -935,7 +1046,7 @@ fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4
         );
         assert_eq!(
             cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
-            2
+            5
         );
 
         // 2b. Type an unmatched keyword -> empty-state "Reset Filters" button ALSO clears topbar-quick-search
@@ -966,8 +1077,430 @@ fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4
         );
         assert_eq!(
             cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
-            2
+            5
         );
     });
     assert!(verify_empty_reset.is_ok());
+}
+
+#[gpui_kit::test]
+fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_and_input_blur(
+    cx: &mut TestAppContext,
+) {
+    let (temp, paths, window, ws) = mount_isolated_workspace(cx);
+    let thumb_file = temp.path().join("inspector_4x3.bmp");
+    write_4x3_bmp_fixture(&thumb_file);
+
+    let mut v1_raw = (*make_fixture_outlier(
+        "vid_alpha_1",
+        "拆解千万播放海外工具赛道案例",
+        "UC_alpha_creator",
+        PACK_BIZ_FINANCE,
+        12_500,
+        1_450_000,
+        180.4,
+    ))
+    .clone();
+    v1_raw.local_thumb_path = Some(thumb_file);
+    let v1 = Arc::new(v1_raw);
+
+    let mut v2_raw = (*make_fixture_outlier(
+        "vid_beta_2",
+        "Micro-SaaS Pricing Experiments That Tripled LTV",
+        "UC_beta_creator",
+        PACK_INDIE_SAAS,
+        4_200,
+        310_000,
+        52.0,
+    ))
+    .clone();
+    v2_raw.channel_url.clear();
+    v2_raw.channel_handle = "@betacreator".to_owned();
+    let v2 = Arc::new(v2_raw);
+
+    // 1. Seed data + verify Electric Cobalt Blue / Sky Cyan Design System (Zero Green) in Dark & Light modes
+    let setup_and_theme = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&[v1.clone(), v2.clone()], cx);
+        });
+        window.render_frame(cx);
+
+        let dark_pal = OutspikePalette::current(cx);
+        let dark_cobalt: Hsla = rgb(0x003b_82f6).into();
+        let dark_sky_ok: Hsla = rgb(0x0038_bdf8).into();
+        assert_eq!(dark_pal.accent, dark_cobalt);
+        assert_eq!(dark_pal.status_ok, dark_sky_ok);
+        assert_eq!(Theme::global(cx).colors.primary, dark_cobalt);
+        assert_eq!(Theme::global(cx).colors.success, dark_sky_ok);
+        assert_eq!(Theme::global(cx).colors.green, dark_sky_ok);
+
+        // Toggle to Light mode and verify Cobalt Blue (#2563EB) & Sky Cyan (#0284C7)
+        window.click("btn-toggle-theme", cx);
+    });
+    assert!(setup_and_theme.is_ok());
+
+    let verify_light_and_restore_dark = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let light_pal = OutspikePalette::current(cx);
+        let light_cobalt: Hsla = rgb(0x0025_63eb).into();
+        let light_sky_ok: Hsla = rgb(0x0002_84c7).into();
+        assert_eq!(light_pal.accent, light_cobalt);
+        assert_eq!(light_pal.status_ok, light_sky_ok);
+        assert_eq!(Theme::global(cx).colors.primary, light_cobalt);
+        assert_eq!(Theme::global(cx).colors.success, light_sky_ok);
+
+        window.click("btn-toggle-theme", cx);
+    });
+    assert!(verify_light_and_restore_dark.is_ok());
+
+    cx.run_until_parked();
+
+    // 2. Verify YouTube Channel URL resolution & card channel link click isolation (stop_propagation)
+    assert_eq!(
+        resolve_youtube_channel_url(&v1),
+        "https://www.youtube.com/@UC_alpha_creator"
+    );
+    assert_eq!(
+        resolve_youtube_channel_url(&v2),
+        "https://www.youtube.com/@betacreator"
+    );
+    let mut v3_id_only = (*v2).clone();
+    v3_id_only.channel_handle.clear();
+    assert_eq!(
+        resolve_youtube_channel_url(&v3_id_only),
+        "https://www.youtube.com/channel/UC_beta_creator"
+    );
+
+    let channel_click_step = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+
+        // Select v1 first
+        window.click("outlier-card-vid_alpha_1", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .selected_video
+                .as_ref()
+                .map(|v| v.video_id.as_str()),
+            Some("vid_alpha_1")
+        );
+
+        // Clicking v2's channel+subs link opens channel URL and must NOT hijack card selection away from v1
+        assert!(window.find("outlier-channel-vid_beta_2").visible());
+        window.click("outlier-channel-vid_beta_2", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .selected_video
+                .as_ref()
+                .map(|v| v.video_id.as_str()),
+            Some("vid_alpha_1"),
+            "clicking card channel link must stop_propagation so active inspector video does not jump"
+        );
+        assert!(window.find("inspector-channel-link").visible());
+    });
+    assert!(channel_click_step.is_ok());
+
+    // 3. Verify Search Box & Inspector Input Outside-Click Focus Dismissal
+    let focus_search_step = cx.update_window(window.into(), |_, window, cx| {
+        window.click("topbar-quick-search", cx);
+        window.render_frame(cx);
+        assert!(
+            ws.read(cx)
+                .quick_search_state()
+                .focus_handle(cx)
+                .is_focused(window),
+            "topbar-quick-search must gain focus when clicked"
+        );
+
+        // Click outside the search box (on the right inspector pane) -> focus must dismiss!
+        window.click("right-inspector-pane", cx);
+        window.render_frame(cx);
+        assert!(
+            !ws.read(cx)
+                .quick_search_state()
+                .focus_handle(cx)
+                .is_focused(window),
+            "clicking outside topbar-quick-search must blur its focus"
+        );
+    });
+    assert!(focus_search_step.is_ok());
+
+    // 4. Verify Cmd+E / Ctrl+E 1-Click CSV Export (both unfocused AND while search input is focused!)
+    let cmd_e = if cfg!(target_os = "macos") {
+        "cmd-e"
+    } else {
+        "ctrl-e"
+    };
+    let press_unfocused_export = cx.update_window(window.into(), |_, window, cx| {
+        window.press(cmd_e, cx);
+    });
+    assert!(press_unfocused_export.is_ok());
+    cx.run_until_parked();
+
+    let press_focused_export = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("topbar-quick-search", cx);
+        window.render_frame(cx);
+        assert!(
+            ws.read(cx)
+                .quick_search_state()
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+        // Pressing Cmd+E while typing/focused inside search box must STILL export CSV cleanly!
+        window.press(cmd_e, cx);
+    });
+    assert!(press_focused_export.is_ok());
+    cx.run_until_parked();
+
+    #[cfg(target_os = "macos")]
+    {
+        // On macOS, pressing Ctrl+E when NOT inside a text input also triggers ExportCsv
+        let blur_and_ctrl_e = cx.update_window(window.into(), |_, window, cx| {
+            window.click("right-inspector-pane", cx);
+            window.render_frame(cx);
+            assert!(
+                !ws.read(cx)
+                    .quick_search_state()
+                    .focus_handle(cx)
+                    .is_focused(window)
+            );
+            window.press("ctrl-e", cx);
+        });
+        assert!(blur_and_ctrl_e.is_ok());
+        cx.run_until_parked();
+    }
+
+    // Also verify Cmd+Shift+E / Ctrl+Shift+E exports JSON shortcut cleanly
+    let cmd_shift_e = if cfg!(target_os = "macos") {
+        "cmd-shift-e"
+    } else {
+        "ctrl-shift-e"
+    };
+    let press_json_export = cx.update_window(window.into(), |_, window, cx| {
+        window.press(cmd_shift_e, cx);
+    });
+    assert!(press_json_export.is_ok());
+    cx.run_until_parked();
+
+    let expected_csv_count = if cfg!(target_os = "macos") { 3 } else { 2 };
+    let mut exported_csvs = Vec::new();
+    let mut exported_jsons = Vec::new();
+    for entry in
+        std::fs::read_dir(paths.downloads_dir()).unwrap_or_else(|e| panic!("read downloads: {e}"))
+    {
+        let p = entry.unwrap_or_else(|e| panic!("dir entry: {e}")).path();
+        match p.extension().and_then(|s| s.to_str()) {
+            Some("csv") => exported_csvs.push(p),
+            Some("json") => exported_jsons.push(p),
+            _ => {}
+        }
+    }
+    assert_eq!(
+        exported_csvs.len(),
+        expected_csv_count,
+        "Cmd+E / Ctrl+E must write collision-safe CSV files to Downloads"
+    );
+    assert_eq!(
+        exported_jsons.len(),
+        1,
+        "Cmd+Shift+E / Ctrl+Shift+E must write JSON export to Downloads"
+    );
+    for csv_path in &exported_csvs {
+        let body = std::fs::read_to_string(csv_path).unwrap_or_else(|e| panic!("read csv: {e}"));
+        assert!(body.starts_with(CSV_UTF8_BOM));
+        assert!(body.contains("拆解千万播放海外工具赛道案例"));
+        assert!(body.contains("vid_alpha_1"));
+        assert!(body.contains("vid_beta_2"));
+    }
+
+    // 5. Verify Right Inspector Full-Width 16:9 & 180px Feed Cover + Native Wheel Unified Scroll + Sticky 4-Tab Clicks + All Input Blur
+    let inspector_scroll_and_tabs = cx.update_window(window.into(), |_, window, cx| {
+        let mut script_lines = vec![
+            TranscriptSegment::new(0.0, 8.0, "Here is why 90 percent of SaaS trials churn."),
+            TranscriptSegment::new(18.0, 9.0, "Watch what happens when we flip the paywall."),
+        ];
+        for i in 0..32_u32 {
+            script_lines.push(TranscriptSegment::new(
+                60.0 + (f64::from(i) * 12.0),
+                10.0,
+                format!("Retention cohort forensic line #{i}: compare enterprise churn curve."),
+            ));
+        }
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_materials(
+                "vid_alpha_1",
+                Some(vec![HotComment {
+                    comment_id: "c_acc_1".to_owned(),
+                    author: "@viewer_pro".to_owned(),
+                    text: "The 00:18 pricing breakdown convinced our whole team.".to_owned(),
+                    like_count: 5_400,
+                    reply_count: 14,
+                    published_at: "2026-12-12".to_owned(),
+                }]),
+                Some(script_lines),
+                cx,
+            );
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+
+        // 5a. Full HD stage fills 100% width proportionally at 16:9; clicking 180px Feed locks exact 180x101.25px (zero right gap)
+        let insp_frame = window.find("inspector-thumb-frame").bounds();
+        let insp_img = window.find("inspector-thumb-img").bounds();
+        assert!(
+            (insp_img.size.width - insp_frame.size.width).abs() <= px(0.5),
+            "inspector 4:3 cover image ({insp_img:?}) must fill 100% of inspector stage width ({insp_frame:?})"
+        );
+        assert!(
+            (insp_img.size.height - insp_frame.size.height).abs() <= px(0.5),
+            "inspector 4:3 cover image ({insp_img:?}) must match proportional 16:9 stage height ({insp_frame:?})"
+        );
+
+        window.click("btn-thumb-180px-feed", cx);
+        window.render_frame(cx);
+        let feed_frame = window.find("inspector-thumb-frame").bounds();
+        let feed_img = window.find("inspector-thumb-img").bounds();
+        assert_eq!(feed_frame.size.width, px(180.0));
+        assert!((feed_img.size.width - px(180.0)).abs() <= px(0.5));
+        assert!((feed_img.size.height - feed_frame.size.height).abs() <= px(0.5));
+
+        window.click("btn-thumb-full-hd", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+
+        let insp_entity = ws.read(cx).inspector_view().clone();
+        assert!(!insp_entity.read(cx).is_tab_bar_pinned());
+        assert!(window.try_find("inspector-sticky-tabs-overlay").is_none());
+
+        let stage_h = insp_entity
+            .read(cx)
+            .scroll_handle()
+            .bounds_for_item(0)
+            .unwrap_or_else(|| panic!("inspector scroll child 0 (thumbnail stage) must be laid out"))
+            .size
+            .height;
+        assert!(stage_h > px(200.0));
+
+        // 5b. Dispatch REAL native pointer wheel scroll event over `inspector-tab-scroll-body` to scroll whole card upward
+        window.scroll(
+            "inspector-tab-scroll-body",
+            ScrollDelta::Pixels(point(px(0.0), -(stage_h + px(90.0)))),
+            cx,
+        );
+        window.render_frame(cx);
+        window.render_frame(cx);
+
+        assert!(
+            insp_entity.read(cx).is_tab_bar_pinned(),
+            "native wheel scrolling past thumbnail stage must pin the 4-tab bar"
+        );
+        assert!(window.find("inspector-sticky-tabs-overlay").visible());
+
+        // 5c. Click REAL sticky tab buttons (Hot -> Script) inside `inspector-tabs-sticky`!
+        for (tab_ix, expected_tab) in [
+            (1_usize, InspectorTab::HotComments),
+            (2_usize, InspectorTab::Script),
+        ] {
+            window.within("inspector-tabs-sticky").click(tab_ix, cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+
+            assert_eq!(insp_entity.read(cx).active_tab(), expected_tab);
+            assert!(
+                insp_entity.read(cx).is_tab_bar_pinned(),
+                "clicking sticky tab {expected_tab:?} while scrolled up must keep 4-tab bar pinned at top"
+            );
+            assert!(window.find("inspector-sticky-tabs-overlay").visible());
+        }
+
+        // 5d. Dispatch wheel scroll directly over `inspector-sticky-tabs-overlay` (both upward and downward) ->
+        // `.block_mouse_except_scroll()` must pass vertical scroll smoothly through to unified scroll container!
+        let offset_before_overlay_scroll = insp_entity.read(cx).scroll_handle().offset().y;
+        window.scroll(
+            "inspector-sticky-tabs-overlay",
+            ScrollDelta::Pixels(point(px(0.0), px(-72.0))),
+            cx,
+        );
+        window.render_frame(cx);
+        let offset_after_upward = insp_entity.read(cx).scroll_handle().offset().y;
+        assert!(
+            offset_after_upward < offset_before_overlay_scroll,
+            "upward wheel scroll over sticky tab bar must pass through to unified scroll container"
+        );
+        window.scroll(
+            "inspector-sticky-tabs-overlay",
+            ScrollDelta::Pixels(point(px(0.0), px(72.0))),
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(
+            insp_entity.read(cx).scroll_handle().offset().y > offset_after_upward,
+            "downward wheel scroll over sticky tab bar must also pass through cleanly"
+        );
+
+        // Verify Script tab `inspector-transcript-filter` input blurs when clicking outside
+        window.click("inspector-transcript-filter", cx);
+        window.render_frame(cx);
+        assert!(
+            insp_entity
+                .read(cx)
+                .transcript_filter_state()
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+        window.click("outlier-card-vid_alpha_1", cx);
+        window.render_frame(cx);
+        assert!(
+            !insp_entity
+                .read(cx)
+                .transcript_filter_state()
+                .focus_handle(cx)
+                .is_focused(window),
+            "clicking outside inspector-transcript-filter must dismiss its focus"
+        );
+
+        // Click sticky Tab 3 (Prompt) and verify `inspector-target-niche` input also blurs on outside click
+        window.within("inspector-tabs-sticky").click(3_usize, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(insp_entity.read(cx).active_tab(), InspectorTab::Prompt);
+        assert!(insp_entity.read(cx).is_tab_bar_pinned());
+
+        window.click("inspector-target-niche", cx);
+        window.render_frame(cx);
+        assert!(
+            insp_entity
+                .read(cx)
+                .target_niche_state()
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+        window.click("outlier-card-vid_alpha_1", cx);
+        window.render_frame(cx);
+        assert!(
+            !insp_entity
+                .read(cx)
+                .target_niche_state()
+                .focus_handle(cx)
+                .is_focused(window),
+            "clicking outside inspector-target-niche must dismiss its focus"
+        );
+
+        // 5e. Native wheel scroll downward back to top unpins sticky overlay and reveals cover stage again
+        window.scroll(
+            "inspector-tab-scroll-body",
+            ScrollDelta::Pixels(point(px(0.0), stage_h + px(600.0))),
+            cx,
+        );
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert!(!insp_entity.read(cx).is_tab_bar_pinned());
+        assert!(window.try_find("inspector-sticky-tabs-overlay").is_none());
+    });
+    assert!(inspector_scroll_and_tabs.is_ok());
 }

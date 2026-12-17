@@ -92,10 +92,10 @@ pub struct OutspikePalette {
     pub mega_bg: Hsla,
     pub streak_bg: Hsla,
     pub streak_fg: Hsla,
-    pub lime_badge_bg: Hsla,
-    pub lime_badge_fg: Hsla,
+    pub spike_badge_bg: Hsla,
+    pub spike_badge_fg: Hsla,
     pub cyan: Hsla,
-    pub green: Hsla,
+    pub status_ok: Hsla,
     pub thumb_overlay_dark: Hsla,
     pub thumb_overlay_border: Hsla,
 }
@@ -124,18 +124,18 @@ impl OutspikePalette {
             text: rgb(0x00ee_f2f7).into(),
             text_sec: rgb(0x009a_a6ba).into(),
             text_muted: rgb(0x0066_7286).into(),
-            accent: rgb(0x00c8_ff00).into(),
-            accent_hover: rgb(0x00b4_e600).into(),
-            accent_fg: rgb(0x0009_0b0e).into(),
-            accent_soft: rgba(0xc8ff_001f).into(),
+            accent: rgb(0x003b_82f6).into(),
+            accent_hover: rgb(0x0025_63eb).into(),
+            accent_fg: rgb(0x00ff_ffff).into(),
+            accent_soft: rgba(0x3b82_f624).into(),
             hot: rgb(0x00ff_5a36).into(),
             mega_bg: rgb(0x00ff_5226).into(),
             streak_bg: rgb(0x00fb_bf24).into(),
             streak_fg: rgb(0x0009_0b0e).into(),
-            lime_badge_bg: rgb(0x00c8_ff00).into(),
-            lime_badge_fg: rgb(0x0009_0b0e).into(),
+            spike_badge_bg: rgb(0x0025_63eb).into(),
+            spike_badge_fg: rgb(0x00ff_ffff).into(),
             cyan: rgb(0x0038_bdf8).into(),
-            green: rgb(0x0022_c55e).into(),
+            status_ok: rgb(0x0038_bdf8).into(),
             thumb_overlay_dark: rgba(0x0a0c_10db).into(),
             thumb_overlay_border: rgba(0xffff_ff29).into(),
         }
@@ -152,18 +152,18 @@ impl OutspikePalette {
             text: rgb(0x0011_1620).into(),
             text_sec: rgb(0x004e_5a6e).into(),
             text_muted: rgb(0x007b_879c).into(),
-            accent: rgb(0x0018_181b).into(),
-            accent_hover: rgb(0x0027_272a).into(),
+            accent: rgb(0x0025_63eb).into(),
+            accent_hover: rgb(0x001d_4ed8).into(),
             accent_fg: rgb(0x00ff_ffff).into(),
-            accent_soft: rgba(0x1818_1b14).into(),
+            accent_soft: rgba(0x2563_eb1a).into(),
             hot: rgb(0x00ea_431f).into(),
             mega_bg: rgb(0x00ff_5226).into(),
             streak_bg: rgb(0x00fb_bf24).into(),
             streak_fg: rgb(0x0009_0b0e).into(),
-            lime_badge_bg: rgb(0x00c8_ff00).into(),
-            lime_badge_fg: rgb(0x0009_0b0e).into(),
+            spike_badge_bg: rgb(0x0025_63eb).into(),
+            spike_badge_fg: rgb(0x00ff_ffff).into(),
             cyan: rgb(0x0002_84c7).into(),
-            green: rgb(0x0016_a34a).into(),
+            status_ok: rgb(0x0002_84c7).into(),
             thumb_overlay_dark: rgba(0x0a0c_10db).into(),
             thumb_overlay_border: rgba(0xffff_ff29).into(),
         }
@@ -236,7 +236,21 @@ pub fn apply_outspike_theme(mode: ThemeMode, cx: &mut App) {
         theme.colors.muted = pal.bg_elevated;
         theme.colors.muted_foreground = pal.text_muted;
         theme.colors.accent = pal.accent_soft;
-        theme.colors.accent_foreground = pal.text;
+        theme.colors.accent_foreground = pal.accent;
+
+        // Replace all built-in green success / positive semantic tokens with Electric Blue & Sky Cyan.
+        theme.colors.info = pal.cyan;
+        theme.colors.success = pal.status_ok;
+        theme.colors.success_hover = pal.accent;
+        theme.colors.success_active = pal.accent_hover;
+        theme.colors.success_foreground = pal.accent_fg;
+        theme.colors.button_success = pal.accent;
+        theme.colors.button_success_hover = pal.accent_hover;
+        theme.colors.button_success_active = pal.accent_hover;
+        theme.colors.button_success_foreground = pal.accent_fg;
+        theme.colors.green = pal.status_ok;
+        theme.colors.green_light = pal.cyan;
+        theme.colors.chart_bullish = pal.status_ok;
 
         theme.colors.sidebar = pal.bg_sidebar;
         theme.colors.sidebar_foreground = pal.text_sec;
@@ -323,4 +337,66 @@ pub fn format_proxy_chip_label(proxy_uri: &str, locale: Locale) -> (bool, String
         }
     }
     (true, locale.pick("Proxy ON", "代理开启").to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OutspikePalette;
+
+    fn assert_not_green_hue(label: &str, h: f32, s: f32) {
+        if s > 0.08 {
+            // Green / Lime hues lie in ~65°..168° (0.18..0.467 in normalized 0..1 hue space).
+            assert!(
+                !(0.18..=0.47).contains(&h),
+                "design token `{label}` has forbidden green/lime hue h={h:.3} (s={s:.3})"
+            );
+        }
+    }
+
+    #[test]
+    fn palette_eliminates_all_green_tokens_in_dark_and_light_modes() {
+        for (mode_name, pal) in [
+            ("dark", OutspikePalette::dark()),
+            ("light", OutspikePalette::light()),
+        ] {
+            for (token_name, color) in [
+                ("bg_app", pal.bg_app),
+                ("bg_sidebar", pal.bg_sidebar),
+                ("bg_panel", pal.bg_panel),
+                ("bg_card", pal.bg_card),
+                ("bg_elevated", pal.bg_elevated),
+                ("border", pal.border),
+                ("text", pal.text),
+                ("text_sec", pal.text_sec),
+                ("text_muted", pal.text_muted),
+                ("accent", pal.accent),
+                ("accent_hover", pal.accent_hover),
+                ("accent_fg", pal.accent_fg),
+                ("accent_soft", pal.accent_soft),
+                ("hot", pal.hot),
+                ("mega_bg", pal.mega_bg),
+                ("streak_bg", pal.streak_bg),
+                ("streak_fg", pal.streak_fg),
+                ("spike_badge_bg", pal.spike_badge_bg),
+                ("spike_badge_fg", pal.spike_badge_fg),
+                ("cyan", pal.cyan),
+                ("status_ok", pal.status_ok),
+                ("thumb_overlay_dark", pal.thumb_overlay_dark),
+                ("thumb_overlay_border", pal.thumb_overlay_border),
+            ] {
+                assert_not_green_hue(&format!("{mode_name}.{token_name}"), color.h, color.s);
+            }
+            // Primary accent & status_ok must sit in the Cobalt Blue / Sky Cyan band (185°..235° -> 0.51..0.66)
+            assert!(
+                (0.51..=0.66).contains(&pal.accent.h),
+                "{mode_name}.accent hue {:.3} must be Electric Cobalt Blue",
+                pal.accent.h
+            );
+            assert!(
+                (0.51..=0.66).contains(&pal.status_ok.h),
+                "{mode_name}.status_ok hue {:.3} must be Sky Cyan",
+                pal.status_ok.h
+            );
+        }
+    }
 }

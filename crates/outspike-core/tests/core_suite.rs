@@ -926,7 +926,7 @@ fn export_serializers_and_custom_pack_helpers_enforce_zero_emoji_and_rfc4180() -
     assert!((parsed_rows[0].outlier_multiplier - 90.0).abs() < f64::EPSILON);
 
     let csv_text = serialize_outliers_csv(&list);
-    assert!(csv_text.starts_with("rank,video_id,url,title,channel_title,"));
+    assert!(csv_text.starts_with("\u{FEFF}rank,video_id,url,title,channel_title,"));
     assert!(csv_text.contains("\"Adobe, \"\"Figma\"\" & The $20B Deal\nPart 2\""));
 
     assert_eq!(

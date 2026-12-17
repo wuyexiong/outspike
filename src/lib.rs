@@ -133,15 +133,29 @@ pub fn bind_workspace_global_actions(
         });
     });
 
-    cx.on_action(|_: &actions::ExportJson, cx: &mut App| {
-        GlobalStore::get(cx).update(cx, |store, cx| {
-            store.export_visible_outliers(outspike_core::export::ExportFormat::Json, cx);
+    cx.on_action(move |_: &actions::ExportJson, cx: &mut App| {
+        cx.defer(move |cx| {
+            let blocked_by_dialog = win_handle
+                .update(cx, |_, window, cx| window.has_active_dialog(cx))
+                .unwrap_or(false);
+            if !blocked_by_dialog {
+                GlobalStore::get(cx).update(cx, |store, cx| {
+                    store.export_visible_outliers(outspike_core::export::ExportFormat::Json, cx);
+                });
+            }
         });
     });
 
-    cx.on_action(|_: &actions::ExportCsv, cx: &mut App| {
-        GlobalStore::get(cx).update(cx, |store, cx| {
-            store.export_visible_outliers(outspike_core::export::ExportFormat::Csv, cx);
+    cx.on_action(move |_: &actions::ExportCsv, cx: &mut App| {
+        cx.defer(move |cx| {
+            let blocked_by_dialog = win_handle
+                .update(cx, |_, window, cx| window.has_active_dialog(cx))
+                .unwrap_or(false);
+            if !blocked_by_dialog {
+                GlobalStore::get(cx).update(cx, |store, cx| {
+                    store.export_visible_outliers(outspike_core::export::ExportFormat::Csv, cx);
+                });
+            }
         });
     });
 

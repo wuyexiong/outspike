@@ -1,11 +1,11 @@
 use crate::theme::{apply_outspike_theme, pref_from_theme_mode, theme_mode_from_pref};
-use chrono::Utc;
+use chrono::{Local, Utc};
 use gpui_kit::component::{ThemeMode, notification::NotificationType};
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString};
 use imbl::Vector;
 use outspike_core::{
     CoreError,
-    export::ExportFormat,
+    export::{ExportFormat, build_export_filename},
     i18n::Locale,
     models::{
         FilterSpec, HotComment, NichePack, QuotaStatus, ScanParams, TeardownMaterials,
@@ -32,7 +32,7 @@ use outspike_storage::{
         remove_watched_channel, reset_builtin_niche_packs, save_hot_comments, save_transcript,
         set_outlier_bookmarked, upsert_custom_niche_pack, upsert_watched_channel,
     },
-    exporter::write_outlier_export_file,
+    exporter::{write_outlier_export_file, write_outlier_export_to_path},
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
     settings::{AppSettings, save_settings_to},
@@ -77,7 +77,11 @@ pub enum StoreEvent {
     LocaleChanged(Locale),
     ThemeChanged(ThemeMode),
     SettingsUpdated,
-    ExportCompleted(std::path::PathBuf),
+    ExportCompleted {
+        path: std::path::PathBuf,
+        count: usize,
+        format: ExportFormat,
+    },
     Notify {
         kind: NotificationType,
         message: SharedString,
@@ -319,7 +323,7 @@ impl AppStore {
         cx.notify();
     }
 
-    #[cfg(test)]
+    /// Seeds synthetic teardown materials (comments + transcript) into `AppStore` for unit and headless UI tests.
     pub fn seed_test_materials(
         &mut self,
         video_id: &str,
@@ -761,7 +765,8 @@ impl AppStore {
             NavTarget::NichePack(pid) => pid.to_string(),
         };
         let paths = self.paths.clone();
-        let locale = self.locale;
+        let scope_for_fallback = scope.clone();
+        let snapshot_for_fallback = snapshot.clone();
 
         cx.spawn(async move |this, cx| {
             let outcome = cx
@@ -769,41 +774,98 @@ impl AppStore {
                 .spawn(async move { write_outlier_export_file(&paths, &scope, format, &snapshot) })
                 .await;
 
-            let _ = this.update(cx, |store, cx| match outcome {
+            match outcome {
                 Ok(dest_path) => {
-                    let toast: SharedString = match locale {
-                        Locale::En => format!(
-                            "Exported {} outliers ({}) to {}",
-                            count,
-                            format.label(),
-                            dest_path.display()
-                        )
-                        .into(),
-                        Locale::ZhCn => format!(
-                            "已导出 {} 条黑马结果 ({}) 至 {}",
-                            count,
-                            format.label(),
-                            dest_path.display()
-                        )
-                        .into(),
-                    };
-                    store.last_export_path = Some(dest_path.clone());
-                    cx.emit(StoreEvent::ExportCompleted(dest_path));
-                    cx.emit(StoreEvent::Notify {
-                        kind: NotificationType::Success,
-                        message: toast,
+                    let _ = this.update(cx, |store, cx| {
+                        store.record_export_completed(dest_path, count, format, cx);
                     });
-                    cx.notify();
                 }
                 Err(err) => {
-                    cx.emit(StoreEvent::Notify {
-                        kind: NotificationType::Error,
-                        message: format!("Export failed: {err:#}").into(),
-                    });
+                    // Fallback to native OS Save Panel (e.g. macOS Powerbox NSSavePanel) when direct
+                    // ~/Downloads access is restricted by OS folder permissions.
+                    let maybe_receiver = this
+                        .update(cx, |store, cx| {
+                            if cx.is_test() {
+                                return None;
+                            }
+                            let ts = Local::now().format("%Y%m%d-%H%M%S").to_string();
+                            let suggested = build_export_filename(&scope_for_fallback, format, &ts);
+                            let dir = store.paths.downloads_dir();
+                            Some(cx.prompt_for_new_path(&dir, Some(&suggested)))
+                        })
+                        .ok()
+                        .flatten();
+
+                    if let Some(receiver) = maybe_receiver {
+                        match receiver.await {
+                            Ok(Ok(Some(chosen_path))) => {
+                                let chosen_clone = chosen_path.clone();
+                                let save_res = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        write_outlier_export_to_path(
+                                            &chosen_clone,
+                                            format,
+                                            &snapshot_for_fallback,
+                                        )
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |store, cx| match save_res {
+                                    Ok(()) => {
+                                        store.record_export_completed(
+                                            chosen_path,
+                                            count,
+                                            format,
+                                            cx,
+                                        );
+                                    }
+                                    Err(save_err) => {
+                                        cx.emit(StoreEvent::Notify {
+                                            kind: NotificationType::Error,
+                                            message: format!("Export failed: {save_err:#}").into(),
+                                        });
+                                    }
+                                });
+                            }
+                            Ok(Ok(None)) | Err(_) => {}
+                            Ok(Err(panel_err)) => {
+                                let _ = this.update(cx, |_store, cx| {
+                                    cx.emit(StoreEvent::Notify {
+                                        kind: NotificationType::Error,
+                                        message: format!("Export failed: {err:#} ({panel_err:#})")
+                                            .into(),
+                                    });
+                                });
+                            }
+                        }
+                    } else {
+                        let _ = this.update(cx, |_store, cx| {
+                            cx.emit(StoreEvent::Notify {
+                                kind: NotificationType::Error,
+                                message: format!("Export failed: {err:#}").into(),
+                            });
+                        });
+                    }
                 }
-            });
+            }
         })
         .detach();
+    }
+
+    fn record_export_completed(
+        &mut self,
+        dest_path: std::path::PathBuf,
+        count: usize,
+        format: ExportFormat,
+        cx: &mut Context<Self>,
+    ) {
+        self.last_export_path = Some(dest_path.clone());
+        cx.emit(StoreEvent::ExportCompleted {
+            path: dest_path,
+            count,
+            format,
+        });
+        cx.notify();
     }
 
     /// Triggered by sidebar `Scout Active Pack` button or `Cmd+R` (`RefreshRadar`).

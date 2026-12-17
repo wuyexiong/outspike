@@ -1,8 +1,12 @@
+use crate::actions::{ExportCsv, ExportJson};
 use crate::assets::parse_pack_icon;
-use crate::components::OutlierCard;
+use crate::components::{CardLayoutMetrics, OutlierCard};
 use crate::dialogs::open_settings_dialog;
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
-use crate::theme::{FILTER_CONTROL_HEIGHT, OutspikePalette, fixed_select_box};
+use crate::theme::{
+    FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH,
+    fixed_select_box,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, IndexPath, Sizable as _, StyledExt as _, VirtualListScrollHandle, WindowExt as _,
@@ -27,8 +31,7 @@ use outspike_core::{
 use std::rc::Rc;
 use std::sync::Arc;
 
-const MIN_CARD_WIDTH: f32 = 274.0;
-const CARD_ROW_HEIGHT: Pixels = px(296.0);
+const MIN_CARD_WIDTH: f32 = 252.0;
 const GRID_GAP: Pixels = px(14.0);
 const GRID_PAD_X: f32 = 32.0;
 
@@ -190,7 +193,9 @@ fn build_sort_options(locale: Locale) -> Vec<FilterOption<SortBy>> {
 
 pub struct RadarGridView {
     scroll_handle: VirtualListScrollHandle,
+    measured_viewport_width: Option<Pixels>,
     cached_shape: (usize, usize, i32),
+    cached_card_layout: CardLayoutMetrics,
     row_sizes: Rc<Vec<Size<Pixels>>>,
     max_subs_select: Entity<SelectState<Vec<FilterOption<u64>>>>,
     min_mult_select: Entity<SelectState<Vec<FilterOption<u32>>>>,
@@ -378,7 +383,9 @@ impl RadarGridView {
 
         Self {
             scroll_handle: VirtualListScrollHandle::new(),
+            measured_viewport_width: None,
             cached_shape: (0, 1, 0),
+            cached_card_layout: CardLayoutMetrics::default(),
             row_sizes: Rc::new(Vec::new()),
             max_subs_select,
             min_mult_select,
@@ -389,6 +396,14 @@ impl RadarGridView {
             sort_select,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub const fn active_column_count(&self) -> usize {
+        self.cached_shape.1
+    }
+
+    pub const fn active_card_layout(&self) -> CardLayoutMetrics {
+        self.cached_card_layout
     }
 
     fn mutate_filter_spec(cx: &mut Context<Self>, edit: impl FnOnce(&mut FilterSpec)) {
@@ -462,25 +477,36 @@ impl RadarGridView {
         });
     }
 
-    fn sync_row_geometry(&mut self, total_items: usize, fallback_width: Pixels) -> usize {
-        let measured = self.scroll_handle.bounds().size.width;
-        let viewport_w = if measured > px(64.0) {
-            measured
-        } else {
-            fallback_width
-        };
+    fn sync_row_geometry(
+        &mut self,
+        total_items: usize,
+        fallback_width: Pixels,
+    ) -> (usize, CardLayoutMetrics) {
+        let scroll_w = self.scroll_handle.bounds().size.width;
+        let viewport_w = self
+            .measured_viewport_width
+            .filter(|w| *w > px(64.0))
+            .unwrap_or(if scroll_w > px(64.0) {
+                scroll_w
+            } else {
+                fallback_width
+            });
         let usable = (viewport_w.as_f32() - GRID_PAD_X).max(MIN_CARD_WIDTH);
         let cols = ((usable + GRID_GAP.as_f32()) / (MIN_CARD_WIDTH + GRID_GAP.as_f32()))
             .floor()
             .max(1.0) as usize;
+        let total_gaps = GRID_GAP.as_f32() * (cols.saturating_sub(1) as f32);
+        let card_w = (usable - total_gaps) / (cols as f32);
+        let card_layout = CardLayoutMetrics::from_card_width(card_w);
         let rows = total_items.div_ceil(cols);
         let width_bucket = viewport_w.as_f32().round() as i32;
 
         if self.cached_shape != (rows, cols, width_bucket) {
             self.cached_shape = (rows, cols, width_bucket);
-            self.row_sizes = Rc::new(vec![size(viewport_w, CARD_ROW_HEIGHT); rows]);
+            self.cached_card_layout = card_layout;
+            self.row_sizes = Rc::new(vec![size(viewport_w, card_layout.row_height); rows]);
         }
-        cols
+        (cols, self.cached_card_layout)
     }
 
     fn has_non_default_filters(filters: &FilterSpec) -> bool {
@@ -637,6 +663,7 @@ impl RadarGridView {
                                             locale.pick("Export JSON (.json)", "导出 JSON (.json)"),
                                         )
                                         .icon(IconName::Code)
+                                        .action(Box::new(ExportJson))
                                         .on_click(
                                             |_, _, cx| {
                                                 GlobalStore::get(cx).update(cx, |store, cx| {
@@ -653,6 +680,7 @@ impl RadarGridView {
                                             locale.pick("Export CSV (.csv)", "导出 CSV (.csv)"),
                                         )
                                         .icon(IconName::FileText)
+                                        .action(Box::new(ExportCsv))
                                         .on_click(
                                             |_, _, cx| {
                                                 GlobalStore::get(cx).update(cx, |store, cx| {
@@ -1027,8 +1055,20 @@ impl Render for RadarGridView {
             watched_channels,
             active_custom_query,
             has_filter_overrides,
+            sidebar_w,
+            inspector_w,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
+            let sb_w = if store.settings.window.left_sidebar_collapsed {
+                px(0.0)
+            } else {
+                SIDEBAR_DEFAULT_WIDTH
+            };
+            let insp_w = if store.settings.window.right_inspector_open {
+                INSPECTOR_DEFAULT_WIDTH
+            } else {
+                px(0.0)
+            };
             (
                 store.locale,
                 store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
@@ -1040,14 +1080,47 @@ impl Render for RadarGridView {
                 store.watched_channels.clone(),
                 store.active_custom_query.clone(),
                 Self::has_non_default_filters(&store.filters),
+                sb_w,
+                insp_w,
             )
         };
 
         let show_watchlist_banner =
             matches!(active_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
 
-        let fallback_w = (window.viewport_size().width - px(656.0)).max(px(320.0));
-        let cols = self.sync_row_geometry(outliers.len(), fallback_w);
+        let fallback_w = (window.viewport_size().width - sidebar_w - inspector_w).max(px(320.0));
+        let (cols, card_layout) = self.sync_row_geometry(outliers.len(), fallback_w);
+        let row_height = card_layout.row_height;
+
+        // Live zero-height layout width sensor: detects window resizes, splitter drags, and panel toggles
+        // immediately during prepaint so 2/3/4/5-column breakpoints and 16:9 card heights never lag behind.
+        let entity_for_measure = cx.entity();
+        let prev_width_bucket = self
+            .measured_viewport_width
+            .map_or(0, |w| w.as_f32().round() as i32);
+        let width_sensor = gpui_kit::canvas(
+            move |bounds, window, _cx| {
+                let next_w = bounds.size.width;
+                let next_bucket = next_w.as_f32().round() as i32;
+                if next_w > px(64.0) && next_bucket != prev_width_bucket {
+                    let entity_next = entity_for_measure.clone();
+                    window.on_next_frame(move |_window, cx| {
+                        entity_next.update(cx, |this, cx| {
+                            let cur_bucket = this
+                                .measured_viewport_width
+                                .map_or(0, |w| w.as_f32().round() as i32);
+                            if cur_bucket != next_bucket {
+                                this.measured_viewport_width = Some(next_w);
+                                cx.notify();
+                            }
+                        });
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .w_full()
+        .h(px(0.0));
 
         v_flex()
             .id("center-radar-pane")
@@ -1056,6 +1129,7 @@ impl Render for RadarGridView {
             .min_h_0()
             .size_full()
             .bg(pal.bg_app)
+            .child(width_sensor)
             .child(self.render_filter_bar(locale, has_filter_overrides, &pal, cx))
             .when_some(active_custom_query, |el, kw| {
                 el.child(
@@ -1122,7 +1196,7 @@ impl Render for RadarGridView {
                                 visible_rows
                                     .map(|row_ix| {
                                         let start = row_ix * cols;
-                                        h_flex().w_full().h(CARD_ROW_HEIGHT).gap(GRID_GAP).children(
+                                        h_flex().w_full().h(row_height).gap(GRID_GAP).children(
                                             (0..cols).map(|col_ix| {
                                                 if let Some(item) = outliers.get(start + col_ix) {
                                                     let is_sel = selected_id.as_deref()
@@ -1132,6 +1206,7 @@ impl Render for RadarGridView {
                                                         is_sel,
                                                         locale,
                                                     )
+                                                    .with_layout(card_layout)
                                                     .into_any_element()
                                                 } else {
                                                     // Empty flex_1 slot keeps last partial row aligned to columns

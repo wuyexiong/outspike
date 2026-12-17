@@ -127,7 +127,11 @@ fn push_csv_cell(buf: &mut String, cell: &str) {
     }
 }
 
-/// Serializes the filtered outlier list to RFC 4180 compliant UTF-8 CSV.
+/// UTF-8 Byte Order Mark (`EF BB BF`) prepended to CSV exports so Microsoft Excel,
+/// WPS Office, and Apple Numbers open Chinese / CJK UTF-8 columns without Mojibake.
+pub const CSV_UTF8_BOM: &str = "\u{FEFF}";
+
+/// Serializes the filtered outlier list to RFC 4180 compliant UTF-8 CSV (with UTF-8 BOM).
 pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
     const HEADERS: &[&str] = &[
         "rank",
@@ -162,7 +166,8 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
     ];
 
     let rows = build_export_rows(outliers);
-    let mut out = String::with_capacity(256 + rows.len() * 280);
+    let mut out = String::with_capacity(260 + rows.len() * 280);
+    out.push_str(CSV_UTF8_BOM);
     out.push_str(&HEADERS.join(","));
     out.push('\n');
 

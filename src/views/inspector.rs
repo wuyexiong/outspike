@@ -1,9 +1,10 @@
 use crate::actions::ToggleInspector;
+use crate::components::resolve_youtube_channel_url;
 use crate::dialogs::open_settings_dialog;
 use crate::states::{CommentsLoadState, GlobalStore, StoreEvent, TranscriptLoadState};
 use crate::theme::{
-    FILTER_CONTROL_HEIGHT, OutspikePalette, PANEL_HEADER_HEIGHT, PRIMARY_CTA_HEIGHT,
-    fixed_height_input, full_width_select_box,
+    FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, PANEL_HEADER_HEIGHT,
+    PRIMARY_CTA_HEIGHT, fixed_height_input, full_width_select_box,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -23,10 +24,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Corners, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, img,
-    point, px, relative, rgb,
+    App, AppContext as _, ClipboardItem, Context, Corners, Div, Entity, Focusable as _, Hsla,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Subscription, TestSupportExt as _, Window, div, img, point, px, relative, rgb,
 };
 use outspike_core::{
     i18n::Locale,
@@ -249,6 +250,7 @@ struct PromptSyncSignature {
 /// Milestone 3 Right-Pane Forensic `Teardown Inspector` Workbench.
 pub struct InspectorView {
     scroll_handle: ScrollHandle,
+    measured_width: Option<Pixels>,
     active_tab: InspectorTab,
     feed_180px_mode: bool,
     prompt_kind: PromptTemplateKind,
@@ -286,7 +288,7 @@ impl InspectorView {
                 .clean_on_escape()
         });
 
-        let prompt_preview_state = cx.new(|cx| TextareaState::new(window, cx).rows(12));
+        let prompt_preview_state = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 2_000));
 
         let mut subscriptions = Vec::with_capacity(4);
 
@@ -354,6 +356,7 @@ impl InspectorView {
 
         let mut view = Self {
             scroll_handle: ScrollHandle::new(),
+            measured_width: None,
             active_tab: InspectorTab::Math,
             feed_180px_mode: false,
             prompt_kind: PromptTemplateKind::FullForensicTeardown,
@@ -368,6 +371,18 @@ impl InspectorView {
         view
     }
 
+    pub const fn scroll_handle(&self) -> &ScrollHandle {
+        &self.scroll_handle
+    }
+
+    pub const fn transcript_filter_state(&self) -> &Entity<InputState> {
+        &self.transcript_filter_input
+    }
+
+    pub const fn target_niche_state(&self) -> &Entity<InputState> {
+        &self.target_niche_input
+    }
+
     pub const fn active_tab(&self) -> InspectorTab {
         self.active_tab
     }
@@ -378,6 +393,27 @@ impl InspectorView {
 
     pub const fn prompt_kind(&self) -> PromptTemplateKind {
         self.prompt_kind
+    }
+
+    /// When the unified inspector scroll container has scrolled upward past the top thumbnail
+    /// legibility stage, returns the exact scroll offset (`-stage_height`) where the 4-tab bar
+    /// docks flush beneath the 40px header.
+    pub fn pinned_tab_scroll_y(&self) -> Option<Pixels> {
+        let container_top = self.scroll_handle.bounds().top();
+        let threshold = if let Some(tabs_bounds) = self.scroll_handle.bounds_for_item(1) {
+            tabs_bounds.top() - container_top
+        } else {
+            self.scroll_handle.bounds_for_item(0)?.size.height
+        };
+        if threshold > px(1.0) && -self.scroll_handle.offset().y >= threshold - px(0.5) {
+            Some(-threshold)
+        } else {
+            None
+        }
+    }
+
+    pub fn is_tab_bar_pinned(&self) -> bool {
+        self.pinned_tab_scroll_y().is_some()
     }
 
     pub fn set_thumb_180px_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -395,8 +431,11 @@ impl InspectorView {
         cx: &mut Context<Self>,
     ) {
         if self.active_tab != next_tab {
+            let docked_y = self.pinned_tab_scroll_y();
             self.active_tab = next_tab;
-            self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+            if let Some(pinned_y) = docked_y {
+                self.scroll_handle.set_offset(point(px(0.0), pinned_y));
+            }
         }
         if next_tab == InspectorTab::HotComments {
             Self::maybe_auto_fetch_comments_async(cx);
@@ -556,11 +595,18 @@ impl InspectorView {
         let is_180 = self.feed_180px_mode;
         let local_path: Option<PathBuf> = video.local_thumb_path.clone();
 
-        // Full HD fills inspector stage (~374px); 180px Feed locks exact 180x101.25px (16:9) mobile feed size
-        let (thumb_w, thumb_h) = if is_180 {
-            (Some(px(180.0)), px(101.25))
+        // Full HD fills 100% of the inspector preview stage at an exact 16:9 ratio;
+        // 180px Feed locks exact 180x101.25px (16:9) mobile feed size.
+        let pane_w = self
+            .measured_width
+            .filter(|w| *w > px(160.0))
+            .unwrap_or(INSPECTOR_DEFAULT_WIDTH);
+        let stage_inner_w = (pane_w.as_f32() - 41.5).max(180.0);
+        let full_hd_h = (stage_inner_w * 9.0 / 16.0).round();
+        let (thumb_w, thumb_h, thumb_aspect) = if is_180 {
+            (Some(px(180.0)), px(101.25), 16.0 / 9.0)
         } else {
-            (None, px(208.0))
+            (None, px(full_hd_h), stage_inner_w / full_hd_h.max(1.0))
         };
         let thumb_radius = px(6.0);
         let fallback_bg = pal.bg_elevated;
@@ -580,16 +626,15 @@ impl InspectorView {
             .bg(fallback_bg)
             .map(|slot| match local_path {
                 Some(path) => slot.child(
-                    // CRITICAL BC-09 + aspect-ratio clamp: apply rounded & explicit absolute bounds directly on gpui::img(path)
+                    // CRITICAL BC-09 + explicit 16:9 aspect_ratio lock so 4:3 hqdefault & 16:9 covers
+                    // span 100% left-to-right of the stage without Taffy intrinsic-ratio shrinkage.
                     img(path)
+                        .id("inspector-thumb-img")
                         .absolute()
-                        .top_0()
-                        .left_0()
+                        .inset_0()
                         .w_full()
-                        .h(thumb_h)
-                        .min_w_0()
-                        .min_h_0()
-                        .max_h(thumb_h)
+                        .h_full()
+                        .aspect_ratio(thumb_aspect)
                         .rounded(thumb_radius)
                         .object_fit(ObjectFit::Cover)
                         .with_fallback(move || {
@@ -605,7 +650,8 @@ impl InspectorView {
                                         .text_color(fallback_ink),
                                 )
                                 .into_any_element()
-                        }),
+                        })
+                        .test_support(),
                 ),
                 None => slot.child(
                     v_flex()
@@ -628,9 +674,27 @@ impl InspectorView {
                                 .child(dur_label),
                         ),
                 ),
-            });
+            })
+            .test_support();
 
         let yt_url = video.url.clone();
+        let channel_url = resolve_youtube_channel_url(video);
+        let channel_badge = if video.channel_handle.trim().is_empty() {
+            format!(
+                "{} · {} {}",
+                video.channel_title,
+                format_compact_views(video.subs),
+                s.metric_subs,
+            )
+        } else {
+            format!(
+                "{} ({}) · {} {}",
+                video.channel_title,
+                video.channel_handle,
+                format_compact_views(video.subs),
+                s.metric_subs,
+            )
+        };
         let video_for_save = Arc::clone(video);
         let video_for_watch = Arc::clone(video);
 
@@ -692,6 +756,7 @@ impl InspectorView {
                             .child(
                                 div()
                                     .id("btn-thumb-full-hd")
+                                    .test_support()
                                     .px(px(8.0))
                                     .py(px(3.0))
                                     .cursor_pointer()
@@ -710,6 +775,7 @@ impl InspectorView {
                             .child(
                                 div()
                                     .id("btn-thumb-180px-feed")
+                                    .test_support()
                                     .px(px(8.0))
                                     .py(px(3.0))
                                     .cursor_pointer()
@@ -742,7 +808,7 @@ impl InspectorView {
                     .child(thumb_slot),
             )
             .child(
-                // Title + Channel Subtitle
+                // Title + Clickable Channel Subtitle
                 v_flex()
                     .w_full()
                     .gap_1()
@@ -756,19 +822,39 @@ impl InspectorView {
                             .child(video.title.clone()),
                     )
                     .child(
-                        div()
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
                             .font_family(mono_font)
                             .text_size(px(11.2))
                             .text_color(pal.text_sec)
-                            .truncate()
-                            .child(format!(
-                                "{} ({}) · {} {} · {}",
-                                video.channel_title,
-                                video.channel_handle,
-                                format_compact_views(video.subs),
-                                s.metric_subs,
-                                video.duration_fmt
-                            )),
+                            .child(
+                                h_flex()
+                                    .id("inspector-channel-link")
+                                    .test_support()
+                                    .items_center()
+                                    .gap_1()
+                                    .min_w_0()
+                                    .cursor_pointer()
+                                    .hover(|el| el.text_color(pal.accent))
+                                    .on_click(move |_, _, cx| {
+                                        cx.open_url(&channel_url);
+                                    })
+                                    .child(div().min_w_0().truncate().child(channel_badge))
+                                    .child(
+                                        Icon::new(IconName::ExternalLink)
+                                            .size(px(10.5))
+                                            .flex_shrink_0(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_color(pal.text_muted)
+                                    .child(video.duration_fmt.clone()),
+                            ),
                     ),
             )
             .child(
@@ -920,7 +1006,7 @@ impl InspectorView {
                         "{like_pct:.2}% ({})",
                         locale.pick("Organic Verified", "自然推荐验真")
                     ),
-                    pal.green,
+                    pal.status_ok,
                 )
             } else {
                 (
@@ -1345,7 +1431,7 @@ impl InspectorView {
                                             .border_color(pal.border)
                                             .font_family(mono_font.clone())
                                             .text_size(px(10.0))
-                                            .text_color(pal.green)
+                                            .text_color(pal.status_ok)
                                             .truncate()
                                             .child(cache_badge),
                                     ),
@@ -1733,8 +1819,22 @@ impl InspectorView {
                                     .items_center()
                                     .gap_1p5()
                                     .child(
-                                        div().flex_1().h(FILTER_CONTROL_HEIGHT).child(
-                                            fixed_height_input(
+                                        div()
+                                            .id("inspector-transcript-filter-box")
+                                            .flex_1()
+                                            .h(FILTER_CONTROL_HEIGHT)
+                                            .on_mouse_down_out(cx.listener(
+                                                |this, _, window, cx| {
+                                                    if this
+                                                        .transcript_filter_input
+                                                        .focus_handle(cx)
+                                                        .is_focused(window)
+                                                    {
+                                                        window.blur(cx);
+                                                    }
+                                                },
+                                            ))
+                                            .child(fixed_height_input(
                                                 Input::new(&self.transcript_filter_input)
                                                     .id("inspector-transcript-filter")
                                                     .cleanable(true)
@@ -1742,8 +1842,7 @@ impl InspectorView {
                                                         Icon::new(IconName::Search).size(px(13.5)),
                                                     ),
                                                 FILTER_CONTROL_HEIGHT,
-                                            ),
-                                        ),
+                                            )),
                                     )
                                     .child(
                                         Button::new("btn-copy-raw-transcript")
@@ -1983,8 +2082,14 @@ impl InspectorView {
                     )
                     .child(
                         div()
+                            .id("inspector-target-niche-box")
                             .w_full()
                             .h(FILTER_CONTROL_HEIGHT)
+                            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                if this.target_niche_input.focus_handle(cx).is_focused(window) {
+                                    window.blur(cx);
+                                }
+                            }))
                             .child(fixed_height_input(
                                 Input::new(&self.target_niche_input)
                                     .id("inspector-target-niche")
@@ -2014,7 +2119,7 @@ impl InspectorView {
                             .font_family(mono_font.clone())
                             .text_size(px(10.0))
                             .text_color(pal.text_sec)
-                            .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.green))
+                            .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.status_ok))
                             .child(locale.pick("15-Upload Math", "15期基线数据")),
                     )
                     .child(if comments_ready {
@@ -2030,7 +2135,7 @@ impl InspectorView {
                             .font_family(mono_font.clone())
                             .text_size(px(10.0))
                             .text_color(pal.text_sec)
-                            .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.green))
+                            .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.status_ok))
                             .child(format!(
                                 "{} ({comment_cnt})",
                                 locale.pick("Hot Comments", "热评")
@@ -2087,7 +2192,7 @@ impl InspectorView {
                                     .size(px(5.5))
                                     .rounded(px(99.0))
                                     .bg(if transcript_ready {
-                                        pal.green
+                                        pal.status_ok
                                     } else {
                                         pal.text_muted
                                     }),
@@ -2105,10 +2210,41 @@ impl InspectorView {
                     ),
             )
             .child(
-                // 4. Live Structured Markdown Preview Box
+                // 4. Primary CTA: Write to System Clipboard + Push Notification (§6.10)
+                // Placed immediately below controls & evidence pills so 1-click copy requires zero extra scroll.
+                Button::new("btn-copy-forensic-prompt")
+                    .primary()
+                    .w_full()
+                    .h(PRIMARY_CTA_HEIGHT)
+                    .icon(IconName::Copy)
+                    .label(s.action_copy_prompt)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let prompt_markdown = this.build_current_forensic_prompt(cx);
+                        let toast_msg = cx
+                            .global::<GlobalStore>()
+                            .read(cx)
+                            .locale
+                            .strings()
+                            .toast_prompt_copied;
+                        cx.write_to_clipboard(ClipboardItem::new_string(prompt_markdown));
+                        window.push_notification((NotificationType::Success, toast_msg), cx);
+                    })),
+            )
+            .child(
+                // 5. Live Structured Markdown Preview Box (auto-grows inside unified inspector scroll — zero nested scroll trap)
                 v_flex()
+                    .id("inspector-prompt-preview-box")
                     .w_full()
                     .gap_1()
+                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                        if this
+                            .prompt_preview_state
+                            .focus_handle(cx)
+                            .is_focused(window)
+                        {
+                            window.blur(cx);
+                        }
+                    }))
                     .child(
                         h_flex()
                             .w_full()
@@ -2136,31 +2272,63 @@ impl InspectorView {
                         Textarea::new(&self.prompt_preview_state)
                             .accessibility_id("inspector-prompt-preview")
                             .readonly(true)
-                            .h(px(224.0))
                             .bg(pal.bg_app)
                             .font_family(mono_font)
                             .text_size(px(11.3)),
                     ),
             )
+    }
+
+    fn render_tab_strip(
+        &self,
+        tab_bar_id: &'static str,
+        hot_tab_label: SharedString,
+        locale: Locale,
+        pal: &OutspikePalette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let s = locale.strings();
+        div()
+            .w_full()
+            .flex_shrink_0()
+            .px_2()
+            .bg(pal.bg_sidebar)
+            .border_b_1()
+            .border_color(pal.border)
             .child(
-                // 5. Primary CTA: Write to System Clipboard + Push Notification (§6.10)
-                Button::new("btn-copy-forensic-prompt")
-                    .primary()
+                TabBar::new(tab_bar_id)
                     .w_full()
-                    .h(PRIMARY_CTA_HEIGHT)
-                    .icon(IconName::Copy)
-                    .label(s.action_copy_prompt)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let prompt_markdown = this.build_current_forensic_prompt(cx);
-                        let toast_msg = cx
-                            .global::<GlobalStore>()
-                            .read(cx)
-                            .locale
-                            .strings()
-                            .toast_prompt_copied;
-                        cx.write_to_clipboard(ClipboardItem::new_string(prompt_markdown));
-                        window.push_notification((NotificationType::Success, toast_msg), cx);
-                    })),
+                    .underline()
+                    .small()
+                    .last_empty_space(div())
+                    .selected_index(self.active_tab.index())
+                    .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                        this.switch_tab(InspectorTab::from_index(*ix), window, cx);
+                    }))
+                    .child(
+                        Tab::new()
+                            .flex_1()
+                            .icon(IconName::ChartColumn)
+                            .label(s.tab_outlier_math),
+                    )
+                    .child(
+                        Tab::new()
+                            .flex_1()
+                            .icon(IconName::MessageSquare)
+                            .label(hot_tab_label),
+                    )
+                    .child(
+                        Tab::new()
+                            .flex_1()
+                            .icon(IconName::FileText)
+                            .label(s.tab_transcript),
+                    )
+                    .child(
+                        Tab::new()
+                            .flex_1()
+                            .icon(IconName::Terminal)
+                            .label(s.tab_prompt_studio),
+                    ),
             )
     }
 }
@@ -2210,8 +2378,36 @@ impl Render for InspectorView {
             _ => s.tab_hot_comments.into(),
         };
 
+        let entity_for_measure = cx.entity();
+        let prev_width_bucket = self.measured_width.map_or(0, |w| w.as_f32().round() as i32);
+        let rendered_pinned = self.is_tab_bar_pinned();
+        let width_sensor = gpui_kit::canvas(
+            move |bounds, window, cx| {
+                let next_w = bounds.size.width;
+                let next_bucket = next_w.as_f32().round() as i32;
+                let width_changed = next_w > px(160.0) && next_bucket != prev_width_bucket;
+                let pinned_changed =
+                    entity_for_measure.read(cx).is_tab_bar_pinned() != rendered_pinned;
+                if width_changed || pinned_changed {
+                    let entity_next = entity_for_measure.clone();
+                    window.on_next_frame(move |_window, cx| {
+                        entity_next.update(cx, |this, cx| {
+                            if width_changed {
+                                this.measured_width = Some(next_w);
+                            }
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .w_full()
+        .h(px(0.0));
+
         v_flex()
             .id("right-inspector-pane")
+            .test_support()
             .size_full()
             .bg(pal.bg_panel)
             .border_l_1()
@@ -2319,82 +2515,75 @@ impl Render for InspectorView {
                             .into_any_element(),
                     };
 
-                    root.child(self.render_thumbnail_legibility_stage(
-                        &video,
-                        is_watched,
-                        locale,
-                        mono_font,
-                        &pal,
-                        cx,
-                    ))
-                    .child(
-                        // 4-Tab Forensic Navigation Strip (§6.5)
-                        div()
-                            .w_full()
-                            .flex_shrink_0()
-                            .px_2()
-                            .bg(pal.bg_sidebar)
-                            .border_b_1()
-                            .border_color(pal.border)
-                            .child(
-                                TabBar::new("inspector-tabs")
-                                    .w_full()
-                                    .underline()
-                                    .small()
-                                    .last_empty_space(div())
-                                    .selected_index(self.active_tab.index())
-                                    .on_click(cx.listener(|this, ix: &usize, window, cx| {
-                                        this.switch_tab(
-                                            InspectorTab::from_index(*ix),
-                                            window,
-                                            cx,
-                                        );
-                                    }))
-                                    .child(
-                                        Tab::new()
-                                            .flex_1()
-                                            .icon(IconName::ChartColumn)
-                                            .label(s.tab_outlier_math),
-                                    )
-                                    .child(
-                                        Tab::new()
-                                            .flex_1()
-                                            .icon(IconName::MessageSquare)
-                                            .label(hot_tab_label),
-                                    )
-                                    .child(
-                                        Tab::new()
-                                            .flex_1()
-                                            .icon(IconName::FileText)
-                                            .label(s.tab_transcript),
-                                    )
-                                    .child(
-                                        Tab::new()
-                                            .flex_1()
-                                            .icon(IconName::Terminal)
-                                            .label(s.tab_prompt_studio),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        // Scrollable Active Tab Body
+                    let is_tabs_pinned = self.is_tab_bar_pinned();
+                    let scroll_viewport_h = self.scroll_handle.bounds().size.height;
+                    let tabs_h = self
+                        .scroll_handle
+                        .bounds_for_item(1)
+                        .map_or(px(36.0), |b| b.size.height);
+                    let body_min_h = (scroll_viewport_h - tabs_h).max(px(0.0));
+
+                    root.child(
+                        // Unified Mobile-Style Upward Scroll Stage + Sticky 4-Tab Bar
                         div()
                             .relative()
                             .flex_1()
                             .min_h_0()
                             .w_full()
                             .child(
-                                div()
+                                v_flex()
                                     .id("inspector-tab-scroll-body")
+                                    .test_support()
                                     .size_full()
                                     .overflow_y_scroll()
                                     .track_scroll(&self.scroll_handle)
-                                    .child(active_tab_body),
+                                    .child(self.render_thumbnail_legibility_stage(
+                                        &video,
+                                        is_watched,
+                                        locale,
+                                        mono_font,
+                                        &pal,
+                                        cx,
+                                    ))
+                                    .child(self.render_tab_strip(
+                                        "inspector-tabs",
+                                        hot_tab_label.clone(),
+                                        locale,
+                                        &pal,
+                                        cx,
+                                    ))
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .min_h(body_min_h)
+                                            .flex_shrink_0()
+                                            .child(active_tab_body),
+                                    ),
                             )
+                            .when(is_tabs_pinned, |el| {
+                                el.child(
+                                    div()
+                                        .id("inspector-sticky-tabs-overlay")
+                                        .absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .right_0()
+                                        .block_mouse_except_scroll()
+                                        .child(self.render_tab_strip(
+                                            "inspector-tabs-sticky",
+                                            hot_tab_label,
+                                            locale,
+                                            &pal,
+                                            cx,
+                                        ))
+                                        .test_support(),
+                                )
+                            })
                             .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical),
                     )
                 }
             })
+            .child(width_sensor)
     }
 }
 

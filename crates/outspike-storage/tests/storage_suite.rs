@@ -468,6 +468,91 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
     assert!(json_path.starts_with(paths.downloads_dir()));
     assert!(csv_path.starts_with(paths.downloads_dir()));
     assert!(std::fs::read_to_string(&json_path)?.contains("\"video_id\": \"vid_a\""));
-    assert!(std::fs::read_to_string(&csv_path)?.contains("1,vid_a,"));
+    let csv_text = std::fs::read_to_string(&csv_path)?;
+    assert!(csv_text.starts_with(outspike_core::export::CSV_UTF8_BOM));
+    assert!(csv_text.contains("1,vid_a,"));
+    Ok(())
+}
+
+#[test]
+fn csv_and_json_exporter_handles_utf8_bom_cjk_collisions_and_explicit_save_paths() -> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+
+    let mut cjk_outlier = (*make_test_outlier(
+        "vid_cjk_1",
+        "UC_CJK",
+        "https://i.ytimg.com/vi/vid_cjk_1/hqdefault.jpg",
+    ))
+    .clone();
+    cjk_outlier.title = "千万播放复盘：\"低粉爆款\", 为什么能跑通？".to_owned();
+    cjk_outlier.channel_title = "出海独立开发实验室".to_owned();
+    let records = vec![Arc::new(cjk_outlier)];
+
+    // 1. Rapid consecutive CSV exports in the same second must never overwrite or fail on collision
+    let p1 = outspike_storage::exporter::write_outlier_export_file(
+        &paths,
+        "biz_finance",
+        outspike_core::export::ExportFormat::Csv,
+        &records,
+    )?;
+    let p2 = outspike_storage::exporter::write_outlier_export_file(
+        &paths,
+        "biz_finance",
+        outspike_core::export::ExportFormat::Csv,
+        &records,
+    )?;
+    let p3 = outspike_storage::exporter::write_outlier_export_file(
+        &paths,
+        "biz_finance",
+        outspike_core::export::ExportFormat::Csv,
+        &records,
+    )?;
+    assert_ne!(p1, p2);
+    assert_ne!(p2, p3);
+    assert_ne!(p1, p3);
+
+    for path in [&p1, &p2, &p3] {
+        let content = std::fs::read_to_string(path)?;
+        assert!(
+            content.starts_with(outspike_core::export::CSV_UTF8_BOM),
+            "CSV must start with UTF-8 BOM for Excel/Numbers CJK compatibility"
+        );
+        // Verify RFC-4180 double-quote & comma escaping for CJK title
+        assert!(content.contains("\"千万播放复盘：\"\"低粉爆款\"\", 为什么能跑通？\""));
+        assert!(content.contains("出海独立开发实验室"));
+    }
+
+    // 2. Explicit Save-Panel fallback writer (`write_outlier_export_to_path`) creates nested dirs & writes valid CSV/JSON
+    let custom_csv = temp
+        .path()
+        .join("user_chosen_folder")
+        .join("nested")
+        .join("custom_outliers.csv");
+    let custom_json = temp
+        .path()
+        .join("user_chosen_folder")
+        .join("nested")
+        .join("custom_outliers.json");
+    outspike_storage::exporter::write_outlier_export_to_path(
+        &custom_csv,
+        outspike_core::export::ExportFormat::Csv,
+        &records,
+    )?;
+    outspike_storage::exporter::write_outlier_export_to_path(
+        &custom_json,
+        outspike_core::export::ExportFormat::Json,
+        &records,
+    )?;
+
+    let saved_csv = std::fs::read_to_string(&custom_csv)?;
+    assert!(saved_csv.starts_with(outspike_core::export::CSV_UTF8_BOM));
+    assert!(saved_csv.contains("vid_cjk_1"));
+
+    let saved_json = std::fs::read_to_string(&custom_json)?;
+    let parsed: Vec<outspike_core::export::OutlierExportRow> = serde_json::from_str(&saved_json)?;
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].video_id, "vid_cjk_1");
+    assert_eq!(parsed[0].channel_title, "出海独立开发实验室");
     Ok(())
 }
