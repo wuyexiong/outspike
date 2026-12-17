@@ -118,40 +118,50 @@ impl AssetSource for AppAssets {
     }
 }
 
-/// Maps a persisted Niche Pack `icon` string identifier to a pure Lucide [`IconName`].
-pub fn parse_pack_icon(icon_key: &str) -> IconName {
+/// Strict parser mapping an explicit Niche Pack `icon` key to a bundled Lucide [`IconName`].
+///
+/// Returns `None` for unrecognized keys so tests catch missing arms instead of silently falling
+/// back to [`IconName::Layers`].
+pub fn try_parse_pack_icon(icon_key: &str) -> Option<IconName> {
     match icon_key.trim() {
-        "Rocket" => IconName::Rocket,
-        "Cpu" => IconName::Cpu,
-        "Briefcase" => IconName::Briefcase,
-        "Languages" => IconName::Languages,
-        "Compass" => IconName::Compass,
-        "Bike" => IconName::Bike,
-        "PawPrint" => IconName::PawPrint,
-        "Gamepad2" => IconName::Gamepad2,
-        "Code" => IconName::Code,
-        "ChartColumn" => IconName::ChartColumn,
-        "Camera" => IconName::Camera,
-        "BookOpen" => IconName::BookOpen,
-        "Dumbbell" => IconName::Dumbbell,
-        "Sparkles" => IconName::Sparkles,
-        "Globe" => IconName::Globe,
-        "Search" => IconName::Search,
-        "Radar" => IconName::Radar,
-        "Music" => IconName::Music,
-        "Video" => IconName::Video,
-        "Mic" => IconName::Mic,
-        "Terminal" => IconName::Terminal,
-        "Wrench" => IconName::Wrench,
-        "GraduationCap" => IconName::GraduationCap,
-        "Utensils" => IconName::Utensils,
-        _ => IconName::Layers,
+        "Rocket" => Some(IconName::Rocket),
+        "Cpu" => Some(IconName::Cpu),
+        "Briefcase" => Some(IconName::Briefcase),
+        "Languages" => Some(IconName::Languages),
+        "Compass" => Some(IconName::Compass),
+        "Bike" => Some(IconName::Bike),
+        "PawPrint" => Some(IconName::PawPrint),
+        "Gamepad2" => Some(IconName::Gamepad2),
+        "Layers" => Some(IconName::Layers),
+        "Code" => Some(IconName::Code),
+        "ChartColumn" => Some(IconName::ChartColumn),
+        "Camera" => Some(IconName::Camera),
+        "BookOpen" => Some(IconName::BookOpen),
+        "Dumbbell" => Some(IconName::Dumbbell),
+        "Sparkles" => Some(IconName::Sparkles),
+        "Globe" => Some(IconName::Globe),
+        "Search" => Some(IconName::Search),
+        "Radar" => Some(IconName::Radar),
+        "Music" => Some(IconName::Music),
+        "Video" => Some(IconName::Video),
+        "Mic" => Some(IconName::Mic),
+        "Terminal" => Some(IconName::Terminal),
+        "Wrench" => Some(IconName::Wrench),
+        "GraduationCap" => Some(IconName::GraduationCap),
+        "Utensils" => Some(IconName::Utensils),
+        _ => None,
     }
+}
+
+/// Maps a persisted Niche Pack `icon` string identifier to a pure Lucide [`IconName`],
+/// falling back to [`IconName::Layers`] for unknown legacy or user-edited SQLite strings.
+pub fn parse_pack_icon(icon_key: &str) -> IconName {
+    try_parse_pack_icon(icon_key).unwrap_or(IconName::Layers)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AppAssets, parse_pack_icon};
+    use super::{AppAssets, parse_pack_icon, try_parse_pack_icon};
     use gpui_kit::AssetSource as _;
     use gpui_kit::assets::IconName;
     use outspike_core::niche_presets::{CURATED_PACK_ICONS, builtin_niche_packs};
@@ -211,6 +221,7 @@ mod tests {
         let mut rs_files = Vec::new();
         collect_rust_files(&manifest_dir.join("src"), &mut rs_files)?;
         collect_rust_files(&manifest_dir.join("crates"), &mut rs_files)?;
+        collect_rust_files(&manifest_dir.join("tests"), &mut rs_files)?;
         assert!(!rs_files.is_empty(), "expected Rust source files to scan");
 
         let mut referenced_variants = BTreeSet::new();
@@ -221,22 +232,59 @@ mod tests {
             }
         }
 
-        // Also enforce every built-in and curated Niche Pack icon key resolves to a bundled SVG.
+        // Enforce 3-point sync (CURATED_PACK_ICONS / builtin_niche_packs -> try_parse_pack_icon -> OutspikeIcons)
+        // with zero silent fallback to IconName::Layers.
+        let mut failures = Vec::new();
         for pack in builtin_niche_packs() {
-            let icon = parse_pack_icon(&pack.icon);
-            referenced_variants.insert(("builtin_niche_packs".to_owned(), format!("{icon:?}")));
+            let key = pack.icon.trim();
+            if let Some(icon) = try_parse_pack_icon(key) {
+                let variant = format!("{icon:?}");
+                if variant != key {
+                    failures.push(format!(
+                        "builtin_niche_packs ({}): key `{key}` mapped to mismatched IconName::{variant}",
+                        pack.id
+                    ));
+                }
+                referenced_variants.insert(("builtin_niche_packs".to_owned(), variant));
+            } else {
+                failures.push(format!(
+                    "builtin_niche_packs ({}): icon key `{key}` missing from try_parse_pack_icon",
+                    pack.id
+                ));
+            }
         }
-        for &key in CURATED_PACK_ICONS {
-            let icon = parse_pack_icon(key);
-            referenced_variants.insert(("CURATED_PACK_ICONS".to_owned(), format!("{icon:?}")));
+        for &raw_key in CURATED_PACK_ICONS {
+            let key = raw_key.trim();
+            if let Some(icon) = try_parse_pack_icon(key) {
+                let variant = format!("{icon:?}");
+                if variant != key {
+                    failures.push(format!(
+                        "CURATED_PACK_ICONS: key `{key}` mapped to mismatched IconName::{variant}"
+                    ));
+                }
+                referenced_variants.insert(("CURATED_PACK_ICONS".to_owned(), variant));
+            } else {
+                failures.push(format!(
+                    "CURATED_PACK_ICONS: icon key `{key}` missing from try_parse_pack_icon"
+                ));
+            }
         }
+
+        assert!(
+            try_parse_pack_icon("__unknown_future_icon__").is_none(),
+            "unknown pack icon keys must return None from try_parse_pack_icon"
+        );
+        assert_eq!(
+            parse_pack_icon("__unknown_future_icon__"),
+            IconName::Layers,
+            "runtime parse_pack_icon must safely fall back to IconName::Layers"
+        );
 
         assert!(
             !referenced_variants.is_empty(),
             "expected at least one IconName::<Variant> reference"
         );
 
-        let mut failures = Vec::new();
         for (origin, variant_name) in referenced_variants {
             let Some(&icon) = catalog.get(&variant_name) else {
                 failures.push(format!(
@@ -269,7 +317,7 @@ mod tests {
 
         assert!(
             failures.is_empty(),
-            "Blank SVG icon guard detected unbundled icons:\n{}",
+            "Blank SVG icon guard detected unbundled or unmapped icons:\n{}",
             failures.join("\n")
         );
         Ok(())

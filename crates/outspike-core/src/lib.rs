@@ -43,7 +43,7 @@ pub type CoreResult<T> = Result<T, CoreError>;
 
 /// Configures a child `std::process::Command` so it never flashes a console window
 /// when spawned from a GUI-subsystem Windows executable (`WIN-BC-05`).
-pub(crate) fn configure_hidden_command(cmd: &mut std::process::Command) {
+pub fn configure_hidden_command(cmd: &mut std::process::Command) {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt as _;
@@ -53,5 +53,32 @@ pub(crate) fn configure_hidden_command(cmd: &mut std::process::Command) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = cmd;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::configure_hidden_command;
+    use crate::niche_presets::contains_forbidden_emoji;
+
+    #[test]
+    fn configure_hidden_command_preserves_program_and_args() {
+        let mut cmd = std::process::Command::new("yt-dlp");
+        cmd.arg("--version");
+        configure_hidden_command(&mut cmd);
+        assert_eq!(cmd.get_program(), "yt-dlp");
+        assert_eq!(cmd.get_args().count(), 1);
+    }
+
+    #[test]
+    fn zero_emoji_guard_covers_unified_unicode_ranges() {
+        assert!(!contains_forbidden_emoji("Plain ASCII & 中文 120Hz [OK]"));
+        for cp in [0x26A1_u32, 0x2713, 0xFE0F, 0x1F195, 0x1F680, 0x1FA90] {
+            let ch = char::from_u32(cp).unwrap_or('?');
+            assert!(
+                contains_forbidden_emoji(&format!("item {ch}")),
+                "expected U+{cp:04X} to be rejected by Zero-Emoji policy"
+            );
+        }
     }
 }
