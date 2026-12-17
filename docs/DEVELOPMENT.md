@@ -78,10 +78,12 @@ cargo test --workspace
 
 ### Regenerating Icons
 
-If `assets/icon.png` changes, regenerate `assets/icon.icns` and the 6-frame PNG-in-ICO `assets/icon.ico` (verified by CI):
+To update icons from a 1024px master PNG (or rebuild `assets/icon.icns` and the CI-verified 6-frame PNG-in-ICO `assets/icon.ico` from `assets/icon.png`), always pass the source PNG path (running with no arguments overwrites `assets/icon.*` with the legacy procedural fallback):
 
 ```bash
-python3 scripts/generate-icons.py
+python3 scripts/generate-icons.py path/to/master-1024.png
+# Or rebuild platform bundles from the current assets/icon.png:
+python3 scripts/generate-icons.py assets/icon.png
 ```
 
 ## Packaging
