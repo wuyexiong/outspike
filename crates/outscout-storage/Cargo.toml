@@ -1,0 +1,29 @@
+[package]
+name = "outscout-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "SQLite WAL persistence, Keychain secrets, atomic settings, and proxied thumbnail cache for Outscout."
+
+[dependencies]
+outscout-core.workspace = true
+rusqlite.workspace = true
+keyring.workspace = true
+directories.workspace = true
+atomic-write-file.workspace = true
+ureq.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

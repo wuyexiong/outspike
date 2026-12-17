@@ -1,0 +1,880 @@
+use chrono::{TimeZone, Utc};
+use outscout_core::{
+    i18n::Locale,
+    models::{
+        ChannelRecentUpload, ContentStyle, FilterSpec, HotComment, NichePack, PromptTemplateKind,
+        ScanParams, SortBy, SourceMode, TeardownMaterials, TranscriptSegment, VideoOutlier,
+    },
+    niche_presets::{
+        PACK_BIZ_FINANCE, PACK_CYCLING_GEAR, PACK_ENGLISH_LANG, PACK_GAMING_DEV, PACK_INDIE_SAAS,
+        PACK_PETS_ANIMALS, PACK_PRODUCTIVITY, PACK_TECH_AI, PACK_TRAVEL_VLOG, builtin_niche_packs,
+    },
+    prompt_builder::{PromptContext, build_forensic_prompt},
+    scoring::{
+        DropReason, OutlierThresholds, apply_local_filters, check_on_topic_and_organic,
+        classify_content_style, compute_median_u64, evaluate_outlier_metrics, format_compact_views,
+        format_duration, is_english_video, parse_iso8601_duration,
+    },
+    transcript::{
+        choose_best_caption_track, extract_caption_tracks_from_html, parse_timedtext_json3,
+        parse_timedtext_xml, parse_webvtt, partition_golden_hook,
+    },
+    youtube_api::{
+        MemoryApiCache, YouTubeApiClient, build_api_cache_key, build_proxied_agent,
+        parse_scutil_proxy_output, run_four_stage_funnel_with_client,
+    },
+};
+use std::{
+    io::{Read as _, Write as _},
+    net::TcpListener,
+    sync::Arc,
+};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn sample_outlier(
+    video_id: &str,
+    channel_id: &str,
+    views: u64,
+    subs: u64,
+    mult: f64,
+    v2s: f64,
+    style: ContentStyle,
+) -> Arc<VideoOutlier> {
+    Arc::new(VideoOutlier {
+        video_id: video_id.to_owned(),
+        url: format!("https://www.youtube.com/watch?v={video_id}"),
+        title: format!("How This Simple App Makes $50K/Month ({video_id})"),
+        description: "Deep dive into micro-saas unit economics and retention.".to_owned(),
+        channel_id: channel_id.to_owned(),
+        channel_title: format!("Channel {channel_id}"),
+        channel_handle: format!("@{channel_id}"),
+        channel_url: format!("https://www.youtube.com/@{channel_id}"),
+        published_at: "2026-12-01".to_owned(),
+        age_days: 15.0,
+        duration_sec: 720,
+        duration_fmt: "12:00".to_owned(),
+        views,
+        likes: views / 25,
+        comments: 140,
+        views_per_day: views / 15,
+        thumbnail_url: format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"),
+        local_thumb_path: None,
+        pack_id: PACK_INDIE_SAAS.to_owned(),
+        lane_label: "Indie SaaS & Apps".to_owned(),
+        matched_query: "how this simple app makes month".to_owned(),
+        source_mode: SourceMode::Search,
+        content_style: style,
+        subs,
+        channel_video_count: 18,
+        median_views: 5_000,
+        recent_longform_count: 6,
+        outlier_multiplier: mult,
+        views_to_subs: v2s,
+        is_consistent_winner: false,
+        effective_outlier_score: mult.max(v2s * 1.15),
+        teardown_priority_score: mult.max(v2s * 1.15) * 1.15,
+        recent_uploads: vec![ChannelRecentUpload {
+            video_id: "base1".to_owned(),
+            title: "Baseline Upload".to_owned(),
+            views: 5_000,
+            duration_sec: 600,
+            published_at: "2026-11-10".to_owned(),
+        }],
+        is_bookmarked: false,
+    })
+}
+
+#[test]
+fn builtin_nine_niche_packs_use_lucide_icons_and_bilingual_names() {
+    let packs = builtin_niche_packs();
+    assert_eq!(packs.len(), 9);
+
+    let expected = [
+        (PACK_INDIE_SAAS, "Rocket"),
+        (PACK_TECH_AI, "Cpu"),
+        (PACK_BIZ_FINANCE, "Briefcase"),
+        (PACK_ENGLISH_LANG, "Languages"),
+        (PACK_TRAVEL_VLOG, "Compass"),
+        (PACK_CYCLING_GEAR, "Bike"),
+        (PACK_PETS_ANIMALS, "PawPrint"),
+        (PACK_GAMING_DEV, "Gamepad2"),
+        (PACK_PRODUCTIVITY, "Layers"),
+    ];
+
+    for (idx, (id, icon)) in expected.iter().enumerate() {
+        let pack = &packs[idx];
+        assert_eq!(pack.id, *id);
+        assert_eq!(pack.icon, *icon);
+        assert!(pack.is_builtin);
+        assert!(pack.icon.chars().all(char::is_alphanumeric));
+        assert!(!pack.queries.is_empty(), "pack queries must not be empty");
+        assert_ne!(pack.display_name(Locale::En), "");
+        assert_ne!(pack.display_name(Locale::ZhCn), "");
+        assert_ne!(
+            pack.display_name(Locale::En),
+            pack.display_name(Locale::ZhCn)
+        );
+    }
+}
+
+#[test]
+fn iso8601_duration_and_compact_formatting_cover_edge_cases() {
+    assert_eq!(parse_iso8601_duration("PT59S"), 59);
+    assert_eq!(parse_iso8601_duration("PT2M59S"), 179);
+    assert_eq!(parse_iso8601_duration("PT3M"), 180);
+    assert_eq!(parse_iso8601_duration("PT16M9S"), 969);
+    assert_eq!(parse_iso8601_duration("PT1H2M5S"), 3_725);
+    assert_eq!(parse_iso8601_duration("P1DT2H"), 93_600);
+    assert_eq!(parse_iso8601_duration(""), 0);
+    assert_eq!(parse_iso8601_duration("PT"), 0);
+    assert_eq!(parse_iso8601_duration("180"), 0);
+
+    assert_eq!(format_duration(969), "16:09");
+    assert_eq!(format_duration(3_725), "1:02:05");
+    assert_eq!(format_compact_views(1_890_000), "1.89M");
+    assert_eq!(format_compact_views(10_500), "10.5K");
+    assert_eq!(format_compact_views(842), "842");
+}
+
+#[test]
+fn longform_median_excludes_shorts_and_rescues_streak_winners() -> TestResult {
+    assert_eq!(compute_median_u64(&[10, 30, 20]), Some(20));
+    assert_eq!(compute_median_u64(&[10, 20, 30, 40]), Some(25));
+    assert_eq!(compute_median_u64(&[]), None);
+
+    // Buildercult-style streak winner: 5,160 subs, 4+ high-performing longform uploads + 2 Shorts (<180s)
+    let uploads = vec![
+        ChannelRecentUpload {
+            video_id: "short_1".to_owned(),
+            title: "Quick 45s tip".to_owned(),
+            views: 2_000,
+            duration_sec: 45,
+            published_at: "2026-12-01".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "short_2".to_owned(),
+            title: "Another 90s clip".to_owned(),
+            views: 1_500,
+            duration_sec: 90,
+            published_at: "2026-12-02".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "lf_1".to_owned(),
+            title: "Longform Hit 1".to_owned(),
+            views: 31_000,
+            duration_sec: 620,
+            published_at: "2026-12-03".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "lf_2".to_owned(),
+            title: "Longform Hit 2".to_owned(),
+            views: 34_155,
+            duration_sec: 710,
+            published_at: "2026-12-04".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "lf_3".to_owned(),
+            title: "Longform Hit 3".to_owned(),
+            views: 37_000,
+            duration_sec: 680,
+            published_at: "2026-12-05".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "target_vid".to_owned(),
+            title: "We Studied 2,723 Apps Making $100K/Mo".to_owned(),
+            views: 46_720,
+            duration_sec: 684,
+            published_at: "2026-12-06".to_owned(),
+        },
+    ];
+
+    let thresholds = OutlierThresholds::default();
+    let rescued = evaluate_outlier_metrics(
+        "target_vid",
+        46_720,
+        5_160,
+        ContentStyle::Teardown,
+        &uploads,
+        thresholds,
+    )
+    .ok_or("expected streak winner to be rescued via dual-track views_to_subs")?;
+
+    // Shorts were excluded; other_views = [31_000, 34_155, 37_000] -> median = 34_155
+    assert_eq!(rescued.median_views, 34_155);
+    assert_eq!(rescued.recent_longform_count, 4);
+    assert!(rescued.outlier_multiplier < 3.5);
+    assert_eq!(rescued.views_to_subs, 9.05);
+    assert!(rescued.is_consistent_winner);
+    assert!(rescued.teardown_priority_score > rescued.effective_outlier_score);
+
+    // Ordinary non-outlier rejected when both tracks fail
+    let rejected = evaluate_outlier_metrics(
+        "mediocre",
+        6_000,
+        10_000,
+        ContentStyle::Vlog,
+        &uploads,
+        thresholds,
+    );
+    assert!(rejected.is_none());
+    Ok(())
+}
+
+#[test]
+fn paid_ad_fake_spikes_and_cross_genre_noise_are_filtered() {
+    // 1. Paid Google Ads fake spike: 250K views, only 180 likes (0.072% < 0.15%)
+    assert_eq!(
+        check_on_topic_and_organic(
+            "How This Simple SaaS App Makes $90K/Month",
+            "SaaS breakdown",
+            "Growth Channel",
+            250_000,
+            180,
+            PACK_INDIE_SAAS,
+            false, // even with domain anchor unlocked, paid-ad filter still intercepts!
+        ),
+        Err(DropReason::PaidAdFakeSpike)
+    );
+
+    // Hidden likes (likes == 0) must NOT be falsely flagged as paid ads
+    assert_eq!(
+        check_on_topic_and_organic(
+            "How This Simple SaaS App Makes $90K/Month",
+            "Software startup breakdown",
+            "Indie Founder",
+            250_000,
+            0,
+            PACK_INDIE_SAAS,
+            true,
+        ),
+        Ok(())
+    );
+
+    // 2. Off-topic POV fiction & medical animations blocked on built-in packs
+    assert_eq!(
+        check_on_topic_and_organic(
+            "POV: Your boss fired the sole software engineer",
+            "Storytime",
+            "Reddit Stories",
+            80_000,
+            3_200,
+            PACK_TECH_AI,
+            true,
+        ),
+        Err(DropReason::OffTopicNoise)
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "From one cell to birth: 9 months animation",
+            "Biology documentary",
+            "MedVisuals",
+            400_000,
+            12_000,
+            PACK_BIZ_FINANCE,
+            true,
+        ),
+        Err(DropReason::OffTopicNoise)
+    );
+
+    // 3. Built-in non-tech packs match their own domain anchors accurately
+    assert_eq!(
+        check_on_topic_and_organic(
+            "Cat Behavior Explained by a Feline Veterinarian",
+            "Why cats slow blink at owners",
+            "Vet Corner",
+            95_000,
+            4_500,
+            PACK_PETS_ANIMALS,
+            true,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "Gravel Bike Bikepacking Setup Mistakes I Made",
+            "Shimano GRX tires and saddle review",
+            "Trail Pedals",
+            62_000,
+            2_900,
+            PACK_CYCLING_GEAR,
+            true,
+        ),
+        Ok(())
+    );
+
+    // 4. Custom ad-hoc query unlocks arbitrary domain topics while keeping organic check
+    assert_eq!(
+        check_on_topic_and_organic(
+            "Sourdough Fermentation Physics at Home",
+            "Baking crust experiment",
+            "Bread Lab",
+            70_000,
+            3_100,
+            "custom_query",
+            false,
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn hard_english_filter_and_multilingual_passthrough_work() {
+    assert!(is_english_video(
+        "Adobe Charged Him to Cancel. So He Built an Alternative",
+        Some("en-US"),
+        Some("en"),
+        false
+    ));
+    assert!(is_english_video(
+        "We Studied 50 Micro-SaaS Apps",
+        Some("zxx"),
+        None,
+        false
+    ));
+
+    // Reject Indic/CJK/Cyrillic scripts, currency/word markers, non-en audio tags, and heavy diacritics
+    assert!(!is_english_video(
+        "How to earn ₹5 Lakhs per month with simple app",
+        None,
+        None,
+        false
+    ));
+    assert!(!is_english_video(
+        "Como criar um app SaaS ganhando R$20k por mes",
+        None,
+        None,
+        false
+    ));
+    assert!(!is_english_video(
+        "Les apps auxquelles personne ne pense rapportent gros",
+        None,
+        None,
+        false
+    ));
+    assert!(!is_english_video(
+        "App development tutorial తెలుగు",
+        None,
+        None,
+        false
+    ));
+    assert!(!is_english_video(
+        "Clean English Title With French Audio",
+        Some("fr"),
+        None,
+        false
+    ));
+    assert!(!is_english_video(
+        "Cómo diseñar una aplicación increíble",
+        None,
+        None,
+        false
+    ));
+
+    // Multi-language `--lang` passthrough (`allow_non_en = true`)
+    let ja_params = ScanParams::for_custom_query("ja");
+    assert!(ja_params.allow_non_en);
+    assert!(!ja_params.enforce_domain_anchor);
+    assert!(is_english_video(
+        "個人開発アプリで月50万円稼ぐ方法",
+        Some("ja"),
+        Some("ja"),
+        ja_params.allow_non_en
+    ));
+}
+
+#[test]
+fn content_style_per_channel_cap_and_sorting_behave_deterministically() {
+    assert_eq!(
+        classify_content_style("I Rebuilt Tolan ($900K/Mo AI App)"),
+        ContentStyle::Teardown
+    );
+    assert_eq!(
+        classify_content_style("Why Developers Are Switching to Zed"),
+        ContentStyle::Teardown
+    );
+    assert_eq!(
+        classify_content_style("How I Quit My Corporate Job at 25"),
+        ContentStyle::Vlog
+    );
+
+    let items = vec![
+        sample_outlier(
+            "v1",
+            "ch_alpha",
+            300_000,
+            4_000,
+            60.0,
+            75.0,
+            ContentStyle::Teardown,
+        ),
+        sample_outlier(
+            "v2",
+            "ch_alpha",
+            220_000,
+            4_000,
+            44.0,
+            55.0,
+            ContentStyle::Teardown,
+        ),
+        sample_outlier(
+            "v3",
+            "ch_alpha",
+            150_000,
+            4_000,
+            30.0,
+            37.5,
+            ContentStyle::Teardown,
+        ),
+        sample_outlier(
+            "v4",
+            "ch_beta",
+            180_000,
+            2_000,
+            36.0,
+            90.0,
+            ContentStyle::Vlog,
+        ),
+    ];
+
+    let spec = FilterSpec {
+        max_per_channel: 2,
+        sort_by: SortBy::OutlierMultiplier,
+        ..FilterSpec::default()
+    };
+    let visible = apply_local_filters(&items, &spec);
+    assert_eq!(visible.len(), 3);
+    assert_eq!(visible[0].video_id, "v1");
+    assert_eq!(visible[1].video_id, "v2");
+    assert_eq!(visible[2].video_id, "v4");
+
+    let low_sub_spec = FilterSpec {
+        max_per_channel: 1,
+        sort_by: SortBy::LowestSubs,
+        ..FilterSpec::default()
+    };
+    let by_low_subs = apply_local_filters(&items, &low_sub_spec);
+    assert_eq!(by_low_subs.len(), 2);
+    assert_eq!(by_low_subs[0].channel_id, "ch_beta");
+    assert_eq!(by_low_subs[1].channel_id, "ch_alpha");
+}
+
+#[test]
+fn four_stage_funnel_executes_deep_mining_and_filters_offline() -> TestResult {
+    let now_utc = Utc
+        .with_ymd_and_hms(2026, 12, 17, 12, 0, 0)
+        .single()
+        .ok_or("valid timestamp")?;
+
+    let pack = NichePack {
+        id: PACK_INDIE_SAAS.to_owned(),
+        name_en: "Indie SaaS & Apps".to_owned(),
+        name_zh: "独立开发与赚钱应用".to_owned(),
+        icon: "Rocket".to_owned(),
+        queries: vec!["boring app makes month".to_owned()],
+        default_lang: "en".to_owned(),
+        default_max_subs: 50_000,
+        is_builtin: true,
+        sort_order: 10,
+    };
+    let params = ScanParams::for_pack(&pack);
+    let published_after = "2026-09-18T00:00:00Z";
+
+    let mut cache = MemoryApiCache::default();
+
+    // Stage 1 cache: returns 4 candidate IDs (1 valid outlier, 1 short <180s, 1 paid ad, 1 big channel)
+    let search_key = build_api_cache_key(
+        "search",
+        &[
+            ("part", "id"),
+            ("q", "boring app makes month"),
+            ("type", "video"),
+            ("videoDuration", "medium"),
+            ("relevanceLanguage", "en"),
+            ("publishedAfter", published_after),
+            ("maxResults", "50"),
+            ("order", "relevance"),
+        ],
+    );
+    cache.entries.insert(
+        search_key,
+        r#"{
+            "items": [
+                {"id": {"videoId": "vid_hit"}},
+                {"id": {"videoId": "vid_short"}},
+                {"id": {"videoId": "vid_paid_ad"}},
+                {"id": {"videoId": "vid_big_ch"}}
+            ]
+        }"#
+        .to_owned(),
+    );
+
+    // Stage 2 cache: batch videos.list
+    let stage2_key = build_api_cache_key(
+        "videos",
+        &[
+            ("part", "snippet,contentDetails,statistics"),
+            ("id", "vid_hit,vid_short,vid_paid_ad,vid_big_ch"),
+        ],
+    );
+    cache.entries.insert(
+        stage2_key,
+        r#"{
+            "items": [
+                {
+                    "id": "vid_hit",
+                    "snippet": {
+                        "publishedAt": "2026-12-05T10:00:00Z",
+                        "channelId": "UC_SMALL",
+                        "title": "How This Boring SaaS App Makes $45K/Month",
+                        "description": "Solo developer micro-saas breakdown.",
+                        "channelTitle": "Small Indie Lab",
+                        "defaultAudioLanguage": "en"
+                    },
+                    "contentDetails": {"duration": "PT14M20S"},
+                    "statistics": {"viewCount": "120000", "likeCount": "5200", "commentCount": "310"}
+                },
+                {
+                    "id": "vid_short",
+                    "snippet": {
+                        "publishedAt": "2026-12-06T10:00:00Z",
+                        "channelId": "UC_SMALL",
+                        "title": "Quick SaaS Short",
+                        "description": "Short video",
+                        "channelTitle": "Small Indie Lab"
+                    },
+                    "contentDetails": {"duration": "PT1M10S"},
+                    "statistics": {"viewCount": "90000", "likeCount": "3000", "commentCount": "40"}
+                },
+                {
+                    "id": "vid_paid_ad",
+                    "snippet": {
+                        "publishedAt": "2026-12-07T10:00:00Z",
+                        "channelId": "UC_SMALL",
+                        "title": "Buy Our Enterprise Cloud Software Platform Today",
+                        "description": "Cloud software app",
+                        "channelTitle": "Small Indie Lab"
+                    },
+                    "contentDetails": {"duration": "PT5M00S"},
+                    "statistics": {"viewCount": "200000", "likeCount": "50", "commentCount": "2"}
+                },
+                {
+                    "id": "vid_big_ch",
+                    "snippet": {
+                        "publishedAt": "2026-12-05T10:00:00Z",
+                        "channelId": "UC_MEGA",
+                        "title": "How This App Makes Millions",
+                        "description": "Big channel video",
+                        "channelTitle": "Mega Tech"
+                    },
+                    "contentDetails": {"duration": "PT12M00S"},
+                    "statistics": {"viewCount": "500000", "likeCount": "20000", "commentCount": "900"}
+                }
+            ]
+        }"#
+        .to_owned(),
+    );
+
+    // Stage 3 cache: channels.list (UC_SMALL = 6,000 subs <= 50K; UC_MEGA = 950,000 subs > 50K)
+    let stage3_key = build_api_cache_key(
+        "channels",
+        &[
+            ("part", "snippet,statistics,contentDetails"),
+            ("id", "UC_SMALL,UC_MEGA"),
+        ],
+    );
+    cache.entries.insert(
+        stage3_key,
+        r#"{
+            "items": [
+                {
+                    "id": "UC_SMALL",
+                    "snippet": {"title": "Small Indie Lab", "customUrl": "@smallindielab"},
+                    "statistics": {"subscriberCount": "6000", "hiddenSubscriberCount": false, "videoCount": "22"},
+                    "contentDetails": {"relatedPlaylists": {"uploads": "UU_SMALL"}}
+                },
+                {
+                    "id": "UC_MEGA",
+                    "snippet": {"title": "Mega Tech", "customUrl": "@megatech"},
+                    "statistics": {"subscriberCount": "950000", "hiddenSubscriberCount": false, "videoCount": "400"},
+                    "contentDetails": {"relatedPlaylists": {"uploads": "UU_MEGA"}}
+                }
+            ]
+        }"#
+        .to_owned(),
+    );
+
+    // Stage 4 cache: playlistItems.list includes baseline uploads + 1 unsearched sibling monster hit!
+    let pl_key = build_api_cache_key(
+        "playlistItems",
+        &[
+            ("part", "contentDetails"),
+            ("playlistId", "UU_SMALL"),
+            ("maxResults", "15"),
+        ],
+    );
+    cache.entries.insert(
+        pl_key,
+        r#"{
+            "items": [
+                {"contentDetails": {"videoId": "vid_hit"}},
+                {"contentDetails": {"videoId": "vid_base_1"}},
+                {"contentDetails": {"videoId": "vid_base_2"}},
+                {"contentDetails": {"videoId": "vid_base_3"}},
+                {"contentDetails": {"videoId": "vid_sibling_gem"}}
+            ]
+        }"#
+        .to_owned(),
+    );
+
+    let stage4_vids_key = build_api_cache_key(
+        "videos",
+        &[
+            ("part", "snippet,contentDetails,statistics"),
+            ("id", "vid_base_1,vid_base_2,vid_base_3,vid_sibling_gem"),
+        ],
+    );
+    cache.entries.insert(
+        stage4_vids_key,
+        r#"{
+            "items": [
+                {
+                    "id": "vid_base_1",
+                    "snippet": {"publishedAt": "2026-11-01T10:00:00Z", "channelId": "UC_SMALL", "title": "Devlog 1", "channelTitle": "Small Indie Lab"},
+                    "contentDetails": {"duration": "PT8M00S"},
+                    "statistics": {"viewCount": "3000", "likeCount": "120"}
+                },
+                {
+                    "id": "vid_base_2",
+                    "snippet": {"publishedAt": "2026-11-10T10:00:00Z", "channelId": "UC_SMALL", "title": "Devlog 2", "channelTitle": "Small Indie Lab"},
+                    "contentDetails": {"duration": "PT9M00S"},
+                    "statistics": {"viewCount": "4000", "likeCount": "160"}
+                },
+                {
+                    "id": "vid_base_3",
+                    "snippet": {"publishedAt": "2026-11-20T10:00:00Z", "channelId": "UC_SMALL", "title": "Devlog 3", "channelTitle": "Small Indie Lab"},
+                    "contentDetails": {"duration": "PT10M00S"},
+                    "statistics": {"viewCount": "5000", "likeCount": "210"}
+                },
+                {
+                    "id": "vid_sibling_gem",
+                    "snippet": {
+                        "publishedAt": "2026-10-15T10:00:00Z",
+                        "channelId": "UC_SMALL",
+                        "title": "The Hidden Business Model of a $2M Chrome Extension",
+                        "description": "Software micro-saas teardown",
+                        "channelTitle": "Small Indie Lab",
+                        "defaultAudioLanguage": "en"
+                    },
+                    "contentDetails": {"duration": "PT16M45S"},
+                    "statistics": {"viewCount": "240000", "likeCount": "9800", "commentCount": "540"}
+                }
+            ]
+        }"#
+        .to_owned(),
+    );
+
+    let agent = build_proxied_agent("none")?;
+    let client = YouTubeApiClient::new(&agent, "TEST_FAKE_KEY")?;
+    let (outliers, spent) =
+        run_four_stage_funnel_with_client(&client, &pack, &params, now_utc, &mut cache)?;
+
+    // 100% cache hit -> 0 quota spent!
+    assert_eq!(spent.len(), 0);
+    // Should surface `vid_sibling_gem` (deep-mined!) and `vid_hit` (search), while dropping short, paid-ad, and mega-channel
+    assert_eq!(outliers.len(), 2);
+    assert_eq!(outliers[0].video_id, "vid_sibling_gem");
+    assert_eq!(outliers[0].source_mode, SourceMode::Mined);
+    assert_eq!(outliers[1].video_id, "vid_hit");
+    assert_eq!(outliers[1].source_mode, SourceMode::Search);
+    assert_eq!(outliers[1].channel_handle, "@smallindielab");
+    assert_eq!(outliers[1].recent_uploads.len(), 5);
+    Ok(())
+}
+
+#[test]
+fn scutil_proxy_parser_handles_https_http_and_socks() {
+    let https_out = "
+<dictionary> {
+  HTTPEnable : 1
+  HTTPPort : 7897
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7897
+  HTTPSProxy : 127.0.0.1
+}
+";
+    assert_eq!(
+        parse_scutil_proxy_output(https_out).as_deref(),
+        Some("http://127.0.0.1:7897")
+    );
+
+    let socks_only = "
+<dictionary> {
+  HTTPEnable : 0
+  SOCKSEnable : 1
+  SOCKSPort : 1080
+  SOCKSProxy : 127.0.0.1
+}
+";
+    assert_eq!(
+        parse_scutil_proxy_output(socks_only).as_deref(),
+        Some("socks5://127.0.0.1:1080")
+    );
+
+    assert!(parse_scutil_proxy_output("<dictionary> { HTTPEnable : 0 }").is_none());
+}
+
+#[test]
+fn transcript_parsers_extract_tracks_and_split_45s_golden_hook() -> TestResult {
+    let watch_html = r#"
+        <html><script>var ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":{
+            "captionTracks":[
+                {"baseUrl":"https://www.youtube.com/api/timedtext?v=abc&kind=asr","languageCode":"en","kind":"asr"},
+                {"baseUrl":"https://www.youtube.com/api/timedtext?v=abc","languageCode":"en"}
+            ]
+        }}};</script></html>
+    "#;
+    let tracks = extract_caption_tracks_from_html(watch_html)?;
+    assert_eq!(tracks.len(), 2);
+    let chosen = choose_best_caption_track(&tracks, "en").ok_or("track chosen")?;
+    // Manual track chosen over ASR
+    assert!(chosen.kind.is_none());
+
+    // JSON3 with a segment straddling 42.0s -> 48.0s across the 45.0s Golden Hook boundary
+    let json3 = r#"{
+        "events": [
+            {"tStartMs": 0, "dDurationMs": 4200, "segs": [{"utf8": "Adobe charged him $290 "}, {"utf8": "just to cancel."}]},
+            {"tStartMs": 42000, "dDurationMs": 6000, "segs": [{"utf8": "Before the deadline hit he launched a clean open source rival."}]},
+            {"tStartMs": 55000, "dDurationMs": 5000, "segs": [{"utf8": "Within two weeks GitHub stars exploded."}]}
+        ]
+    }"#;
+    let segs = parse_timedtext_json3(json3)?;
+    let (hook, body) = partition_golden_hook(&segs);
+    assert_eq!(hook.len(), 2);
+    assert_eq!(body.len(), 2);
+    assert!(hook.iter().all(|s| s.start_sec < 45.0 && s.is_golden_hook));
+    assert!(
+        body.iter()
+            .all(|s| s.start_sec >= 45.0 && !s.is_golden_hook)
+    );
+    assert_eq!(hook[0].timestamp_label(), "00:00");
+    assert_eq!(body[0].timestamp_label(), "00:45");
+
+    // XML timedtext with HTML entities
+    let xml = r#"<?xml version="1.0" encoding="utf-8" ?>
+        <transcript>
+            <text start="2.5" dur="4.0">He spent &#39;zero&#39; dollars &amp; won.</text>
+            <text start="50.0" dur="3.5">Here is the &quot;unit math&quot;.</text>
+        </transcript>"#;
+    let xml_segs = parse_timedtext_xml(xml)?;
+    assert_eq!(xml_segs.len(), 2);
+    assert_eq!(xml_segs[0].text, "He spent 'zero' dollars & won.");
+    assert!(xml_segs[0].is_golden_hook);
+    assert!(!xml_segs[1].is_golden_hook);
+
+    // WebVTT fallback parser
+    let vtt = "WEBVTT\n\n00:00:03.000 --> 00:00:07.500\nOpening hook sentence.\n\n00:01:02.000 --> 00:01:06.000\nAct one proof.\n";
+    let vtt_segs = parse_webvtt(vtt)?;
+    assert_eq!(vtt_segs.len(), 2);
+    assert!(vtt_segs[0].is_golden_hook);
+    assert!(!vtt_segs[1].is_golden_hook);
+    Ok(())
+}
+
+#[test]
+fn bilingual_prompt_builder_renders_all_four_templates_cleanly() {
+    let outlier = sample_outlier(
+        "vid_demo",
+        "UC_DEMO",
+        1_890_000,
+        10_500,
+        246.7,
+        180.0,
+        ContentStyle::Teardown,
+    );
+    let materials = TeardownMaterials {
+        video_id: "vid_demo".to_owned(),
+        comments: vec![HotComment {
+            comment_id: "c1".to_owned(),
+            author: "BuilderJane".to_owned(),
+            text: "The cancellation fee breakdown at 02:15 blew my mind.".to_owned(),
+            like_count: 1_420,
+            reply_count: 34,
+            published_at: "2026-12-08".to_owned(),
+        }],
+        transcript: vec![
+            TranscriptSegment::new(0.0, 5.0, "Adobe charged him $290 to cancel his plan."),
+            TranscriptSegment::new(60.0, 6.0, "Let us inspect the exact unit economics."),
+        ],
+        fetched_at_unix: 1_765_000_000,
+    };
+
+    for locale in [Locale::En, Locale::ZhCn] {
+        let ctx = PromptContext::new(&outlier, locale)
+            .with_materials(&materials)
+            .with_target_niche("AI Developer Tools");
+
+        for kind in PromptTemplateKind::ALL {
+            let prompt = build_forensic_prompt(kind, &ctx);
+            assert!(prompt.contains("1.89M"));
+            assert!(prompt.contains("246.7x"));
+            assert!(prompt.contains("BuilderJane"));
+            assert!(prompt.contains("Adobe charged him $290"));
+            assert!(prompt.contains("AI Developer Tools"));
+        }
+    }
+}
+
+#[test]
+fn videos_batching_50_and_hot_comments_top20_work_over_http() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    // Serve 3 sequential HTTP responses: batch 1 (50 videos), batch 2 (5 videos), and 1 commentThreads call
+    let server = std::thread::spawn(move || {
+        for call_idx in 0..3 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 2048];
+                let _ = stream.read(&mut buf);
+                let body = if call_idx < 2 {
+                    format!(
+                        r#"{{"items":[{{"id":"v_{call_idx}","snippet":{{"title":"Batch Video {call_idx}","channelId":"UC_B"}}}}]}}"#
+                    )
+                } else {
+                    r#"{"items":[{"id":"th_1","snippet":{"totalReplyCount":7,"topLevelComment":{"id":"cm_1","snippet":{"authorDisplayName":"FounderTom","textOriginal":"Best SaaS teardown on YouTube.","likeCount":640,"publishedAt":"2026-12-12T09:00:00Z"}}}}]}"#.to_owned()
+                };
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(body.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let base_url = format!("http://{addr}/youtube/v3");
+    let client = YouTubeApiClient::new(&agent, "TEST_KEY")?.with_base_url(&base_url);
+    let mut cache = MemoryApiCache::default();
+
+    // 55 IDs -> automatically chunked into 50 + 5 = 2 API calls (2 quota units)
+    let ids: Vec<String> = (0..55).map(|i| format!("vid_{i:02}")).collect();
+    let (videos, video_spends) = client.videos_list(&ids, &mut cache)?;
+    assert_eq!(videos.len(), 2);
+    assert_eq!(video_spends.len(), 2);
+    assert_eq!(video_spends.iter().map(|s| s.units).sum::<u32>(), 2);
+
+    // Hot comments call -> 1 quota unit
+    let (comments, comment_spend) = client.comment_threads_list("vid_00", 20, &mut cache)?;
+    let _ = server.join();
+
+    assert_eq!(comments.len(), 1);
+    assert_eq!(comments[0].author, "FounderTom");
+    assert_eq!(comments[0].like_count, 640);
+    assert_eq!(comments[0].reply_count, 7);
+    assert_eq!(comment_spend.ok_or("comment spend")?.units, 1);
+    Ok(())
+}

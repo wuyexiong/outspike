@@ -1,0 +1,444 @@
+use chrono::{TimeZone, Utc};
+use outscout_core::{
+    i18n::Locale,
+    models::{
+        ChannelRecentUpload, ContentStyle, HotComment, NichePack, QuotaSpendEntry, SourceMode,
+        TranscriptSegment, VideoOutlier, WatchedChannel,
+    },
+    niche_presets::{PACK_INDIE_SAAS, PACK_PETS_ANIMALS},
+    youtube_api::{DEFAULT_LOCAL_PROXY, build_proxied_agent},
+};
+use outscout_storage::{
+    StorageError,
+    db::{
+        clear_all_api_cache, commit_scan_results_at, delete_custom_niche_pack, get_api_cache_at,
+        get_niche_pack, is_channel_watched, is_outlier_bookmarked, list_bookmarked_outliers,
+        list_niche_packs, list_watched_channels, load_cached_pack_outliers_at,
+        load_teardown_materials, open_db, purge_expired_api_cache, put_api_cache_at,
+        read_pt_quota_at, record_quota_spend_at, remove_watched_channel, reset_builtin_niche_packs,
+        save_hot_comments, save_transcript, seed_builtin_niche_packs, set_outlier_bookmarked,
+        upsert_custom_niche_pack, upsert_watched_channel,
+    },
+    paths::AppPaths,
+    secrets::{
+        delete_youtube_api_key_with_paths, read_youtube_api_key_with_paths,
+        write_youtube_api_key_with_paths,
+    },
+    settings::{
+        AppSettings, ThemePreference, WindowGeometry, load_settings_from, save_settings_to,
+    },
+    thumb_cache::cache_thumbnails_concurrently,
+};
+use std::{
+    ffi::OsStr,
+    io::{Read as _, Write as _},
+    net::TcpListener,
+    sync::Arc,
+};
+use tempfile::TempDir;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn make_test_outlier(video_id: &str, channel_id: &str, thumb_url: &str) -> Arc<VideoOutlier> {
+    Arc::new(VideoOutlier {
+        video_id: video_id.to_owned(),
+        url: format!("https://www.youtube.com/watch?v={video_id}"),
+        title: format!("Outlier Case Study {video_id}"),
+        description: "Forensic teardown sample".to_owned(),
+        channel_id: channel_id.to_owned(),
+        channel_title: "Rough Cut Pete".to_owned(),
+        channel_handle: "@roughcutpete".to_owned(),
+        channel_url: "https://www.youtube.com/@roughcutpete".to_owned(),
+        published_at: "2026-12-10".to_owned(),
+        age_days: 7.0,
+        duration_sec: 969,
+        duration_fmt: "16:09".to_owned(),
+        views: 1_890_000,
+        likes: 74_000,
+        comments: 4_100,
+        views_per_day: 270_000,
+        thumbnail_url: thumb_url.to_owned(),
+        local_thumb_path: None,
+        pack_id: PACK_INDIE_SAAS.to_owned(),
+        lane_label: "Indie SaaS & Apps".to_owned(),
+        matched_query: "how this simple app makes month".to_owned(),
+        source_mode: SourceMode::Search,
+        content_style: ContentStyle::Teardown,
+        subs: 10_500,
+        channel_video_count: 19,
+        median_views: 7_660,
+        recent_longform_count: 12,
+        outlier_multiplier: 246.74,
+        views_to_subs: 180.0,
+        is_consistent_winner: false,
+        effective_outlier_score: 246.74,
+        teardown_priority_score: 283.75,
+        recent_uploads: vec![ChannelRecentUpload {
+            video_id: "b1".to_owned(),
+            title: "Earlier upload".to_owned(),
+            views: 7_660,
+            duration_sec: 610,
+            published_at: "2026-11-20".to_owned(),
+        }],
+        is_bookmarked: false,
+    })
+}
+
+#[test]
+fn isolated_app_paths_resolve_cleanly_from_override() -> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::resolve_with_override(Some(temp.path().as_os_str()));
+    assert!(paths.is_isolated);
+    assert_eq!(paths.config_dir, temp.path());
+    assert!(paths.sqlite_db_path().starts_with(temp.path()));
+    assert!(paths.settings_file_path().starts_with(temp.path()));
+    assert!(paths.fallback_secret_file_path().starts_with(temp.path()));
+    assert!(paths.thumb_cache_dir().starts_with(temp.path()));
+    paths.ensure_dirs()?;
+    assert!(paths.thumb_cache_dir().is_dir());
+
+    let prod_paths = AppPaths::resolve_with_override(Some(OsStr::new("")));
+    assert!(!prod_paths.is_isolated);
+    Ok(())
+}
+
+#[test]
+fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+    let conn = open_db(&paths.sqlite_db_path())?;
+
+    let journal_mode: String = conn.query_row("PRAGMA journal_mode;", [], |r| r.get(0))?;
+    assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+
+    // Verify all 6 PRD Section 6 tables exist
+    let expected_tables = [
+        "api_cache",
+        "niche_packs",
+        "quota_ledger",
+        "saved_outliers",
+        "teardown_materials",
+        "watched_channels",
+    ];
+    for table in expected_tables {
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [table],
+            |r| r.get(0),
+        )?;
+        assert_eq!(count, 1, "missing table {table}");
+    }
+
+    // Verify 9 built-in packs seeded idempotently
+    let packs = list_niche_packs(&conn)?;
+    assert_eq!(packs.len(), 9);
+    assert_eq!(seed_builtin_niche_packs(&conn)?, 0);
+
+    let pets = get_niche_pack(&conn, PACK_PETS_ANIMALS)?.ok_or("pets_animals seeded")?;
+    assert_eq!(pets.icon, "PawPrint");
+    assert!(pets.is_builtin);
+
+    // Built-in pack cannot be deleted or overwritten by custom pack CRUD
+    assert!(!delete_custom_niche_pack(&conn, PACK_PETS_ANIMALS)?);
+    let illegal_overwrite = NichePack {
+        id: PACK_PETS_ANIMALS.to_owned(),
+        name_en: "Hacked".to_owned(),
+        name_zh: "篡改".to_owned(),
+        icon: "Rocket".to_owned(),
+        queries: vec!["test".to_owned()],
+        default_lang: "en".to_owned(),
+        default_max_subs: 10_000,
+        is_builtin: false,
+        sort_order: 1,
+    };
+    assert!(upsert_custom_niche_pack(&conn, &illegal_overwrite).is_err());
+
+    // Create, update, and delete custom Niche Pack
+    let mut custom = NichePack {
+        id: "coffee_roasting".to_owned(),
+        name_en: "Specialty Coffee".to_owned(),
+        name_zh: "精品咖啡烘焙".to_owned(),
+        icon: "Sparkles".to_owned(),
+        queries: vec![
+            "espresso setup mistakes".to_owned(),
+            "home coffee roasting breakdown".to_owned(),
+        ],
+        default_lang: "en".to_owned(),
+        default_max_subs: 30_000,
+        is_builtin: false,
+        sort_order: 110,
+    };
+    upsert_custom_niche_pack(&conn, &custom)?;
+    assert_eq!(list_niche_packs(&conn)?.len(), 10);
+
+    custom.default_max_subs = 20_000;
+    upsert_custom_niche_pack(&conn, &custom)?;
+    let loaded_custom = get_niche_pack(&conn, "coffee_roasting")?.ok_or("custom pack exists")?;
+    assert_eq!(loaded_custom.default_max_subs, 20_000);
+    assert!(!loaded_custom.is_builtin);
+
+    // Resetting built-ins preserves user custom pack
+    reset_builtin_niche_packs(&conn)?;
+    assert_eq!(list_niche_packs(&conn)?.len(), 10);
+
+    assert!(delete_custom_niche_pack(&conn, "coffee_roasting")?);
+    assert_eq!(list_niche_packs(&conn)?.len(), 9);
+    Ok(())
+}
+
+#[test]
+fn pacific_time_quota_ledger_resets_across_pst_and_pdt_midnights() -> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+    let conn = open_db(&paths.sqlite_db_path())?;
+
+    // Winter PST (UTC-8): 2026-12-18 07:50:00 UTC == 2026-12-17 23:50:00 PST
+    let before_midnight_utc = Utc
+        .with_ymd_and_hms(2026, 12, 18, 7, 50, 0)
+        .single()
+        .ok_or("valid utc")?;
+    record_quota_spend_at(&conn, "search", 100, before_midnight_utc)?;
+    record_quota_spend_at(&conn, "videos", 4, before_midnight_utc)?;
+
+    let status_before = read_pt_quota_at(&conn, before_midnight_utc)?;
+    assert_eq!(status_before.pt_date, "2026-12-17");
+    assert_eq!(status_before.used_units, 104);
+    assert_eq!(status_before.remaining_units(), 9_896);
+    assert_eq!(status_before.seconds_until_reset, 600);
+
+    // 11 minutes later: 2026-12-18 08:01:00 UTC == 2026-12-18 00:01:00 PST (new PT day -> auto reset to 0!)
+    let after_midnight_utc = Utc
+        .with_ymd_and_hms(2026, 12, 18, 8, 1, 0)
+        .single()
+        .ok_or("valid utc")?;
+    let status_after = read_pt_quota_at(&conn, after_midnight_utc)?;
+    assert_eq!(status_after.pt_date, "2026-12-18");
+    assert_eq!(status_after.used_units, 0);
+    assert_eq!(status_after.remaining_units(), 10_000);
+
+    // Summer PDT (UTC-7): 2026-07-10 06:55:00 UTC == 2026-07-09 23:55:00 PDT
+    let pdt_late_utc = Utc
+        .with_ymd_and_hms(2026, 7, 10, 6, 55, 0)
+        .single()
+        .ok_or("valid pdt utc")?;
+    record_quota_spend_at(&conn, "search", 200, pdt_late_utc)?;
+    let pdt_status = read_pt_quota_at(&conn, pdt_late_utc)?;
+    assert_eq!(pdt_status.pt_date, "2026-07-09");
+    assert_eq!(pdt_status.used_units, 200);
+    assert_eq!(pdt_status.seconds_until_reset, 300);
+
+    let pdt_next_day_utc = Utc
+        .with_ymd_and_hms(2026, 7, 10, 7, 0, 5)
+        .single()
+        .ok_or("valid pdt next day")?;
+    let pdt_reset_status = read_pt_quota_at(&conn, pdt_next_day_utc)?;
+    assert_eq!(pdt_reset_status.pt_date, "2026-07-10");
+    assert_eq!(pdt_reset_status.used_units, 0);
+    Ok(())
+}
+
+#[test]
+fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+    let conn = open_db(&paths.sqlite_db_path())?;
+
+    // 1. 24h api_cache hit & expiration
+    let t0 = 1_765_000_000_i64;
+    put_api_cache_at(&conn, "search?q=saas", "search", r#"{"items":[]}"#, t0)?;
+    assert!(get_api_cache_at(&conn, "search?q=saas", t0 + 3_600, 86_400)?.is_some());
+    assert!(get_api_cache_at(&conn, "search?q=saas", t0 + 86_401, 86_400)?.is_none());
+    assert_eq!(purge_expired_api_cache(&conn, t0 + 90_000, 86_400)?, 1);
+
+    // 2. commit_scan_results + bookmark preservation across re-scans
+    let scan_dt = Utc
+        .with_ymd_and_hms(2026, 12, 17, 18, 0, 0)
+        .single()
+        .ok_or("valid dt")?;
+    let v1 = make_test_outlier("vid_1", "UC_1", "https://example.com/1.jpg");
+    let v2 = make_test_outlier("vid_2", "UC_2", "https://example.com/2.jpg");
+    let spends = vec![QuotaSpendEntry {
+        endpoint: "search".to_owned(),
+        units: 100,
+        created_at_unix: scan_dt.timestamp(),
+    }];
+
+    commit_scan_results_at(
+        &conn,
+        PACK_INDIE_SAAS,
+        &[Arc::clone(&v1), Arc::clone(&v2)],
+        &spends,
+        scan_dt,
+    )?;
+
+    // Bookmark vid_1, then re-commit unbookmarked scan snapshot -> bookmark flag must survive!
+    set_outlier_bookmarked(&conn, &v1, true)?;
+    assert!(is_outlier_bookmarked(&conn, "vid_1")?);
+    commit_scan_results_at(
+        &conn,
+        PACK_INDIE_SAAS,
+        &[Arc::clone(&v1), Arc::clone(&v2)],
+        &[],
+        scan_dt,
+    )?;
+    assert!(is_outlier_bookmarked(&conn, "vid_1")?);
+    assert_eq!(list_bookmarked_outliers(&conn)?.len(), 1);
+
+    let cached_pack =
+        load_cached_pack_outliers_at(&conn, PACK_INDIE_SAAS, scan_dt.timestamp() + 120, 86_400)?
+            .ok_or("24h pack cache hit")?;
+    assert_eq!(cached_pack.len(), 2);
+    assert!(cached_pack[0].is_bookmarked);
+    assert!(!cached_pack[1].is_bookmarked);
+
+    // 3. Watchlist CRUD
+    let watched = WatchedChannel {
+        channel_id: "UC_1".to_owned(),
+        channel_title: "Rough Cut Pete".to_owned(),
+        channel_handle: "@roughcutpete".to_owned(),
+        subs: 10_500,
+        median_views: 7_660,
+        added_at_unix: scan_dt.timestamp(),
+    };
+    upsert_watched_channel(&conn, &watched)?;
+    assert!(is_channel_watched(&conn, "UC_1")?);
+    assert_eq!(list_watched_channels(&conn)?.len(), 1);
+    assert!(remove_watched_channel(&conn, "UC_1")?);
+    assert!(!is_channel_watched(&conn, "UC_1")?);
+
+    // 4. Teardown Materials partial upserts (comments first, transcript second -> both retained)
+    save_hot_comments(
+        &conn,
+        "vid_1",
+        &[HotComment {
+            comment_id: "hc_1".to_owned(),
+            author: "Alex".to_owned(),
+            text: "Pure gold breakdown.".to_owned(),
+            like_count: 880,
+            reply_count: 12,
+            published_at: "2026-12-11".to_owned(),
+        }],
+    )?;
+    save_transcript(
+        &conn,
+        "vid_1",
+        &[
+            TranscriptSegment::new(0.0, 4.0, "Hook line inside 45 seconds."),
+            TranscriptSegment::new(52.0, 5.0, "Main body evidence."),
+        ],
+    )?;
+
+    let mats = load_teardown_materials(&conn, "vid_1")?.ok_or("materials cached")?;
+    assert_eq!(mats.comments.len(), 1);
+    assert_eq!(mats.transcript.len(), 2);
+    assert!(mats.transcript[0].is_golden_hook);
+    assert!(!mats.transcript[1].is_golden_hook);
+
+    assert!(clear_all_api_cache(&conn)? >= 1);
+    Ok(())
+}
+
+#[test]
+fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+
+    // 1. Isolated secret file fallback (no macOS Keychain prompt!)
+    assert!(matches!(
+        read_youtube_api_key_with_paths(&paths),
+        Err(StorageError::SecretNotFound)
+    ));
+    write_youtube_api_key_with_paths(&paths, "  AIzaSyTestKey_1234567890  ")?;
+    assert_eq!(
+        read_youtube_api_key_with_paths(&paths)?,
+        "AIzaSyTestKey_1234567890"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(paths.fallback_secret_file_path())?
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    // 2. Atomic AppSettings defaults & round-trip (zero secret leakage in settings.json)
+    let settings_path = paths.settings_file_path();
+    let defaults = load_settings_from(&settings_path)?;
+    assert_eq!(defaults.proxy_url, DEFAULT_LOCAL_PROXY);
+    assert_eq!(defaults.locale, Locale::En);
+    assert_eq!(defaults.theme, ThemePreference::Dark);
+
+    let updated = AppSettings {
+        proxy_url: "http://127.0.0.1:7897".to_owned(),
+        locale: Locale::ZhCn,
+        theme: ThemePreference::Light,
+        window: WindowGeometry {
+            width: 800.0,  // Below 1120 minimum -> sanitized to 1120
+            height: 500.0, // Below 720 minimum -> sanitized to 720
+            ..WindowGeometry::default()
+        },
+    };
+    save_settings_to(&settings_path, &updated)?;
+    let raw_settings_json = std::fs::read_to_string(&settings_path)?;
+    assert!(!raw_settings_json.contains("AIzaSyTestKey"));
+
+    let reloaded = load_settings_from(&settings_path)?;
+    assert_eq!(reloaded.locale, Locale::ZhCn);
+    assert_eq!(reloaded.theme, ThemePreference::Light);
+    assert!((reloaded.window.width - 1120.0).abs() < f32::EPSILON);
+    assert!((reloaded.window.height - 720.0).abs() < f32::EPSILON);
+
+    delete_youtube_api_key_with_paths(&paths)?;
+    assert!(matches!(
+        read_youtube_api_key_with_paths(&paths),
+        Err(StorageError::SecretNotFound)
+    ));
+
+    // 3. Local HTTP server verifying concurrent ureq thumbnail download & atomic caching
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    let fake_jpeg: &'static [u8] = b"\xFF\xD8\xFF\xE0OUTSCOUT_TEST_THUMB\xFF\xD9";
+
+    let server_handle = std::thread::spawn(move || {
+        for _ in 0..2 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut req_buf = [0_u8; 512];
+                let _ = stream.read(&mut req_buf);
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    fake_jpeg.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(fake_jpeg);
+                let _ = stream.flush();
+            }
+        }
+    });
+
+    let mut outliers = vec![
+        make_test_outlier("vid_a", "UC_A", &format!("http://{addr}/vi/vid_a.jpg")),
+        make_test_outlier("vid_b", "UC_B", &format!("http://{addr}/vi/vid_b.jpg")),
+    ];
+    let direct_agent = build_proxied_agent("none")?;
+    let thumb_dir = paths.thumb_cache_dir();
+    let downloaded = cache_thumbnails_concurrently(&direct_agent, &thumb_dir, &mut outliers, 2);
+
+    let _ = server_handle.join();
+    assert_eq!(downloaded.len(), 2);
+    for item in &outliers {
+        let local_path = item
+            .local_thumb_path
+            .as_ref()
+            .ok_or("local_thumb_path populated")?;
+        assert!(local_path.is_file());
+        assert_eq!(std::fs::read(local_path)?, fake_jpeg);
+    }
+
+    // Second call hits local disk cache without needing the closed HTTP server
+    let cached_hit = cache_thumbnails_concurrently(&direct_agent, &thumb_dir, &mut outliers, 2);
+    assert_eq!(cached_hit.len(), 2);
+    Ok(())
+}

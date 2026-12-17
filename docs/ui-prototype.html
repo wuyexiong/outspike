@@ -1,0 +1,1464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Outscout — macOS GPUI Native UI Prototype (Zero-Emoji Vector Edition)</title>
+<style>
+  :root {
+    --bg-app: #0c0e12;
+    --bg-sidebar: #101318;
+    --bg-panel: #141820;
+    --bg-card: #171c25;
+    --bg-elevated: #1e2530;
+    --border: #252d3b;
+    --text: #eef2f7;
+    --text-sec: #9aa6ba;
+    --text-muted: #667286;
+    --accent: #c8ff00;
+    --accent-fg: #090b0e;
+    --accent-soft: rgba(200, 255, 0, 0.12);
+    --hot: #ff5a36;
+    --gold: #f59e0b;
+    --cyan: #38bdf8;
+    --green: #22c55e;
+    --shadow: 0 22px 60px rgba(0, 0, 0, 0.68);
+  }
+  body.light {
+    --bg-app: #f3f5f8;
+    --bg-sidebar: #ebeef3;
+    --bg-panel: #ffffff;
+    --bg-card: #ffffff;
+    --bg-elevated: #f1f4f9;
+    --border: #d7dde8;
+    --text: #111620;
+    --text-sec: #4e5a6e;
+    --text-muted: #7b879c;
+    --accent: #18181b;
+    --accent-fg: #ffffff;
+    --accent-soft: rgba(24, 24, 27, 0.08);
+    --shadow: 0 18px 45px rgba(15, 23, 42, 0.14);
+  }
+  * { box-sizing: border-box; user-select: none; }
+  body {
+    margin: 0;
+    height: 100vh;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+    background: #060709;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+  }
+  svg.ic {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+    flex-shrink: 0;
+  }
+  .mac-window {
+    width: 100%;
+    max-width: 1540px;
+    height: calc(100vh - 28px);
+    background: var(--bg-app);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  /* ── Titlebar (46px) ── */
+  .titlebar {
+    height: 46px;
+    background: var(--bg-sidebar);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .traffic-lights {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding-right: 4px;
+  }
+  .tl { width: 12px; height: 12px; border-radius: 50%; }
+  .tl.red { background: #ff5f57; }
+  .tl.yellow { background: #febc2e; }
+  .tl.green { background: #28c840; }
+  .app-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 800;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+  }
+  .brand-mark {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    display: grid;
+    place-items: center;
+  }
+  .quick-search {
+    margin-left: auto;
+    margin-right: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 10px;
+    width: 396px;
+    color: var(--text-muted);
+  }
+  .quick-search input {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-size: 12.5px;
+    flex: 1;
+  }
+  .kbd {
+    font-size: 10px;
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .tb-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-sec);
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    padding: 4px 9px;
+    border-radius: 6px;
+  }
+  .dot-ok { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .icon-btn:hover { border-color: var(--text-sec); }
+
+  /* ── Main 3-Column Workspace ── */
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 236px 1fr 420px;
+    min-height: 0;
+  }
+
+  /* ── Left Sidebar ── */
+  .sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+  .nav-sec-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    padding: 0 8px 5px;
+  }
+  .nav-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    color: var(--text-sec);
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 6px;
+    cursor: pointer;
+  }
+  .nav-add:hover { color: var(--text); border-color: var(--text-muted); }
+  .nav-list { display: flex; flex-direction: column; gap: 2px; }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 9px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-sec);
+    cursor: pointer;
+  }
+  .nav-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .nav-item:hover { background: var(--bg-elevated); color: var(--text); }
+  .nav-item.active {
+    background: var(--accent-soft);
+    color: var(--text);
+    font-weight: 700;
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .nav-cnt {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+    padding: 1px 6px;
+    border-radius: 10px;
+  }
+  .scan-cta {
+    margin-top: auto;
+    background: var(--accent);
+    color: var(--accent-fg);
+    border: none;
+    border-radius: 7px;
+    padding: 9px 12px;
+    font-weight: 800;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+  }
+
+  /* ── Center Canvas ── */
+  .center-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg-app);
+  }
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-panel);
+  }
+  .f-pill {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+  }
+  .f-pill span { color: var(--text-muted); }
+  .f-pill select {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 700;
+    outline: none;
+    cursor: pointer;
+  }
+  .cards-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+  }
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));
+    gap: 14px;
+  }
+  .v-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.12s ease, border-color 0.12s ease;
+    display: flex;
+    flex-direction: column;
+  }
+  .v-card:hover { transform: translateY(-2px); border-color: var(--text-muted); }
+  .v-card.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .v-thumb {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    overflow: hidden;
+  }
+  .v-thumb-headline {
+    font-weight: 900;
+    font-size: 18.5px;
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    color: #fff;
+    text-shadow: 0 3px 12px rgba(0,0,0,0.65);
+    text-align: left;
+    width: 100%;
+  }
+  .v-thumb-hl {
+    background: #d4ff00;
+    color: #090b0e;
+    padding: 0 5px;
+    border-radius: 3px;
+  }
+  .b-mult {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #c8ff00;
+    color: #090b0e;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .b-mult.mega { background: #ff5226; color: #fff; }
+  .b-mult.streak { background: #fbbf24; color: #090b0e; }
+  .b-v2s {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: rgba(10, 12, 16, 0.86);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,255,255,0.16);
+  }
+  .b-dur {
+    position: absolute;
+    bottom: 7px;
+    right: 7px;
+    background: rgba(0,0,0,0.82);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .v-body {
+    padding: 11px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1;
+  }
+  .v-title {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .v-ch {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-sec);
+  }
+  .v-metrics {
+    margin-top: auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--bg-elevated);
+    border-radius: 6px;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .vm-v { font-size: 12px; font-weight: 800; }
+  .vm-l { font-size: 9.5px; color: var(--text-muted); }
+
+  /* ── Right Inspector Pane ── */
+  .inspector {
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .insp-hdr {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .insp-hdr-title {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    color: var(--text-sec);
+  }
+  .insp-preview-box {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .loupe-switch {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    font-size: 11px;
+    color: var(--text-sec);
+  }
+  .seg-btns {
+    display: flex;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .seg-btns button {
+    background: transparent;
+    border: none;
+    color: var(--text-sec);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  .seg-btns button.active {
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  .preview-stage {
+    background: var(--bg-app);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    display: grid;
+    place-items: center;
+  }
+  .preview-thumb {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    padding: 16px;
+    transition: width 0.18s ease;
+  }
+  .preview-thumb.mobile-180 {
+    width: 168px;
+    padding: 7px;
+  }
+  .preview-thumb.mobile-180 .v-thumb-headline {
+    font-size: 9.5px;
+  }
+  .insp-meta { margin-top: 10px; }
+  .insp-vtitle { font-size: 13.5px; font-weight: 800; line-height: 1.35; }
+  .insp-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .btn-sm {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .btn-sm:hover { border-color: var(--text-sec); }
+
+  /* Tabs */
+  .tabs-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-sidebar);
+  }
+  .tab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-sec);
+    padding: 9px 4px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+    background: var(--bg-panel);
+  }
+  .tab-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    font-size: 12.5px;
+    user-select: text;
+  }
+  .chart-card {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .bars-wrap {
+    height: 112px;
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+    margin-top: 12px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .bar {
+    flex: 1;
+    background: #3b4559;
+    border-radius: 2px 2px 0 0;
+    min-height: 4px;
+  }
+  .bar.spike { background: #ff5a36; }
+  .kv-list { display: flex; flex-direction: column; gap: 7px; }
+  .kv-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 9px;
+    background: var(--bg-elevated);
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .comment-item {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 9px 11px;
+    margin-bottom: 8px;
+  }
+  .comment-hdr {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .hook-zone {
+    background: rgba(200, 255, 0, 0.08);
+    border: 1px solid rgba(200, 255, 0, 0.32);
+    border-radius: 7px;
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+  .hook-badge {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    margin-bottom: 6px;
+    display: block;
+  }
+  body.light .hook-badge { color: #111; }
+  .ts-line { font-size: 12px; line-height: 1.5; margin-bottom: 6px; }
+  .ts-time {
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    font-size: 11px;
+    color: var(--cyan);
+    margin-right: 6px;
+  }
+  .prompt-box {
+    width: 100%;
+    height: 195px;
+    background: var(--bg-app);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    line-height: 1.45;
+    resize: none;
+    margin-top: 8px;
+  }
+  .copy-big-btn {
+    width: 100%;
+    margin-top: 10px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    border: none;
+    border-radius: 7px;
+    padding: 10px;
+    font-weight: 800;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  /* ── Statusbar (26px) ── */
+  .statusbar {
+    height: 27px;
+    background: var(--bg-sidebar);
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 14px;
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  /* ── Modals ── */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.62);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 90;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 480px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow);
+  }
+  .modal h3 {
+    margin: 0 0 14px;
+    font-size: 14.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .field { margin-bottom: 13px; }
+  .field label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 5px;
+    color: var(--text-sec);
+  }
+  .field input, .field textarea {
+    width: 100%;
+    background: var(--bg-app);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    color: var(--text);
+    font-size: 12.5px;
+    font-family: inherit;
+  }
+  .modal-ftr {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+  }
+</style>
+</head>
+<body>
+<div class="mac-window">
+  <!-- Titlebar -->
+  <div class="titlebar">
+    <div class="traffic-lights">
+      <span class="tl red"></span><span class="tl yellow"></span><span class="tl green"></span>
+    </div>
+    <div class="app-brand">
+      <span class="brand-mark">
+        <svg class="ic" viewBox="0 0 24 24" style="width:13px;height:13px;stroke-width:2.4"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>
+      </span>
+      <span>OUTSCOUT</span>
+      <span class="kbd">GPUI 120Hz</span>
+    </div>
+
+    <div class="quick-search">
+      <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="quickInput" type="text" placeholder="Quick scout any keyword or filter cards..." />
+      <span class="kbd">Cmd+K</span>
+    </div>
+
+    <div class="tb-right">
+      <div class="chip" title="YouTube Data API v3 Daily Free Quota (Resets Midnight PT)">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        <span id="quotaTxt">Quota 1,995 / 10,000</span>
+      </div>
+      <div class="chip" onclick="openSettings()" style="cursor:pointer">
+        <span class="dot-ok"></span><span>Proxy :7897</span>
+      </div>
+      <button class="icon-btn" id="langBtn" onclick="toggleLang()">EN / 中文</button>
+      <button class="icon-btn" onclick="toggleTheme()" title="Toggle Dark/Light Theme">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+      <button class="icon-btn" onclick="openSettings()" title="Settings">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- 3-Column Workspace -->
+  <div class="workspace">
+    <!-- Column 1: Sidebar -->
+    <aside class="sidebar">
+      <div>
+        <div class="nav-sec-hdr"><span data-i18n="sec_discover">DISCOVER</span></div>
+        <div class="nav-list" id="discoverNav"></div>
+      </div>
+
+      <div>
+        <div class="nav-sec-hdr">
+          <span data-i18n="sec_packs">NICHE PACKS</span>
+          <button class="nav-add" onclick="openPackModal()">+ New</button>
+        </div>
+        <div class="nav-list" id="packsNav"></div>
+      </div>
+
+      <button class="scan-cta" onclick="simulateScan(this)">
+        <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 12 19 7.5"/><circle cx="12" cy="12" r="2"/></svg>
+        <span data-i18n="btn_scan">Scout Active Pack</span>
+      </button>
+    </aside>
+
+    <!-- Column 2: Filter Bar + Card Grid -->
+    <section class="center-pane">
+      <div class="filter-bar">
+        <div class="f-pill">
+          <span data-i18n="f_subs">Max Subs</span>
+          <select id="subFilter" onchange="renderGrid()">
+            <option value="999999">&lt;= 50K</option>
+            <option value="15000">&lt;= 15K</option>
+            <option value="5000">&lt;= 5K Micro</option>
+          </select>
+        </div>
+        <div class="f-pill">
+          <span data-i18n="f_mult">Min Outlier</span>
+          <select id="multFilter" onchange="renderGrid()">
+            <option value="0">&gt;= 3.5x</option>
+            <option value="20">&gt;= 20x</option>
+            <option value="100">&gt;= 100x Mega</option>
+          </select>
+        </div>
+        <div class="f-pill">
+          <span data-i18n="f_lang">Lang</span>
+          <select>
+            <option>EN (Pure)</option>
+            <option>ZH (Chinese)</option>
+            <option>JA (Japanese)</option>
+            <option>Global Any</option>
+          </select>
+        </div>
+        <div class="f-pill">
+          <span data-i18n="f_cap">Per Channel</span>
+          <select>
+            <option>Max 2</option>
+            <option>Max 1</option>
+            <option>Unlimited</option>
+          </select>
+        </div>
+        <div class="f-pill" style="margin-left:auto">
+          <span data-i18n="f_sort">Sort</span>
+          <select id="sortSel" onchange="renderGrid()">
+            <option value="mult">Outlier Multiplier</option>
+            <option value="v2s">Views / Subs</option>
+            <option value="vpd">Velocity (Views/Day)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="cards-scroll">
+        <div class="cards-grid" id="cardsGrid"></div>
+      </div>
+    </section>
+
+    <!-- Column 3: Teardown Inspector -->
+    <aside class="inspector">
+      <div class="insp-hdr">
+        <span class="insp-hdr-title" data-i18n="insp_title">TEARDOWN INSPECTOR</span>
+        <span class="kbd">Zero-Emoji UI</span>
+      </div>
+
+      <div class="insp-preview-box">
+        <div class="loupe-switch">
+          <span data-i18n="thumb_check">Thumbnail Legibility Audit</span>
+          <div class="seg-btns">
+            <button id="btnFull" class="active" onclick="setThumbMode(false)">Full HD</button>
+            <button id="btn180" onclick="setThumbMode(true)">180px Feed</button>
+          </div>
+        </div>
+        <div class="preview-stage">
+          <div id="inspThumb" class="preview-thumb"></div>
+        </div>
+        <div class="insp-meta">
+          <div id="inspTitle" class="insp-vtitle"></div>
+          <div class="insp-actions">
+            <a id="inspYtLink" class="btn-sm" href="#" target="_blank">
+              <svg class="ic" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+              <span>YouTube</span>
+            </a>
+            <button class="btn-sm" onclick="toggleSaveCurrent()" id="btnSave">Save</button>
+            <button class="btn-sm" onclick="alert('Added channel to Watchlist!')">+ Watchlist</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabs-bar">
+        <button class="tab-btn active" onclick="switchTab('math', this)">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          <span data-i18n="tab_math">Math</span>
+        </button>
+        <button class="tab-btn" onclick="switchTab('comments', this)">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span data-i18n="tab_comments">Hot (20)</span>
+        </button>
+        <button class="tab-btn" onclick="switchTab('transcript', this)">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          <span data-i18n="tab_sub">Script</span>
+        </button>
+        <button class="tab-btn" onclick="switchTab('prompt', this)">
+          <svg class="ic" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span data-i18n="tab_prompt">Prompt</span>
+        </button>
+      </div>
+
+      <div class="tab-content" id="tabBody"></div>
+    </aside>
+  </div>
+
+  <!-- Statusbar -->
+  <div class="statusbar">
+    <span id="statusLeft">Ready · Metal 120Hz · Lucide Vector Icons Only (Zero-Emoji Spec)</span>
+    <span id="statusRight">Paid-Ad Guard (&lt;0.15% like/view) ON · Shorts Filter (&lt;180s) ON</span>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-backdrop" id="settingsModal">
+  <div class="modal">
+    <h3 data-i18n="set_title">Outscout Preferences</h3>
+    <div class="field">
+      <label>
+        <span>YouTube Data API v3 Key</span>
+        <span style="color:var(--green)">macOS Keychain Encrypted</span>
+      </label>
+      <input type="password" value="AIzaSyDemoKeyStoredInAppleKeychain99" />
+    </div>
+    <div class="field">
+      <label>
+        <span data-i18n="set_proxy">HTTP / SOCKS5 Proxy (For API &amp; Thumbnails)</span>
+        <span style="color:var(--cyan);cursor:pointer" onclick="this.textContent='118ms OK'">Test Ping</span>
+      </label>
+      <input type="text" value="http://127.0.0.1:7897" />
+    </div>
+    <div class="field">
+      <label><span>Local SQLite &amp; Thumbnail Cache</span><span>42.8 MB</span></label>
+      <input type="text" disabled value="~/Library/Application Support/com.outscout.app/outscout.sqlite3" />
+    </div>
+    <div class="modal-ftr">
+      <button class="icon-btn" onclick="closeModals()">Cancel</button>
+      <button class="icon-btn" style="background:var(--accent);color:var(--accent-fg);border:none" onclick="closeModals()">Save to Keychain</button>
+    </div>
+  </div>
+</div>
+
+<!-- New Niche Pack Modal -->
+<div class="modal-backdrop" id="packModal">
+  <div class="modal">
+    <h3 data-i18n="pack_modal_title">Create Custom Niche Pack</h3>
+    <div class="field">
+      <label><span>Pack Name (Lucide Vector Icon Selected Automatically)</span></label>
+      <input type="text" placeholder="e.g. Photography &amp; Camera Gear" />
+    </div>
+    <div class="field">
+      <label><span>Seed Outlier Phrases (1 per line, 100 quota each)</span></label>
+      <textarea rows="4" placeholder="camera gear i regret buying&#10;cheap lens vs pro lens&#10;street photography settings"></textarea>
+    </div>
+    <div class="modal-ftr">
+      <button class="icon-btn" onclick="closeModals()">Cancel</button>
+      <button class="icon-btn" style="background:var(--accent);color:var(--accent-fg);border:none" onclick="closeModals()">Create Pack</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let lang = 'en';
+let activePack = 'all';
+let activeTab = 'math';
+let mobile180 = false;
+let selectedId = 'v1';
+
+// Pure 1.75px stroke Lucide vector paths (Zero Unicode Emoji)
+const ICONS = {
+  radar: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3"/></svg>',
+  bookmark: '<svg class="ic" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>',
+  eye: '<svg class="ic" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  rocket: '<svg class="ic" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>',
+  cpu: '<svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M9 2v2M15 20v2M9 20v2M2 15h2M2 9h2M20 15h2M20 9h2"/></svg>',
+  briefcase: '<svg class="ic" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
+  languages: '<svg class="ic" viewBox="0 0 24 24"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>',
+  compass: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+  bike: '<svg class="ic" viewBox="0 0 24 24"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>',
+  paw: '<svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/></svg>',
+  gamepad: '<svg class="ic" viewBox="0 0 24 24"><line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/></svg>',
+  layers: '<svg class="ic" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+  copy: '<svg class="ic" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
+};
+
+const I18N = {
+  en: {
+    sec_discover: 'DISCOVER',
+    sec_packs: 'NICHE PACKS',
+    btn_scan: 'Scout Active Pack',
+    f_subs: 'Max Subs',
+    f_mult: 'Min Outlier',
+    f_lang: 'Lang',
+    f_cap: 'Per Channel',
+    f_sort: 'Sort',
+    insp_title: 'TEARDOWN INSPECTOR',
+    thumb_check: 'Thumbnail Legibility Audit',
+    tab_math: 'Math',
+    tab_comments: 'Hot (20)',
+    tab_sub: 'Script',
+    tab_prompt: 'Prompt',
+    set_title: 'Outscout Preferences',
+    set_proxy: 'HTTP / SOCKS5 Proxy (API & Thumbnails)',
+    pack_modal_title: 'Create Custom Niche Pack',
+    quick_ph: 'Quick scout any keyword or filter cards...',
+    nav_all: 'All Outliers',
+    nav_saved: 'Saved Bookmarks',
+    nav_watch: 'Channel Watchlist'
+  },
+  zh: {
+    sec_discover: '探索与沉淀',
+    sec_packs: '全品类赛道包',
+    btn_scan: '一键扫描当前赛道',
+    f_subs: '订阅上限',
+    f_mult: '最低倍数',
+    f_lang: '语种',
+    f_cap: '同号限流',
+    f_sort: '排序',
+    insp_title: '爆款法医拆解台',
+    thumb_check: '封面手机端可读性检验',
+    tab_math: '异常图谱',
+    tab_comments: '热评(20)',
+    tab_sub: '逐字稿',
+    tab_prompt: 'AI指令',
+    set_title: 'Outscout 系统偏好设置',
+    set_proxy: '本地代理地址（API 与封面下载共用）',
+    pack_modal_title: '新建自定义赛道包',
+    quick_ph: '输入任意灵感词突击搜索，或过滤当前卡片...',
+    nav_all: '全部命中的黑马',
+    nav_saved: '已收藏的样板片',
+    nav_watch: '追踪黑马频道库'
+  }
+};
+
+const PACKS = [
+  { id: 'indie_saas', icon: 'rocket', en: 'Indie SaaS & Apps', zh: '独立开发与赚钱应用' },
+  { id: 'tech_ai', icon: 'cpu', en: 'Tech, AI & Coding', zh: '科技 AI 与开源工程' },
+  { id: 'biz_finance', icon: 'briefcase', en: 'Biz & Forensics', zh: '商业法医与财经纪录' },
+  { id: 'english_lang', icon: 'languages', en: 'English Learning', zh: '英语口语与语言习得' },
+  { id: 'travel_vlog', icon: 'compass', en: 'Travel & Cinematic', zh: '旅行探索与旅拍攻略' },
+  { id: 'cycling_gear', icon: 'bike', en: 'Cycling & Outdoors', zh: '骑行摩旅与户外装备' },
+  { id: 'pets_animals', icon: 'paw', en: 'Pets & Animals', zh: '宠物科普与萌宠生活' },
+  { id: 'gaming_dev', icon: 'gamepad', en: 'Gaming & Indie Dev', zh: '游戏深度解析与独游' },
+  { id: 'productivity', icon: 'layers', en: 'Productivity & Life', zh: '效率系统与极简自律' }
+];
+
+const VIDEOS = [
+  {
+    id: 'v1', pack: 'biz_finance',
+    title: 'Adobe Charged Him to Cancel. So He Rebuilt Adobe.',
+    channel: 'Rough Cut Pete', subs: 10500, views: 1890210, median: 7663,
+    mult: 246.7, v2s: 180.0, vpd: 28212, dur: '16:09', age: '67d ago',
+    likeRate: '4.1% (Organic Verified)', streak: false, saved: true,
+    bg: 'linear-gradient(135deg, #1a1025 0%, #3b0d1e 100%)',
+    coverHtml: 'CANCEL FEE:<br><span class="v-thumb-hl">$294?!</span>',
+    bars: [5, 7, 4, 8, 6, 9, 100, 7, 5, 8, 6, 4, 9, 7, 6],
+    query: 'the dark side of subscription app',
+    comments: [
+      { user: '@design_refugee', likes: '14.2K', txt: 'Charging an early termination fee on digital cloud software should be illegal. Showing the FTC filing at 02:14 hooked me instantly.' },
+      { user: '@rust_artisan', likes: '6.8K', txt: '10K subs dropping a 1.8M documentary cleaner than Netflix. That opening invoice receipt zoom-in was brutal.' }
+    ],
+    hook: [
+      ['00:00', 'When Mark clicked "Cancel Plan" on his $54 Creative Cloud account, Adobe did not let him leave.'],
+      ['00:07', 'Instead, this red box popped up demanding $294.80 just to stop paying them.'],
+      ['00:16', 'What Adobe did not realize is that Mark had 14 months of free weekends and an open-source C++ compiler.']
+    ],
+    bodyScript: [
+      ['01:12', 'To understand how a software company turns cancellation into a profit center, open page 41 of the FTC complaint...'],
+      ['04:38', 'Here is the exact annual-paid-monthly trap funnel visualized step by step.']
+    ]
+  },
+  {
+    id: 'v2', pack: 'indie_saas',
+    title: 'The Dark Reality of "Vibe Coded" Clone Apps ($80/Yr App Factories)',
+    channel: 'InRecord', subs: 34600, views: 576832, median: 129094,
+    mult: 4.5, v2s: 16.7, vpd: 19227, dur: '14:22', age: '30d ago',
+    likeRate: '3.9% (Organic Verified)', streak: true, saved: true,
+    bg: 'linear-gradient(135deg, #0d1b2a 0%, #1b3a4b 100%)',
+    coverHtml: 'SAME APP.<br><span class="v-thumb-hl">$600K/MO</span>',
+    bars: [48, 55, 62, 100, 51, 58, 44, 67, 52, 49, 60, 53, 47, 55, 61],
+    query: 'app store dark side OR business model',
+    comments: [
+      { user: '@indie_audit', likes: '5.1K', txt: 'Checking the developer profile and finding 6 abandoned AI apps with identical $79.99 paywalls blew my mind.' },
+      { user: '@ios_builder', likes: '2.9K', txt: 'Every video on this 30K channel hits 500K views. Zero fluff, pure App Store receipts.' }
+    ],
+    hook: [
+      ['00:00', 'On the surface, this minimalist workout tracker looks like a wholesome college dorm-room miracle.'],
+      ['00:08', 'Then you tap the developer entity name in the US App Store and find five dead clone apps charging the exact same $79.99 trial wall.'],
+      ['00:21', 'Welcome inside the consumer app factory playbook.']
+    ],
+    bodyScript: [
+      ['01:45', 'Let us do the real post-Apple-tax, post-refund math on an $80 annual subscription...']
+    ]
+  },
+  {
+    id: 'v12', pack: 'pets_animals',
+    title: 'Why Cats Slow-Blink at You (Feline Vet Behaviorist Explains)',
+    channel: 'Whisker Science', subs: 1840, views: 412600, median: 1537,
+    mult: 268.4, v2s: 224.2, vpd: 22922, dur: '11:08', age: '18d ago',
+    likeRate: '6.4% (Organic Verified)', streak: false, saved: true,
+    bg: 'linear-gradient(135deg, #1f1b14 0%, #3d311e 100%)',
+    coverHtml: 'NOT AFFECTION.<br><span class="v-thumb-hl">TRUST SIGNAL</span>',
+    bars: [3, 4, 2, 5, 4, 3, 100, 4, 3, 5, 3, 4, 2, 3, 4],
+    query: 'cat behavior explained',
+    comments: [
+      { user: '@feline_parent', likes: '12.4K', txt: 'Showing the University of Sussex experiment footage side-by-side with home cats made me try it immediately—my rescue cat blinked back!' }
+    ],
+    hook: [
+      ['00:00', 'In the wild, closing your eyes in front of a predator twice your size is a death sentence.'],
+      ['00:08', 'Yet in a 2020 University of Sussex trial, one 3-second eyelid sequence made unfamiliar shelter cats approach strangers 74% faster.']
+    ],
+    bodyScript: [['01:35', 'Watch the exact half-squint timing frame by frame...']]
+  },
+  {
+    id: 'v3', pack: 'biz_finance',
+    title: 'How Credit Cards Make Money Even If You Pay in Full',
+    channel: 'Pocket Change', subs: 484, views: 165924, median: 163,
+    mult: 1017.9, v2s: 342.8, vpd: 4366, dur: '18:00', age: '38d ago',
+    likeRate: '4.6% (Organic Verified)', streak: false, saved: false,
+    bg: 'linear-gradient(135deg, #0f2017 0%, #173f2a 100%)',
+    coverHtml: '$0 INTEREST.<br><span class="v-thumb-hl">STILL RICH?</span>',
+    bars: [2, 1, 2, 1, 100, 2, 1, 2, 1, 1, 2, 1, 2, 1, 1],
+    query: 'unit economics of app OR finance',
+    comments: [
+      { user: '@econ_nerd', likes: '4.4K', txt: 'How does this channel only have 480 subscribers?! The 3-party interchange flow diagram made more sense than my MBA class.' }
+    ],
+    hook: [
+      ['00:00', 'You pay off your credit card statement in full every single month, collect 2% cashback, and think you just beat the bank.'],
+      ['00:09', 'Spoiler: you are actually their single most profitable customer tier. Here is the hidden 2.9% ledger.']
+    ],
+    bodyScript: [['02:10', 'Follow a single $100 coffee machine swipe across four invisible toll booths...']]
+  },
+  {
+    id: 'v4', pack: 'tech_ai',
+    title: 'Why Top AI Engineers Dropped Everything to Watch xQc Vibe Code',
+    channel: 'Luke Skyward', subs: 1060, views: 377977, median: 422,
+    mult: 895.7, v2s: 356.6, vpd: 188988, dur: '11:40', age: '2d ago',
+    likeRate: '5.2% (Organic Verified)', streak: false, saved: false,
+    bg: 'linear-gradient(135deg, #1f1433 0%, #311042 100%)',
+    coverHtml: 'ZERO CODE.<br><span class="v-thumb-hl">SENIOR PANIC</span>',
+    bars: [2, 3, 1, 2, 2, 3, 1, 2, 100, 2, 1, 2, 1, 2, 2],
+    query: 'exposed the truth about vibe coding',
+    comments: [
+      { user: '@staff_eng', likes: '8.1K', txt: '370K views in 48 hours on a 1K sub channel. You nailed why non-coders stress-test agent UX better than benchmarks.' }
+    ],
+    hook: [
+      ['00:00', '48 hours ago, 40,000 people watched someone with zero software training ship a multiplayer app live—and half of Silicon Valley stopped working to take notes.']
+    ],
+    bodyScript: [['01:30', 'Watch what happens at the exact moment the context window hits 70%...']]
+  },
+  {
+    id: 'v6', pack: 'english_lang',
+    title: 'Stop "Studying" English—The 15-Minute Shadowing Loop That Actually Works',
+    channel: 'Fluent Mechanics', subs: 2400, views: 214500, median: 1120,
+    mult: 191.5, v2s: 89.4, vpd: 8937, dur: '10:18', age: '24d ago',
+    likeRate: '5.8% (Organic Verified)', streak: false, saved: false,
+    bg: 'linear-gradient(135deg, #0d2137 0%, #103c5c 100%)',
+    coverHtml: 'NO GRAMMAR.<br><span class="v-thumb-hl">15 MIN / DAY</span>',
+    bars: [3, 4, 2, 5, 3, 100, 4, 3, 2, 4, 3, 5, 2, 3, 4],
+    query: 'shadowing english method results',
+    comments: [{ user: '@kenji_jp', likes: '9.3K', txt: 'Finally someone shows the exact 3-pass audio waveform delay instead of vague advice!' }],
+    hook: [['00:00', 'You can read complex English articles effortlessly, yet freeze the second someone asks "How was your weekend?" Here is why your brain lags by 600ms.']],
+    bodyScript: [['01:40', 'The 3-pass prosody loop uses zero vocabulary flashcards...']]
+  },
+  {
+    id: 'v7', pack: 'travel_vlog',
+    title: '7 Days Alone on Japan’s Cheapest Overnight Ferry Route ($140 Total)',
+    channel: 'Quiet Miles', subs: 3150, views: 289400, median: 1850,
+    mult: 156.4, v2s: 91.9, vpd: 14470, dur: '21:14', age: '20d ago',
+    likeRate: '6.1% (Organic Verified)', streak: false, saved: false,
+    bg: 'linear-gradient(135deg, #13252e 0%, #244855 100%)',
+    coverHtml: 'NO BULLET TRAIN.<br><span class="v-thumb-hl">$20 / NIGHT</span>',
+    bars: [4, 3, 5, 2, 4, 3, 100, 5, 3, 4, 2, 3, 4, 3, 2],
+    query: 'solo travel budget breakdown',
+    comments: [{ user: '@wander_minimal', likes: '7.4K', txt: 'Showing the exact ferry ticket vending machine + sleeping pod cost tally in the corner made this unforgettable.' }],
+    hook: [['00:00', 'Everyone spends $300 on the Shinkansen from Tokyo to Kyushu. Instead, I boarded a 34-hour cargo-passenger ferry with an ocean bath for $62.']],
+    bodyScript: [['03:12', 'At 5:40 AM we passed beneath the Seto Ohashi Bridge in complete silence...']]
+  },
+  {
+    id: 'v8', pack: 'cycling_gear',
+    title: 'I Put Lab Sensors on a $900 Chinese Carbon Frame vs $6,500 Specialized',
+    channel: 'Watt & Gravel', subs: 4120, views: 318900, median: 2940,
+    mult: 108.5, v2s: 77.4, vpd: 17716, dur: '15:42', age: '18d ago',
+    likeRate: '5.5% (Organic Verified)', streak: false, saved: false,
+    bg: 'linear-gradient(135deg, #24190e 0%, #4a2e10 100%)',
+    coverHtml: '$900 vs $6,500<br><span class="v-thumb-hl">0.8 WATTS?!</span>',
+    bars: [6, 5, 8, 4, 7, 100, 6, 5, 7, 4, 6, 5, 8, 5, 6],
+    query: 'cheap vs expensive road bike',
+    comments: [{ user: '@velo_data', likes: '11.2K', txt: 'Ultrasound carbon void scan + blind power-meter climb test on a 4K sub channel?! Instant subscribe.' }],
+    hook: [['00:00', 'Bike brands want $5,600 extra for three letters on the downtube. So I rented an industrial ultrasound scanner and a calibrated crank power meter.']],
+    bodyScript: [['02:20', 'Look at the bottom bracket wall thickness scan on frame A vs frame B...']]
+  },
+  {
+    id: 'v9', pack: 'gaming_dev',
+    title: '3 Million Wishlists, Then the Crash. Manor Lords After the Hype',
+    channel: 'Daddelcrab', subs: 636, views: 113365, median: 2541,
+    mult: 44.6, v2s: 178.2, vpd: 28341, dur: '08:40', age: '4d ago',
+    likeRate: '4.7% (Organic Verified)', streak: true, saved: false,
+    bg: 'linear-gradient(135deg, #261612 0%, #47241c 100%)',
+    coverHtml: '3,000,000 SOLD.<br><span class="v-thumb-hl">-94% PLAYERS</span>',
+    bars: [15, 22, 18, 100, 24, 19, 21, 17, 23, 20, 16, 18, 22, 19, 21],
+    query: 'million wishlists then the crash',
+    comments: [{ user: '@steam_watcher', likes: '3.2K', txt: '600 subs making tighter SteamDB retention essays than IGN.' }],
+    hook: [['00:00', 'A solo developer beat Hades II and Black Myth on Steam wishlist leaderboards—then lost 94% of concurrent players in 90 days. Did it actually fail?']],
+    bodyScript: [['01:50', 'When we overlay single-player city-builder cohorts on SteamDB, a twist appears...']]
+  },
+  {
+    id: 'v5', pack: 'indie_saas',
+    title: 'I Rebuilt Tolan ($900K/Month AI Companion) With Claude Opus',
+    channel: 'Buildercult', subs: 5190, views: 97190, median: 34192,
+    mult: 2.8, v2s: 18.7, vpd: 4859, dur: '12:40', age: '20d ago',
+    likeRate: '4.4% (Organic Verified)', streak: true, saved: false,
+    bg: 'linear-gradient(135deg, #1e2212 0%, #2b3315 100%)',
+    coverHtml: '$900K/MO<br><span class="v-thumb-hl">REBUILT IN 48H</span>',
+    bars: [9, 68, 96, 70, 78, 100, 72, 65, 81, 69, 74, 60, 77, 71, 68],
+    query: 'we studied apps making month',
+    comments: [{ user: '@app_founder', likes: '1.8K', txt: 'Your SensorTower + onboarding paywall teardown at the start is pure gold.' }],
+    hook: [['00:00', 'This cute 3D alien app quietly pulls $900,000 every 30 days on iOS. Let us dissect its 14-screen onboarding funnel before writing a line of code.']],
+    bodyScript: [['02:05', 'Notice how screen 6 forces emotional investment before showing price...']]
+  },
+  {
+    id: 'v13', pack: 'productivity',
+    title: 'My Plain-Text Obsidian System After 4 Years (Zero Plugins)',
+    channel: 'Calm Stack', subs: 2950, views: 178400, median: 1490,
+    mult: 119.7, v2s: 60.5, vpd: 6371, dur: '12:05', age: '28d ago',
+    likeRate: '5.1% (Organic Verified)', streak: false, saved: false,
+    bg: 'linear-gradient(135deg, #18181b 0%, #27272a 100%)',
+    coverHtml: 'ZERO PLUGINS.<br><span class="v-thumb-hl">1 FOLDER</span>',
+    bars: [4, 3, 5, 4, 100, 3, 4, 3, 5, 4, 3, 4, 3, 4, 3],
+    query: 'productivity system that actually works',
+    comments: [{ user: '@plain_md', likes: '4.1K', txt: 'Deleting 34 community plugins after watching this saved me 3 hours a week.' }],
+    hook: [['00:00', 'I spent two years tweaking 41 Obsidian plugins before realizing I was procrastinating in CSS instead of writing.']],
+    bodyScript: [['01:48', 'The entire vault runs on three ISO-dated markdown conventions...']]
+  }
+];
+
+function fmt(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+  return String(n);
+}
+
+function renderSidebar() {
+  const t = I18N[lang];
+  const savedCnt = VIDEOS.filter(v => v.saved).length;
+  const disc = [
+    { id: 'all', icon: 'radar', label: t.nav_all, cnt: VIDEOS.length },
+    { id: 'saved', icon: 'bookmark', label: t.nav_saved, cnt: savedCnt },
+    { id: 'watch', icon: 'eye', label: t.nav_watch, cnt: 5 }
+  ];
+  document.getElementById('discoverNav').innerHTML = disc.map(d => `
+    <div class="nav-item ${activePack === d.id ? 'active' : ''}" onclick="selectPack('${d.id}')">
+      <span class="nav-label">${ICONS[d.icon]}<span>${d.label}</span></span>
+      <span class="nav-cnt">${d.cnt}</span>
+    </div>
+  `).join('');
+
+  document.getElementById('packsNav').innerHTML = PACKS.map(p => `
+    <div class="nav-item ${activePack === p.id ? 'active' : ''}" onclick="selectPack('${p.id}')">
+      <span class="nav-label">${ICONS[p.icon]}<span>${lang === 'en' ? p.en : p.zh}</span></span>
+      <span class="nav-cnt">${VIDEOS.filter(v => v.pack === p.id).length}</span>
+    </div>
+  `).join('');
+}
+
+function selectPack(id) {
+  if (id === 'watch') {
+    alert(lang === 'en' ? 'Watchlist tracks hourly velocity of your starred small channels.' : '观察列表支持离线对比所关注黑马小号的新片爆发增速。');
+    return;
+  }
+  activePack = id;
+  renderSidebar();
+  renderGrid();
+}
+
+function renderGrid() {
+  const maxSubs = Number(document.getElementById('subFilter').value);
+  const minMult = Number(document.getElementById('multFilter').value);
+  const sortKey = document.getElementById('sortSel').value;
+  const kw = document.getElementById('quickInput').value.trim().toLowerCase();
+
+  let list = VIDEOS.filter(v => {
+    if (activePack === 'saved' && !v.saved) return false;
+    if (activePack !== 'all' && activePack !== 'saved' && v.pack !== activePack) return false;
+    if (v.subs > maxSubs) return false;
+    if (Math.max(v.mult, v.v2s) < minMult) return false;
+    if (kw && !v.title.toLowerCase().includes(kw) && !v.channel.toLowerCase().includes(kw)) return false;
+    return true;
+  });
+
+  list.sort((a, b) => b[sortKey] - a[sortKey]);
+
+  if (!list.find(x => x.id === selectedId) && list[0]) {
+    selectedId = list[0].id;
+  }
+
+  document.getElementById('cardsGrid').innerHTML = list.map(v => {
+    const badgeCls = v.streak && v.mult < 10 ? 'streak' : (v.mult >= 100 ? 'mega' : '');
+    const badgeTxt = v.streak && v.mult < 10 ? 'STREAK' : `${v.mult}x`;
+    return `
+      <article class="v-card ${v.id === selectedId ? 'selected' : ''}" onclick="selectVideo('${v.id}')">
+        <div class="v-thumb" style="background:${v.bg}">
+          <span class="b-mult ${badgeCls}">${badgeTxt}</span>
+          <span class="b-v2s">${v.v2s}x Subs</span>
+          <div class="v-thumb-headline">${v.coverHtml}</div>
+          <span class="b-dur">${v.dur}</span>
+        </div>
+        <div class="v-body">
+          <div class="v-title">${v.title}</div>
+          <div class="v-ch">
+            <span>${v.channel} · <b>${fmt(v.subs)}</b> subs</span>
+            <span>${v.age}</span>
+          </div>
+          <div class="v-metrics">
+            <div><div class="vm-v">${fmt(v.views)}</div><div class="vm-l">Views</div></div>
+            <div><div class="vm-v">${fmt(v.median)}</div><div class="vm-l">Ch Median</div></div>
+            <div><div class="vm-v">${fmt(v.vpd)}/d</div><div class="vm-l">Velocity</div></div>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  renderInspector();
+}
+
+function selectVideo(id) {
+  selectedId = id;
+  renderGrid();
+}
+
+function setThumbMode(is180) {
+  mobile180 = is180;
+  document.getElementById('btnFull').classList.toggle('active', !is180);
+  document.getElementById('btn180').classList.toggle('active', is180);
+  document.getElementById('inspThumb').classList.toggle('mobile-180', is180);
+}
+
+function toggleSaveCurrent() {
+  const v = VIDEOS.find(x => x.id === selectedId);
+  if (!v) return;
+  v.saved = !v.saved;
+  renderSidebar();
+  renderInspector();
+}
+
+function switchTab(tab, btn) {
+  activeTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderInspector();
+}
+
+function renderInspector() {
+  const v = VIDEOS.find(x => x.id === selectedId) || VIDEOS[0];
+  const th = document.getElementById('inspThumb');
+  th.style.background = v.bg;
+  th.className = 'preview-thumb' + (mobile180 ? ' mobile-180' : '');
+  th.innerHTML = `<div class="v-thumb-headline">${v.coverHtml}</div>`;
+
+  document.getElementById('inspTitle').textContent = v.title;
+  document.getElementById('btnSave').textContent = v.saved ? 'Saved' : 'Save';
+
+  const body = document.getElementById('tabBody');
+  if (activeTab === 'math') {
+    const barsHtml = v.bars.map(h => `<div class="bar ${h === 100 ? 'spike' : ''}" style="height:${Math.max(5, h)}%"></div>`).join('');
+    body.innerHTML = `
+      <div class="chart-card">
+        <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700">
+          <span>${lang === 'en' ? 'Channel Last 15 Long-Form Uploads' : '该频道近 15 期长视频播放分布'}</span>
+          <span style="color:var(--hot)">${v.mult}x vs Median</span>
+        </div>
+        <div class="bars-wrap">${barsHtml}</div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:6px">
+          <span>Baseline Median: <b>${fmt(v.median)}</b></span>
+          <span>This Outlier: <b style="color:var(--text)">${fmt(v.views)}</b></span>
+        </div>
+      </div>
+      <div class="kv-list">
+        <div class="kv-row"><span>Channel Subscribers</span><b>${fmt(v.subs)} (${v.v2s}x Views/Subs)</b></div>
+        <div class="kv-row"><span>Daily Velocity</span><b>${fmt(v.vpd)} views / day</b></div>
+        <div class="kv-row"><span>Organic / Ad Check</span><b style="color:var(--green)">${v.likeRate}</b></div>
+        <div class="kv-row"><span>Matched Seed Phrase</span><b style="color:var(--cyan)">${v.query}</b></div>
+      </div>
+    `;
+  } else if (activeTab === 'comments') {
+    body.innerHTML = v.comments.map(c => `
+      <div class="comment-item">
+        <div class="comment-hdr"><b>${c.user}</b><span>${c.likes} likes</span></div>
+        <div>${c.txt}</div>
+      </div>
+    `).join('') + `<div style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:10px">Fetched via commentThreads.list (1 quota unit · Cached in SQLite)</div>`;
+  } else if (activeTab === 'transcript') {
+    body.innerHTML = `
+      <div class="hook-zone">
+        <span class="hook-badge">00:00 - 00:45 OPENING HOOK ZONE (AUTO-ISOLATED)</span>
+        ${v.hook.map(s => `<div class="ts-line"><span class="ts-time">[${s[0]}]</span>${s[1]}</div>`).join('')}
+      </div>
+      ${v.bodyScript.map(s => `<div class="ts-line"><span class="ts-time">[${s[0]}]</span>${s[1]}</div>`).join('')}
+    `;
+  } else if (activeTab === 'prompt') {
+    const promptTxt = [
+      `# Forensic YouTube Outlier Teardown Brief`,
+      `- Title: ${v.title}`,
+      `- Channel: ${v.channel} (${fmt(v.subs)} subs · Baseline Median: ${fmt(v.median)} views)`,
+      `- Breakout Proof: ${fmt(v.views)} views (${v.mult}x Median · ${v.v2s}x Subs · ${fmt(v.vpd)}/day)`,
+      `- Thumbnail Copy: ${v.coverHtml.replace(/<[^>]+>/g, ' ')}`,
+      ``,
+      `## Opening 30s Hook Transcript`,
+      ...v.hook.map(s => `[${s[0]}] ${s[1]}`),
+      ``,
+      `## Top Viewer Resonance (Hot Comments)`,
+      ...v.comments.map(c => `- (${c.likes} likes) "${c.txt}"`),
+      ``,
+      `## Task`,
+      `1. Diagnose the exact Curiosity Gap between Thumbnail & Title.`,
+      `2. Deconstruct the 00:00-00:30 proof loop beat-by-beat.`,
+      `3. Propose 3 adapted outlier angles for my channel.`
+    ].join('\n');
+
+    body.innerHTML = `
+      <div style="display:flex;gap:6px;margin-bottom:6px">
+        <select class="btn-sm" style="text-align:left">
+          <option>Full Outlier Autopsy (Packaging + 30s Hook)</option>
+          <option>Thumbnail x Title CTR Gap Audit</option>
+          <option>Cross-Niche Adaptation Blueprint</option>
+        </select>
+      </div>
+      <textarea class="prompt-box" readonly>${promptTxt}</textarea>
+      <button class="copy-big-btn" onclick="navigator.clipboard.writeText(document.querySelector('.prompt-box').value);this.querySelector('span').textContent='Copied Full Forensic Prompt'">
+        ${ICONS.copy}<span>Copy Teardown Prompt Bundle</span>
+      </button>
+    `;
+  }
+}
+
+function toggleLang() {
+  lang = lang === 'en' ? 'zh' : 'en';
+  const t = I18N[lang];
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (t[k]) el.textContent = t[k];
+  });
+  document.getElementById('quickInput').placeholder = t.quick_ph;
+  renderSidebar();
+  renderInspector();
+}
+
+function toggleTheme() {
+  document.body.classList.toggle('light');
+}
+
+function openSettings() { document.getElementById('settingsModal').classList.add('open'); }
+function openPackModal() { document.getElementById('packModal').classList.add('open'); }
+function closeModals() { document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('open')); }
+
+function simulateScan(btn) {
+  const span = btn.querySelector('span');
+  const old = span.textContent;
+  span.textContent = 'Scouting via :7897...';
+  setTimeout(() => { span.textContent = old; }, 900);
+}
+
+document.getElementById('quickInput').addEventListener('input', renderGrid);
+renderSidebar();
+renderGrid();
+</script>
+</body>
+</html>

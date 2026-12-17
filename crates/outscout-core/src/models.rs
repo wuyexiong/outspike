@@ -1,0 +1,435 @@
+use crate::i18n::Locale;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// Content presentation archetype inferred from third-person vs first-person framing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentStyle {
+    #[default]
+    Teardown,
+    Vlog,
+}
+
+impl ContentStyle {
+    pub const fn as_code(self) -> &'static str {
+        match self {
+            Self::Teardown => "teardown",
+            Self::Vlog => "vlog",
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        let s = locale.strings();
+        match self {
+            Self::Teardown => s.style_teardown,
+            Self::Vlog => s.style_vlog,
+        }
+    }
+}
+
+/// How an outlier candidate entered the funnel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceMode {
+    /// Direct match from Step 1 `search.list`.
+    #[default]
+    Search,
+    /// Zero-extra-quota sibling hit discovered via Step 4 `playlistItems.list` deep-mining.
+    Mined,
+}
+
+impl SourceMode {
+    pub const fn as_code(self) -> &'static str {
+        match self {
+            Self::Search => "search",
+            Self::Mined => "mined",
+        }
+    }
+}
+
+/// Summary of one recent upload on the same channel for median baseline & 15-bar chart comparison.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelRecentUpload {
+    pub video_id: String,
+    pub title: String,
+    pub views: u64,
+    pub duration_sec: u32,
+    pub published_at: String,
+}
+
+/// Long-form historical baseline of a low-subscriber channel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChannelBaseline {
+    pub channel_id: String,
+    pub channel_title: String,
+    pub channel_handle: String,
+    pub channel_url: String,
+    pub subs: u64,
+    pub video_count: u64,
+    pub uploads_playlist_id: String,
+    pub median_views: u64,
+    pub recent_longform_count: usize,
+    pub is_consistent_winner: bool,
+    #[serde(default)]
+    pub recent_uploads: Vec<ChannelRecentUpload>,
+}
+
+/// Scored low-subscriber YouTube outlier video record.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VideoOutlier {
+    pub video_id: String,
+    pub url: String,
+    pub title: String,
+    pub description: String,
+    pub channel_id: String,
+    pub channel_title: String,
+    pub channel_handle: String,
+    pub channel_url: String,
+    pub published_at: String,
+    pub age_days: f64,
+    pub duration_sec: u32,
+    pub duration_fmt: String,
+    pub views: u64,
+    pub likes: u64,
+    pub comments: u64,
+    pub views_per_day: u64,
+    pub thumbnail_url: String,
+    #[serde(default)]
+    pub local_thumb_path: Option<PathBuf>,
+    pub pack_id: String,
+    pub lane_label: String,
+    pub matched_query: String,
+    pub source_mode: SourceMode,
+    pub content_style: ContentStyle,
+    pub subs: u64,
+    pub channel_video_count: u64,
+    pub median_views: u64,
+    pub recent_longform_count: usize,
+    pub outlier_multiplier: f64,
+    pub views_to_subs: f64,
+    pub is_consistent_winner: bool,
+    pub effective_outlier_score: f64,
+    pub teardown_priority_score: f64,
+    #[serde(default)]
+    pub recent_uploads: Vec<ChannelRecentUpload>,
+    #[serde(default)]
+    pub is_bookmarked: bool,
+}
+
+/// Built-in or user-created Niche Pack definition.
+/// Note: `icon` stores a Lucide `IconName` identifier string (e.g. `"PawPrint"`), strictly zero Emoji.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NichePack {
+    pub id: String,
+    pub name_en: String,
+    pub name_zh: String,
+    pub icon: String,
+    pub queries: Vec<String>,
+    pub default_lang: String,
+    pub default_max_subs: u64,
+    pub is_builtin: bool,
+    pub sort_order: i32,
+}
+
+impl NichePack {
+    pub fn display_name(&self, locale: Locale) -> &str {
+        match locale {
+            Locale::En => &self.name_en,
+            Locale::ZhCn => &self.name_zh,
+        }
+    }
+}
+
+/// Multi-dimensional local sorting strategies (0 API quota).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SortBy {
+    #[default]
+    TeardownPriority,
+    OutlierMultiplier,
+    ViewsToSubs,
+    TotalViews,
+    ViewsPerDay,
+    Newest,
+    LowestSubs,
+}
+
+impl SortBy {
+    pub const ALL: [Self; 7] = [
+        Self::TeardownPriority,
+        Self::OutlierMultiplier,
+        Self::ViewsToSubs,
+        Self::TotalViews,
+        Self::ViewsPerDay,
+        Self::Newest,
+        Self::LowestSubs,
+    ];
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        let s = locale.strings();
+        match self {
+            Self::TeardownPriority => s.sort_teardown_priority,
+            Self::OutlierMultiplier => s.sort_outlier_multiplier,
+            Self::ViewsToSubs => s.sort_views_to_subs,
+            Self::TotalViews => s.sort_total_views,
+            Self::ViewsPerDay => s.sort_views_per_day,
+            Self::Newest => s.sort_newest,
+            Self::LowestSubs => s.sort_lowest_subs,
+        }
+    }
+}
+
+/// In-memory filter & sort specification applied at 120Hz in the center Radar Grid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FilterSpec {
+    pub max_subs: u64,
+    pub min_views: u64,
+    pub min_multiplier: f64,
+    pub min_views_to_subs: f64,
+    pub max_age_days: u32,
+    pub max_per_channel: usize,
+    pub style: Option<ContentStyle>,
+    pub pack_id: Option<String>,
+    pub keyword: String,
+    pub only_streak_winners: bool,
+    pub sort_by: SortBy,
+}
+
+impl Default for FilterSpec {
+    fn default() -> Self {
+        Self {
+            max_subs: 50_000,
+            min_views: 15_000,
+            min_multiplier: 3.5,
+            min_views_to_subs: 3.0,
+            max_age_days: 180,
+            max_per_channel: 2,
+            style: None,
+            pack_id: None,
+            keyword: String::new(),
+            only_streak_winners: false,
+            sort_by: SortBy::TeardownPriority,
+        }
+    }
+}
+
+/// Parameters controlling a 4-stage YouTube Data API v3 outlier hunt.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScanParams {
+    pub days: u32,
+    pub mine_days: u32,
+    pub max_subs: u64,
+    pub min_views: u64,
+    pub min_multiplier: f64,
+    pub min_views_to_subs: f64,
+    pub min_duration_sec: u32,
+    pub per_query: u32,
+    pub include_long: bool,
+    pub lang: String,
+    pub allow_non_en: bool,
+    pub enforce_domain_anchor: bool,
+}
+
+impl Default for ScanParams {
+    fn default() -> Self {
+        Self {
+            days: 90,
+            mine_days: 180,
+            max_subs: 50_000,
+            min_views: 15_000,
+            min_multiplier: 3.5,
+            min_views_to_subs: 3.0,
+            min_duration_sec: 180,
+            per_query: 50,
+            include_long: false,
+            lang: "en".to_owned(),
+            allow_non_en: false,
+            enforce_domain_anchor: true,
+        }
+    }
+}
+
+impl ScanParams {
+    pub fn for_pack(pack: &NichePack) -> Self {
+        let lang = pack.default_lang.trim().to_ascii_lowercase();
+        let allow_non_en = lang != "en";
+        Self {
+            max_subs: pack.default_max_subs,
+            lang: if lang.is_empty() {
+                "en".to_owned()
+            } else {
+                lang
+            },
+            allow_non_en,
+            enforce_domain_anchor: pack.is_builtin,
+            ..Self::default()
+        }
+    }
+
+    pub fn for_custom_query(lang: &str) -> Self {
+        let normalized = lang.trim().to_ascii_lowercase();
+        let allow_non_en = normalized != "en";
+        Self {
+            lang: if normalized.is_empty() {
+                "en".to_owned()
+            } else {
+                normalized
+            },
+            allow_non_en,
+            enforce_domain_anchor: false,
+            ..Self::default()
+        }
+    }
+}
+
+/// Single API quota expenditure record written to `quota_ledger`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotaSpendEntry {
+    pub endpoint: String,
+    pub units: u32,
+    pub created_at_unix: i64,
+}
+
+/// Daily Pacific Time (`America/Los_Angeles`) YouTube API quota status.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuotaStatus {
+    pub pt_date: String,
+    pub used_units: u32,
+    pub daily_limit: u32,
+    pub seconds_until_reset: u64,
+}
+
+impl Default for QuotaStatus {
+    fn default() -> Self {
+        Self {
+            pt_date: String::new(),
+            used_units: 0,
+            daily_limit: 10_000,
+            seconds_until_reset: 0,
+        }
+    }
+}
+
+impl QuotaStatus {
+    pub const DAILY_FREE_LIMIT: u32 = 10_000;
+
+    pub const fn remaining_units(&self) -> u32 {
+        self.daily_limit.saturating_sub(self.used_units)
+    }
+
+    pub fn usage_ratio(&self) -> f64 {
+        if self.daily_limit == 0 {
+            return 0.0;
+        }
+        f64::from(self.used_units) / f64::from(self.daily_limit)
+    }
+}
+
+/// Tracked dark-horse channel stored in the user's Watchlist.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedChannel {
+    pub channel_id: String,
+    pub channel_title: String,
+    pub channel_handle: String,
+    pub subs: u64,
+    pub median_views: u64,
+    pub added_at_unix: i64,
+}
+
+/// Top audience comment fetched on demand via `commentThreads.list` (1 quota unit).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HotComment {
+    pub comment_id: String,
+    pub author: String,
+    pub text: String,
+    pub like_count: u64,
+    pub reply_count: u32,
+    pub published_at: String,
+}
+
+/// Single timeline caption segment with `00:00 - 00:45` Golden Hook marker.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TranscriptSegment {
+    pub start_sec: f64,
+    pub duration_sec: f64,
+    pub text: String,
+    pub is_golden_hook: bool,
+}
+
+impl TranscriptSegment {
+    pub const GOLDEN_HOOK_WINDOW_SEC: f64 = 45.0;
+
+    pub fn new(start_sec: f64, duration_sec: f64, text: impl Into<String>) -> Self {
+        let clean_start = start_sec.max(0.0);
+        let clean_dur = duration_sec.max(0.0);
+        Self {
+            start_sec: clean_start,
+            duration_sec: clean_dur,
+            text: text.into(),
+            is_golden_hook: clean_start < Self::GOLDEN_HOOK_WINDOW_SEC,
+        }
+    }
+
+    pub fn timestamp_label(&self) -> String {
+        let total = self.start_sec.max(0.0).floor() as u32;
+        if total >= 3600 {
+            format!(
+                "{}:{:02}:{:02}",
+                total / 3600,
+                (total % 3600) / 60,
+                total % 60
+            )
+        } else {
+            format!("{:02}:{:02}", total / 60, total % 60)
+        }
+    }
+}
+
+/// Cached right-pane teardown materials (Top 20 hot comments + timeline transcript).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TeardownMaterials {
+    pub video_id: String,
+    pub comments: Vec<HotComment>,
+    pub transcript: Vec<TranscriptSegment>,
+    pub fetched_at_unix: i64,
+}
+
+/// Built-in forensic AI prompt templates for the right-pane Prompt Studio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptTemplateKind {
+    #[default]
+    FullForensicTeardown,
+    CtrPackagingDiagnosis,
+    GoldenHookReverse,
+    CrossNicheAdaptation,
+}
+
+impl PromptTemplateKind {
+    pub const ALL: [Self; 4] = [
+        Self::FullForensicTeardown,
+        Self::CtrPackagingDiagnosis,
+        Self::GoldenHookReverse,
+        Self::CrossNicheAdaptation,
+    ];
+
+    pub const fn title(self, locale: Locale) -> &'static str {
+        let s = locale.strings();
+        match self {
+            Self::FullForensicTeardown => s.prompt_full_forensic,
+            Self::CtrPackagingDiagnosis => s.prompt_ctr_diagnosis,
+            Self::GoldenHookReverse => s.prompt_hook_reverse,
+            Self::CrossNicheAdaptation => s.prompt_cross_niche,
+        }
+    }
+}
+
+/// Proxy connectivity diagnostic report returned by `ping_youtube_api`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyPingReport {
+    pub reachable: bool,
+    pub latency_ms: u64,
+    pub http_status: u16,
+    pub resolved_via: String,
+}

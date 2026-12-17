@@ -1,0 +1,159 @@
+use crate::{StorageError, StorageResult, paths::thumb_file_path_in};
+use atomic_write_file::AtomicWriteFile;
+use outscout_core::models::VideoOutlier;
+use std::{
+    io::Write as _,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+use ureq::Agent;
+
+const MAX_THUMBNAIL_BYTES: usize = 10 * 1024 * 1024; // 10 MiB safety ceiling
+const DEFAULT_CONCURRENCY: usize = 6;
+
+/// Downloads a single video thumbnail through the proxied `ureq::Agent` and commits it atomically
+/// to `<thumb_dir>/<video_id>.jpg`, returning its local `PathBuf`.
+/// Returns immediately without network I/O if a non-empty cached file already exists.
+pub fn fetch_or_cache_thumbnail(
+    agent: &Agent,
+    thumb_dir: &Path,
+    video_id: &str,
+    thumbnail_url: &str,
+) -> StorageResult<PathBuf> {
+    let dst = thumb_file_path_in(thumb_dir, video_id).ok_or_else(|| {
+        StorageError::Validation(format!(
+            "Invalid video_id for thumbnail cache: '{video_id}'"
+        ))
+    })?;
+
+    if let Ok(meta) = std::fs::metadata(&dst)
+        && meta.is_file()
+        && meta.len() > 0
+    {
+        return Ok(dst);
+    }
+
+    if thumbnail_url.trim().is_empty() {
+        return Err(StorageError::Validation(
+            "Thumbnail URL must not be empty".to_owned(),
+        ));
+    }
+
+    std::fs::create_dir_all(thumb_dir)?;
+
+    let resp = agent
+        .get(thumbnail_url)
+        .header("Accept", "image/jpeg,image/webp,image/*,*/*;q=0.8")
+        .call()
+        .map_err(|e| StorageError::ThumbnailDownload {
+            video_id: video_id.to_owned(),
+            message: e.to_string(),
+        })?;
+
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(StorageError::ThumbnailDownload {
+            video_id: video_id.to_owned(),
+            message: format!("HTTP {status} from {thumbnail_url}"),
+        });
+    }
+
+    let bytes = resp
+        .into_body()
+        .with_config()
+        .limit(MAX_THUMBNAIL_BYTES as u64)
+        .read_to_vec()
+        .map_err(|e| StorageError::ThumbnailDownload {
+            video_id: video_id.to_owned(),
+            message: e.to_string(),
+        })?;
+
+    if bytes.is_empty() {
+        return Err(StorageError::ThumbnailDownload {
+            video_id: video_id.to_owned(),
+            message: "Empty image payload".to_owned(),
+        });
+    }
+
+    write_thumbnail_bytes_atomic(&dst, &bytes)?;
+    Ok(dst)
+}
+
+/// Atomically writes raw image bytes to `<dst>` via `AtomicWriteFile`.
+pub fn write_thumbnail_bytes_atomic(dst: &Path, bytes: &[u8]) -> StorageResult<()> {
+    if let Some(parent) = dst.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut file = AtomicWriteFile::open(dst)?;
+    file.write_all(bytes)?;
+    file.commit()?;
+    Ok(())
+}
+
+/// Downloads missing thumbnails concurrently using bounded OS worker threads sharing `&Agent` (zero `tokio`),
+/// populating `local_thumb_path` on every succeeded `VideoOutlier`.
+pub fn cache_thumbnails_concurrently(
+    agent: &Agent,
+    thumb_dir: &Path,
+    outliers: &mut [Arc<VideoOutlier>],
+    max_workers: usize,
+) -> Vec<(String, PathBuf)> {
+    if outliers.is_empty() {
+        return Vec::new();
+    }
+    let _ = std::fs::create_dir_all(thumb_dir);
+
+    let jobs: Vec<(usize, String, String)> = outliers
+        .iter()
+        .enumerate()
+        .map(|(idx, item)| (idx, item.video_id.clone(), item.thumbnail_url.clone()))
+        .collect();
+
+    let worker_count = max_workers.clamp(1, 16).min(jobs.len());
+    let queue = Mutex::new(jobs.into_iter());
+    let completed: Mutex<Vec<(usize, String, PathBuf)>> =
+        Mutex::new(Vec::with_capacity(outliers.len()));
+
+    std::thread::scope(|scope| {
+        for _ in 0..worker_count {
+            let queue_ref = &queue;
+            let completed_ref = &completed;
+            scope.spawn(move || {
+                loop {
+                    let next_job = queue_ref.lock().ok().and_then(|mut q| q.next());
+                    let Some((idx, vid, url)) = next_job else {
+                        break;
+                    };
+                    if let Ok(path) = fetch_or_cache_thumbnail(agent, thumb_dir, &vid, &url)
+                        && let Ok(mut done) = completed_ref.lock()
+                    {
+                        done.push((idx, vid, path));
+                    }
+                }
+            });
+        }
+    });
+
+    let mut results = completed.into_inner().unwrap_or_default();
+    results.sort_by_key(|(idx, _, _)| *idx);
+
+    let mut summary = Vec::with_capacity(results.len());
+    for (idx, vid, path) in results {
+        if let Some(slot) = outliers.get_mut(idx) {
+            Arc::make_mut(slot).local_thumb_path = Some(path.clone());
+        }
+        summary.push((vid, path));
+    }
+    summary
+}
+
+/// Convenience wrapper using the default 6-worker concurrency pool.
+pub fn populate_outlier_thumbnails(
+    agent: &Agent,
+    thumb_dir: &Path,
+    outliers: &mut [Arc<VideoOutlier>],
+) -> Vec<(String, PathBuf)> {
+    cache_thumbnails_concurrently(agent, thumb_dir, outliers, DEFAULT_CONCURRENCY)
+}

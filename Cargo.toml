@@ -1,0 +1,193 @@
+[package]
+name = "outscout"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Native GPU-accelerated YouTube outlier video scout and forensic teardown studio."
+default-run = "outscout"
+
+[lib]
+name = "outscout"
+path = "src/lib.rs"
+
+[[bin]]
+name = "outscout"
+path = "src/main.rs"
+
+[workspace]
+resolver = "3"
+members = [
+    ".",
+    "crates/outscout-core",
+    "crates/outscout-storage",
+]
+default-members = ["."]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# gpui-pre-macros =0.3.16 uses str::trim_prefix (stabilized in Rust 1.100.0)
+rust-version = "1.100.0"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/hahaxiong/outscout"
+authors = ["Outscout Contributors"]
+
+[workspace.dependencies]
+outscout-core = { path = "crates/outscout-core", version = "0.1.0" }
+outscout-storage = { path = "crates/outscout-storage", version = "0.1.0" }
+
+# UI Kernel & Components: single facade dependency pinning official gpui =0.3.0.
+# Disable `web-threads` default feature since Outscout targets native desktop only.
+gpui-kit = { version = "1.0.0", default-features = false, features = [
+    "gpui-pre",
+    "component",
+    "assets",
+    "x11",
+] }
+
+# HTTP Client & Proxy: pure-Rust rustls + OS trust store + gzip + HTTP/SOCKS5 proxy + JSON
+ureq = { version = "3", default-features = false, features = [
+    "rustls",
+    "platform-verifier",
+    "gzip",
+    "socks-proxy",
+    "json",
+] }
+
+# Local Storage, Secrets & Atomic Persistence
+rusqlite = { version = "0.37", features = ["bundled"] }
+keyring = { version = "3", features = [
+    "apple-native",
+    "windows-native",
+    "sync-secret-service",
+    "crypto-rust",
+] }
+directories = "6"
+atomic-write-file = "0.3"
+rust-embed = { version = "8", default-features = false, features = [
+    "compression",
+    "debug-embed",
+    "include-exclude",
+] }
+
+# Immutable UI Snapshots, Serialization, Pacific Time & Locale
+imbl = { version = "7", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+chrono-tz = "0.10"
+sys-locale = "0.3"
+
+# Error Handling & Diagnostics
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+tracing-appender = "0.2"
+
+# Testing
+tempfile = "3"
+
+[dependencies]
+outscout-core.workspace = true
+outscout-storage.workspace = true
+gpui-kit.workspace = true
+rust-embed.workspace = true
+imbl.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+sys-locale.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+# Workspace Crash-Prevention & Code Hygiene Guardrails (OpenLogi + Zedis Standard)
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+dbg_macro = "deny"
+todo = "deny"
+exit = "warn"
+undocumented_unsafe_blocks = "deny"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+# Ergonomic exemptions for UI builder & domain code under pedantic
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+doc_markdown = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+
+# Dev Profile: Instant incremental builds for Outscout + 120Hz optimized GPUI deps
+[profile.dev]
+debug = "limited"
+split-debuginfo = "unpacked"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# Release Profile: Fat LTO + symbol stripping + abort-on-panic
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+# Size-optimize cold one-shot image/SVG/HTTP codecs in release (Zedis pattern)
+[profile.release.package.image]
+opt-level = "s"
+[profile.release.package.png]
+opt-level = "s"
+[profile.release.package.zune-jpeg]
+opt-level = "s"
+[profile.release.package.usvg]
+opt-level = "s"
+[profile.release.package.resvg]
+opt-level = "s"
+[profile.release.package.tiny-skia]
+opt-level = "s"
+[profile.release.package.ureq]
+opt-level = "s"
+
+# Native App Packaging Metadata (cargo-bundle / cargo-deb / cargo-generate-rpm)
+[package.metadata.bundle]
+name = "Outscout"
+identifier = "com.outscout.app"
+icon = ["assets/icon.icns"]
+category = "public.app-category.productivity"
+osx_minimum_system_version = "12.0"
+short_description = "Native GPU-accelerated YouTube outlier scout and teardown studio."
+copyright = "Copyright (c) 2026 Outscout Contributors. MIT OR Apache-2.0."
+
+[package.metadata.deb]
+name = "outscout"
+section = "utility"
+priority = "optional"
+depends = "$auto, libxkbcommon-x11-0"
+assets = [
+    ["target/release/outscout", "usr/bin/", "755"],
+    ["assets/outscout.desktop", "usr/share/applications/outscout.desktop", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/outscout.png", "644"],
+]
