@@ -307,6 +307,7 @@ fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestRes
     assert!(!is_channel_watched(&conn, "UC_1")?);
 
     // 4. Teardown Materials partial upserts (comments first, transcript second -> both retained)
+    assert!(outscout_storage::db::load_cached_teardown_record(&conn, "vid_1")?.is_none());
     save_hot_comments(
         &conn,
         "vid_1",
@@ -319,6 +320,11 @@ fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestRes
             published_at: "2026-12-11".to_owned(),
         }],
     )?;
+    let partial_rec = outscout_storage::db::load_cached_teardown_record(&conn, "vid_1")?
+        .ok_or("partial record cached")?;
+    assert!(partial_rec.comments.is_some());
+    assert!(partial_rec.transcript.is_none());
+
     save_transcript(
         &conn,
         "vid_1",
@@ -327,6 +333,11 @@ fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestRes
             TranscriptSegment::new(52.0, 5.0, "Main body evidence."),
         ],
     )?;
+
+    let full_rec = outscout_storage::db::load_cached_teardown_record(&conn, "vid_1")?
+        .ok_or("full record cached")?;
+    assert_eq!(full_rec.comments.as_ref().map(Vec::len), Some(1));
+    assert_eq!(full_rec.transcript.as_ref().map(Vec::len), Some(2));
 
     let mats = load_teardown_materials(&conn, "vid_1")?.ok_or("materials cached")?;
     assert_eq!(mats.comments.len(), 1);

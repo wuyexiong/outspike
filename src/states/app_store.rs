@@ -4,28 +4,35 @@ use gpui_kit::component::{ThemeMode, notification::NotificationType};
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString};
 use imbl::Vector;
 use outscout_core::{
+    CoreError,
     i18n::Locale,
     models::{
-        FilterSpec, NichePack, QuotaStatus, ScanParams, TeardownMaterials, VideoOutlier,
-        WatchedChannel,
+        FilterSpec, HotComment, NichePack, QuotaStatus, ScanParams, TeardownMaterials,
+        TranscriptSegment, VideoOutlier, WatchedChannel,
     },
     niche_presets::{PACK_INDIE_SAAS, builtin_niche_packs},
     scoring::apply_local_filters,
-    youtube_api::{ScanStage, build_proxied_agent, run_four_stage_funnel_with_progress},
+    transcript::fetch_video_transcript,
+    youtube_api::{
+        NoopApiCache, ScanStage, YouTubeApiClient, build_proxied_agent,
+        run_four_stage_funnel_with_progress,
+    },
 };
 use outscout_storage::{
     StorageError,
     db::{
-        SqliteApiCache, clear_transient_scan_cache, commit_scan_results, list_all_cached_outliers,
-        list_bookmarked_outliers, list_niche_packs, list_watched_channels,
-        load_cached_pack_outliers, open_db, read_today_pt_quota, remove_watched_channel,
-        set_outlier_bookmarked, upsert_watched_channel,
+        CachedTeardownRecord, SqliteApiCache, clear_transient_scan_cache, commit_scan_results,
+        list_all_cached_outliers, list_bookmarked_outliers, list_niche_packs,
+        list_watched_channels, load_cached_pack_outliers, load_cached_teardown_record, open_db,
+        read_today_pt_quota, record_quota_spend_at, remove_watched_channel, save_hot_comments,
+        save_transcript, set_outlier_bookmarked, upsert_watched_channel,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
     settings::{AppSettings, save_settings_to},
     thumb_cache::{
-        clear_thumbnail_cache_dir, hydrate_existing_local_thumbnails, populate_outlier_thumbnails,
+        clear_thumbnail_cache_dir, fetch_or_cache_thumbnail, hydrate_existing_local_thumbnails,
+        populate_outlier_thumbnails,
     },
 };
 use std::{
@@ -85,6 +92,50 @@ enum ScanOutcome {
     MissingApiKey,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CommentsLoadState {
+    #[default]
+    NotLoaded,
+    Loading,
+    Loaded {
+        from_cache: bool,
+    },
+    DisabledByCreator,
+    MissingApiKey,
+    Failed(SharedString),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum TranscriptLoadState {
+    #[default]
+    NotLoaded,
+    Extracting,
+    Loaded {
+        from_cache: bool,
+    },
+    Unavailable {
+        reason: SharedString,
+    },
+}
+
+enum HotCommentsJobOutcome {
+    Loaded {
+        comments: Vec<HotComment>,
+        quota: QuotaStatus,
+        from_cache: bool,
+    },
+    DisabledByCreator,
+    MissingApiKey,
+}
+
+enum TranscriptJobOutcome {
+    Loaded {
+        segments: Vec<TranscriptSegment>,
+        from_cache: bool,
+    },
+    Unavailable(String),
+}
+
 pub struct AppStore {
     pub settings: AppSettings,
     pub locale: Locale,
@@ -108,11 +159,18 @@ pub struct AppStore {
     pub last_source_was_cache: bool,
     pub selected_video: Option<Arc<VideoOutlier>>,
     pub active_materials: Option<Arc<TeardownMaterials>>,
+    pub comments_state: CommentsLoadState,
+    pub transcript_state: TranscriptLoadState,
+    pub materials_revision: u64,
     pub quota: QuotaStatus,
     pub scanning: bool,
     pub scan_progress_label: SharedString,
     /// Monotonic request token: discards stale background scan results when user switches packs quickly.
     scan_generation: u64,
+    /// Monotonic request token: discards stale background comment/transcript fetches on rapid card clicks.
+    materials_generation: u64,
+    /// Enabled in desktop runtime; disabled in synthetic headless unit tests so fake video IDs never dial YouTube.
+    auto_network_fetch: bool,
 }
 
 impl EventEmitter<StoreEvent> for AppStore {}
@@ -179,10 +237,15 @@ impl AppStore {
             last_source_was_cache: false,
             selected_video: None,
             active_materials: None,
+            comments_state: CommentsLoadState::NotLoaded,
+            transcript_state: TranscriptLoadState::NotLoaded,
+            materials_revision: 0,
             quota: QuotaStatus::default(),
             scanning: false,
             scan_progress_label: SharedString::default(),
             scan_generation: 0,
+            materials_generation: 0,
+            auto_network_fetch: true,
         };
 
         Self::spawn_initial_hydration(cx);
@@ -220,13 +283,52 @@ impl AppStore {
 
     #[cfg(test)]
     pub fn seed_test_outliers(&mut self, outliers: &[Arc<VideoOutlier>], cx: &mut Context<Self>) {
+        self.auto_network_fetch = false;
         self.merge_scanned_outliers(outliers);
         self.recompute_pack_counts();
         self.recompute_visible_snapshot();
-        self.selected_video = self.visible_outliers.front().cloned();
+        let next = self.visible_outliers.front().cloned();
+        self.apply_selected_video(next, cx);
         cx.emit(StoreEvent::OutliersUpdated);
-        cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn seed_test_materials(
+        &mut self,
+        video_id: &str,
+        comments: Option<Vec<HotComment>>,
+        transcript: Option<Vec<TranscriptSegment>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        self.comments_state = if comments.is_some() {
+            CommentsLoadState::Loaded { from_cache: true }
+        } else {
+            CommentsLoadState::NotLoaded
+        };
+        self.transcript_state = match &transcript {
+            Some(segs) if !segs.is_empty() => TranscriptLoadState::Loaded { from_cache: true },
+            Some(_) => TranscriptLoadState::Unavailable {
+                reason: "No public captions on video".into(),
+            },
+            None => TranscriptLoadState::NotLoaded,
+        };
+        self.active_materials = Some(Arc::new(TeardownMaterials {
+            video_id: video_id.to_owned(),
+            comments: comments.unwrap_or_default(),
+            transcript: transcript.unwrap_or_default(),
+            fetched_at_unix: Utc::now().timestamp(),
+        }));
+        self.materials_revision = self.materials_revision.wrapping_add(1);
+        cx.emit(StoreEvent::MaterialsLoaded {
+            video_id: video_id.to_owned().into(),
+        });
+        cx.notify();
+    }
+
+    pub fn is_auto_network_fetch_enabled(&self) -> bool {
+        self.auto_network_fetch
     }
 
     fn spawn_initial_hydration(cx: &mut Context<Self>) {
@@ -249,12 +351,12 @@ impl AppStore {
                     store.last_source_was_cache = !store.all_cached_outliers.is_empty();
                     store.recompute_pack_counts();
                     store.recompute_visible_snapshot();
-                    if store.selected_video.is_none() {
-                        store.selected_video = store.visible_outliers.front().cloned();
-                    }
                     cx.emit(StoreEvent::QuotaUpdated(payload.quota));
                     cx.emit(StoreEvent::OutliersUpdated);
-                    cx.emit(StoreEvent::VideoSelected(store.selected_video.clone()));
+                    if store.selected_video.is_none() {
+                        let first = store.visible_outliers.front().cloned();
+                        store.apply_selected_video(first, cx);
+                    }
                     cx.notify();
                 }
                 Err(err) => {
@@ -273,8 +375,8 @@ impl AppStore {
         self.active_nav = nav.clone();
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
-            self.selected_video = self.visible_outliers.front().cloned();
-            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
         }
         cx.emit(StoreEvent::NavChanged(nav));
         cx.emit(StoreEvent::OutliersUpdated);
@@ -294,8 +396,8 @@ impl AppStore {
             .collect();
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
-            self.selected_video = self.visible_outliers.front().cloned();
-            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
         }
         cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
         cx.emit(StoreEvent::OutliersUpdated);
@@ -484,8 +586,8 @@ impl AppStore {
                         store.recompute_pack_counts();
                         store.recompute_visible_snapshot();
                         if !store.selection_in_visible() {
-                            store.selected_video = store.visible_outliers.front().cloned();
-                            cx.emit(StoreEvent::VideoSelected(store.selected_video.clone()));
+                            let first = store.visible_outliers.front().cloned();
+                            store.apply_selected_video(first, cx);
                         }
                         cx.emit(StoreEvent::QuotaUpdated(quota));
                         cx.emit(StoreEvent::OutliersUpdated);
@@ -561,8 +663,8 @@ impl AppStore {
         self.filters = next;
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
-            self.selected_video = self.visible_outliers.front().cloned();
-            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
         }
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
@@ -588,12 +690,325 @@ impl AppStore {
         cx.notify();
     }
 
-    /// Center pane card click: select outlier -> wake Right Overview / Teardown Inspector.
+    /// Center pane card click: select outlier -> wake Right Forensic Teardown Inspector.
     pub fn select_video(&mut self, outlier: Option<Arc<VideoOutlier>>, cx: &mut Context<Self>) {
+        let same_video = match (&self.selected_video, &outlier) {
+            (Some(a), Some(b)) => a.video_id == b.video_id,
+            (None, None) => true,
+            _ => false,
+        };
+        if same_video {
+            return;
+        }
+        self.apply_selected_video(outlier, cx);
+        cx.notify();
+    }
+
+    fn apply_selected_video(&mut self, outlier: Option<Arc<VideoOutlier>>, cx: &mut Context<Self>) {
         self.selected_video.clone_from(&outlier);
         self.active_materials = None;
-        cx.emit(StoreEvent::VideoSelected(outlier));
+        self.comments_state = CommentsLoadState::NotLoaded;
+        self.transcript_state = TranscriptLoadState::NotLoaded;
+        self.materials_generation = self.materials_generation.wrapping_add(1);
+        self.materials_revision = self.materials_revision.wrapping_add(1);
+        let generation = self.materials_generation;
+
+        cx.emit(StoreEvent::VideoSelected(outlier.clone()));
+
+        let Some(video) = outlier else {
+            return;
+        };
+
+        let video_id = video.video_id.clone();
+        let thumb_url = video.thumbnail_url.clone();
+        let needs_thumb = video.local_thumb_path.is_none() && self.auto_network_fetch;
+        let proxy_uri = self.proxy_uri.to_string();
+        let auto_fetch_network = self.auto_network_fetch;
+
+        cx.spawn(async move |this, cx| {
+            let (cached_rec, hydrated_thumb) = cx
+                .background_executor()
+                .spawn(async move {
+                    let rec = read_cached_teardown_record_blocking(&video_id)
+                        .ok()
+                        .flatten();
+                    let thumb = if needs_thumb && !thumb_url.trim().is_empty() {
+                        let paths = AppPaths::resolve();
+                        build_proxied_agent(&proxy_uri).ok().and_then(|agent| {
+                            fetch_or_cache_thumbnail(
+                                &agent,
+                                &paths.thumb_cache_dir(),
+                                &video_id,
+                                &thumb_url,
+                            )
+                            .ok()
+                        })
+                    } else {
+                        None
+                    };
+                    (rec, thumb)
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                if store.materials_generation != generation {
+                    return;
+                }
+                let Some(current_vid) = store.selected_video.as_ref().map(|v| v.video_id.clone())
+                else {
+                    return;
+                };
+
+                if let Some(local_path) = hydrated_thumb {
+                    store.attach_hydrated_thumbnail(&current_vid, local_path, cx);
+                }
+
+                let mut comments = Vec::new();
+                let mut transcript = Vec::new();
+                let mut fetched_at_unix = Utc::now().timestamp();
+                let mut has_cached_transcript = false;
+
+                if let Some(rec) = cached_rec {
+                    fetched_at_unix = rec.fetched_at_unix;
+                    if let Some(cached_comments) = rec.comments {
+                        comments = cached_comments;
+                        store.comments_state = CommentsLoadState::Loaded { from_cache: true };
+                    }
+                    if let Some(cached_transcript) = rec.transcript
+                        && !cached_transcript.is_empty()
+                    {
+                        transcript = cached_transcript;
+                        has_cached_transcript = true;
+                        store.transcript_state = TranscriptLoadState::Loaded { from_cache: true };
+                    }
+                }
+
+                if matches!(store.comments_state, CommentsLoadState::Loaded { .. })
+                    || has_cached_transcript
+                {
+                    store.active_materials = Some(Arc::new(TeardownMaterials {
+                        video_id: current_vid.clone(),
+                        comments,
+                        transcript,
+                        fetched_at_unix,
+                    }));
+                    store.materials_revision = store.materials_revision.wrapping_add(1);
+                    cx.emit(StoreEvent::MaterialsLoaded {
+                        video_id: current_vid.into(),
+                    });
+                }
+
+                // Zero-quota background transcript extraction when not yet cached in SQLite
+                if !has_cached_transcript && auto_fetch_network {
+                    store.fetch_transcript_for_selected(false, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn attach_hydrated_thumbnail(
+        &mut self,
+        video_id: &str,
+        local_path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let mut updated_selected: Option<Arc<VideoOutlier>> = None;
+        for slot in &mut self.all_cached_outliers {
+            if slot.video_id == video_id {
+                let mut cloned = (**slot).clone();
+                cloned.local_thumb_path = Some(local_path.clone());
+                let arc = Arc::new(cloned);
+                *slot = Arc::clone(&arc);
+                updated_selected = Some(arc);
+            }
+        }
+        for slot in &mut self.current_pack_outliers {
+            if slot.video_id == video_id {
+                let mut cloned = (**slot).clone();
+                cloned.local_thumb_path = Some(local_path.clone());
+                *slot = Arc::new(cloned);
+            }
+        }
+        for slot in &mut self.bookmarked_outliers {
+            if slot.video_id == video_id {
+                let mut cloned = (**slot).clone();
+                cloned.local_thumb_path = Some(local_path.clone());
+                *slot = Arc::new(cloned);
+            }
+        }
+        if let Some(ref sel) = self.selected_video
+            && sel.video_id == video_id
+        {
+            let arc = updated_selected.unwrap_or_else(|| {
+                let mut cloned = (**sel).clone();
+                cloned.local_thumb_path = Some(local_path);
+                Arc::new(cloned)
+            });
+            self.selected_video = Some(Arc::clone(&arc));
+            cx.emit(StoreEvent::VideoSelected(Some(arc)));
+        }
+        self.recompute_visible_snapshot();
+        cx.emit(StoreEvent::OutliersUpdated);
+    }
+
+    /// Reads cached Top 20 hot comments from SQLite `teardown_materials`, or fetches via
+    /// `commentThreads.list` (1 quota unit) on `background_executor`, updates `quota_ledger`,
+    /// and emits `StoreEvent::QuotaUpdated` so the TopBar quota capsule updates live.
+    pub fn fetch_hot_comments_for_selected(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        let Some(video) = self.selected_video.clone() else {
+            return;
+        };
+        if matches!(self.comments_state, CommentsLoadState::Loading) {
+            return;
+        }
+        if !force_refresh && matches!(self.comments_state, CommentsLoadState::Loaded { .. }) {
+            return;
+        }
+
+        let generation = self.materials_generation;
+        let video_id = video.video_id.clone();
+        let proxy_uri = self.proxy_uri.to_string();
+
+        self.comments_state = CommentsLoadState::Loading;
         cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(
+                    async move { execute_hot_comments_job(&video_id, &proxy_uri, force_refresh) },
+                )
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                if store.materials_generation != generation {
+                    return;
+                }
+                let Some(current_vid) = store.selected_video.as_ref().map(|v| v.video_id.clone())
+                else {
+                    return;
+                };
+
+                match outcome {
+                    Ok(HotCommentsJobOutcome::Loaded {
+                        comments,
+                        quota,
+                        from_cache,
+                    }) => {
+                        store.has_api_key = true;
+                        store.quota = quota.clone();
+                        store.comments_state = CommentsLoadState::Loaded { from_cache };
+
+                        let existing_transcript = store
+                            .active_materials
+                            .as_ref()
+                            .map_or_else(Vec::new, |m| m.transcript.clone());
+                        store.active_materials = Some(Arc::new(TeardownMaterials {
+                            video_id: current_vid.clone(),
+                            comments,
+                            transcript: existing_transcript,
+                            fetched_at_unix: Utc::now().timestamp(),
+                        }));
+                        store.materials_revision = store.materials_revision.wrapping_add(1);
+                        cx.emit(StoreEvent::QuotaUpdated(quota));
+                        cx.emit(StoreEvent::MaterialsLoaded {
+                            video_id: current_vid.into(),
+                        });
+                    }
+                    Ok(HotCommentsJobOutcome::DisabledByCreator) => {
+                        store.comments_state = CommentsLoadState::DisabledByCreator;
+                    }
+                    Ok(HotCommentsJobOutcome::MissingApiKey) => {
+                        store.has_api_key = false;
+                        store.comments_state = CommentsLoadState::MissingApiKey;
+                    }
+                    Err(err) => {
+                        store.comments_state = CommentsLoadState::Failed(format!("{err:#}").into());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Zero-quota background timeline transcript extraction (`00:00 - 00:45` Golden Hook auto-isolated)
+    /// with SQLite `teardown_materials` caching and clean degradation when a video lacks open captions.
+    pub fn fetch_transcript_for_selected(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        let Some(video) = self.selected_video.clone() else {
+            return;
+        };
+        if matches!(self.transcript_state, TranscriptLoadState::Extracting) {
+            return;
+        }
+        if !force_refresh && matches!(self.transcript_state, TranscriptLoadState::Loaded { .. }) {
+            return;
+        }
+
+        let generation = self.materials_generation;
+        let video_id = video.video_id.clone();
+        let proxy_uri = self.proxy_uri.to_string();
+        let preferred_lang = self.search_lang.to_string();
+
+        self.transcript_state = TranscriptLoadState::Extracting;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    execute_transcript_job(&video_id, &preferred_lang, &proxy_uri, force_refresh)
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                if store.materials_generation != generation {
+                    return;
+                }
+                let Some(current_vid) = store.selected_video.as_ref().map(|v| v.video_id.clone())
+                else {
+                    return;
+                };
+
+                match outcome {
+                    Ok(TranscriptJobOutcome::Loaded {
+                        segments,
+                        from_cache,
+                    }) => {
+                        store.transcript_state = TranscriptLoadState::Loaded { from_cache };
+                        let existing_comments = store
+                            .active_materials
+                            .as_ref()
+                            .map_or_else(Vec::new, |m| m.comments.clone());
+                        store.active_materials = Some(Arc::new(TeardownMaterials {
+                            video_id: current_vid.clone(),
+                            comments: existing_comments,
+                            transcript: segments,
+                            fetched_at_unix: Utc::now().timestamp(),
+                        }));
+                        store.materials_revision = store.materials_revision.wrapping_add(1);
+                        cx.emit(StoreEvent::MaterialsLoaded {
+                            video_id: current_vid.into(),
+                        });
+                    }
+                    Ok(TranscriptJobOutcome::Unavailable(reason)) => {
+                        // Friendly silent degradation (no error toast; Prompt Studio still works cleanly)
+                        store.transcript_state = TranscriptLoadState::Unavailable {
+                            reason: reason.into(),
+                        };
+                    }
+                    Err(err) => {
+                        store.transcript_state = TranscriptLoadState::Unavailable {
+                            reason: format!("{err:#}").into(),
+                        };
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Toggles bookmark state on an outlier card (`Saved Bookmarks`) with 0ms optimistic UI update + async SQLite write.
@@ -785,8 +1200,8 @@ impl AppStore {
         self.recompute_pack_counts();
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
-            self.selected_video = self.visible_outliers.front().cloned();
-            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
         }
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
@@ -1037,4 +1452,116 @@ pub fn clear_all_local_caches_blocking(paths: &AppPaths) -> anyhow::Result<u64> 
     Ok(outscout_storage::thumb_cache::measure_local_cache_bytes(
         &db_path, &thumb_dir,
     ))
+}
+
+fn read_cached_teardown_record_blocking(
+    video_id: &str,
+) -> anyhow::Result<Option<CachedTeardownRecord>> {
+    let paths = AppPaths::resolve();
+    let db_path = paths.sqlite_db_path();
+    if !db_path.exists() {
+        return Ok(None);
+    }
+    let conn = open_db(&db_path)?;
+    Ok(load_cached_teardown_record(&conn, video_id)?)
+}
+
+fn execute_hot_comments_job(
+    video_id: &str,
+    proxy_uri: &str,
+    force_refresh: bool,
+) -> anyhow::Result<HotCommentsJobOutcome> {
+    let paths = AppPaths::resolve();
+    paths.ensure_dirs()?;
+    let db_path = paths.sqlite_db_path();
+    let conn = open_db(&db_path)?;
+
+    if !force_refresh
+        && let Some(rec) = load_cached_teardown_record(&conn, video_id)?
+        && let Some(cached_comments) = rec.comments
+    {
+        let quota = read_today_pt_quota(&conn)?;
+        return Ok(HotCommentsJobOutcome::Loaded {
+            comments: cached_comments,
+            quota,
+            from_cache: true,
+        });
+    }
+
+    let api_key = match read_youtube_api_key_with_paths(&paths) {
+        Ok(key) => key,
+        Err(StorageError::SecretNotFound) => return Ok(HotCommentsJobOutcome::MissingApiKey),
+        Err(err) => return Err(err.into()),
+    };
+
+    let agent = build_proxied_agent(proxy_uri)?;
+    let client = YouTubeApiClient::new(&agent, &api_key)?;
+
+    let api_res = if force_refresh {
+        let mut noop = NoopApiCache;
+        client.comment_threads_list(video_id, 20, &mut noop)
+    } else {
+        let mut sqlite_cache = SqliteApiCache::new(&conn);
+        client.comment_threads_list(video_id, 20, &mut sqlite_cache)
+    };
+
+    match api_res {
+        Ok((comments, spend)) => {
+            if let Some(entry) = spend {
+                record_quota_spend_at(&conn, &entry.endpoint, entry.units, Utc::now())?;
+            }
+            save_hot_comments(&conn, video_id, &comments)?;
+            let quota = read_today_pt_quota(&conn)?;
+            Ok(HotCommentsJobOutcome::Loaded {
+                comments,
+                quota,
+                from_cache: false,
+            })
+        }
+        Err(CoreError::YoutubeApi { ref reason, .. })
+            if reason.eq_ignore_ascii_case("commentsDisabled") =>
+        {
+            Ok(HotCommentsJobOutcome::DisabledByCreator)
+        }
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn execute_transcript_job(
+    video_id: &str,
+    preferred_lang: &str,
+    proxy_uri: &str,
+    force_refresh: bool,
+) -> anyhow::Result<TranscriptJobOutcome> {
+    let paths = AppPaths::resolve();
+    paths.ensure_dirs()?;
+    let db_path = paths.sqlite_db_path();
+    let conn = open_db(&db_path)?;
+
+    if !force_refresh
+        && let Some(rec) = load_cached_teardown_record(&conn, video_id)?
+        && let Some(cached_transcript) = rec.transcript
+        && !cached_transcript.is_empty()
+    {
+        return Ok(TranscriptJobOutcome::Loaded {
+            segments: cached_transcript,
+            from_cache: true,
+        });
+    }
+
+    let agent = build_proxied_agent(proxy_uri)?;
+    match fetch_video_transcript(&agent, video_id, preferred_lang, proxy_uri, true) {
+        Ok(segments) if !segments.is_empty() => {
+            save_transcript(&conn, video_id, &segments)?;
+            Ok(TranscriptJobOutcome::Loaded {
+                segments,
+                from_cache: false,
+            })
+        }
+        Ok(_) => Ok(TranscriptJobOutcome::Unavailable(
+            "Video caption track contained zero spoken lines.".to_owned(),
+        )),
+        Err(CoreError::TranscriptUnavailable(msg)) => Ok(TranscriptJobOutcome::Unavailable(msg)),
+        Err(err) => Ok(TranscriptJobOutcome::Unavailable(err.to_string())),
+    }
 }

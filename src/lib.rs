@@ -470,4 +470,196 @@ mod tests {
         });
         assert!(check.is_ok());
     }
+
+    #[gpui_kit::test]
+    fn headless_teardown_inspector_4_tabs_180px_mode_prompt_assembly_and_cmd_i_toggle(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::states::TranscriptLoadState;
+        use crate::views::InspectorTab;
+        use outscout_core::models::{
+            ChannelRecentUpload, HotComment, PromptTemplateKind, TranscriptSegment,
+        };
+        use outscout_core::niche_presets::PACK_BIZ_FINANCE;
+
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            actions::register_keybindings(cx);
+            let _menus = actions::build_app_menus();
+            gpui_kit::component::set_locale("en");
+            theme::apply_outscout_theme(ThemeMode::Dark, cx);
+            let store = cx.new(|cx| AppStore::new(AppSettings::default(), cx));
+            cx.set_global(GlobalStore::new(store));
+        });
+
+        let mut ws_entity_slot: Option<gpui_kit::Entity<WorkspaceView>> = None;
+        let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let ws = cx.new(|cx| WorkspaceView::new(window, cx));
+            bind_workspace_global_actions(window.window_handle(), ws.downgrade(), cx);
+            ws_entity_slot = Some(ws.clone());
+            Root::new(ws, window, cx)
+        });
+        let Some(ws_entity) = ws_entity_slot else {
+            panic!("WorkspaceView entity must be initialized");
+        };
+
+        let mut outlier_record = (*sample_outlier(
+            "vid_adobe_1",
+            "Adobe Charged Him to Cancel. So He Rebuilt Adobe.",
+            "ch_pete",
+            PACK_BIZ_FINANCE,
+            10_500,
+            246.7,
+            false,
+        ))
+        .clone();
+        outlier_record.recent_uploads = (1..=14)
+            .map(|i| ChannelRecentUpload {
+                video_id: format!("sib_{i}"),
+                title: format!("Sibling Video {i}"),
+                views: 7_200 + (i as u64 * 80),
+                duration_sec: 720,
+                published_at: format!("2026-11-{i:02}"),
+            })
+            .collect();
+        let seeded_outlier = std::sync::Arc::new(outlier_record);
+
+        let check = cx.update_window(window.into(), |_, window, cx| {
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.seed_test_outliers(std::slice::from_ref(&seeded_outlier), cx);
+                store.seed_test_materials(
+                    "vid_adobe_1",
+                    Some(vec![HotComment {
+                        comment_id: "c1".to_owned(),
+                        author: "@design_refugee".to_owned(),
+                        text: "Showing the FTC filing at 02:14 hooked me instantly.".to_owned(),
+                        like_count: 14_200,
+                        reply_count: 31,
+                        published_at: "2026-12-03".to_owned(),
+                    }]),
+                    Some(vec![
+                        TranscriptSegment::new(
+                            0.0,
+                            7.0,
+                            "When Mark clicked Cancel Plan on his $54 Creative Cloud account.",
+                        ),
+                        TranscriptSegment::new(
+                            8.0,
+                            9.0,
+                            "Instead this red box demanded $294.80 just to stop paying them.",
+                        ),
+                        TranscriptSegment::new(
+                            72.0,
+                            10.0,
+                            "Open page 41 of the FTC complaint to see the cancellation funnel.",
+                        ),
+                    ]),
+                    cx,
+                );
+            });
+            window.render_frame(cx);
+
+            let inspector = ws_entity.read(cx).inspector_view().clone();
+            assert!(ws_entity.read(cx).is_inspector_open());
+            assert_eq!(inspector.read(cx).active_tab(), InspectorTab::Math);
+            assert!(!inspector.read(cx).is_feed_180px_mode());
+
+            // 1. Toggle Full HD -> 180px Mobile Feed legibility stage & back
+            inspector.update(cx, |insp, cx| insp.set_thumb_180px_mode(true, cx));
+            window.render_frame(cx);
+            assert!(inspector.read(cx).is_feed_180px_mode());
+            inspector.update(cx, |insp, cx| insp.set_thumb_180px_mode(false, cx));
+            window.render_frame(cx);
+            assert!(!inspector.read(cx).is_feed_180px_mode());
+
+            // 2. Render Tab 2 (Hot Comments) & Tab 3 (Script + 00:00 - 00:45 Golden Hook)
+            inspector.update(cx, |insp, cx| {
+                insp.switch_tab(InspectorTab::HotComments, window, cx);
+            });
+            window.render_frame(cx);
+            assert_eq!(inspector.read(cx).active_tab(), InspectorTab::HotComments);
+
+            inspector.update(cx, |insp, cx| {
+                insp.switch_tab(InspectorTab::Script, window, cx);
+            });
+            window.render_frame(cx);
+            assert_eq!(inspector.read(cx).active_tab(), InspectorTab::Script);
+
+            // 3. Render Tab 4 (Prompt Studio): verify all 4 templates + target niche + EN/ZhCn switch
+            inspector.update(cx, |insp, cx| {
+                insp.switch_tab(InspectorTab::Prompt, window, cx);
+                insp.set_target_niche("Indie Rust Desktop Tools", window, cx);
+            });
+            window.render_frame(cx);
+
+            let en_prompt = inspector.read(cx).build_current_forensic_prompt(cx);
+            assert!(en_prompt.contains("Adobe Charged Him to Cancel"));
+            assert!(en_prompt.contains("246.7x"));
+            assert!(en_prompt.contains("Showing the FTC filing at 02:14"));
+            assert!(en_prompt.contains("[00:00] When Mark clicked Cancel Plan"));
+            assert!(en_prompt.contains("Indie Rust Desktop Tools"));
+
+            for kind in PromptTemplateKind::ALL {
+                inspector.update(cx, |insp, cx| {
+                    insp.set_prompt_template(kind, window, cx);
+                });
+                window.render_frame(cx);
+                assert_eq!(inspector.read(cx).prompt_kind(), kind);
+            }
+
+            GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+            window.render_frame(cx);
+            let zh_prompt = inspector.read(cx).build_current_forensic_prompt(cx);
+            assert!(zh_prompt.contains("跨赛道"));
+            assert!(zh_prompt.contains("Indie Rust Desktop Tools"));
+            assert!(zh_prompt.contains("黄金开场留存钩子区"));
+
+            // 4. Test no-captions degradation (empty transcript -> Unavailable, zero error, Prompt still works!)
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.seed_test_materials(
+                    "vid_adobe_1",
+                    Some(vec![HotComment {
+                        comment_id: "c1".to_owned(),
+                        author: "@design_refugee".to_owned(),
+                        text: "Showing the FTC filing at 02:14 hooked me instantly.".to_owned(),
+                        like_count: 14_200,
+                        reply_count: 31,
+                        published_at: "2026-12-03".to_owned(),
+                    }]),
+                    Some(Vec::new()),
+                    cx,
+                );
+            });
+            assert!(matches!(
+                cx.global::<GlobalStore>().read(cx).transcript_state,
+                TranscriptLoadState::Unavailable { .. }
+            ));
+            inspector.update(cx, |insp, cx| {
+                insp.switch_tab(InspectorTab::Script, window, cx);
+            });
+            window.render_frame(cx);
+            let fallback_prompt = inspector.read(cx).build_current_forensic_prompt(cx);
+            assert!(fallback_prompt.contains("Adobe Charged Him to Cancel"));
+            assert!(fallback_prompt.contains("Showing the FTC filing at 02:14"));
+
+            // 5a. Dispatch Cmd+I (`ToggleInspector` action) -> flushes on defer boundary
+            window.dispatch_action(Box::new(actions::ToggleInspector), cx);
+        });
+        assert!(check.is_ok());
+
+        let after_collapse = cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(!ws_entity.read(cx).is_inspector_open());
+
+            // 5b. Re-open Inspector via Cmd+I (`ToggleInspector` action)
+            window.dispatch_action(Box::new(actions::ToggleInspector), cx);
+        });
+        assert!(after_collapse.is_ok());
+
+        let after_reopen = cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert!(ws_entity.read(cx).is_inspector_open());
+        });
+        assert!(after_reopen.is_ok());
+    }
 }

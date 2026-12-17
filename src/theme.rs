@@ -193,6 +193,13 @@ pub fn apply_outscout_theme(mode: ThemeMode, cx: &mut App) {
         theme.colors.title_bar_border = pal.border;
         theme.colors.status_bar = pal.bg_sidebar;
         theme.colors.status_bar_border = pal.border;
+
+        theme.colors.tab_bar = pal.bg_sidebar;
+        theme.colors.tab_bar_segmented = pal.bg_elevated;
+        theme.colors.tab = pal.bg_sidebar;
+        theme.colors.tab_foreground = pal.text_sec;
+        theme.colors.tab_active = pal.bg_panel;
+        theme.colors.tab_active_foreground = pal.text;
     });
 }
 

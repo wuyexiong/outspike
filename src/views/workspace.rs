@@ -4,10 +4,7 @@ use crate::theme::{
     INSPECTOR_DEFAULT_WIDTH, OutscoutPalette, SIDEBAR_DEFAULT_WIDTH, STATUSBAR_HEIGHT,
     TITLEBAR_HEIGHT, format_proxy_chip_label, format_reset_countdown, format_with_commas,
 };
-use crate::views::{
-    inspector_placeholder::InspectorPlaceholderView, radar_grid::RadarGridView,
-    sidebar::SidebarView,
-};
+use crate::views::{inspector::InspectorView, radar_grid::RadarGridView, sidebar::SidebarView};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, Sizable as _, StyledExt as _, Theme, WindowExt as _,
@@ -31,7 +28,7 @@ pub struct WorkspaceView {
     quick_search: Entity<InputState>,
     sidebar_view: Entity<SidebarView>,
     radar_grid_view: Entity<RadarGridView>,
-    inspector_view: Entity<InspectorPlaceholderView>,
+    inspector_view: Entity<InspectorView>,
     show_sidebar: bool,
     show_inspector: bool,
     _subscriptions: Vec<Subscription>,
@@ -57,7 +54,7 @@ impl WorkspaceView {
 
         let sidebar_view = cx.new(|cx| SidebarView::new(window, cx));
         let radar_grid_view = cx.new(|cx| RadarGridView::new(window, cx));
-        let inspector_view = cx.new(|cx| InspectorPlaceholderView::new(window, cx));
+        let inspector_view = cx.new(|cx| InspectorView::new(window, cx));
 
         let mut subscriptions = Vec::with_capacity(2);
 
@@ -119,6 +116,14 @@ impl WorkspaceView {
 
     pub fn focus_quick_search(&self, window: &mut Window, cx: &mut App) {
         self.quick_search.focus_handle(cx).focus(window, cx);
+    }
+
+    pub const fn is_inspector_open(&self) -> bool {
+        self.show_inspector
+    }
+
+    pub const fn inspector_view(&self) -> &Entity<InspectorView> {
+        &self.inspector_view
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -355,6 +360,15 @@ impl WorkspaceView {
                             .on_click(|_, window, cx| {
                                 open_settings_dialog(window, cx);
                             }),
+                    )
+                    .child(
+                        Button::new("btn-toggle-inspector")
+                            .outline()
+                            .small()
+                            .icon(IconName::PanelRight)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_inspector(cx);
+                            })),
                     ),
             )
     }

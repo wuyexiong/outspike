@@ -78,6 +78,13 @@ icon_assets!(
         Plus,
         PanelLeft,
         PanelRight,
+        Copy,
+        Check,
+        Smartphone,
+        Monitor,
+        ThumbsUp,
+        Info,
+        TriangleAlert,
     ]
 );
 
@@ -264,6 +271,45 @@ mod tests {
             "Blank SVG icon guard detected unbundled icons:\n{}",
             failures.join("\n")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn teardown_inspector_icons_load_valid_lucide_svgs() -> anyhow::Result<()> {
+        let inspector_icons = [
+            IconName::ChartColumn,
+            IconName::MessageSquare,
+            IconName::FileText,
+            IconName::Terminal,
+            IconName::Sparkles,
+            IconName::Play,
+            IconName::Bookmark,
+            IconName::BookmarkCheck,
+            IconName::UserPlus,
+            IconName::UserCheck,
+            IconName::Copy,
+            IconName::Check,
+            IconName::Smartphone,
+            IconName::Monitor,
+            IconName::ThumbsUp,
+            IconName::Info,
+            IconName::TriangleAlert,
+            IconName::RefreshCw,
+            IconName::Crosshair,
+            IconName::PanelRight,
+        ];
+
+        for icon in inspector_icons {
+            let path = icon.path();
+            let loaded = AppAssets.load(path.as_ref())?;
+            let bytes =
+                loaded.ok_or_else(|| anyhow::anyhow!("missing SVG asset for {icon:?} ({path})"))?;
+            let svg_str = std::str::from_utf8(&bytes)?;
+            assert!(
+                svg_str.contains("<svg"),
+                "expected valid `<svg` payload for {icon:?} ({path})"
+            );
+        }
         Ok(())
     }
 }

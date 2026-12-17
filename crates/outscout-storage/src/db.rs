@@ -819,10 +819,31 @@ pub fn save_transcript(
     Ok(())
 }
 
-pub fn load_teardown_materials(
+/// Distinguishes uncached (`None` / `NULL` in SQLite) vs cached (`Some(...)`)
+/// comments and transcript columns inside `teardown_materials`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CachedTeardownRecord {
+    pub video_id: String,
+    pub comments: Option<Vec<HotComment>>,
+    pub transcript: Option<Vec<TranscriptSegment>>,
+    pub fetched_at_unix: i64,
+}
+
+impl CachedTeardownRecord {
+    pub fn into_materials(self) -> TeardownMaterials {
+        TeardownMaterials {
+            video_id: self.video_id,
+            comments: self.comments.unwrap_or_default(),
+            transcript: self.transcript.unwrap_or_default(),
+            fetched_at_unix: self.fetched_at_unix,
+        }
+    }
+}
+
+pub fn load_cached_teardown_record(
     conn: &Connection,
     video_id: &str,
-) -> StorageResult<Option<TeardownMaterials>> {
+) -> StorageResult<Option<CachedTeardownRecord>> {
     let row: Option<(Option<String>, Option<String>, i64)> = conn
         .query_row(
             "SELECT comments_json, transcript_json, fetched_at_unix
@@ -837,19 +858,26 @@ pub fn load_teardown_materials(
         return Ok(None);
     };
 
-    let comments: Vec<HotComment> = match comments_opt {
-        Some(raw) if !raw.trim().is_empty() => serde_json::from_str(&raw)?,
-        _ => Vec::new(),
+    let comments: Option<Vec<HotComment>> = match comments_opt {
+        Some(raw) if !raw.trim().is_empty() => Some(serde_json::from_str(&raw)?),
+        _ => None,
     };
-    let transcript: Vec<TranscriptSegment> = match transcript_opt {
-        Some(raw) if !raw.trim().is_empty() => serde_json::from_str(&raw)?,
-        _ => Vec::new(),
+    let transcript: Option<Vec<TranscriptSegment>> = match transcript_opt {
+        Some(raw) if !raw.trim().is_empty() => Some(serde_json::from_str(&raw)?),
+        _ => None,
     };
 
-    Ok(Some(TeardownMaterials {
+    Ok(Some(CachedTeardownRecord {
         video_id: video_id.to_owned(),
         comments,
         transcript,
         fetched_at_unix,
     }))
+}
+
+pub fn load_teardown_materials(
+    conn: &Connection,
+    video_id: &str,
+) -> StorageResult<Option<TeardownMaterials>> {
+    Ok(load_cached_teardown_record(conn, video_id)?.map(CachedTeardownRecord::into_materials))
 }
