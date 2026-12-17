@@ -436,6 +436,10 @@ mod tests {
         use outspike_core::models::FilterSpec;
         use outspike_core::niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS};
 
+        let _guard = UNIT_LOCALE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
         let temp_dir = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
         let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
         cx.update(|cx| {
