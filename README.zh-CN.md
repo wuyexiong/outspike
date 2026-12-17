@@ -1,73 +1,119 @@
+> [!NOTE]
+> **Outspike 仍在积极演进中**，功能与默认配置仍可能持续优化。欢迎点个 **Star** 并 **Watch** 本仓库，在新版本发布时第一时间收到通知。
+
+<p align="center">
+  <img src="assets/icon.png" width="132" alt="Outspike" />
+</p>
+
+<h1 align="center">Outspike</h1>
+<p align="center"><strong>原生 GPU 硬件加速的 YouTube 低粉黑马爆款雷达与法医级拆解工作站，使用 Rust 构建。<br />Metal / Direct3D 11 / Vulkan 120Hz 流畅渲染 · BYOK 永久零月费 · 100% 本地隐私优先</strong></p>
+
 <div align="center">
-  <img src="assets/icon.png" width="104" height="104" alt="Outspike Icon" />
-  <h1>Outspike</h1>
-  <p><strong>原生 GPU 硬件加速（Metal / Direct3D 11 120Hz）的 YouTube 低粉黑马爆款雷达与法医级拆解工作站</strong></p>
-  <p>基于 <code>Rust 1.100</code> + <code>GPUI Kit 1.0</code> 构建 · BYOK 零月费 · 100% 本地隐私优先</p>
-  <p>
-    <a href="./README.md">English</a> · <strong>简体中文</strong>
-  </p>
-  <p>
-    <img src="https://img.shields.io/badge/Rust-1.100.0-0D1117?style=flat-square&logo=rust" alt="Rust 1.100.0" />
-    <img src="https://img.shields.io/badge/Platforms-macOS_%7C_Windows_%7C_Linux-0EA5E9?style=flat-square" alt="macOS | Windows | Linux" />
-    <img src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz_GPU)-06B6D4?style=flat-square" alt="GPUI Kit 1.0" />
-    <img src="https://img.shields.io/badge/Pricing-BYOK_零月费-10B981?style=flat-square" alt="BYOK 零月费" />
-    <img src="https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-3B82F6?style=flat-square" alt="License MIT OR Apache-2.0" />
-  </p>
+  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/hahaxiong/outspike?style=flat&amp;label=release" />
+  </a>
+  <a href="https://github.com/hahaxiong/outspike/actions/workflows/ci.yml">
+    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hahaxiong/outspike/ci.yml?style=flat&amp;label=CI" />
+  </a>
+  <img alt="Rust 1.100" src="https://img.shields.io/badge/Rust-1.100-0D1117?style=flat&amp;logo=rust" />
+  <img alt="GPUI Kit 1.0" src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz)-06B6D4?style=flat" />
+  <img alt="BYOK 零月费" src="https://img.shields.io/badge/pricing-BYOK_%E9%9B%B6%E6%9C%88%E8%B4%B9-10B981?style=flat" />
+  <a href="#开源许可">
+    <img alt="License MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%2FApache--2.0-3B82F6?style=flat" />
+  </a>
 </div>
+
+<div align="center">
+  <a href="README.md">
+    <img alt="English" src="https://img.shields.io/badge/English-lightgrey?style=flat" />
+  </a>
+  <a href="README.zh-CN.md">
+    <img alt="简体中文" src="https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-2563EB?style=flat" />
+  </a>
+</div>
+
+<br />
+
+> **厌倦了每月花 $29--$79 订阅卡顿的网页版爆款工具？试试原生开源的 Outspike。**
+
+原生支持 macOS、Windows 与 Linux。
 
 ---
 
-## 为什么需要 Outspike？
+## 为什么选择 Outspike
 
-在 YouTube 推荐算法下，盲目模仿百万粉大 V 存在严重的**粉丝滤镜偏差（Subscriber Bias）**——头部大号即便选题平庸、封面随意，依靠粉丝基数也能轻松获得数十万播放。
+在 YouTube 推荐机制下，盲目模仿百万粉大号存在严重的**粉丝滤镜偏差（Subscriber Bias）**——头部大 V 即使选题平庸、包装随意，靠粉丝基数也能拿到数十万播放。真正用数据跑通了**高需求选题 + 高点击封面标题好奇缺口 + 前 45 秒留存钩子**的，是**低粉小号（500--30,000 订）中，单条长视频播放量飙升至该频道近 15 期中位数 5x--500x 的异常黑马（Outliers）**。
 
-真正用真金白银验证了 **【高需求选题 + 高点击封面标题好奇缺口 + 前 45 秒高留存钩子】** 的，是**订阅量极低（如 500 ～ 30,000 订）、但单条长视频播放量飙升至该频道平时近 15 期中位数 5x ～ 500x 的异常黑马爆款（Outliers）**。
+Outspike 开箱即提供：
 
-| 对比维度 | 海外商业网页 SaaS (`1of10` / `TubeLab` / `Viewstats Pro`) | 零散 CLI 爬虫脚本 / 简易浏览器插件 | **Outspike（开源原生桌面工作站）** |
+- **原生 120Hz 丝滑质感。** 基于 Rust + GPUI（`Metal` / `Direct3D 11` / `Vulkan`），零 Electron、零 Tokio 冗余，Windows 静态链接 CRT 免装 VC++ 运行库。
+- **剔除虚假爆款噪声。** 自动过滤 `<180s` Shorts 短视频，精准拦截 Google Ads 买量投流假高播（赞播比 `<0.15%`，同时智能豁免隐藏点赞的视频）。
+- **一站式法医级拆解闭环。** 内置 15 期长片基线柱状图、`180px` 手机信息流微缩验字台、Top 20 高赞热评、0 配额 `00:00 - 00:45` 开场钩子逐字稿，以及 4 套一键复制的 AI 拆解指令。
+- **BYOK 永久 $0/月。** 自带免费 Google Cloud YouTube Data API v3 Key（每天免费 10,000 点配额），配合 50 条批量合并查询与 24 小时 SQLite 缓存，免费额度每天可深度扫描 15+ 赛道。
+- **100% 本地优先与零遥测。** 无云端服务器、无行为上报，API Key 加密托管于操作系统原生凭据库（`macOS 钥匙串` / `Windows 凭据管理器` / `Linux 密钥环`）。
+
+<details>
+<summary>查看 Outspike 与海外商业 SaaS / 爬虫脚本的详细对比</summary>
+
+<br />
+
+| 对比维度 | 海外商业网页 SaaS (`1of10` / `TubeLab` / `Viewstats Pro`) | 零散 CLI 爬虫脚本 / 浏览器插件 | **Outspike（开源原生桌面工作站）** |
 | :--- | :--- | :--- | :--- |
-| **使用成本** | `$29 ～ $79 / 月` 持续订阅费 | 免费，但依赖手工跑脚本与拼表 | **$0 / 月（BYOK 自带免费 YouTube 官方 API Key）** |
-| **基线纯净度** | 常被 Shorts 短视频拉偏均值，或混入买量广告视频 | 缺乏频道历史作品穿透与中位数基线核算 | **自动剔除 Shorts (`<180s`)、精准拦截买量投流假爆款（赞播比 `<0.15%`）、穿透核算近 15 期真实长片中位数** |
-| **拆解闭环度** | 仅停留在“看卡片”，封面验字、热评、字幕需跨工具搬运 | 只有冰冷 JSON/CSV，无法直观验看封面层级 | **内置四合一法医拆解台：15 期对比柱状图、`180px` 手机信息流微缩验字、Top 20 高赞热评、`00:00-00:45` 黄金钩子逐字稿、4 套 AI 拆解指令一键复制** |
-| **性能与质感** | 百张高清封面滚动掉帧、网页内存占用高 | 无图形界面 | **Rust + GPUI 原生 Metal / Direct3D 11 / Vulkan 120Hz 虚拟化网格（零 Electron / 零 Tokio 冗余，Windows 静态链接 CRT 开箱即用）** |
-| **数据与隐私** | 搜索词与关注列表上传第三方云端服务器 | API Key 明文散落在 `.env` 文件 | **100% 本地 SQLite (`WAL`) 存储 + 系统原生凭据库加密（macOS 钥匙串 / Windows 凭据管理器 / Linux 密钥环）+ 零遥测上报** |
+| **使用成本** | `$29 -- $79 / 月` 持续订阅费 | 免费，但依赖手工跑脚本与拼表 | **$0 / 月（BYOK 自带免费 YouTube 官方 API Key）** |
+| **基线纯净度** | 常被 Shorts 拉偏均值，或混入买量广告视频 | 缺乏频道历史穿透与中位数基线核算 | **剔除 Shorts (`<180s`)、拦截买量假爆款（`<0.15%`）、穿透核算近 15 期真实长片中位数** |
+| **拆解闭环度** | 仅停留在看卡片，验字、热评、字幕需跨工具搬运 | 只有冰冷 JSON/CSV，无法验看封面层级 | **四合一法医拆解台：15 期对比柱状图、`180px` 手机验字、Top 20 热评、`00:00-00:45` 钩子逐字稿、4 套 AI 指令一键复制** |
+| **性能与质感** | 百张高清封面滚动掉帧、网页内存占用高 | 无图形界面 | **Rust + GPUI 原生 Metal / Direct3D 11 / Vulkan 120Hz 虚拟化网格** |
+| **数据与隐私** | 搜索词与关注列表上传第三方云端 | API Key 明文散落在 `.env` 文件 | **100% 本地 SQLite (`WAL`) + 系统原生凭据库加密 + 零遥测上报** |
+
+</details>
 
 ---
 
 ## 核心特性
 
-### 1. 四步省配额黑马漏斗与双轨评分引擎
-- **短视频与买量假爆款双重守卫**：自动剔除 `< 180 秒` 的 Shorts 短视频；自动识破并拦截 Google Ads 买量投流刷出的虚假高播视频（`点赞 / 播放 < 0.15%`，同时智能豁免作者主动隐藏点赞数的正常视频）。
-- **真实长视频中位数穿透**：对初筛命中的低粉频道，批量拉取其近期 15 条上传记录，剔除短视频干扰后计算**真实长视频平时播放中位数**。
-- **双轨黑马捕获（Outlier Spike + Streak Winner）**：既能抓出单条爆发 `3.5x ～ 500x+` 的单点异常王炸，也不会漏掉刚起号就连爆 4 期以上、中位数已被拉高但**播粉比（Views / Subs）极高**的连爆黑马新号（`STREAK`）。
-- **0 额外搜索配额顺藤摸瓜（Deep-Mining）**：在第四步核验黑马小号近 15 期作品列表时，顺带将该频道同期其他未被关键词直接搜到的隐藏王炸一并收入雷达库（标注 `MINED`）。
-- **24 小时 SQLite WAL 本地缓存**：同一赛道 24 小时内切换订阅上限、均值倍数、发布时间窗口、同频道限流或排序方式均为纯内存 `< 1ms` 重算，**0 API 配额消耗**。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.png" />
+    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike 三栏式 120Hz 原生桌面工作台，包含左侧赛道包导航、中栏黑马爆款雷达封面墙与右侧四合一法医拆解台" />
+  </picture>
+</p>
 
-### 2. 三栏式 120Hz 原生工作台与一键导出
-- **左侧导航栏（Discover + Niche Packs）**：集中管理全部命中黑马、已收藏样板库（`Saved Bookmarks`）、追踪中的黑马小号（`Channel Watchlist`）、9 大内置全品类赛道包与无限自定义赛道包。
-- **中栏虚拟化高清封面墙**：经由本地代理并发原子缓存高清缩略图，支持订阅上限、均值倍数、检索语种、时间窗口、同频道最多展示 1～2 条（防单一连爆号霸屏）、内容形态（案例拆解 / 个人 Vlog）及 7 种维度实时排序，并支持**一键导出 UTF-8 `JSON` 或自带 UTF-8 BOM 的 `CSV` 文件至系统下载目录（`~/Downloads` / `%USERPROFILE%\Downloads`，Windows Excel 双击直开中文零乱码）**。
-- **顶栏全局突击检索（`Cmd+K` / `Ctrl+K`）**：输入时毫秒级过滤当前标题与频道；按 `Enter` 即刻解锁全领域限制，按任意灵感关键词突击扫描全网低粉黑马。
-- **中英双语、深浅色主题与原生跨平台桌面体验**：顶栏一键瞬切 `EN / 简体中文`（`Cmd+L` / `Ctrl+L`）与深色黑曜石 / 浅色陶瓷主题；Windows 10/11 原生提供 `Min/Max/Restore/Close` 控制三键、Win11 Snap Layouts 分屏、`PerMonitorV2` 高分屏（最小尺寸 `1120x640` 适配 1080p@150% 笔记本）、无黑框 GUI 启动、静默 `yt-dlp` 兜底及偏好设置内一键打开日志目录。
+### 黑马雷达与双轨评分漏斗
 
-### 3. 右栏四合一法医拆解工作台（Teardown Inspector）
-1. **异常图谱（`Math`）**：采用 `gpui-kit` 原生绘制该频道近 15 期长视频播放量对比柱状图（高亮当前异常爆款），并内置 **`高清原图 / 180px 缩略验字`** 一键切换舞台——真实还原手机信息流微缩尺寸，一眼检验封面大字是否清晰可读。
-2. **高赞热评（`Hot 20`）**：按需仅耗 `1 点` 配额拉取观众高赞评论 Top 20，快速定位观众被哪一秒钩住、产生了什么情绪共鸣以及评论区还有哪些未满足的痛点（下一期选题金矿）。
-3. **时间轴逐字稿（`Script`）**：**0 API 配额**提取视频时间轴字幕，自动切分并高亮 **`00:00 - 00:45 OPENING HOOK ZONE（黄金开场留存钩子区）`**，支持关键词检索、一键复制纯文本逐字稿及本地 `yt-dlp` 自动兜底。
-4. **AI 法医指令（`Prompt Studio`）**：无需在客户端内绑定任何大模型计费接口，内置 **4 套中英双语专业拆解视角**，输入你的目标改编赛道即可实时预览并一键复制完整 Markdown 上下文（含爆款硬指标、频道基线、热评摘要与开场钩子逐字稿），无缝粘贴至 Claude、ChatGPT、Gemini、Cursor 或 Antigravity：
-   - *全维爆款基因法医解剖（Full Forensic Outlier Teardown）*
-   - *封面 x 标题 CTR 好奇缺口诊断（Cover x Title CTR Gap Diagnosis）*
-   - *前 45 秒黄金留存钩子逐句逆向（First 45s Retention Hook Reverse）*
-   - *跨赛道借骨还魂改编蓝图（Cross-Niche Structural Adaptation）*
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/card-radar-grid.png" width="400" alt="Outspike 黑马雷达封面墙，展示筛选栏、高倍异常标签、STREAK 连爆标签与一键 CSV/JSON 导出" /></td>
+    <td width="50%"><b>四步省配额黑马漏斗</b><ul><li><b>双轨捕获引擎</b>：同时锁定单条飙升 <code>3.5x--500x+</code> 的单点王炸，以及刚起号连续 4 期以上高播粉比的 <b>STREAK</b> 连爆新号</li><li><b>0 额外搜索配额顺藤摸瓜</b>：在核验频道近 15 期作品时，顺带收割该频道同期隐藏爆款</li><li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，0 配额消耗</li><li><b>一键干净导出</b>：按 <code>Cmd+E</code> / <code>Ctrl+E</code> 直出下载目录，支持 UTF-8 JSON 与 Windows Excel 直开零乱码的 UTF-8 BOM CSV</li></ul></td>
+  </tr>
+</table>
 
-### 4. 自定义赛道包可视化编辑器（`Cmd+N` / `Ctrl+N`）
-- 点击左栏 `精选赛道包` 旁的 `+ 新建`（或按 `Cmd+N` / `Ctrl+N`，或点击已有自定义包右侧编辑图标 / 右键菜单），即可打开可视化编辑器。
-- 内置 **24 枚精选纯 Lucide 线性矢量图标网格选择器**（全工程严格执行 **Zero-Emoji 规范**，杜绝跨平台字体基线错位与廉价网页玩具感）。
-- 支持配置英文/中文名称、多行种子搜索句式（每行一条）、默认目标语种（`EN / ZH / JA / ES / KO / 全球不限`）与默认订阅上限（`<= 5K` 至 `<= 100K`），自动持久化至本地 SQLite 并支持随时删除自定义包或一键重置 9 大内置赛道包。
+### 四合一法医拆解台（Teardown Inspector）
 
----
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/card-math-180px.png" width="400" alt="Outspike 法医拆解台：180px 手机信息流封面微缩验字舞台与频道近 15 期播放量对比柱状图" /></td>
+    <td width="50%"><b>异常图谱与 180px 手机微缩验字台</b><ul><li><code>gpui-kit</code> 原生绘制频道近 15 期长视频播放量对比柱状图，直观对比当前爆款与真实中位数基线</li><li>一键切换 <b>高清原图 / 180px Feed</b>，真实还原手机信息流微缩尺寸，一眼校验封面大字层级与对比度</li><li>按需仅耗 <code>1 点</code> 配额拉取 <b>Top 20 高赞热评</b>并离线缓存，定位观众情绪引爆点与未满足痛点</li></ul></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="400" alt="Outspike 法医拆解台：SQLite 离线缓存的 Top 20 高赞观众热评与四套 AI 法医拆解指令工作台" /></td>
+    <td width="50%"><b>高赞热评、0 配额钩子逐字稿与 AI 指令工作台</b><ul><li>按需仅耗 <code>1 点</code> 配额拉取 <b>Top 20 高赞热评</b>并离线缓存，定位观众情绪引爆点与未满足痛点</li><li><b>0 API 配额</b>提取时间轴字幕（支持本地 <code>yt-dlp</code> 静默兜底），自动高亮切分 <b><code>00:00 - 00:45</code> 黄金开场留存钩子区</b></li><li>自动打包硬指标、基线、高赞热评与钩子逐字稿，内置 <b>4 套双语 Markdown 指令</b>（全维解剖、封面标题 CTR 缺口、前 45 秒逐句逆向、跨赛道改编蓝图），一键复制粘贴至 Claude / ChatGPT / Gemini / Cursor / Antigravity</li></ul></td>
+  </tr>
+</table>
 
-## 内置 9 大全品类创作者赛道包
+### 全品类赛道包与可视化定制
 
-不仅服务独立开发者与科技博主，Outspike 原生覆盖语言学习、旅行摄影、骑行户外、萌宠科普、独立游戏与效率生活等主流创作者生态：
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/card-pack-builder.png" width="400" alt="Outspike 自定义赛道包可视化编辑器，内置 24 枚纯 Lucide 线性矢量图标选择器、中英文名称与种子词配置" /></td>
+    <td width="50%"><b>9 大内置赛道 + 自定义赛道包编辑器</b><ul><li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li><li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范），自由配置中英名称、种子句式、默认语种与订阅上限</li><li>顶栏一键瞬切 <b>EN / 简体中文</b>（<code>Cmd+L</code> / <code>Ctrl+L</code>）与<b>黑曜石深色 / 陶瓷浅色</b>双主题，零窗口重载</li></ul></td>
+  </tr>
+</table>
+
+<details>
+<summary>展开查看内置 9 大创作者赛道包与核心种子句式</summary>
+
+<br />
 
 | Pack ID | Lucide 图标 | 赛道包名称 | 典型适用创作者群体 | 核心爆款检索种子句式示例（节选） |
 | :--- | :--- | :--- | :--- | :--- |
@@ -81,121 +127,129 @@
 | `gaming_dev` | `Gamepad2` | **游戏深度解析与独游**<br>Gaming & Indie Dev | 游戏机制分析、Steam 销量复盘、独游开发日志 | `million wishlists then the crash`, `why game failed after hype`, `months of solo game dev` |
 | `productivity` | `Layers` | **效率系统与极简自律**<br>Productivity & Life | 笔记系统（Obsidian/Notion）、习惯养成 | `productivity system that actually works`, `boring habits changed my life`, `obsidian workflow` |
 
----
+</details>
 
-## 1 分钟免费申请 YouTube API Key 指引（BYOK 零成本）
+<details>
+<summary>展开查看全局快捷键速查表（macOS / Windows &amp; Linux）</summary>
 
-Outspike **不设任何中转收费服务器**，只需填入你自己免费申请的官方 `YouTube Data API v3 Key` 即可永久零月费使用：
-
-1. 打开 [Google Cloud Console](https://console.cloud.google.com/)，新建或选择一个项目。
-2. 进入 **APIs & Services（API 和服务）-> Library（库）**，搜索 **YouTube Data API v3** 并点击 **Enable（启用）**。
-3. 进入 **APIs & Services -> Credentials（凭据）**，点击 **Create Credentials -> API key**，复制生成的密钥（以 `AIzaSy` 开头）。
-4. *（推荐安全加固）* 在密钥详情页的 **API restrictions** 中勾选仅允许调用 **YouTube Data API v3**。
-5. 启动 **Outspike**，按 `Cmd+,`（Windows/Linux 按 `Ctrl+,`）打开偏好设置：
-   - 粘贴 API Key（自动加密存入 **macOS 钥匙串** / **Windows 凭据管理器** / **Linux 系统密钥环**，绝不明文落盘）。
-   - 配置代理模式：填写显式 HTTP / SOCKS5 代理（默认预填 `http://127.0.0.1:7897`）、**留空并保存**以自动跟随系统手动代理（macOS `scutil` / Windows WinINET 注册表 / 环境变量，不含 PAC 脚本），或填入 `none` 强制直连（`yt-dlp` 同步直连）；点击 **Test Ping** 一键验证连通性与延迟。
-   - 点击左下角 **一键扫描当前赛道** 或按 `Cmd+K`（Windows/Linux 按 `Ctrl+K`）即可开始挖掘。
-
-> **免费配额消耗账本说明**：Google 官方每日免费赠送 **10,000 点配额**（美西太平洋时间午夜自动重置，Outspike 顶栏内置夏令时/冬令时精确感知的 `America/Los_Angeles` 实时配额表）。得益于 Outspike 的 50 条批量合并查询（50 个视频详情仅耗 `1 点`）与 24 小时 SQLite 缓存，完整深度穿透一个赛道包通常仅耗约 `620 点`，**每天免费额度足够深度扫描 15 个以上赛道（数千条候选视频）**。
-
----
-
-## 架构亮点（`Rust 1.100 + GPUI Kit 1.0 + Metal / Direct3D 11 120Hz`）
-
-- **核心业务与 UI 渲染层物理隔离**：Workspace 拆分为零 GPUI 依赖的 `outspike-core`（四步漏斗算法、中位数与防买量评分、多格式字幕解析、双语 Prompt 组装、JSON/CSV 导出引擎）、零 GPUI 依赖的 `outspike-storage`（静态内置 SQLite WAL、系统原生凭据库、原子配置、太平洋时间配额账本、并发代理封面缓存）以及顶层 GPUI 原生桌面视图层。
-- **单一 `gpui = "=0.3.0"` 渲染内核**：基于 `gpui-kit 1.0.0` 构建，macOS 原生调用 Apple Metal、Windows 原生调用 Direct3D 11（静态链接 CRT 免装 VC++ 运行库，内置 6 档分辨率 `assets/icon.ico` 与 Win11 Snap Layouts 原生标题栏）、Linux 调用 Vulkan/X11/Wayland 120Hz 硬件渲染管线，无任何 WebView / Electron 内存开销。
-- **零 Tokio 单异步运行时**：所有网络请求、图片原子落盘与 SQLite 读写全部调度在 GPUI 内置 `smol` `background_executor` 线程池，配合单调递增 `generation` 令牌消除快速切换赛道时的竞态覆盖，主线程保持 120Hz 零卡顿。
-- **纯 Rust TLS 与三级代理穿透**：基于 `ureq 3` + `rustls` + 系统原生证书链（零 OpenSSL C 依赖），支持显式 HTTP/SOCKS5 代理、环境变量以及系统手动代理自动回退（macOS 走 `scutil --proxy`，Windows 读取 WinINET 注册表 `Internet Settings`，不含 PAC 脚本）。
-- **工业级防闪退编译护栏**：全工作区强制启用 `unsafe_code = "deny"` 与 `unwrap_used = "deny"`，配备全源码 Lucide 矢量图标防空白单测、`#[gpui_kit::test]` 无头窗口交互回归测试及 CI 全仓 Zero-Emoji 静态门禁。
-
----
-
-## 全局快捷键速查
+<br />
 
 | 快捷键 (macOS / Win & Linux) | 功能说明 |
 | :--- | :--- |
 | `Cmd+K` / `Ctrl+K` | 聚焦顶栏搜索框（输入即时本地过滤当前结果，按 `Enter` 发起全网关键词突击扫描） |
 | `Cmd+N` / `Ctrl+N` | 打开自定义赛道包可视化编辑器 |
 | `Cmd+R` / `Ctrl+R` | 强制刷新并重新扫描当前赛道包或突击关键词 |
-| `Cmd+E` / `Ctrl+E` | 将当前筛选出的爆款列表一键导出为带 UTF-8 BOM 的 CSV（Windows Excel 直开无乱码）至下载目录 |
-| `Cmd+Shift+E` / `Ctrl+Shift+E` | 将当前筛选出的爆款列表一键导出为 UTF-8 JSON 至下载目录 |
-| `Cmd+,` / `Ctrl+,` | 打开系统偏好设置（API 凭据库加密管理、代理延迟测速、清理 24h 缓存与打开日志目录） |
+| `Cmd+E` / `Ctrl+E` | 一键导出当前筛选结果为 Windows Excel 友好 UTF-8 BOM CSV 至下载目录 |
+| `Cmd+Shift+E` / `Ctrl+Shift+E` | 一键导出当前筛选结果为 UTF-8 JSON 至下载目录 |
+| `Cmd+,` / `Ctrl+,` | 打开偏好设置（凭据库密钥管理、代理延迟测速、清理 24h 缓存与打开日志目录） |
 | `Cmd+B` / `Ctrl+B` | 折叠 / 展开左侧导航栏 |
 | `Cmd+I` / `Ctrl+I` | 折叠 / 展开右侧法医拆解工作台 |
 | `Cmd+L` / `Ctrl+L` | `EN / 简体中文` 界面与拆解 Prompt 语言零刷新瞬切 |
 
----
+</details>
 
-## 本地构建与打包
+### 跨平台支持矩阵
 
-### 环境准备
-- **Rust `1.100.0`**（仓库根目录 [`rust-toolchain.toml`](./rust-toolchain.toml) 已自动锁定版本）
-- **macOS**：Xcode Command Line Tools（`xcode-select --install`），支持 macOS 12.0+
-- **Windows 10 (1903+) / Windows 11**：
-  - **`x86_64-pc-windows-msvc`**（主力发布目标）：安装 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（勾选 **使用 C++ 的桌面开发** + **Windows 10/11 SDK**）与 `rustup`；`ureq/rustls` 通过 `prebuilt-nasm` 编译，无需额外安装 CMake 或 NASM。
-  - **`aarch64-pc-windows-msvc`**（可选原生 ARM64 构建）：请在 Visual Studio Build Tools 中额外勾选 **用于 Windows 的 C++ Clang 编译器 (`clang-cl`)**（编译 `aws-lc-sys` 必需）。
-  - *（可选：制作安装器）* 安装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`choco install innosetup -y`）以生成免管理员每用户安装器 `Setup.exe`。
-- **Linux (Ubuntu/Debian)**：
-  ```bash
-  sudo apt-get install -y libfontconfig1-dev libxcb-xfixes0-dev \
-    libxkbcommon-dev libxkbcommon-x11-dev libssl-dev pkg-config
-  ```
-
-### 源码运行与测试
-```bash
-git clone https://github.com/hahaxiong/outspike.git
-cd outspike
-
-# 启动 Release 高性能原生客户端
-cargo run --release
-
-# 运行全工作区核心算法单测 + SQLite 存储单测 + SVG 图标扫描单测 + 无头 GPUI 集成测试
-cargo test --workspace
-```
-
-### 打包 macOS 原生 `Outspike.app` 与 `.dmg` 镜像
-```bash
-./scripts/package-macos.sh
-# 产物路径：
-#   target/aarch64-apple-darwin/release/bundle/osx/Outspike.app
-#   dist/Outspike-aarch64-apple-darwin.dmg
-```
-
-### 打包 Windows 独立便携版 `.zip` 与 `Setup.exe` 安装器
-```powershell
-# 静态链接 CRT 编译 outspike.exe、执行 30 秒首帧 D3D11 冒烟验证并打包绿色便携版 ZIP 与 SHA256
-pwsh -File scripts/package-windows.ps1
-
-# 同步构建免管理员每用户 Inno Setup 安装器（需安装 Inno Setup 6 / ISCC.exe）
-pwsh -File scripts/package-windows.ps1 -BuildInstaller
-
-# 无头 CI 环境下跳过首帧 GUI 冒烟检查
-pwsh -File scripts/package-windows.ps1 -BuildInstaller -SkipSmoke
-
-# 产物路径：
-#   target\x86_64-pc-windows-msvc\release\outspike.exe
-#   dist\Outspike-x86_64-pc-windows-msvc.zip（含 .sha256）
-#   dist\Outspike-x86_64-pc-windows-msvc-Setup.exe（含 .sha256）
-```
+| 能力 | macOS | Windows | Linux |
+| :--- | :--- | :--- | :--- |
+| GPU 120Hz 渲染引擎 | Metal | Direct3D 11 | Vulkan / X11 / Wayland |
+| 原生标题栏与窗口控制 | 沉浸式交通灯标题栏 | Win11 Snap Layouts + 最小化/最大化/关闭 | 原生窗口框架 |
+| 系统凭据库加密 | macOS 钥匙串 | Windows 凭据管理器 | Linux Secret Service |
+| 系统手动代理自动跟随 | `scutil --proxy` + 环境变量 | WinINET 注册表 + 环境变量 | 环境变量 |
+| 高分屏与小屏笔记本适配 | 原生 Retina | `PerMonitorV2`（最小 `1120x640`） | X11 / Wayland HiDPI |
+| UTF-8 JSON 与 Excel BOM CSV 导出 | 支持 | 支持 | 支持 |
+| 发布安装包 | `.dmg` (`arm64`, `x64`) | `Setup.exe`、绿色便携 `.zip`（静态 CRT） | `.deb`、`.tar.gz` (`x86_64`) |
 
 ---
 
-## 隐私与安全声明
+## 下载与安装
 
-- **零后端、零遥测**：Outspike 仅直接（或经由你配置的本地代理）请求 YouTube 官方接口与封面图源，不包含任何用户行为追踪代码或第三方服务器。
-- **系统级密钥隔离**：`YouTube Data API v3 Key` 加密保存在操作系统原生凭据库中（macOS 钥匙串 / Windows 凭据管理器 -> 通用凭据，目标名 `youtube_api_key.com.outspike.app`，用户名 `youtube_api_key` / Linux 系统密钥环），绝不写入 `settings.json` 或日志文件。
-- **本地数据透明可控**：
-  - macOS 数据库与偏好目录：`~/Library/Application Support/com.outspike.app/`
-  - macOS 缩略图缓存与滚动日志：`~/Library/Caches/com.outspike.app/`
-  - Windows 数据库与偏好目录：`%APPDATA%\outspike\outspike\config\`
-  - Windows 缩略图缓存与滚动日志：`%LOCALAPPDATA%\outspike\outspike\cache\`
-  - 隔离沙箱环境变量：设置 `OUTSPIKE_CONFIG_DIR=/path/to/dir` 可在完全隔离的临时目录中运行测试与冒烟校验。
+| 平台 | 最低系统要求 | 架构支持 |
+| :--- | :--- | :--- |
+| macOS | macOS 12.0 及以上 | Apple Silicon (`arm64`)、Intel (`x86_64`) |
+| Windows | Windows 10 (1903+) / Windows 11 | `x86_64`（静态 CRT，免装 VC++ 运行库） |
+| Linux | Ubuntu 22.04+ / Debian 系发行版 | `x86_64` |
+
+如需从源码编译或本地打包，请参阅开发者文档 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+
+### macOS
+
+<p>
+  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+    <img src="docs/assets/buttons/download-macos-arm64.svg" width="260" alt="下载 macOS Apple Silicon (.dmg)" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+    <img src="docs/assets/buttons/download-macos-x64.svg" width="260" alt="下载 macOS Intel x86_64 (.dmg)" />
+  </a>
+</p>
+
+### Windows
+
+<p>
+  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+    <img src="docs/assets/buttons/download-windows-setup.svg" width="260" alt="下载 Windows 安装版 (Setup.exe)" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+    <img src="docs/assets/buttons/download-windows-zip.svg" width="260" alt="下载 Windows 绿色便携版 (.zip)" />
+  </a>
+</p>
+
+### Linux
+
+<p>
+  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+    <img src="docs/assets/buttons/download-linux-deb.svg" width="260" alt="下载 Linux Debian/Ubuntu (.deb)" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+    <img src="docs/assets/buttons/download-linux-tar.svg" width="260" alt="下载 Linux 便携归档 (.tar.gz)" />
+  </a>
+</p>
 
 ---
+
+## 1 分钟免费配置 BYOK（YouTube Data API v3）
+
+Outspike **没有任何中转收费服务器**，只需一次性填入你免费申请的官方 API Key：
+
+1. 打开 [Google Cloud Console](https://console.cloud.google.com/)，新建或选择一个项目。
+2. 进入 **APIs & Services -> Library**，搜索 **YouTube Data API v3** 并点击 **Enable**。
+3. 进入 **APIs & Services -> Credentials**，点击 **Create Credentials -> API key**，复制生成的密钥（`AIzaSy...`）。*（建议在 API restrictions 中仅限定允许 YouTube Data API v3。）*
+4. 启动 **Outspike**，按 `Cmd+,`（Windows/Linux 按 `Ctrl+,`）打开偏好设置：
+   - 粘贴 API Key（直接加密存入系统原生凭据库，绝不明文写入配置文件或日志）。
+   - 按需配置代理模式：填写显式 HTTP/SOCKS5 代理（如 `http://127.0.0.1:7897`）、**留空保存**以自动跟随系统手动代理（不含 PAC 脚本），或填入 `none` 强制直连（`yt-dlp` 同步直连），点击 **Test Ping** 验证延迟。
+   - 点击左下角 **一键扫描当前赛道** 或按 `Cmd+K`（`Ctrl+K`）即可开始挖掘。
+
+> [!TIP]
+> **每日免费配额账本**：Google 官方每天免费赠送 **10,000 点配额**（美西太平洋时间午夜重置，顶栏内置精准感知夏令时的 `America/Los_Angeles` 实时配额表）。依靠 50 条批量合并查询（50 个视频详情仅耗 `1 点`）与 24 小时 SQLite 缓存，深度扫描一个 6 种子赛道包通常仅耗约 `620 点`，**每天免费额度足够深度穿透 15 个以上赛道**。
+
+---
+
+## 隐私与安全
+
+- **零遥测、零云端**：Outspike 仅直接（或经由你配置的本地代理）连接 `googleapis.com` 与 `youtube.com` / `i.ytimg.com`，无任何第三方服务器与统计上报。
+- **系统级密钥隔离**：API Key 仅保存在 `macOS 钥匙串`、`Windows 凭据管理器`（`youtube_api_key.com.outspike.app`）或 `Linux 密钥环`，绝不写入 `settings.json` 或日志。
+- **独立沙箱目录**：设置环境变量 `OUTSPIKE_CONFIG_DIR=/path/to/dir` 即可与个人数据库、缓存和凭据库完全隔离运行（目录明细见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)）。
+
+## 参与开发
+
+环境准备、三端本地构建、无头测试与打包脚本请查阅 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)；项目架构边界与 AI 协作契约请查阅 [AGENTS.md](AGENTS.md)。
+
+## 致谢
+
+- [gpui-kit](https://github.com/longbridge/gpui-kit) 与 [GPUI](https://www.gpui.rs/) 提供高性能 Rust 原生 120Hz GPU 渲染内核与桌面组件体系。
+- [Zedis](https://github.com/vicanso/zedis) 与 [OpenLogi](https://github.com/AprilNEA/OpenLogi) 在 Rust + GPUI 桌面架构、工作区防闪退 Lint 护栏与打包发布方面带来的开源启发。
+- [Lucide](https://lucide.dev/) 提供支撑 Outspike Zero-Emoji 极简界面的纯线性矢量图标集。
 
 ## 开源许可
 
-本项目采用 Rust 生态标准双许可证授权，你可任选其一使用：
+本项目采用双许可证授权，你可任选其一使用：
 
-- **Apache License, Version 2.0**（详见 [LICENSE-APACHE](./LICENSE-APACHE)）
-- **MIT License**（详见 [LICENSE-MIT](./LICENSE-MIT)）
+- Apache License, Version 2.0（详见 [LICENSE-APACHE](LICENSE-APACHE)）
+- MIT License（详见 [LICENSE-MIT](LICENSE-MIT)）
+
+---
+
+**本项目与 YouTube 及 Google LLC 无任何隶属或合作关系。** "YouTube" 与 "YouTube Data API" 均为 Google LLC 的注册商标。

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="62" viewBox="0 0 260 62" role="img" aria-label="Download for macOS: Apple Silicon (.dmg)">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#191f2a"/>
+      <stop offset="100%" stop-color="#11151d"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.01"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.75" y="0.75" width="258.5" height="60.5" rx="11" fill="url(#bg)" stroke="#2b3547" stroke-width="1.5"/>
+  <rect x="1.5" y="1.5" width="257" height="28" rx="10" fill="url(#sheen)"/>
+  <rect x="12" y="12" width="38" height="38" rx="9" fill="rgba(56,189,248,0.14)" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1"/>
+  <g transform="translate(19, 19)">
+    <svg width="24" height="24" viewBox="0 0 24 24"><path d="M16.52 12.46c-.02-2.08 1.7-3.08 1.78-3.13-.97-1.42-2.48-1.61-3.01-1.63-1.28-.13-2.5.75-3.15.75-.65 0-1.65-.73-2.72-.71-1.4.02-2.69.81-3.41 2.07-1.45 2.52-.37 6.26 1.04 8.3.69 1 1.52 2.12 2.6 2.08 1.04-.04 1.44-.67 2.7-.67 1.26 0 1.62.67 2.72.65 1.12-.02 1.83-1.02 2.52-2.02.79-1.16 1.12-2.28 1.14-2.34-.03-.01-2.19-.84-2.21-3.35zM14.43 6.32c.58-.7.97-1.67.86-2.64-.83.03-1.84.55-2.44 1.25-.53.62-1 1.61-.87 2.56.93.07 1.87-.47 2.45-1.17z" fill="#38bdf8"/></svg>
+  </g>
+  <text x="61" y="28" fill="#eef2f7" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" letter-spacing="-0.1">Download for macOS</text>
+  <text x="61" y="45" fill="#9aa6ba" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Apple Silicon (.dmg)</text>
+  <g transform="translate(232, 23)" fill="none" stroke="#667286" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 2v9"/>
+    <path d="m4.5 7.5 3.5 3.5 3.5-3.5"/>
+    <path d="M3 14h10"/>
+  </g>
+</svg>
