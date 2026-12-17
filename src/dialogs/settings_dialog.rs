@@ -16,10 +16,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Window, div, px,
 };
-use outspike_core::{
-    i18n::Locale,
-    youtube_api::{DEFAULT_LOCAL_PROXY, ping_youtube_proxy},
-};
+use outspike_core::{i18n::Locale, youtube_api::ping_youtube_proxy};
 use outspike_storage::{
     paths::AppPaths,
     secrets::{
@@ -267,9 +264,25 @@ impl Render for SettingsFormView {
         let key_badge_text = if self.is_isolated_key_file {
             locale.pick("0600 Local Key Vault", "0600 本地隔离密钥")
         } else if self.had_stored_key {
-            locale.pick("macOS Keychain Encrypted", "系统钥匙串已加密存储")
+            if cfg!(target_os = "macos") {
+                locale.pick("macOS Keychain Encrypted", "macOS 钥匙串已加密存储")
+            } else if cfg!(target_os = "windows") {
+                locale.pick(
+                    "Windows Credential Manager Encrypted",
+                    "Windows 凭据管理器已加密存储",
+                )
+            } else {
+                locale.pick("OS Secret Service Encrypted", "系统密钥环已加密存储")
+            }
+        } else if cfg!(target_os = "macos") {
+            locale.pick("Stored in macOS Keychain", "将加密存入 macOS 钥匙串")
+        } else if cfg!(target_os = "windows") {
+            locale.pick(
+                "Stored in Windows Credential Manager",
+                "将加密存入 Windows 凭据管理器",
+            )
         } else {
-            locale.pick("Stored in OS Keychain", "将加密存入系统钥匙串")
+            locale.pick("Stored in OS Secret Service", "将加密存入系统密钥环")
         };
 
         let ping_feedback = match &self.ping_state {
@@ -331,8 +344,8 @@ impl Render for SettingsFormView {
                         Field::new()
                             .label(s.settings_proxy_url)
                             .description(locale.pick(
-                                "Used for both YouTube Data API v3 and HD thumbnail downloads. Enter 'none' for direct connection.",
-                                "同时接管 YouTube Data API v3 与高清缩略图并发下载；填入 none 则强制直连。",
+                                "Leave empty to auto-follow OS proxy (env vars & macOS/Windows manual system proxy; PAC scripts unsupported). Enter 'none' for direct connection.",
+                                "留空自动跟随系统代理（支持环境变量与 macOS/Windows 系统手动代理，不含 PAC 脚本）；填入 none 强制直连。",
                             ))
                             .child(
                                 v_flex()
@@ -414,6 +427,32 @@ impl Render for SettingsFormView {
                                             .child(format_bytes_human(self.cache_bytes)),
                                     )
                                     .child(
+                                        Button::new("btn-open-logs-folder")
+                                            .outline()
+                                            .small()
+                                            .h(px(26.0))
+                                            .px(px(9.0))
+                                            .icon(IconName::FolderOpen)
+                                            .label(locale.pick("Logs", "打开日志"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let logs_dir = this.paths.logs_dir();
+                                                let _ = std::fs::create_dir_all(&logs_dir);
+                                                if !this.paths.is_isolated {
+                                                    cx.open_with_system(&logs_dir);
+                                                }
+                                                window.push_notification(
+                                                    (
+                                                        NotificationType::Info,
+                                                        format!(
+                                                            "Logs folder: {}",
+                                                            logs_dir.display()
+                                                        ),
+                                                    ),
+                                                    cx,
+                                                );
+                                            })),
+                                    )
+                                    .child(
                                         Button::new("btn-clear-local-cache")
                                             .outline()
                                             .small()
@@ -461,7 +500,10 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
     let proxy_input = cx.new(|cx| {
         InputState::new(window, cx)
             .default_value(current_proxy)
-            .placeholder(format!("{DEFAULT_LOCAL_PROXY} (or 'none')"))
+            .placeholder(locale.pick(
+                "Empty = System proxy | http://127.0.0.1:7897 | 'none' = direct",
+                "留空 = 自动系统代理 | http://127.0.0.1:7897 | none = 强制直连",
+            ))
     });
     let paths_for_form = paths.clone();
     let form_view = cx.new(|cx| {
@@ -491,7 +533,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
 
         dialog
             .title(locale.pick("Outspike Preferences", "Outspike 系统偏好设置"))
-            .w(px(540.0))
+            .w(px(580.0))
             .overlay_closable(true)
             .child(form_view.clone())
             .footer(
@@ -512,15 +554,12 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
                             .primary()
                             .h(FORM_CONTROL_HEIGHT)
                             .icon(IconName::ShieldCheck)
-                            .label(locale.pick("Save to Keychain", "保存设置"))
+                            .label(locale.pick("Save Settings", "保存设置"))
                             .on_click(move |_, window, cx| {
                                 let raw_key = api_key_for_save.read(cx).value().trim().to_owned();
                                 let raw_proxy = proxy_for_save.read(cx).value().trim().to_owned();
-                                let clean_proxy: SharedString = if raw_proxy.is_empty() {
-                                    DEFAULT_LOCAL_PROXY.into()
-                                } else {
-                                    raw_proxy.clone().into()
-                                };
+                                // WIN-BC-06: Preserve empty string "" so users can persist automatic OS proxy detection.
+                                let clean_proxy: SharedString = raw_proxy.into();
                                 let had_key = form_for_save.read(cx).had_stored_key;
                                 let has_key_after = !raw_key.is_empty();
 

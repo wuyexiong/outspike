@@ -1,5 +1,23 @@
 use serde::{Deserialize, Serialize};
 
+/// Primary keyboard shortcut modifier label (`"Cmd"` on macOS, `"Ctrl"` on Windows/Linux).
+pub const PRIMARY_MOD: &str = if cfg!(target_os = "macos") {
+    "Cmd"
+} else {
+    "Ctrl"
+};
+
+/// Concise platform-native credential store name for user-facing UI guidance.
+pub const fn os_credential_vault_name(locale: Locale) -> &'static str {
+    if cfg!(target_os = "macos") {
+        locale.pick("macOS Keychain", "macOS 钥匙串")
+    } else if cfg!(target_os = "windows") {
+        locale.pick("Windows Credential Manager", "Windows 凭据管理器")
+    } else {
+        locale.pick("OS Secret Service", "系统密钥环")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Locale {
@@ -149,7 +167,11 @@ pub struct UiStrings {
 
 pub const EN_STRINGS: UiStrings = UiStrings {
     app_name: "OUTSPIKE",
-    search_placeholder: "Quick scout any keyword... (Cmd+K)",
+    search_placeholder: if cfg!(target_os = "macos") {
+        "Quick scout any keyword... (Cmd+K)"
+    } else {
+        "Quick scout any keyword... (Ctrl+K)"
+    },
     quota_prefix: "Quota",
     quota_resets_in: "Quota resets in",
     proxy_direct: "Direct",
@@ -231,7 +253,11 @@ pub const EN_STRINGS: UiStrings = UiStrings {
 
 pub const ZH_CN_STRINGS: UiStrings = UiStrings {
     app_name: "OUTSPIKE",
-    search_placeholder: "输入任意关键词突击扫描... (Cmd+K)",
+    search_placeholder: if cfg!(target_os = "macos") {
+        "输入任意关键词突击扫描... (Cmd+K)"
+    } else {
+        "输入任意关键词突击扫描... (Ctrl+K)"
+    },
     quota_prefix: "今日配额",
     quota_resets_in: "距离配额重置",
     proxy_direct: "直连",

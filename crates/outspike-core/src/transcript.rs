@@ -555,10 +555,26 @@ fn fetch_transcript_pure_rust(
     }
 }
 
+/// Maps Outspike's `proxy_setting` into the `--proxy <val>` argument for `yt-dlp`:
+/// - `"none"` -> `Some("")` (explicitly disables OS/env proxy inside `yt-dlp`)
+/// - non-empty URI -> `Some(uri)` (explicit proxy)
+/// - empty -> `None` (omit `--proxy` so `yt-dlp` inherits env/OS proxy)
+pub fn resolve_yt_dlp_proxy_arg(proxy_setting: &str) -> Option<&str> {
+    let trimmed = proxy_setting.trim();
+    if trimmed.eq_ignore_ascii_case("none") {
+        Some("")
+    } else if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
 /// Checks if `yt-dlp` CLI is installed and executable on the host machine.
 pub fn is_yt_dlp_available() -> bool {
-    Command::new("yt-dlp")
-        .arg("--version")
+    let mut cmd = Command::new("yt-dlp");
+    crate::configure_hidden_command(&mut cmd);
+    cmd.arg("--version")
         .output()
         .is_ok_and(|out| out.status.success())
 }
@@ -605,6 +621,7 @@ fn run_yt_dlp_in_dir(
     let url = format!("https://www.youtube.com/watch?v={video_id}");
 
     let mut cmd = Command::new("yt-dlp");
+    crate::configure_hidden_command(&mut cmd);
     cmd.args([
         "--skip-download",
         "--no-playlist",
@@ -616,9 +633,8 @@ fn run_yt_dlp_in_dir(
         "json3/vtt",
     ]);
 
-    let trimmed_proxy = proxy_setting.trim();
-    if !trimmed_proxy.is_empty() && !trimmed_proxy.eq_ignore_ascii_case("none") {
-        cmd.args(["--proxy", trimmed_proxy]);
+    if let Some(proxy_arg) = resolve_yt_dlp_proxy_arg(proxy_setting) {
+        cmd.args(["--proxy", proxy_arg]);
     }
 
     cmd.arg("-o").arg(&out_tpl).arg(&url);

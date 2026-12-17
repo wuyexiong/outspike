@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     export::ExportFormat,
-    i18n::Locale,
+    i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
     models::{ContentStyle, FilterSpec, SortBy, WatchedChannel},
     scoring::format_compact_views,
 };
@@ -880,6 +880,7 @@ impl RadarGridView {
                     .to_owned(),
             )
         } else if !has_api_key && scoped_cached_count == 0 {
+            let vault_name = os_credential_vault_name(locale);
             (
                 IconName::KeyRound,
                 locale
@@ -888,12 +889,14 @@ impl RadarGridView {
                         "配置免费 YouTube Data API v3 密钥即可开始挖掘",
                     )
                     .to_owned(),
-                locale
-                    .pick(
-                        "Paste your free BYOK API Key in Settings (Cmd+,), verify local proxy (:7897), and click Scout Active Pack.",
-                        "按 Cmd+, 打开系统设置填入免费申请的 YouTube API 密钥（加密存入系统钥匙串），点击下方按钮按需扫描当前赛道。",
-                    )
-                    .to_owned(),
+                match locale {
+                    Locale::En => format!(
+                        "Paste your free BYOK API Key in Settings ({PRIMARY_MOD}+,) (encrypted in {vault_name}), verify proxy, and click Scout Active Pack."
+                    ),
+                    Locale::ZhCn => format!(
+                        "按 {PRIMARY_MOD}+, 打开系统设置填入免费申请的 YouTube API 密钥（加密存入{vault_name}），点击下方按钮按需扫描当前赛道。"
+                    ),
+                },
             )
         } else if let Some(ref pack) = active_pack_info
             && scoped_cached_count == 0
@@ -920,14 +923,19 @@ impl RadarGridView {
             (
                 IconName::Radar,
                 locale
-                    .pick("Ready to Hunt Low-Sub Outliers", "就绪：一键启动低粉异常爆款扫描")
-                    .to_owned(),
-                locale
                     .pick(
-                        "Pick any Niche Pack in the left sidebar and click Scout Active Pack, or press Cmd+K to scout an ad-hoc topic.",
-                        "在左侧选择任一精选赛道包并点击「一键扫描当前赛道」，或按 Cmd+K 输入任意灵感关键词突击扫描。",
+                        "Ready to Hunt Low-Sub Outliers",
+                        "就绪：一键启动低粉异常爆款扫描",
                     )
                     .to_owned(),
+                match locale {
+                    Locale::En => format!(
+                        "Pick any Niche Pack in the left sidebar and click Scout Active Pack, or press {PRIMARY_MOD}+K to scout an ad-hoc topic."
+                    ),
+                    Locale::ZhCn => format!(
+                        "在左侧选择任一精选赛道包并点击「一键扫描当前赛道」，或按 {PRIMARY_MOD}+K 输入任意灵感关键词突击扫描。"
+                    ),
+                },
             )
         } else {
             (
@@ -1002,10 +1010,10 @@ impl RadarGridView {
                                         .primary()
                                         .h(FILTER_CONTROL_HEIGHT)
                                         .icon(IconName::Settings)
-                                        .label(
-                                            locale
-                                                .pick("Open Settings (Cmd+,)", "打开设置 (Cmd+,)"),
-                                        )
+                                        .label(format!(
+                                            "{} ({PRIMARY_MOD}+,)",
+                                            locale.pick("Open Settings", "打开设置")
+                                        ))
                                         .on_click(|_, window, cx| {
                                             if !window.has_active_dialog(cx) {
                                                 open_settings_dialog(window, cx);

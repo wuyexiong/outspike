@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon.png" width="104" height="104" alt="Outspike Icon" />
   <h1>Outspike</h1>
-  <p><strong>原生 GPU 硬件加速（Metal 120Hz）的 YouTube 低粉黑马爆款雷达与法医级拆解工作站</strong></p>
+  <p><strong>原生 GPU 硬件加速（Metal / Direct3D 11 120Hz）的 YouTube 低粉黑马爆款雷达与法医级拆解工作站</strong></p>
   <p>基于 <code>Rust 1.100</code> + <code>GPUI Kit 1.0</code> 构建 · BYOK 零月费 · 100% 本地隐私优先</p>
   <p>
     <a href="./README.md">English</a> · <strong>简体中文</strong>
@@ -104,7 +104,7 @@ Outspike **不设任何中转收费服务器**，只需填入你自己免费申�
 - **核心业务与 UI 渲染层物理隔离**：Workspace 拆分为零 GPUI 依赖的 `outspike-core`（四步漏斗算法、中位数与防买量评分、多格式字幕解析、双语 Prompt 组装、JSON/CSV 导出引擎）、零 GPUI 依赖的 `outspike-storage`（静态内置 SQLite WAL、系统钥匙串、原子配置、太平洋时间配额账本、并发代理封面缓存）以及顶层 GPUI 原生桌面视图层。
 - **单一 `gpui = "=0.3.0"` 渲染内核**：基于 `gpui-kit 1.0.0` 构建，macOS 原生调用 Apple Metal 120Hz 硬件渲染管线，无任何 WebView / Electron 内存开销。
 - **零 Tokio 单异步运行时**：所有网络请求、图片原子落盘与 SQLite 读写全部调度在 GPUI 内置 `smol` `background_executor` 线程池，配合单调递增 `generation` 令牌消除快速切换赛道时的竞态覆盖，主线程保持 120Hz 零卡顿。
-- **纯 Rust TLS 与三级代理穿透**：基于 `ureq 3` + `rustls` + 系统原生证书链（零 OpenSSL C 依赖），支持显式 HTTP/SOCKS5 代理、环境变量以及从 macOS Finder 双击启动时的 `scutil --proxy` 系统代理自动回退。
+- **纯 Rust TLS 与三级代理穿透**：基于 `ureq 3` + `rustls` + 系统原生证书链（零 OpenSSL C 依赖），支持显式 HTTP/SOCKS5 代理、环境变量以及系统手动代理自动回退（macOS 走 `scutil --proxy`，Windows 读取 WinINET 注册表 `Internet Settings`，不含 PAC 脚本）。
 - **工业级防闪退编译护栏**：全工作区强制启用 `unsafe_code = "deny"` 与 `unwrap_used = "deny"`，配备全源码 Lucide 矢量图标防空白单测、`#[gpui_kit::test]` 无头窗口交互回归测试及 CI 全仓 Zero-Emoji 静态门禁。
 
 ---
@@ -129,6 +129,10 @@ Outspike **不设任何中转收费服务器**，只需填入你自己免费申�
 ### 环境准备
 - **Rust `1.100.0`**（仓库根目录 [`rust-toolchain.toml`](./rust-toolchain.toml) 已自动锁定版本）
 - **macOS**：Xcode Command Line Tools（`xcode-select --install`），支持 macOS 12.0+
+- **Windows 10 (1903+) / Windows 11**：
+  - **`x86_64-pc-windows-msvc`**（主力发布目标）：安装 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)（勾选 **使用 C++ 的桌面开发** + **Windows 10/11 SDK**）与 `rustup`；`ureq/rustls` 通过 `prebuilt-nasm` 编译，无需额外安装 CMake 或 NASM。
+  - **`aarch64-pc-windows-msvc`**（可选原生 ARM64 构建）：请在 Visual Studio Build Tools 中额外勾选 **用于 Windows 的 C++ Clang 编译器 (`clang-cl`)**（编译 `aws-lc-sys` 必需）。
+  - *（可选：制作安装器）* 安装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)（`choco install innosetup -y`）以生成免管理员每用户安装器 `Setup.exe`。
 - **Linux (Ubuntu/Debian)**：
   ```bash
   sudo apt-get install -y libfontconfig1-dev libxcb-xfixes0-dev \
@@ -155,15 +159,34 @@ cargo test --workspace
 #   dist/Outspike-aarch64-apple-darwin.dmg
 ```
 
+### 打包 Windows 独立便携版 `.zip` 与 `Setup.exe` 安装器
+```powershell
+# 静态链接 CRT 编译 outspike.exe、执行 30 秒首帧 D3D11 冒烟验证并打包绿色便携版 ZIP 与 SHA256
+pwsh -File scripts/package-windows.ps1
+
+# 同步构建免管理员每用户 Inno Setup 安装器（需安装 Inno Setup 6 / ISCC.exe）
+pwsh -File scripts/package-windows.ps1 -BuildInstaller
+
+# 无头 CI 环境下跳过首帧 GUI 冒烟检查
+pwsh -File scripts/package-windows.ps1 -BuildInstaller -SkipSmoke
+
+# 产物路径：
+#   target\x86_64-pc-windows-msvc\release\outspike.exe
+#   dist\Outspike-x86_64-pc-windows-msvc.zip（含 .sha256）
+#   dist\Outspike-x86_64-pc-windows-msvc-Setup.exe（含 .sha256）
+```
+
 ---
 
 ## 隐私与安全声明
 
 - **零后端、零遥测**：Outspike 仅直接（或经由你配置的本地代理）请求 YouTube 官方接口与封面图源，不包含任何用户行为追踪代码或第三方服务器。
-- **系统级密钥隔离**：`YouTube Data API v3 Key` 加密保存在操作系统原生钥匙串中，绝不写入 `settings.json` 或日志文件。
+- **系统级密钥隔离**：`YouTube Data API v3 Key` 加密保存在操作系统原生凭据库中（macOS 钥匙串 / Windows 凭据管理器 -> 通用凭据，目标名 `youtube_api_key.com.outspike.app`，用户名 `youtube_api_key` / Linux 系统密钥环），绝不写入 `settings.json` 或日志文件。
 - **本地数据透明可控**：
   - macOS 数据库与偏好目录：`~/Library/Application Support/com.outspike.app/`
   - macOS 缩略图缓存与滚动日志：`~/Library/Caches/com.outspike.app/`
+  - Windows 数据库与偏好目录：`%APPDATA%\outspike\outspike\config\`
+  - Windows 缩略图缓存与滚动日志：`%LOCALAPPDATA%\outspike\outspike\cache\`
   - 隔离沙箱环境变量：设置 `OUTSPIKE_CONFIG_DIR=/path/to/dir` 可在完全隔离的临时目录中运行测试与冒烟校验。
 
 ---

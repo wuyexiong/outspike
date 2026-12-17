@@ -53,21 +53,30 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binary
-        env:
-          RUSTFLAGS: "-C target-feature=+crt-static"
-        run: cargo build --release --target x86_64-pc-windows-msvc
-      - name: Package ZIP
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Build and package Windows portable ZIP and Setup installer
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/outspike.exe `
-            -DestinationPath dist/Outspike-x86_64-pc-windows-msvc.zip
-      - name: Upload ZIP to GitHub Release
+          pwsh -File scripts/package-windows.ps1 `
+            -Target x86_64-pc-windows-msvc `
+            -SkipSmoke `
+            -BuildInstaller
+      - name: Upload Windows artifacts for verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: outspike-windows-x86_64
+          path: dist/Outspike-x86_64-pc-windows-msvc*
+      - name: Upload Windows packages to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Outspike-x86_64-pc-windows-msvc.zip
+          files: |
+            dist/Outspike-x86_64-pc-windows-msvc.zip
+            dist/Outspike-x86_64-pc-windows-msvc.zip.sha256
+            dist/Outspike-x86_64-pc-windows-msvc-Setup.exe
+            dist/Outspike-x86_64-pc-windows-msvc-Setup.exe.sha256
 
   linux:
     name: Linux (x86_64)

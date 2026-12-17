@@ -298,6 +298,11 @@ mod tests {
             IconName::RefreshCw,
             IconName::Crosshair,
             IconName::PanelRight,
+            IconName::FolderOpen,
+            IconName::WindowMinimize,
+            IconName::WindowMaximize,
+            IconName::WindowRestore,
+            IconName::WindowClose,
         ];
 
         for icon in inspector_icons {

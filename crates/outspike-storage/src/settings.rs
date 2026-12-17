@@ -52,11 +52,11 @@ impl Default for WindowGeometry {
 }
 
 impl WindowGeometry {
-    /// Clamps persisted window bounds to Outspike's minimum `1120 x 720` desktop constraints.
+    /// Clamps persisted window bounds to Outspike's minimum `1120 x 640` desktop constraints.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         self.width = self.width.max(1120.0);
-        self.height = self.height.max(720.0);
+        self.height = self.height.max(640.0);
         self.left_sidebar_width = self.left_sidebar_width.clamp(180.0, 360.0);
         self.right_inspector_width = self.right_inspector_width.clamp(320.0, 640.0);
         self

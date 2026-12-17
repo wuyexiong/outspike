@@ -2,14 +2,11 @@
 """
 Deterministic Zero-Dependency Geometric Radar App Icon Generator for Outspike.
 
-Renders a 1024x1024 analytical-SDF anti-aliased PNG master icon featuring:
-- macOS continuous-squircle obsidian slate chassis (#0B101B -> #131C2E)
-- Dual concentric precision radar rings & cardinal ticks
-- Conical cyan-emerald radar sweep sector
-- Baseline channel upload bars contrasted against a blazing Outlier Spike beacon
-Then uses macOS `sips` + `iconutil` to generate:
+Renders a 1024x1024 analytical-SDF anti-aliased PNG master icon (or accepts an
+external high-resolution source PNG) and generates:
 - `assets/icon.png` (512x512 RGBA PNG)
-- `assets/icon.icns` (16pt..512pt @1x/@2x multi-resolution Apple ICNS bundle)
+- `assets/icon.icns` (16pt..512pt @1x/@2x multi-resolution Apple ICNS bundle on macOS)
+- `assets/icon.ico` (6-resolution 16/32/48/64/128/256 RGBA PNG-in-ICO for Windows)
 """
 
 from __future__ import annotations
@@ -85,7 +82,10 @@ def sd_segment(
     return math.hypot(pax - bax * h, pay - bay * h)
 
 
-def write_rgba_png(path: pathlib.Path, width: int, height: int, raw_rows: bytearray) -> None:
+ICO_SIZES: tuple[int, ...] = (16, 32, 48, 64, 128, 256)
+
+
+def encode_rgba_png_bytes(width: int, height: int, raw_rows: bytearray) -> bytes:
     def chunk(tag: bytes, payload: bytes) -> bytes:
         crc = zlib.crc32(tag)
         crc = zlib.crc32(payload, crc) & 0xFFFFFFFF
@@ -93,17 +93,109 @@ def write_rgba_png(path: pathlib.Path, width: int, height: int, raw_rows: bytear
 
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     compressed = zlib.compress(bytes(raw_rows), level=9)
-    png_bytes = (
+    return (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", ihdr)
         + chunk(b"IDAT", compressed)
         + chunk(b"IEND", b"")
     )
+
+
+def write_rgba_png(path: pathlib.Path, width: int, height: int, raw_rows: bytearray) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png_bytes)
+    path.write_bytes(encode_rgba_png_bytes(width, height, raw_rows))
 
 
-def render_master_1024(dest_png: pathlib.Path) -> None:
+def write_ico_from_pngs(dest_ico: pathlib.Path, frames: list[tuple[int, bytes]]) -> None:
+    """Writes a multi-resolution PNG-in-ICO container with zero external dependencies."""
+    if not frames:
+        raise ValueError("ICO requires at least one PNG frame")
+    header = struct.pack("<HHH", 0, 1, len(frames))
+    entries = bytearray()
+    offset = 6 + 16 * len(frames)
+    payloads = bytearray()
+
+    for dim, png_bytes in frames:
+        if not png_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError(f"Frame {dim}x{dim} is not a valid PNG payload")
+        w_byte = 0 if dim >= 256 else dim
+        h_byte = 0 if dim >= 256 else dim
+        entries.extend(
+            struct.pack(
+                "<BBBBHHII",
+                w_byte,
+                h_byte,
+                0,
+                0,
+                1,
+                32,
+                len(png_bytes),
+                offset,
+            )
+        )
+        payloads.extend(png_bytes)
+        offset += len(png_bytes)
+
+    dest_ico.parent.mkdir(parents=True, exist_ok=True)
+    dest_ico.write_bytes(header + bytes(entries) + bytes(payloads))
+
+
+def area_box_downsample_rgba(src_rows: bytearray, src_dim: int, dst_dim: int) -> bytearray:
+    """Area-box resamples a filter-0 RGBA buffer to any smaller square size (including 48x48)."""
+    src_stride = 1 + src_dim * 4
+    dst_stride = 1 + dst_dim * 4
+    out = bytearray(dst_dim * dst_stride)
+    scale = src_dim / float(dst_dim)
+
+    for dy in range(dst_dim):
+        y0_f = dy * scale
+        y1_f = (dy + 1) * scale
+        y0 = int(math.floor(y0_f))
+        y1 = min(src_dim, int(math.ceil(y1_f)))
+        dst_row_off = dy * dst_stride
+        out[dst_row_off] = 0
+
+        for dx in range(dst_dim):
+            x0_f = dx * scale
+            x1_f = (dx + 1) * scale
+            x0 = int(math.floor(x0_f))
+            x1 = min(src_dim, int(math.ceil(x1_f)))
+
+            acc_r = 0.0
+            acc_g = 0.0
+            acc_b = 0.0
+            acc_a = 0.0
+            total_w = 0.0
+
+            for sy in range(y0, y1):
+                wy = min(sy + 1.0, y1_f) - max(float(sy), y0_f)
+                if wy <= 0.0:
+                    continue
+                row_off = sy * src_stride
+                for sx in range(x0, x1):
+                    wx = min(sx + 1.0, x1_f) - max(float(sx), x0_f)
+                    if wx <= 0.0:
+                        continue
+                    w = wx * wy
+                    idx = row_off + 1 + sx * 4
+                    sa = src_rows[idx + 3] / 255.0
+                    acc_r += src_rows[idx] * sa * w
+                    acc_g += src_rows[idx + 1] * sa * w
+                    acc_b += src_rows[idx + 2] * sa * w
+                    acc_a += sa * w
+                    total_w += w
+
+            dst_idx = dst_row_off + 1 + dx * 4
+            if total_w > 0.0 and acc_a > 1e-9:
+                out[dst_idx] = int(round(clamp01((acc_r / acc_a) / 255.0) * 255.0))
+                out[dst_idx + 1] = int(round(clamp01((acc_g / acc_a) / 255.0) * 255.0))
+                out[dst_idx + 2] = int(round(clamp01((acc_b / acc_a) / 255.0) * 255.0))
+                out[dst_idx + 3] = int(round(clamp01(acc_a / total_w) * 255.0))
+
+    return out
+
+
+def render_master_1024_buffer() -> bytearray:
     size = 1024
     cx = 512.0
     cy = 512.0
@@ -301,7 +393,46 @@ def render_master_1024(dest_png: pathlib.Path) -> None:
             buf[idx + 2] = int(round(clamp01(b) * 255.0))
             buf[idx + 3] = int(round(clamp01(a) * 255.0))
 
-    write_rgba_png(dest_png, size, size, buf)
+    return buf
+
+
+def render_master_1024(dest_png: pathlib.Path) -> bytearray:
+    buf = render_master_1024_buffer()
+    write_rgba_png(dest_png, 1024, 1024, buf)
+    return buf
+
+
+def resize_png_with_sips(src_png: pathlib.Path, dim: int, dest_png: pathlib.Path) -> bytes:
+    subprocess.run(
+        ["sips", "-z", str(dim), str(dim), str(src_png), "--out", str(dest_png)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    return dest_png.read_bytes()
+
+
+def try_import_pillow():
+    try:
+        from PIL import Image  # type: ignore[import-not-found]
+
+        return Image
+    except ImportError:
+        return None
+
+
+def resize_png_with_pillow(src_png: pathlib.Path, dim: int, dest_png: pathlib.Path) -> bytes:
+    image_mod = try_import_pillow()
+    if image_mod is None:
+        raise RuntimeError(
+            "Pillow is required to resample external PNG icons on non-macOS systems. "
+            "Install it with: python3 -m pip install pillow"
+        )
+    with image_mod.open(src_png) as img:
+        rgba = img.convert("RGBA")
+        resampling = getattr(image_mod, "Resampling", image_mod)
+        resized = rgba.resize((dim, dim), resampling.LANCZOS)
+        resized.save(dest_png, format="PNG")
+    return dest_png.read_bytes()
 
 
 def build_assets(repo_root: pathlib.Path, source_png: pathlib.Path | None = None) -> None:
@@ -309,66 +440,80 @@ def build_assets(repo_root: pathlib.Path, source_png: pathlib.Path | None = None
     assets_dir.mkdir(parents=True, exist_ok=True)
     icon_png = assets_dir / "icon.png"
     icon_icns = assets_dir / "icon.icns"
+    icon_ico = assets_dir / "icon.ico"
+
+    has_sips = shutil.which("sips") is not None
+    has_iconutil = shutil.which("iconutil") is not None
+    has_pillow = try_import_pillow() is not None
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = pathlib.Path(tmp)
         master_1024 = tmp_path / "master_1024.png"
+        master_buf: bytearray | None = None
         if source_png is not None:
+            if not source_png.is_file():
+                raise FileNotFoundError(f"Source icon PNG not found: {source_png}")
             shutil.copy2(source_png, master_1024)
         else:
-            render_master_1024(master_1024)
+            master_buf = render_master_1024(master_1024)
 
-        if shutil.which("sips") and shutil.which("iconutil"):
-            subprocess.run(
-                ["sips", "-z", "512", "512", str(master_1024), "--out", str(icon_png)],
-                check=True,
-                stdout=subprocess.DEVNULL,
-            )
+        ico_frames: list[tuple[int, bytes]] = []
 
-            iconset_dir = tmp_path / "Outspike.iconset"
-            iconset_dir.mkdir(parents=True, exist_ok=True)
-            sizes = [
-                ("icon_16x16.png", 16),
-                ("icon_16x16@2x.png", 32),
-                ("icon_32x32.png", 32),
-                ("icon_32x32@2x.png", 64),
-                ("icon_128x128.png", 128),
-                ("icon_128x128@2x.png", 256),
-                ("icon_256x256.png", 256),
-                ("icon_256x256@2x.png", 512),
-                ("icon_512x512.png", 512),
-                ("icon_512x512@2x.png", 1024),
-            ]
-            for filename, px_dim in sizes:
-                target_file = iconset_dir / filename
-                if px_dim == 1024:
-                    shutil.copy2(master_1024, target_file)
-                else:
-                    subprocess.run(
-                        [
-                            "sips",
-                            "-z",
-                            str(px_dim),
-                            str(px_dim),
-                            str(master_1024),
-                            "--out",
-                            str(target_file),
-                        ],
-                        check=True,
-                        stdout=subprocess.DEVNULL,
-                    )
+        if has_sips:
+            resize_png_with_sips(master_1024, 512, icon_png)
+            for dim in ICO_SIZES:
+                ico_frame_path = tmp_path / f"ico_{dim}.png"
+                ico_frames.append((dim, resize_png_with_sips(master_1024, dim, ico_frame_path)))
 
-            subprocess.run(
-                ["iconutil", "-c", "icns", str(iconset_dir), "-o", str(icon_icns)],
-                check=True,
-            )
+            if has_iconutil:
+                iconset_dir = tmp_path / "Outspike.iconset"
+                iconset_dir.mkdir(parents=True, exist_ok=True)
+                sizes = [
+                    ("icon_16x16.png", 16),
+                    ("icon_16x16@2x.png", 32),
+                    ("icon_32x32.png", 32),
+                    ("icon_32x32@2x.png", 64),
+                    ("icon_128x128.png", 128),
+                    ("icon_128x128@2x.png", 256),
+                    ("icon_256x256.png", 256),
+                    ("icon_256x256@2x.png", 512),
+                    ("icon_512x512.png", 512),
+                    ("icon_512x512@2x.png", 1024),
+                ]
+                for filename, px_dim in sizes:
+                    target_file = iconset_dir / filename
+                    if px_dim == 1024:
+                        shutil.copy2(master_1024, target_file)
+                    else:
+                        resize_png_with_sips(master_1024, px_dim, target_file)
+
+                subprocess.run(
+                    ["iconutil", "-c", "icns", str(iconset_dir), "-o", str(icon_icns)],
+                    check=True,
+                )
+        elif has_pillow:
+            resize_png_with_pillow(master_1024, 512, icon_png)
+            for dim in ICO_SIZES:
+                ico_frame_path = tmp_path / f"ico_{dim}.png"
+                ico_frames.append((dim, resize_png_with_pillow(master_1024, dim, ico_frame_path)))
+        elif master_buf is not None:
+            buf_512 = area_box_downsample_rgba(master_buf, 1024, 512)
+            write_rgba_png(icon_png, 512, 512, buf_512)
+            for dim in ICO_SIZES:
+                resized_buf = area_box_downsample_rgba(master_buf, 1024, dim)
+                ico_frames.append((dim, encode_rgba_png_bytes(dim, dim, resized_buf)))
         else:
-            shutil.copy2(master_1024, icon_png)
+            raise RuntimeError(
+                "Cannot resample external PNG icon without macOS `sips` or Python `Pillow`. "
+                "Install Pillow (`python3 -m pip install pillow`) and retry."
+            )
+
+        write_ico_from_pngs(icon_ico, ico_frames)
 
 
 if __name__ == "__main__":
     root = pathlib.Path(__file__).resolve().parent.parent
     src = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
     build_assets(root, source_png=src)
-    print("Generated assets/icon.png and assets/icon.icns successfully.")
+    print("Generated assets/icon.png, assets/icon.ico, and platform icon bundles successfully.")
     sys.exit(0)

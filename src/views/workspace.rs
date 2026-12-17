@@ -8,7 +8,7 @@ use crate::theme::{
 use crate::views::{inspector::InspectorView, radar_grid::RadarGridView, sidebar::SidebarView};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, Selectable as _, Sizable as _, StyledExt as _, Theme, WindowExt as _,
+    Icon, Selectable as _, Sizable as _, StyledExt as _, Theme, TitleBar, WindowExt as _,
     button::Button,
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -21,10 +21,10 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowControlArea, div, px,
+    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
-use outspike_core::i18n::Locale;
+use outspike_core::i18n::{Locale, PRIMARY_MOD};
 
 pub struct WorkspaceView {
     quick_search: Entity<InputState>,
@@ -33,7 +33,6 @@ pub struct WorkspaceView {
     inspector_view: Entity<InspectorView>,
     show_sidebar: bool,
     show_inspector: bool,
-    titlebar_should_move: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -114,13 +113,23 @@ impl WorkspaceView {
                             path.display()
                         )
                         .into(),
-                        Locale::ZhCn => format!(
-                            "已导出 {} 条黑马结果 ({}) 至 {}（点击在访达中定位）",
-                            count,
-                            format.label(),
-                            path.display()
-                        )
-                        .into(),
+                        Locale::ZhCn => {
+                            let file_manager = if cfg!(target_os = "macos") {
+                                "访达"
+                            } else if cfg!(target_os = "windows") {
+                                "资源管理器"
+                            } else {
+                                "文件管理器"
+                            };
+                            format!(
+                                "已导出 {} 条黑马结果 ({}) 至 {}（点击在{}中定位）",
+                                count,
+                                format.label(),
+                                path.display(),
+                                file_manager,
+                            )
+                            .into()
+                        }
                     };
                     let note = Notification::new()
                         .with_type(NotificationType::Success)
@@ -153,7 +162,6 @@ impl WorkspaceView {
             inspector_view,
             show_sidebar,
             show_inspector,
-            titlebar_should_move: false,
             _subscriptions: subscriptions,
         }
     }
@@ -235,287 +243,269 @@ impl WorkspaceView {
         } else {
             px(14.0)
         };
-        let shortcut_hint = if cfg!(target_os = "macos") {
-            "Cmd+K"
+        let right_content_pad = if cfg!(target_os = "macos") {
+            px(14.0)
         } else {
-            "Ctrl+K"
+            px(8.0)
         };
+        let shortcut_hint = format!("{PRIMARY_MOD}+K");
 
-        h_flex()
-            .id("outspike-titlebar")
-            .w_full()
+        TitleBar::new()
             .h(TITLEBAR_HEIGHT)
-            .flex_shrink_0()
-            .items_center()
-            .justify_between()
             .pl(left_pad)
-            .pr(px(14.0))
-            .gap_3()
+            .pr(px(0.0))
             .bg(pal.bg_sidebar)
-            .border_b_1()
             .border_color(pal.border)
-            .window_control_area(WindowControlArea::Drag)
-            .on_mouse_down_out(cx.listener(|this, _, _, _| {
-                this.titlebar_should_move = false;
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, window, _cx| {
-                    if window.default_prevented() {
-                        this.titlebar_should_move = false;
-                        return;
-                    }
-                    if ev.click_count == 2 {
-                        this.titlebar_should_move = false;
-                        #[cfg(target_os = "macos")]
-                        window.titlebar_double_click();
-                        #[cfg(not(target_os = "macos"))]
-                        window.zoom_window();
-                        return;
-                    }
-                    this.titlebar_should_move = true;
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| {
-                    this.titlebar_should_move = false;
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
-                if ev.pressed_button != Some(MouseButton::Left) {
-                    this.titlebar_should_move = false;
-                    return;
-                }
-                if this.titlebar_should_move {
-                    this.titlebar_should_move = false;
-                    gpui_kit::base::TextSelection::end(window, cx);
-                    cx.stop_active_drag(window);
-                    window.start_window_move();
-                }
-            }))
+            .text_color(pal.text)
             .child(
-                // Left: Geometric Brand Mark + OUTSPIKE + 120Hz Tag + Sidebar Toggle
                 h_flex()
+                    .id("outspike-titlebar")
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
                     .items_center()
-                    .gap_2()
-                    .window_control_area(WindowControlArea::Drag)
+                    .justify_between()
+                    .gap_3()
+                    .pr(right_content_pad)
                     .child(
-                        div()
-                            .size(px(20.0))
-                            .rounded(px(5.0))
-                            .bg(pal.accent)
-                            .flex()
+                        // Left: Geometric Brand Mark + OUTSPIKE + 120Hz Tag (draggable) + Sidebar Toggle (.occlude())
+                        h_flex()
+                            .flex_shrink_0()
                             .items_center()
-                            .justify_center()
+                            .gap_2()
                             .child(
-                                Icon::new(IconName::Target)
-                                    .size(px(13.0))
-                                    .text_color(pal.accent_fg),
+                                div()
+                                    .size(px(20.0))
+                                    .rounded(px(5.0))
+                                    .bg(pal.accent)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        Icon::new(IconName::Target)
+                                            .size(px(13.0))
+                                            .text_color(pal.accent_fg),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_bold()
+                                    .text_color(pal.text)
+                                    .child(s.app_name),
+                            )
+                            .child(
+                                div()
+                                    .px(px(5.0))
+                                    .py(px(1.0))
+                                    .rounded(px(4.0))
+                                    .bg(pal.bg_elevated)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .font_family(mono_font.clone())
+                                    .text_size(px(10.0))
+                                    .text_color(pal.text_muted)
+                                    .child("GPUI 120Hz"),
+                            )
+                            .child(
+                                div().occlude().child(
+                                    Button::new("btn-toggle-sidebar")
+                                        .outline()
+                                        .size(TOPBAR_CONTROL_HEIGHT)
+                                        .selected(self.show_sidebar)
+                                        .icon(IconName::PanelLeft)
+                                        .tooltip(format!(
+                                            "{} ({PRIMARY_MOD}+B)",
+                                            locale.pick("Toggle Sidebar", "显示/隐藏左侧栏")
+                                        ))
+                                        .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                            window.prevent_default();
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_sidebar(cx);
+                                        })),
+                                ),
                             ),
                     )
                     .child(
-                        div()
-                            .text_size(px(13.0))
-                            .font_bold()
-                            .text_color(pal.text)
-                            .child(s.app_name),
-                    )
-                    .child(
-                        div()
-                            .px(px(5.0))
-                            .py(px(1.0))
-                            .rounded(px(4.0))
-                            .bg(pal.bg_elevated)
-                            .border_1()
-                            .border_color(pal.border)
-                            .font_family(mono_font.clone())
-                            .text_size(px(10.0))
-                            .text_color(pal.text_muted)
-                            .child("GPUI 120Hz"),
-                    )
-                    .child(
-                        Button::new("btn-toggle-sidebar")
-                            .outline()
-                            .size(TOPBAR_CONTROL_HEIGHT)
-                            .selected(self.show_sidebar)
-                            .icon(IconName::PanelLeft)
-                            .tooltip(
-                                locale.pick("Toggle Sidebar (Cmd+B)", "显示/隐藏左侧栏 (Cmd+B)"),
-                            )
-                            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                window.prevent_default();
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_sidebar(cx);
-                            })),
-                    ),
-            )
-            .child(
-                // Center: Draggable flex spacer + Quick Search Input (Cmd+K) + Draggable flex spacer
-                h_flex()
-                    .flex_1()
-                    .h_full()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .h_full()
-                            .window_control_area(WindowControlArea::Drag),
-                    )
-                    .child(
-                        div()
-                            .id("topbar-quick-search-box")
-                            .w(px(396.0))
-                            .h(TOPBAR_CONTROL_HEIGHT)
-                            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                if this.quick_search.focus_handle(cx).is_focused(window) {
-                                    window.blur(cx);
-                                }
-                            }))
-                            .child(fixed_height_input(
-                                Input::new(&self.quick_search)
-                                    .id("topbar-quick-search")
-                                    .cleanable(true)
-                                    .prefix(Icon::new(IconName::Search).size(px(14.0)))
-                                    .suffix(Kbd::label(shortcut_hint).outline()),
-                                TOPBAR_CONTROL_HEIGHT,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .h_full()
-                            .window_control_area(WindowControlArea::Drag),
-                    ),
-            )
-            .child(
-                // Right: Quota Capsule + Clickable Proxy Status Capsule + EN/中文 + Theme + Settings + Inspector
-                // Every single control binds to TOPBAR_CONTROL_HEIGHT (30px) in the Design System.
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
+                        // Center: centered elastic search slot (full 396px at 1440px, gracefully
+                        // shrinks down to >=180px at 1120px; surrounding space remains non-occluded
+                        // so TitleBar drag & double-click work seamlessly on Windows/macOS/Linux).
                         h_flex()
-                            .id("chip-quota-status")
-                            .h(TOPBAR_CONTROL_HEIGHT)
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
                             .items_center()
-                            .gap_1p5()
-                            .px(px(10.0))
-                            .rounded(CONTROL_RADIUS)
-                            .bg(pal.bg_panel)
-                            .border_1()
-                            .border_color(pal.border)
-                            .font_family(mono_font.clone())
-                            .text_size(px(11.5))
-                            .font_semibold()
-                            .text_color(pal.text_sec)
+                            .justify_center()
                             .child(
-                                Icon::new(IconName::Zap)
-                                    .size(px(13.5))
-                                    .text_color(pal.accent),
-                            )
-                            .child(quota_text),
+                                div()
+                                    .id("topbar-quick-search-box")
+                                    .w_full()
+                                    .max_w(px(396.0))
+                                    .min_w(px(180.0))
+                                    .h(TOPBAR_CONTROL_HEIGHT)
+                                    .occlude()
+                                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                        window.prevent_default();
+                                    })
+                                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                        if this.quick_search.focus_handle(cx).is_focused(window) {
+                                            window.blur(cx);
+                                        }
+                                    }))
+                                    .child(fixed_height_input(
+                                        Input::new(&self.quick_search)
+                                            .id("topbar-quick-search")
+                                            .cleanable(true)
+                                            .prefix(Icon::new(IconName::Search).size(px(14.0)))
+                                            .suffix(Kbd::label(shortcut_hint).outline()),
+                                        TOPBAR_CONTROL_HEIGHT,
+                                    )),
+                            ),
                     )
                     .child(
+                        // Right: Quota Capsule + Proxy Capsule + EN/中文 + Theme + Settings + Inspector
+                        // .occlude() blocks TitleBar's underlying Drag hitbox on Windows (WIN-BC-03).
                         h_flex()
-                            .id("chip-proxy-status")
-                            .h(TOPBAR_CONTROL_HEIGHT)
+                            .flex_shrink_0()
                             .items_center()
-                            .gap_1p5()
-                            .px(px(10.0))
-                            .rounded(CONTROL_RADIUS)
-                            .bg(pal.bg_panel)
-                            .border_1()
-                            .border_color(pal.border)
-                            .cursor_pointer()
-                            .hover(|el| el.border_color(pal.text_sec))
-                            .font_family(mono_font)
-                            .text_size(px(11.5))
-                            .font_semibold()
-                            .text_color(pal.text_sec)
-                            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                window.prevent_default();
-                            })
-                            .on_click(|_, window, cx| {
-                                if !window.has_active_dialog(cx) {
-                                    open_settings_dialog(window, cx);
-                                }
-                            })
-                            .child(div().size(px(6.5)).rounded(px(99.0)).bg(if proxy_active {
-                                pal.status_ok
-                            } else {
-                                pal.text_muted
-                            }))
-                            .child(proxy_label),
-                    )
-                    .child(
-                        Button::new("btn-toggle-locale")
-                            .outline()
-                            .h(TOPBAR_CONTROL_HEIGHT)
-                            .px(px(10.0))
-                            .label(locale.badge_label())
-                            .tooltip(locale.pick("Switch Language (Cmd+L)", "切换中英文 (Cmd+L)"))
-                            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                window.prevent_default();
-                            })
-                            .on_click(|_, _, cx| {
-                                GlobalStore::get(cx)
-                                    .update(cx, crate::states::AppStore::toggle_locale);
-                            }),
-                    )
-                    .child(
-                        Button::new("btn-toggle-theme")
-                            .outline()
-                            .size(TOPBAR_CONTROL_HEIGHT)
-                            .icon(if is_dark {
-                                IconName::Moon
-                            } else {
-                                IconName::Sun
-                            })
-                            .tooltip(
-                                locale.pick("Toggle Dark / Light Theme", "切换深色 / 浅色主题"),
+                            .gap_2()
+                            .occlude()
+                            .child(
+                                h_flex()
+                                    .id("chip-quota-status")
+                                    .h(TOPBAR_CONTROL_HEIGHT)
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px(px(10.0))
+                                    .rounded(CONTROL_RADIUS)
+                                    .bg(pal.bg_panel)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .font_family(mono_font.clone())
+                                    .text_size(px(11.5))
+                                    .font_semibold()
+                                    .text_color(pal.text_sec)
+                                    .child(
+                                        Icon::new(IconName::Zap)
+                                            .size(px(13.5))
+                                            .text_color(pal.accent),
+                                    )
+                                    .child(quota_text),
                             )
-                            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                window.prevent_default();
-                            })
-                            .on_click(|_, _, cx| {
-                                GlobalStore::get(cx)
-                                    .update(cx, crate::states::AppStore::toggle_theme);
-                            }),
-                    )
-                    .child(
-                        Button::new("btn-open-settings")
-                            .outline()
-                            .size(TOPBAR_CONTROL_HEIGHT)
-                            .icon(IconName::Settings)
-                            .tooltip(locale.pick("Preferences (Cmd+,)", "系统偏好设置 (Cmd+,)"))
-                            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                window.prevent_default();
-                            })
-                            .on_click(|_, window, cx| {
-                                if !window.has_active_dialog(cx) {
-                                    open_settings_dialog(window, cx);
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("btn-toggle-inspector")
-                            .outline()
-                            .size(TOPBAR_CONTROL_HEIGHT)
-                            .selected(self.show_inspector)
-                            .icon(IconName::PanelRight)
-                            .tooltip(locale.pick(
-                                "Toggle Teardown Inspector (Cmd+I)",
-                                "显示/隐藏右侧拆解工作台 (Cmd+I)",
-                            ))
-                            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                window.prevent_default();
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toggle_inspector(cx);
-                            })),
+                            .child(
+                                h_flex()
+                                    .id("chip-proxy-status")
+                                    .h(TOPBAR_CONTROL_HEIGHT)
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px(px(10.0))
+                                    .rounded(CONTROL_RADIUS)
+                                    .bg(pal.bg_panel)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .cursor_pointer()
+                                    .hover(|el| el.border_color(pal.text_sec))
+                                    .font_family(mono_font)
+                                    .text_size(px(11.5))
+                                    .font_semibold()
+                                    .text_color(pal.text_sec)
+                                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                        window.prevent_default();
+                                    })
+                                    .on_click(|_, window, cx| {
+                                        if !window.has_active_dialog(cx) {
+                                            open_settings_dialog(window, cx);
+                                        }
+                                    })
+                                    .child(div().size(px(6.5)).rounded(px(99.0)).bg(
+                                        if proxy_active {
+                                            pal.status_ok
+                                        } else {
+                                            pal.text_muted
+                                        },
+                                    ))
+                                    .child(proxy_label),
+                            )
+                            .child(
+                                Button::new("btn-toggle-locale")
+                                    .outline()
+                                    .h(TOPBAR_CONTROL_HEIGHT)
+                                    .px(px(10.0))
+                                    .label(locale.badge_label())
+                                    .tooltip(format!(
+                                        "{} ({PRIMARY_MOD}+L)",
+                                        locale.pick("Switch Language", "切换中英文")
+                                    ))
+                                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                        window.prevent_default();
+                                    })
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx)
+                                            .update(cx, crate::states::AppStore::toggle_locale);
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-toggle-theme")
+                                    .outline()
+                                    .size(TOPBAR_CONTROL_HEIGHT)
+                                    .icon(if is_dark {
+                                        IconName::Moon
+                                    } else {
+                                        IconName::Sun
+                                    })
+                                    .tooltip(
+                                        locale.pick(
+                                            "Toggle Dark / Light Theme",
+                                            "切换深色 / 浅色主题",
+                                        ),
+                                    )
+                                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                        window.prevent_default();
+                                    })
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx)
+                                            .update(cx, crate::states::AppStore::toggle_theme);
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-open-settings")
+                                    .outline()
+                                    .size(TOPBAR_CONTROL_HEIGHT)
+                                    .icon(IconName::Settings)
+                                    .tooltip(format!(
+                                        "{} ({PRIMARY_MOD}+,)",
+                                        locale.pick("Preferences", "系统偏好设置")
+                                    ))
+                                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                        window.prevent_default();
+                                    })
+                                    .on_click(|_, window, cx| {
+                                        if !window.has_active_dialog(cx) {
+                                            open_settings_dialog(window, cx);
+                                        }
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-toggle-inspector")
+                                    .outline()
+                                    .size(TOPBAR_CONTROL_HEIGHT)
+                                    .selected(self.show_inspector)
+                                    .icon(IconName::PanelRight)
+                                    .tooltip(format!(
+                                        "{} ({PRIMARY_MOD}+I)",
+                                        locale.pick(
+                                            "Toggle Teardown Inspector",
+                                            "显示/隐藏右侧拆解工作台"
+                                        )
+                                    ))
+                                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                        window.prevent_default();
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_inspector(cx);
+                                    })),
+                            ),
                     ),
             )
     }

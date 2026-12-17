@@ -175,8 +175,12 @@ pub fn bind_workspace_global_actions(
     cx.on_action(move |_: &actions::OpenLogsFolder, cx: &mut App| {
         cx.defer(move |cx| {
             let _ = win_handle.update(cx, |_, window, cx| {
-                let logs_dir = cx.global::<GlobalStore>().read(cx).paths.logs_dir();
+                let paths = cx.global::<GlobalStore>().read(cx).paths.clone();
+                let logs_dir = paths.logs_dir();
                 let _ = std::fs::create_dir_all(&logs_dir);
+                if !paths.is_isolated {
+                    cx.open_with_system(&logs_dir);
+                }
                 window.push_notification(
                     (
                         NotificationType::Info,
@@ -229,21 +233,21 @@ pub fn run() {
                 cx.on_action(|_: &actions::ShowAll, cx: &mut App| cx.unhide_other_apps());
             }
 
-            // 5. Build 1440x900 centered window options (min 1120x720) with macOS immersive titlebar
+            // 5. Build 1440x900 centered window options (min 1120x640) with native immersive titlebar
             let mut win_size = size(px(initial_win_geom.width), px(initial_win_geom.height));
             if let Some(display) = cx.primary_display() {
                 let ds = display.bounds().size;
                 win_size.width = win_size.width.min(ds.width * 0.92).max(px(1120.0));
-                win_size.height = win_size.height.min(ds.height * 0.90).max(px(720.0));
+                win_size.height = win_size.height.min(ds.height * 0.88).max(px(640.0));
             }
             let bounds = Bounds::centered(None, win_size, cx);
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(1120.0), px(720.0))),
+                window_min_size: Some(size(px(1120.0), px(640.0))),
                 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
                 titlebar: Some(TitlebarOptions {
-                    title: None,
+                    title: Some("Outspike".into()),
                     appears_transparent: true,
                     // Centers macOS traffic lights vertically inside Outspike's 46px TitleBar
                     traffic_light_position: Some(point(px(14.0), px(14.0))),
@@ -264,7 +268,19 @@ pub fn run() {
                 // Smoke check gate: cleanly quit run loop once first GPU frame paints
                 if std::env::var("OUTSPIKE_SMOKE_TEST").is_ok_and(|v| v == "1") {
                     window.on_next_frame(|_window, cx| {
+                        tracing::info!("OUTSPIKE_SMOKE_OK");
                         println!("OUTSPIKE_SMOKE_OK");
+                        if let Ok(marker) = std::env::var("OUTSPIKE_SMOKE_MARKER_FILE")
+                            && !marker.trim().is_empty()
+                        {
+                            let marker_path = std::path::Path::new(&marker);
+                            if let Some(parent) = marker_path.parent()
+                                && !parent.as_os_str().is_empty()
+                            {
+                                let _ = std::fs::create_dir_all(parent);
+                            }
+                            let _ = std::fs::write(marker_path, "OUTSPIKE_SMOKE_OK\n");
+                        }
                         cx.quit();
                     });
                 }
@@ -289,6 +305,9 @@ mod tests {
     use gpui_kit::component::{Theme, ThemeMode};
     use gpui_kit::test::TestWindowExt as _;
     use outspike_storage::settings::AppSettings;
+    use std::sync::Mutex;
+
+    static UNIT_LOCALE_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn bootstrap_helpers_format_tabular_metrics_cleanly() -> anyhow::Result<()> {
@@ -318,6 +337,9 @@ mod tests {
     fn headless_workspace_mounts_and_preserves_14px_theme_and_bilingual_switch(
         cx: &mut TestAppContext,
     ) {
+        let _guard = UNIT_LOCALE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let temp_dir = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
         let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
         cx.update(|cx| {
@@ -528,6 +550,10 @@ mod tests {
             ChannelRecentUpload, HotComment, PromptTemplateKind, TranscriptSegment,
         };
         use outspike_core::niche_presets::PACK_BIZ_FINANCE;
+
+        let _guard = UNIT_LOCALE_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         let temp_dir = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
         let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());

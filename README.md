@@ -2,7 +2,7 @@
   <img src="assets/icon.png" width="104" height="104" alt="Outspike Icon" />
   <h1>Outspike</h1>
   <p><strong>Native GPU-accelerated YouTube outlier video scout and forensic teardown studio.</strong></p>
-  <p>Built with <code>Rust 1.100</code> + <code>GPUI Kit 1.0</code> + <code>Metal 120Hz</code> · Zero subscriptions (BYOK) · 100% Local-First</p>
+  <p>Built with <code>Rust 1.100</code> + <code>GPUI Kit 1.0</code> + <code>Metal / Direct3D 11 120Hz</code> · Zero subscriptions (BYOK) · 100% Local-First</p>
   <p>
     <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
   </p>
@@ -139,7 +139,7 @@ outspike/
 
 - **Rust `1.100.0` (Edition 2024) + `gpui-kit 1.0.0`**: Single unified `gpui = "=0.3.0"` dependency tree rendering directly via Apple Metal (macOS), DirectX (Windows), and Vulkan/X11/Wayland (Linux) at 120Hz.
 - **Zero-Tokio Single Async Runtime**: Every HTTP call, SQLite WAL transaction, thumbnail write, and file export executes on GPUI's native `smol` `background_executor` with monotonic generation tokens to discard stale results during rapid pack switching.
-- **Pure-Rust TLS & Three-Tier Proxy Resolution**: Powered by `ureq 3` + `rustls` + `platform-verifier` (zero OpenSSL C dependency), supporting explicit HTTP/SOCKS5 proxies, environment variables, and automatic `scutil --proxy` fallback when launched from macOS Finder.
+- **Pure-Rust TLS & Three-Tier Proxy Resolution**: Powered by `ureq 3` + `rustls` + `platform-verifier` (zero OpenSSL C dependency), supporting explicit HTTP/SOCKS5 proxies, environment variables, and automatic OS manual system proxy fallback (`scutil --proxy` on macOS, WinINET registry `Internet Settings` on Windows; PAC scripts are not executed).
 - **Compile-Time Crash Prevention & Zero-Emoji Gate**: Enforces `unsafe_code = "deny"` and `unwrap_used = "deny"` workspace-wide, backed by full-source Lucide SVG asset verification, `#[gpui_kit::test]` headless window regression tests, and CI Zero-Emoji static scanning.
 
 ---
@@ -164,6 +164,10 @@ outspike/
 ### Prerequisites
 - **Rust `1.100.0`** (automatically pinned via [`rust-toolchain.toml`](./rust-toolchain.toml))
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`), macOS 12.0+
+- **Windows 10 (1903+) / Windows 11**:
+  - **`x86_64-pc-windows-msvc`** (primary): Install [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++** + **Windows 10/11 SDK**, plus `rustup`. (`ureq`/`rustls` uses `prebuilt-nasm`, so neither CMake nor NASM is required.)
+  - **`aarch64-pc-windows-msvc`** (optional native ARM64): Additionally check **C++ Clang Compiler for Windows** (`clang-cl`) in Visual Studio Build Tools (required to compile `aws-lc-sys`).
+  - *(Optional for installer)* Install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`choco install innosetup -y`) to build the per-user `Setup.exe`.
 - **Linux (Ubuntu/Debian)**:
   ```bash
   sudo apt-get install -y libfontconfig1-dev libxcb-xfixes0-dev \
@@ -191,16 +195,35 @@ cargo test --workspace
 #   dist/Outspike-aarch64-apple-darwin.dmg
 ```
 
+### Build Standalone `.zip` & `Setup.exe` on Windows
+```powershell
+# Build static-CRT outspike.exe, run 30s first-frame D3D11 smoke test, and package portable ZIP + SHA256
+pwsh -File scripts/package-windows.ps1
+
+# Also build the per-user Inno Setup installer (requires Inno Setup 6 / ISCC.exe)
+pwsh -File scripts/package-windows.ps1 -BuildInstaller
+
+# Skip the GUI smoke check in headless CI environments
+pwsh -File scripts/package-windows.ps1 -BuildInstaller -SkipSmoke
+
+# Outputs:
+#   target\x86_64-pc-windows-msvc\release\outspike.exe
+#   dist\Outspike-x86_64-pc-windows-msvc.zip (+ .sha256)
+#   dist\Outspike-x86_64-pc-windows-msvc-Setup.exe (+ .sha256)
+```
+
 ---
 
 ## Privacy & Security
 
 - **Zero Telemetry, Zero Cloud Servers**: Outspike communicates exclusively with `googleapis.com` and `youtube.com` / `i.ytimg.com` directly from your machine (or through your configured local proxy).
-- **OS Keychain Secret Isolation**: Your YouTube Data API v3 Key is stored in your operating system's native credential vault (`macOS Keychain` / `Windows Credential Manager` / `Secret Service`) and is never written to `settings.json` or logs.
+- **OS Credential Vault Isolation**: Your YouTube Data API v3 Key is stored in your operating system's native credential vault (`macOS Keychain` / `Windows Credential Manager` -> Generic Credential `youtube_api_key.com.outspike.app`, username `youtube_api_key` / Linux `Secret Service`) and is never written to `settings.json` or logs.
 - **Transparent Local Storage**:
   - macOS Database & Preferences: `~/Library/Application Support/com.outspike.app/`
   - macOS Thumbnail Cache & Rolling Logs: `~/Library/Caches/com.outspike.app/`
-  - Isolated Testing Override: Set `OUTSPIKE_CONFIG_DIR=/path/to/dir` to run completely isolated from your personal database and Keychain.
+  - Windows Database & Preferences: `%APPDATA%\outspike\outspike\config\`
+  - Windows Thumbnail Cache & Rolling Logs: `%LOCALAPPDATA%\outspike\outspike\cache\`
+  - Isolated Testing Override: Set `OUTSPIKE_CONFIG_DIR=/path/to/dir` to run completely isolated from your personal database and OS credential store.
 
 ---
 

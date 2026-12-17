@@ -6,7 +6,7 @@ use imbl::Vector;
 use outspike_core::{
     CoreError,
     export::{ExportFormat, build_export_filename},
-    i18n::Locale,
+    i18n::{Locale, PRIMARY_MOD},
     models::{
         FilterSpec, HotComment, NichePack, QuotaStatus, ScanParams, TeardownMaterials,
         TranscriptSegment, VideoOutlier, WatchedChannel,
@@ -1059,13 +1059,19 @@ impl AppStore {
                     Ok(ScanOutcome::MissingApiKey) => {
                         store.has_api_key = false;
                         if user_initiated {
-                            let msg = store.locale.pick(
-                                "YouTube Data API v3 Key not configured. Open Settings (Cmd+,) to save your key.",
-                                "尚未配置 YouTube Data API v3 密钥，请按 Cmd+, 打开设置填入密钥。",
-                            );
+                            let msg: SharedString = match store.locale {
+                                Locale::En => format!(
+                                    "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
+                                )
+                                .into(),
+                                Locale::ZhCn => format!(
+                                    "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
+                                )
+                                .into(),
+                            };
                             cx.emit(StoreEvent::Notify {
                                 kind: NotificationType::Warning,
-                                message: msg.into(),
+                                message: msg,
                             });
                         }
                     }

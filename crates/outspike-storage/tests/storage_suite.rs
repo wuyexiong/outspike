@@ -383,12 +383,12 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
     assert_eq!(defaults.theme, ThemePreference::Dark);
 
     let updated = AppSettings {
-        proxy_url: "http://127.0.0.1:7897".to_owned(),
+        proxy_url: String::new(), // Empty string persists to enable OS system proxy auto-detection
         locale: Locale::ZhCn,
         theme: ThemePreference::Light,
         window: WindowGeometry {
             width: 800.0,  // Below 1120 minimum -> sanitized to 1120
-            height: 500.0, // Below 720 minimum -> sanitized to 720
+            height: 500.0, // Below 640 minimum -> sanitized to 640
             ..WindowGeometry::default()
         },
     };
@@ -397,10 +397,11 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
     assert!(!raw_settings_json.contains("AIzaSyTestKey"));
 
     let reloaded = load_settings_from(&settings_path)?;
+    assert_eq!(reloaded.proxy_url, "");
     assert_eq!(reloaded.locale, Locale::ZhCn);
     assert_eq!(reloaded.theme, ThemePreference::Light);
     assert!((reloaded.window.width - 1120.0).abs() < f32::EPSILON);
-    assert!((reloaded.window.height - 720.0).abs() < f32::EPSILON);
+    assert!((reloaded.window.height - 640.0).abs() < f32::EPSILON);
 
     delete_youtube_api_key_with_paths(&paths)?;
     assert!(matches!(
@@ -545,10 +546,24 @@ fn csv_and_json_exporter_handles_utf8_bom_cjk_collisions_and_explicit_save_paths
         &records,
     )?;
 
+    let saved_csv_bytes = std::fs::read(&custom_csv)?;
+    assert!(
+        saved_csv_bytes.starts_with(b"\xEF\xBB\xBF"),
+        "CSV export must begin with exact UTF-8 BOM bytes for Windows Excel compatibility"
+    );
+    assert!(
+        !saved_csv_bytes.starts_with(b"\xEF\xBB\xBF\xEF\xBB\xBF"),
+        "CSV export must never double-prepend UTF-8 BOM"
+    );
     let saved_csv = std::fs::read_to_string(&custom_csv)?;
     assert!(saved_csv.starts_with(outspike_core::export::CSV_UTF8_BOM));
     assert!(saved_csv.contains("vid_cjk_1"));
 
+    let saved_json_bytes = std::fs::read(&custom_json)?;
+    assert!(
+        !saved_json_bytes.starts_with(b"\xEF\xBB\xBF"),
+        "JSON export must remain pure UTF-8 without BOM"
+    );
     let saved_json = std::fs::read_to_string(&custom_json)?;
     let parsed: Vec<outspike_core::export::OutlierExportRow> = serde_json::from_str(&saved_json)?;
     assert_eq!(parsed.len(), 1);

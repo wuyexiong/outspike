@@ -44,6 +44,35 @@ jobs:
               print("\n".join(bad[:50]), file=sys.stderr)
               sys.exit(1)
           PY
+      - name: Verify Windows icon.ico integrity and 6-frame PNG-in-ICO header
+        run: |
+          python3 - <<'PY'
+          import pathlib, struct, sys
+          ico = pathlib.Path("assets/icon.ico")
+          if not ico.is_file() or ico.stat().st_size < 22:
+              print("assets/icon.ico is missing or empty", file=sys.stderr)
+              sys.exit(1)
+          data = ico.read_bytes()
+          if data[:4] != b"\x00\x00\x01\x00":
+              print(f"assets/icon.ico has invalid magic header: {data[:4]!r}", file=sys.stderr)
+              sys.exit(1)
+          count = struct.unpack_from("<H", data, 4)[0]
+          if count < 6:
+              print(f"assets/icon.ico expected >=6 frames, found {count}", file=sys.stderr)
+              sys.exit(1)
+          for i in range(count):
+              w, h, _, _, _, _, size, off = struct.unpack_from("<BBBBHHII", data, 6 + i * 16)
+              frame = data[off:off + size]
+              if not frame.startswith(b"\x89PNG\r\n\x1a\n"):
+                  print(f"assets/icon.ico frame {i} is not PNG", file=sys.stderr)
+                  sys.exit(1)
+              pw, ph = struct.unpack(">II", frame[16:24])
+              ew, eh = (256 if w == 0 else w), (256 if h == 0 else h)
+              if (pw, ph) != (ew, eh):
+                  print(f"assets/icon.ico frame {i} dimension mismatch: {(pw, ph)} != {(ew, eh)}", file=sys.stderr)
+                  sys.exit(1)
+          print(f"Verified assets/icon.ico ({len(data)} bytes, {count} valid PNG frames).")
+          PY
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
@@ -79,7 +108,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Clippy (--deny warnings, unwrap_used=deny, unsafe_code=deny)
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Workspace Unit & Headless UI Tests
+      - name: Workspace Unit & Headless UI Tests (Unix)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           OUTSPIKE_CONFIG_DIR="$(mktemp -d)" cargo test --workspace
+      - name: Workspace Unit & Headless UI Tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP "outspike-ci-test"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $env:OUTSPIKE_CONFIG_DIR = $tmp
+          cargo test --workspace

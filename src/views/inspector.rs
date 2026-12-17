@@ -30,7 +30,7 @@ use gpui_kit::{
     Subscription, TestSupportExt as _, Window, div, img, point, px, relative, rgb,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{Locale, PRIMARY_MOD},
     models::{
         ChannelRecentUpload, HotComment, PromptTemplateKind, SourceMode, TeardownMaterials,
         TranscriptSegment, VideoOutlier,
@@ -1317,15 +1317,21 @@ impl InspectorView {
                                     .text_size(px(11.8))
                                     .text_color(pal.text_sec)
                                     .child(if missing_key {
-                                        locale.pick(
-                                            "Configure your YouTube Data API v3 Key in Settings (Cmd+,) to pull Top 20 hot comments (1 quota unit, cached in SQLite).",
-                                            "请先在系统设置 (Cmd+,) 填入 YouTube Data API v3 密钥，即可耗 1 点配额拉取 Top 20 高赞评论并离线缓存至 SQLite。",
-                                        )
+                                        match locale {
+                                            Locale::En => format!(
+                                                "Configure your YouTube Data API v3 Key in Settings ({PRIMARY_MOD}+,) to pull Top 20 hot comments (1 quota unit, cached in SQLite)."
+                                            ),
+                                            Locale::ZhCn => format!(
+                                                "请先在系统设置 ({PRIMARY_MOD}+,) 填入 YouTube Data API v3 密钥，即可耗 1 点配额拉取 Top 20 高赞评论并离线缓存至 SQLite。"
+                                            ),
+                                        }
                                     } else {
-                                        locale.pick(
-                                            "Pulls the 20 highest-relevance viewer comments via commentThreads.list (costs 1 quota unit) and caches them permanently in SQLite.",
-                                            "调用 commentThreads.list 拉取最受认同的 Top 20 高赞评论（仅耗 1 点配额），写入本地 SQLite 供后续零配额秒读与 AI 情绪透视。",
-                                        )
+                                        locale
+                                            .pick(
+                                                "Pulls the 20 highest-relevance viewer comments via commentThreads.list (costs 1 quota unit) and caches them permanently in SQLite.",
+                                                "调用 commentThreads.list 拉取最受认同的 Top 20 高赞评论（仅耗 1 点配额），写入本地 SQLite 供后续零配额秒读与 AI 情绪透视。",
+                                            )
+                                            .to_owned()
                                     }),
                             )
                             .when_some(err_detail, |el, msg| {
@@ -1345,7 +1351,10 @@ impl InspectorView {
                                     .primary()
                                     .small()
                                     .icon(IconName::Settings)
-                                    .label(locale.pick("Open Settings (Cmd+,)", "打开设置 (Cmd+,)"))
+                                    .label(format!(
+                                        "{} ({PRIMARY_MOD}+,)",
+                                        locale.pick("Open Settings", "打开设置")
+                                    ))
                                     .on_click(|_, window, cx| {
                                         if !window.has_active_dialog(cx) {
                                             open_settings_dialog(window, cx);
@@ -2438,9 +2447,9 @@ impl Render for InspectorView {
                             .ghost()
                             .size(FILTER_CONTROL_HEIGHT)
                             .icon(IconName::PanelRight)
-                            .tooltip(locale.pick(
-                                "Hide Teardown Inspector (Cmd+I)",
-                                "收起拆解工作台 (Cmd+I)",
+                            .tooltip(format!(
+                                "{} ({PRIMARY_MOD}+I)",
+                                locale.pick("Hide Teardown Inspector", "收起拆解工作台")
                             ))
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(ToggleInspector), cx);

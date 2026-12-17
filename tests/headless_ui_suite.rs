@@ -12,7 +12,7 @@ use outspike::{
     components::resolve_youtube_channel_url,
     core::{
         export::{CSV_UTF8_BOM, ExportFormat, OutlierExportRow},
-        i18n::Locale,
+        i18n::{Locale, PRIMARY_MOD},
         models::{
             ContentStyle, FilterSpec, HotComment, NichePack, SortBy, SourceMode, TranscriptSegment,
             VideoOutlier,
@@ -32,11 +32,16 @@ use outspike::{
     },
     views::{InspectorTab, WorkspaceView},
 };
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use tempfile::TempDir;
 
-fn mount_isolated_workspace(
+/// Serializes tests that mutate process-global `gpui_kit::component::set_locale(...)` (`rust_i18n`)
+/// so parallel test threads never race on the active component locale string.
+static GLOBAL_LOCALE_LOCK: RwLock<()> = RwLock::new(());
+
+fn mount_isolated_workspace_with_size(
     cx: &mut TestAppContext,
+    win_size: gpui_kit::Size<gpui_kit::Pixels>,
 ) -> (TempDir, AppPaths, WindowHandle<Root>, Entity<WorkspaceView>) {
     let temp_dir = TempDir::new().unwrap_or_else(|e| panic!("tempdir creation failed: {e}"));
     let paths = AppPaths::from_isolated_root(temp_dir.path());
@@ -57,7 +62,7 @@ fn mount_isolated_workspace(
     });
 
     let mut ws_slot: Option<Entity<WorkspaceView>> = None;
-    let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
+    let window = cx.open_window(win_size, |window, cx| {
         let ws = cx.new(|cx| WorkspaceView::new(window, cx));
         bind_workspace_global_actions(window.window_handle(), ws.downgrade(), cx);
         ws_slot = Some(ws.clone());
@@ -69,6 +74,12 @@ fn mount_isolated_workspace(
         panic!("WorkspaceView must mount");
     };
     (temp_dir, paths, window, ws_entity)
+}
+
+fn mount_isolated_workspace(
+    cx: &mut TestAppContext,
+) -> (TempDir, AppPaths, WindowHandle<Root>, Entity<WorkspaceView>) {
+    mount_isolated_workspace_with_size(cx, size(px(1440.0), px(900.0)))
 }
 
 fn make_fixture_outlier(
@@ -120,6 +131,9 @@ fn make_fixture_outlier(
 
 #[gpui_kit::test]
 fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppContext) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (_temp, paths, window, ws) = mount_isolated_workspace(cx);
 
     let initial_check = cx.update_window(window.into(), |_, window, cx| {
@@ -130,9 +144,15 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         assert_eq!(Theme::global(cx).font_size, DESKTOP_BASE_FONT_SIZE);
         assert_eq!(cx.global::<GlobalStore>().read(cx).packs.len(), 9);
         assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::En);
+        let expected_mod = if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Ctrl"
+        };
+        assert_eq!(PRIMARY_MOD, expected_mod);
         assert_eq!(
             window.find("topbar-quick-search").placeholder(),
-            Some("Quick scout any keyword... (Cmd+K)")
+            Some(Locale::En.strings().search_placeholder)
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
@@ -151,7 +171,7 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         assert_eq!(&*gpui_kit::component::locale(), "zh-CN");
         assert_eq!(
             window.find("topbar-quick-search").placeholder(),
-            Some("输入任意关键词突击扫描... (Cmd+K)")
+            Some(Locale::ZhCn.strings().search_placeholder)
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
@@ -191,7 +211,7 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         assert_eq!(&*gpui_kit::component::locale(), "en");
         assert_eq!(
             window.find("topbar-quick-search").placeholder(),
-            Some("Quick scout any keyword... (Cmd+K)")
+            Some(Locale::En.strings().search_placeholder)
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
@@ -207,6 +227,9 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
 
 #[gpui_kit::test]
 fn filter_bar_recomputes_snapshots_and_exports_json_and_csv_to_downloads(cx: &mut TestAppContext) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (_temp, paths, window, _ws) = mount_isolated_workspace(cx);
 
     let v1 = make_fixture_outlier(
@@ -342,6 +365,9 @@ fn filter_bar_recomputes_snapshots_and_exports_json_and_csv_to_downloads(cx: &mu
 
 #[gpui_kit::test]
 fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut TestAppContext) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (_temp, paths, window, _ws) = mount_isolated_workspace(cx);
 
     // 1. Open PackEditorDialog via sidebar `+ New` button / API, pick Lucide icon, type inputs, verify BC-07 idempotency
@@ -536,6 +562,9 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
 
 #[gpui_kit::test]
 fn cold_start_empty_settings_button_and_global_shortcuts_open_dialogs(cx: &mut TestAppContext) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (_temp, paths, window, _ws) = mount_isolated_workspace(cx);
     let cmd_comma = if cfg!(target_os = "macos") {
         "cmd-,"
@@ -632,6 +661,9 @@ fn cold_start_empty_settings_button_and_global_shortcuts_open_dialogs(cx: &mut T
 fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_confirmation(
     cx: &mut TestAppContext,
 ) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (_temp, _paths, window, _ws) = mount_isolated_workspace(cx);
 
     let v_biz = make_fixture_outlier(
@@ -852,6 +884,9 @@ fn write_4x3_bmp_fixture(path: &std::path::Path) {
 fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4x3_cover(
     cx: &mut TestAppContext,
 ) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (temp, _paths, window, ws) = mount_isolated_workspace(cx);
     let thumb_file = temp.path().join("hqdefault_4x3.bmp");
     write_4x3_bmp_fixture(&thumb_file);
@@ -1087,6 +1122,9 @@ fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4
 fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_and_input_blur(
     cx: &mut TestAppContext,
 ) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (temp, paths, window, ws) = mount_isolated_workspace(cx);
     let thumb_file = temp.path().join("inspector_4x3.bmp");
     write_4x3_bmp_fixture(&thumb_file);
@@ -1503,4 +1541,173 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
         assert!(window.try_find("inspector-sticky-tabs-overlay").is_none());
     });
     assert!(inspector_scroll_and_tabs.is_ok());
+}
+
+#[gpui_kit::test]
+fn titlebar_responsive_geometry_empty_proxy_persistence_and_logs_button_work_bilingually(
+    cx: &mut TestAppContext,
+) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // 1. Verify 1440x900 (full 396px search bar), 1120x640 (minimum desktop size), and 1088x640
+    // (simulates 1120px on Windows where 3x34px native Min/Max/Close controls consume 32px more
+    // horizontal chrome than macOS traffic lights) in both English and Simplified Chinese.
+    for (win_w, win_h, expect_full_search) in [
+        (1440.0_f32, 900.0_f32, true),
+        (1120.0, 640.0, false),
+        (1088.0, 640.0, false),
+    ] {
+        let (_temp, _paths, window, _ws) =
+            mount_isolated_workspace_with_size(cx, size(px(win_w), px(win_h)));
+
+        for step_locale in [Locale::En, Locale::ZhCn] {
+            let check = cx.update_window(window.into(), |_, window, cx| {
+                if cx.global::<GlobalStore>().read(cx).locale != step_locale {
+                    GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+                }
+                window.render_frame(cx);
+                window.render_frame(cx);
+
+                for id in [
+                    "btn-toggle-sidebar",
+                    "topbar-quick-search",
+                    "btn-toggle-locale",
+                    "btn-toggle-theme",
+                    "btn-open-settings",
+                    "btn-toggle-inspector",
+                ] {
+                    let b = window.find(id).bounds();
+                    assert_eq!(
+                        b.size.height, TOPBAR_CONTROL_HEIGHT,
+                        "[{win_w}x{win_h} {step_locale:?}] topbar control `{id}` height mismatch: {b:?}"
+                    );
+                }
+
+                let sidebar_btn_b = window.find("btn-toggle-sidebar").bounds();
+                let search_b = window.find("topbar-quick-search").bounds();
+                let locale_btn_b = window.find("btn-toggle-locale").bounds();
+                let inspector_btn_b = window.find("btn-toggle-inspector").bounds();
+
+                if expect_full_search {
+                    assert!(
+                        (search_b.size.width - px(396.0)).abs() <= px(1.0),
+                        "[{win_w}x{win_h} {step_locale:?}] expected full 396px search width, got {search_b:?}"
+                    );
+                } else {
+                    assert!(
+                        search_b.size.width >= px(180.0),
+                        "[{win_w}x{win_h} {step_locale:?}] search width shrank below 180px: {search_b:?}"
+                    );
+                    assert!(
+                        search_b.size.width <= px(396.0),
+                        "[{win_w}x{win_h} {step_locale:?}] search width exceeded 396px: {search_b:?}"
+                    );
+                }
+
+                assert!(
+                    search_b.left() >= sidebar_btn_b.right(),
+                    "[{win_w}x{win_h} {step_locale:?}] search box ({search_b:?}) overlapped sidebar toggle ({sidebar_btn_b:?})"
+                );
+                assert!(
+                    locale_btn_b.left() > search_b.right(),
+                    "[{win_w}x{win_h} {step_locale:?}] right controls ({locale_btn_b:?}) overlapped search box ({search_b:?})"
+                );
+                assert!(
+                    inspector_btn_b.right() <= px(win_w),
+                    "[{win_w}x{win_h} {step_locale:?}] btn-toggle-inspector ({inspector_btn_b:?}) overflowed window width {win_w}"
+                );
+
+                // On Windows/Linux, verify right-side controls never collide with TitleBar window-controls
+                if let Some(wc) = window.try_find("window-controls") {
+                    let wc_b = wc.bounds();
+                    if wc_b.size.width > px(0.0) {
+                        assert!(
+                            inspector_btn_b.right() <= wc_b.left(),
+                            "[{win_w}x{win_h} {step_locale:?}] btn-toggle-inspector ({inspector_btn_b:?}) collided with window-controls ({wc_b:?})"
+                        );
+                    }
+                }
+            });
+            assert!(check.is_ok());
+        }
+    }
+
+    // 2. Verify SettingsDialog persists empty proxy `""` (auto OS system proxy) instead of
+    // snapping back to DEFAULT_LOCAL_PROXY, and `btn-open-logs-folder` creates logs dir safely.
+    let (_temp, paths, window, _ws) = mount_isolated_workspace(cx);
+    let settings_step = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        open_settings_dialog(window, cx);
+        window.render_frame(cx);
+
+        // Verify Logs button and Clear Cache button are both visible and non-overlapping
+        let logs_b = window.find("btn-open-logs-folder").bounds();
+        let clear_b = window.find("btn-clear-local-cache").bounds();
+        assert!(logs_b.size.width > px(30.0));
+        assert!(clear_b.left() >= logs_b.right());
+
+        // Click Logs button (isolated mode creates logs_dir without launching OS Explorer/Finder)
+        window.click("btn-open-logs-folder", cx);
+        window.render_frame(cx);
+        assert!(paths.logs_dir().is_dir());
+
+        // Clear proxy input and save -> must persist `""` (Sys Proxy), NOT `:7897`
+        window.click("settings-proxy-uri", cx);
+        let select_all = if cfg!(target_os = "macos") {
+            "cmd-a"
+        } else {
+            "ctrl-a"
+        };
+        window.press(select_all, cx);
+        window.press("backspace", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("settings-proxy-uri").value().unwrap_or(""), "");
+
+        window.click("save-settings", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+        assert_eq!(cx.global::<GlobalStore>().read(cx).proxy_uri.as_ref(), "");
+
+        // Verify TitleBar occluded controls remain interactive (click toggle sidebar, focus & type search, blur)
+        window.click("btn-toggle-sidebar", cx);
+        window.render_frame(cx);
+        window.click("btn-toggle-sidebar", cx);
+        window.render_frame(cx);
+        window.click("topbar-quick-search", cx);
+        window.input("windows test", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("topbar-quick-search").value(),
+            Some("windows test")
+        );
+
+        // Also test OpenLogsFolder global action executes cleanly in isolated mode
+        window.dispatch_action(Box::new(actions::OpenLogsFolder), cx);
+    });
+    assert!(settings_step.is_ok());
+
+    cx.run_until_parked();
+    let persisted = outspike::storage::settings::load_settings_from(&paths.settings_file_path())
+        .unwrap_or_else(|e| panic!("load persisted settings: {e}"));
+    assert_eq!(
+        persisted.proxy_url, "",
+        "clearing proxy in SettingsDialog must persist empty string for OS system proxy auto-detection"
+    );
+
+    // 3. Verify ZhCn SettingsDialog also keeps Logs and Clear Cache non-overlapping inside dialog width
+    let zh_settings_step = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+        window.render_frame(cx);
+        open_settings_dialog(window, cx);
+        window.render_frame(cx);
+
+        let logs_b = window.find("btn-open-logs-folder").bounds();
+        let clear_b = window.find("btn-clear-local-cache").bounds();
+        assert!(logs_b.size.width > px(40.0));
+        assert!(clear_b.left() >= logs_b.right());
+        window.close_dialog(cx);
+        window.render_frame(cx);
+    });
+    assert!(zh_settings_step.is_ok());
 }

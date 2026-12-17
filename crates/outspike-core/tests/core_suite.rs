@@ -1,6 +1,6 @@
 use chrono::{TimeZone, Utc};
 use outspike_core::{
-    i18n::Locale,
+    i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
     models::{
         ChannelRecentUpload, ContentStyle, FilterSpec, HotComment, NichePack, PromptTemplateKind,
         ScanParams, SortBy, SourceMode, TeardownMaterials, TranscriptSegment, VideoOutlier,
@@ -17,11 +17,12 @@ use outspike_core::{
     },
     transcript::{
         choose_best_caption_track, extract_caption_tracks_from_html, parse_timedtext_json3,
-        parse_timedtext_xml, parse_webvtt, partition_golden_hook,
+        parse_timedtext_xml, parse_webvtt, partition_golden_hook, resolve_yt_dlp_proxy_arg,
     },
     youtube_api::{
         MemoryApiCache, YouTubeApiClient, build_api_cache_key, build_proxied_agent,
-        parse_scutil_proxy_output, run_four_stage_funnel_with_client,
+        parse_scutil_proxy_output, parse_windows_reg_proxy_output, parse_wininet_proxy_server,
+        resolve_proxy_setting, run_four_stage_funnel_with_client,
     },
 };
 use std::{
@@ -723,6 +724,127 @@ fn scutil_proxy_parser_handles_https_http_and_socks() {
     );
 
     assert!(parse_scutil_proxy_output("<dictionary> { HTTPEnable : 0 }").is_none());
+}
+
+#[test]
+fn windows_wininet_proxy_parser_handles_all_registry_formats_and_edge_cases() -> TestResult {
+    // 1. ProxyEnable = 0x0 -> disabled even when ProxyServer is populated
+    let disabled_reg = "\
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x0
+    ProxyServer    REG_SZ    127.0.0.1:7897
+";
+    assert_eq!(parse_windows_reg_proxy_output(disabled_reg), None);
+
+    // 2. ProxyEnable = 0x00000001 + bare host:port -> http://127.0.0.1:7897
+    let hex_padded_reg = "\
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x00000001
+    ProxyServer    REG_SZ    127.0.0.1:7897
+";
+    assert_eq!(
+        parse_windows_reg_proxy_output(hex_padded_reg).as_deref(),
+        Some("http://127.0.0.1:7897")
+    );
+
+    // 3. Decimal ProxyEnable = 1 + explicit scheme preserved verbatim
+    let decimal_explicit_reg = "\
+    ProxyEnable    REG_DWORD    1
+    ProxyServer    REG_SZ    socks5h://127.0.0.1:10808
+";
+    assert_eq!(
+        parse_windows_reg_proxy_output(decimal_explicit_reg).as_deref(),
+        Some("socks5h://127.0.0.1:10808")
+    );
+
+    // 4. Multi-protocol precedence: https= > http= > socks=
+    assert_eq!(
+        parse_wininet_proxy_server("http=127.0.0.1:7897;https=127.0.0.1:7898;socks=127.0.0.1:7899")
+            .as_deref(),
+        Some("http://127.0.0.1:7898")
+    );
+
+    // 5. Anti-double-scheme: values already carrying `://` must never be prefixed twice
+    assert_eq!(
+        parse_wininet_proxy_server(
+            "http=http://127.0.0.1:7897;https=http://127.0.0.1:8888;socks=socks5://127.0.0.1:7899"
+        )
+        .as_deref(),
+        Some("http://127.0.0.1:8888")
+    );
+    assert_eq!(
+        parse_wininet_proxy_server("socks=socks5://127.0.0.1:7898").as_deref(),
+        Some("socks5://127.0.0.1:7898")
+    );
+
+    // 6. Bare socks= fallback normalizes to socks5://
+    assert_eq!(
+        parse_wininet_proxy_server("ftp=127.0.0.1:2121;socks=127.0.0.1:1080").as_deref(),
+        Some("socks5://127.0.0.1:1080")
+    );
+
+    // 7. Non-UTF-8 lossy replacement characters in sibling keys & extra whitespace tolerated
+    let lossy_reg = "\
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    User Agent    REG_SZ    Mozilla/5.0 (\u{FFFD}\u{FFFD}\u{FFFD})
+    ProxyOverride    REG_SZ    localhost;127.*;<local>
+    ProxyEnable    REG_DWORD    0X1
+    ProxyServer    REG_EXPAND_SZ       http=127.0.0.1:7890 ; ftp=127.0.0.1:21
+";
+    assert_eq!(
+        parse_windows_reg_proxy_output(lossy_reg).as_deref(),
+        Some("http://127.0.0.1:7890")
+    );
+
+    // 8. Blank ProxyServer or missing ProxyEnable returns None
+    assert_eq!(parse_wininet_proxy_server("   "), None);
+    assert_eq!(
+        parse_windows_reg_proxy_output("    ProxyServer    REG_SZ    127.0.0.1:7897\n"),
+        None
+    );
+    assert_eq!(
+        parse_windows_reg_proxy_output(
+            "    ProxyEnable    REG_DWORD    0x1\n    ProxyServer    REG_SZ       \n"
+        ),
+        None
+    );
+
+    // 9. resolve_proxy_setting forced direct & explicit proxy + yt-dlp proxy argument semantics
+    let (direct_proxy, direct_source) = resolve_proxy_setting("NONE")?;
+    assert!(direct_proxy.is_none());
+    assert_eq!(direct_source, "direct (forced)");
+
+    assert_eq!(resolve_yt_dlp_proxy_arg("none"), Some(""));
+    assert_eq!(resolve_yt_dlp_proxy_arg("  NONE  "), Some(""));
+    assert_eq!(
+        resolve_yt_dlp_proxy_arg(" http://127.0.0.1:7897 "),
+        Some("http://127.0.0.1:7897")
+    );
+    assert_eq!(resolve_yt_dlp_proxy_arg(""), None);
+    assert_eq!(resolve_yt_dlp_proxy_arg("   "), None);
+
+    // 10. Cross-platform modifier & credential vault helpers match target OS
+    let expected_mod = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    assert_eq!(PRIMARY_MOD, expected_mod);
+    assert!(
+        Locale::En
+            .strings()
+            .search_placeholder
+            .contains(&format!("({expected_mod}+K)"))
+    );
+    assert!(
+        Locale::ZhCn
+            .strings()
+            .search_placeholder
+            .contains(&format!("({expected_mod}+K)"))
+    );
+    assert_ne!(os_credential_vault_name(Locale::En), "");
+    assert_ne!(os_credential_vault_name(Locale::ZhCn), "");
+    Ok(())
 }
 
 #[test]
