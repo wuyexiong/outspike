@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ElementId, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
     ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img, px, relative, rgb, rgba,
+    StyledImage as _, TestSupportExt as _, Window, div, img, px, relative, rgb, rgba,
 };
 use outscout_core::{
     i18n::Locale,
@@ -16,7 +16,7 @@ use outscout_core::{
 };
 use std::sync::Arc;
 
-const THUMB_HEIGHT: gpui_kit::Pixels = px(158.0);
+pub const CARD_THUMB_HEIGHT: gpui_kit::Pixels = px(160.0);
 const CARD_TOP_RADIUS: gpui_kit::Pixels = px(9.0);
 
 /// High-frequency 120Hz `RenderOnce` video card rendered inside `v_virtual_list`.
@@ -90,35 +90,49 @@ impl RenderOnce for OutlierCard {
         let placeholder_ink = pal.text_muted;
         let handle_fallback: SharedString = item.channel_handle.clone().into();
 
+        let thumb_debug_id = format!("outlier-thumb-img-{}", item.video_id);
+        let stage_debug_id = format!("outlier-thumb-stage-{}", item.video_id);
+        let title_debug_id = format!("outlier-title-{}", item.video_id);
+
         let thumb_layer = match item.local_thumb_path.clone() {
-            Some(local_path) => div().size_full().rounded_t(CARD_TOP_RADIUS).child(
-                // BC-09: Apply rounded_t directly on gpui::img(PathBuf) so corner pixels never bleed.
-                img(local_path)
-                    .size_full()
-                    .rounded_t(CARD_TOP_RADIUS)
-                    .object_fit(ObjectFit::Cover)
-                    .with_fallback(move || {
-                        v_flex()
-                            .size_full()
-                            .rounded_t(CARD_TOP_RADIUS)
-                            .bg(placeholder_surface)
-                            .items_center()
-                            .justify_center()
-                            .gap_1()
-                            .child(
-                                Icon::new(IconName::Video)
-                                    .size(px(20.0))
-                                    .text_color(placeholder_ink),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .text_color(placeholder_ink)
-                                    .child(handle_fallback.clone()),
-                            )
-                            .into_any_element()
-                    }),
-            ),
+            Some(local_path) => img(local_path)
+                // BC-09 + Taffy aspect-ratio guard: gpui::img injects intrinsic aspect_ratio (e.g. 4:3 on hqdefault.jpg),
+                // which stretches in-flow flex children past THUMB_HEIGHT into the title area below.
+                // Pinning absolute bounds + min_h_0 + max_h locks the cover strictly to the top 160px stage.
+                .id(ElementId::Name(thumb_debug_id.into()))
+                .absolute()
+                .top_0()
+                .left_0()
+                .w_full()
+                .h(CARD_THUMB_HEIGHT)
+                .min_w_0()
+                .min_h_0()
+                .max_h(CARD_THUMB_HEIGHT)
+                .rounded_t(CARD_TOP_RADIUS)
+                .object_fit(ObjectFit::Cover)
+                .with_fallback(move || {
+                    v_flex()
+                        .size_full()
+                        .rounded_t(CARD_TOP_RADIUS)
+                        .bg(placeholder_surface)
+                        .items_center()
+                        .justify_center()
+                        .gap_1()
+                        .child(
+                            Icon::new(IconName::Video)
+                                .size(px(20.0))
+                                .text_color(placeholder_ink),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(placeholder_ink)
+                                .child(handle_fallback.clone()),
+                        )
+                        .into_any_element()
+                })
+                .test_support()
+                .into_any_element(),
             None => v_flex()
                 .size_full()
                 .rounded_t(CARD_TOP_RADIUS)
@@ -136,7 +150,8 @@ impl RenderOnce for OutlierCard {
                         .text_size(px(10.5))
                         .text_color(placeholder_ink)
                         .child(handle_fallback),
-                ),
+                )
+                .into_any_element(),
         };
 
         let is_bookmarked = item.is_bookmarked;
@@ -172,12 +187,16 @@ impl RenderOnce for OutlierCard {
                 GlobalStore::get(cx).update(cx, |store, cx| store.select_video(Some(chosen), cx));
             })
             .child(
-                // 16:9 Thumbnail & Overlay Badges
+                // Top Section: Dedicated 16:9 Thumbnail Stage (strictly clipped to CARD_THUMB_HEIGHT; zero title overlap)
                 div()
+                    .id(ElementId::Name(stage_debug_id.into()))
+                    .test_support()
                     .relative()
                     .w_full()
-                    .h(THUMB_HEIGHT)
+                    .h(CARD_THUMB_HEIGHT)
+                    .max_h(CARD_THUMB_HEIGHT)
                     .flex_shrink_0()
+                    .overflow_hidden()
                     .bg(pal.bg_elevated)
                     .rounded_t(CARD_TOP_RADIUS)
                     .child(thumb_layer)
@@ -253,21 +272,30 @@ impl RenderOnce for OutlierCard {
                     ),
             )
             .child(
-                // Card Body: 2-line title, channel + subs + age, and 3-column tabular metrics grid
+                // Bottom Section: Opaque Card Body strictly below the cover (2-line title, channel + subs + age, 3-col metrics)
                 v_flex()
+                    .w_full()
                     .flex_1()
                     .min_h_0()
-                    .p(px(11.0))
+                    .bg(pal.bg_card)
+                    .border_t_1()
+                    .border_color(pal.border)
+                    .px(px(12.0))
+                    .py(px(10.0))
                     .justify_between()
                     .gap(px(6.0))
                     .child(
                         v_flex()
+                            .w_full()
                             .gap(px(5.0))
                             .child(
                                 div()
-                                    .text_size(px(12.8))
+                                    .id(ElementId::Name(title_debug_id.into()))
+                                    .test_support()
+                                    .w_full()
+                                    .text_size(px(13.0))
                                     .font_bold()
-                                    .line_height(relative(1.32))
+                                    .line_height(relative(1.34))
                                     .text_color(pal.text)
                                     .line_clamp(2)
                                     .overflow_hidden()

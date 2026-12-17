@@ -1,7 +1,10 @@
 use crate::actions::ToggleInspector;
 use crate::dialogs::open_settings_dialog;
 use crate::states::{CommentsLoadState, GlobalStore, StoreEvent, TranscriptLoadState};
-use crate::theme::OutscoutPalette;
+use crate::theme::{
+    FILTER_CONTROL_HEIGHT, OutscoutPalette, PANEL_HEADER_HEIGHT, PRIMARY_CTA_HEIGHT,
+    fixed_height_input, full_width_select_box,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, IndexPath, Sizable as _, StyledExt as _, Theme, WindowExt as _,
@@ -566,16 +569,27 @@ impl InspectorView {
 
         let thumb_slot = div()
             .id("inspector-thumb-frame")
+            .relative()
+            .overflow_hidden()
             .when_some(thumb_w, gpui_kit::Styled::w)
             .when(thumb_w.is_none(), gpui_kit::Styled::w_full)
             .h(thumb_h)
+            .max_h(thumb_h)
+            .flex_shrink_0()
             .rounded(thumb_radius)
             .bg(fallback_bg)
             .map(|slot| match local_path {
                 Some(path) => slot.child(
-                    // CRITICAL BC-09: apply rounded directly on gpui::img(path)
+                    // CRITICAL BC-09 + aspect-ratio clamp: apply rounded & explicit absolute bounds directly on gpui::img(path)
                     img(path)
-                        .size_full()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w_full()
+                        .h(thumb_h)
+                        .min_w_0()
+                        .min_h_0()
+                        .max_h(thumb_h)
                         .rounded(thumb_radius)
                         .object_fit(ObjectFit::Cover)
                         .with_fallback(move || {
@@ -765,7 +779,7 @@ impl InspectorView {
                     .child(
                         Button::new("insp-open-yt")
                             .outline()
-                            .small()
+                            .h(FILTER_CONTROL_HEIGHT)
                             .flex_1()
                             .icon(IconName::Play)
                             .label(s.action_open_youtube)
@@ -776,7 +790,7 @@ impl InspectorView {
                     .child(
                         Button::new("insp-toggle-save")
                             .outline()
-                            .small()
+                            .h(FILTER_CONTROL_HEIGHT)
                             .flex_1()
                             .icon(if video.is_bookmarked {
                                 IconName::BookmarkCheck
@@ -797,7 +811,7 @@ impl InspectorView {
                     .child(
                         Button::new("insp-toggle-watch")
                             .outline()
-                            .small()
+                            .h(FILTER_CONTROL_HEIGHT)
                             .flex_1()
                             .icon(if is_watched {
                                 IconName::UserCheck
@@ -1479,10 +1493,16 @@ impl InspectorView {
     fn render_transcript_row(
         seg: &TranscriptSegment,
         row_id: SharedString,
+        locale: Locale,
         mono_font: SharedString,
         pal: &OutscoutPalette,
     ) -> impl IntoElement {
-        let line_to_copy = format!("[{}] {}", seg.timestamp_label(), seg.text);
+        let ts_label = seg.timestamp_label();
+        let line_to_copy = format!("[{ts_label}] {}", seg.text);
+        let toast_label = match locale {
+            Locale::En => format!("Copied [{ts_label}] transcript line"),
+            Locale::ZhCn => format!("已复制 [{ts_label}] 字幕行"),
+        };
         h_flex()
             .id(row_id)
             .w_full()
@@ -1493,8 +1513,9 @@ impl InspectorView {
             .rounded(px(4.0))
             .cursor_pointer()
             .hover(|el| el.bg(pal.bg_elevated))
-            .on_click(move |_, _, cx| {
+            .on_click(move |_, window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(line_to_copy.clone()));
+                window.push_notification((NotificationType::Success, toast_label.clone()), cx);
             })
             .child(
                 div()
@@ -1712,23 +1733,24 @@ impl InspectorView {
                                     .items_center()
                                     .gap_1p5()
                                     .child(
-                                        div().flex_1().child(
-                                            Input::new(&self.transcript_filter_input)
-                                                .id("inspector-transcript-filter")
-                                                .small()
-                                                .cleanable(true)
-                                                .prefix(Icon::new(IconName::Search).small()),
+                                        div().flex_1().h(FILTER_CONTROL_HEIGHT).child(
+                                            fixed_height_input(
+                                                Input::new(&self.transcript_filter_input)
+                                                    .id("inspector-transcript-filter")
+                                                    .cleanable(true)
+                                                    .prefix(
+                                                        Icon::new(IconName::Search).size(px(13.5)),
+                                                    ),
+                                                FILTER_CONTROL_HEIGHT,
+                                            ),
                                         ),
                                     )
                                     .child(
                                         Button::new("btn-copy-raw-transcript")
                                             .outline()
-                                            .small()
+                                            .h(FILTER_CONTROL_HEIGHT)
                                             .icon(IconName::Copy)
-                                            .label(locale.pick(
-                                                "Copy Raw Transcript",
-                                                "Copy Raw Transcript",
-                                            ))
+                                            .label(locale.pick("Copy Raw", "复制全文"))
                                             .on_click(move |_, window, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                                     raw_all.clone(),
@@ -1836,6 +1858,7 @@ impl InspectorView {
                                         "hook-seg-{}-{ix}",
                                         video.video_id
                                     )),
+                                    locale,
                                     mono_font.clone(),
                                     pal,
                                 )
@@ -1883,6 +1906,7 @@ impl InspectorView {
                                         "full-seg-{}-{ix}",
                                         video.video_id
                                     )),
+                                    locale,
                                     mono_font.clone(),
                                     pal,
                                 )
@@ -1934,7 +1958,13 @@ impl InspectorView {
                                 "专业法医拆解视角模板（4 套双语母版）",
                             )),
                     )
-                    .child(Select::new(&self.prompt_template_select).small().w_full()),
+                    .child(full_width_select_box(
+                        FILTER_CONTROL_HEIGHT,
+                        Select::new(&self.prompt_template_select)
+                            .id("inspector-prompt-template-select")
+                            .w_full()
+                            .h(FILTER_CONTROL_HEIGHT),
+                    )),
             )
             .child(
                 // 2. Target Adaptation Niche Optional Input
@@ -1952,11 +1982,16 @@ impl InspectorView {
                             )),
                     )
                     .child(
-                        Input::new(&self.target_niche_input)
-                            .id("inspector-target-niche")
-                            .small()
-                            .cleanable(true)
-                            .prefix(Icon::new(IconName::Crosshair).small()),
+                        div()
+                            .w_full()
+                            .h(FILTER_CONTROL_HEIGHT)
+                            .child(fixed_height_input(
+                                Input::new(&self.target_niche_input)
+                                    .id("inspector-target-niche")
+                                    .cleanable(true)
+                                    .prefix(Icon::new(IconName::Crosshair).size(px(13.5))),
+                                FILTER_CONTROL_HEIGHT,
+                            )),
                     ),
             )
             .child(
@@ -2112,6 +2147,7 @@ impl InspectorView {
                 Button::new("btn-copy-forensic-prompt")
                     .primary()
                     .w_full()
+                    .h(PRIMARY_CTA_HEIGHT)
                     .icon(IconName::Copy)
                     .label(s.action_copy_prompt)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -2184,7 +2220,7 @@ impl Render for InspectorView {
                 // Fixed 40px Inspector Header
                 h_flex()
                     .w_full()
-                    .h(px(40.0))
+                    .h(PANEL_HEADER_HEIGHT)
                     .flex_shrink_0()
                     .items_center()
                     .justify_between()
@@ -2204,8 +2240,12 @@ impl Render for InspectorView {
                     .child(
                         Button::new("btn-close-inspector")
                             .ghost()
-                            .xsmall()
+                            .size(FILTER_CONTROL_HEIGHT)
                             .icon(IconName::PanelRight)
+                            .tooltip(locale.pick(
+                                "Hide Teardown Inspector (Cmd+I)",
+                                "收起拆解工作台 (Cmd+I)",
+                            ))
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(ToggleInspector), cx);
                             }),

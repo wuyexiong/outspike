@@ -1,14 +1,15 @@
 use crate::dialogs::open_settings_dialog;
 use crate::states::{GlobalStore, StoreEvent};
 use crate::theme::{
-    INSPECTOR_DEFAULT_WIDTH, OutscoutPalette, SIDEBAR_DEFAULT_WIDTH, STATUSBAR_HEIGHT,
-    TITLEBAR_HEIGHT, format_proxy_chip_label, format_reset_countdown, format_with_commas,
+    CONTROL_RADIUS, INSPECTOR_DEFAULT_WIDTH, OutscoutPalette, SIDEBAR_DEFAULT_WIDTH,
+    STATUSBAR_HEIGHT, TITLEBAR_HEIGHT, TOPBAR_CONTROL_HEIGHT, fixed_height_input,
+    format_proxy_chip_label, format_reset_countdown, format_with_commas,
 };
 use crate::views::{inspector::InspectorView, radar_grid::RadarGridView, sidebar::SidebarView};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, Sizable as _, StyledExt as _, Theme, WindowExt as _,
-    button::{Button, ButtonVariants as _},
+    Icon, Selectable as _, Sizable as _, StyledExt as _, Theme, WindowExt as _,
+    button::Button,
     h_flex,
     input::{Input, InputEvent, InputState},
     kbd::Kbd,
@@ -86,6 +87,14 @@ impl WorkspaceView {
                 StoreEvent::LocaleChanged(locale) => {
                     this.quick_search.update(cx, |state, cx| {
                         state.set_placeholder(locale.strings().search_placeholder, window, cx);
+                    });
+                    cx.notify();
+                }
+                StoreEvent::FiltersReset => {
+                    this.quick_search.update(cx, |state, cx| {
+                        if !state.value().is_empty() {
+                            state.set_value(SharedString::default(), window, cx);
+                        }
                     });
                     cx.notify();
                 }
@@ -293,9 +302,16 @@ impl WorkspaceView {
                     )
                     .child(
                         Button::new("btn-toggle-sidebar")
-                            .ghost()
-                            .xsmall()
+                            .outline()
+                            .size(TOPBAR_CONTROL_HEIGHT)
+                            .selected(self.show_sidebar)
                             .icon(IconName::PanelLeft)
+                            .tooltip(
+                                locale.pick("Toggle Sidebar (Cmd+B)", "显示/隐藏左侧栏 (Cmd+B)"),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.prevent_default();
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.toggle_sidebar(cx);
                             })),
@@ -315,14 +331,17 @@ impl WorkspaceView {
                             .window_control_area(WindowControlArea::Drag),
                     )
                     .child(
-                        div().w(px(396.0)).child(
-                            Input::new(&self.quick_search)
-                                .id("topbar-quick-search")
-                                .small()
-                                .cleanable(true)
-                                .prefix(Icon::new(IconName::Search).small())
-                                .suffix(Kbd::label(shortcut_hint).outline()),
-                        ),
+                        div()
+                            .w(px(396.0))
+                            .h(TOPBAR_CONTROL_HEIGHT)
+                            .child(fixed_height_input(
+                                Input::new(&self.quick_search)
+                                    .id("topbar-quick-search")
+                                    .cleanable(true)
+                                    .prefix(Icon::new(IconName::Search).size(px(14.0)))
+                                    .suffix(Kbd::label(shortcut_hint).outline()),
+                                TOPBAR_CONTROL_HEIGHT,
+                            )),
                     )
                     .child(
                         div()
@@ -332,17 +351,19 @@ impl WorkspaceView {
                     ),
             )
             .child(
-                // Right: Quota Capsule + Clickable Proxy Status Capsule + EN/中文 + Theme + Settings
+                // Right: Quota Capsule + Clickable Proxy Status Capsule + EN/中文 + Theme + Settings + Inspector
+                // Every single control binds to TOPBAR_CONTROL_HEIGHT (30px) in the Design System.
                 h_flex()
                     .items_center()
                     .gap_2()
                     .child(
                         h_flex()
+                            .id("chip-quota-status")
+                            .h(TOPBAR_CONTROL_HEIGHT)
                             .items_center()
                             .gap_1p5()
-                            .px(px(9.0))
-                            .py(px(4.0))
-                            .rounded(px(6.0))
+                            .px(px(10.0))
+                            .rounded(CONTROL_RADIUS)
                             .bg(pal.bg_panel)
                             .border_1()
                             .border_color(pal.border)
@@ -352,7 +373,7 @@ impl WorkspaceView {
                             .text_color(pal.text_sec)
                             .child(
                                 Icon::new(IconName::Zap)
-                                    .size(px(13.0))
+                                    .size(px(13.5))
                                     .text_color(pal.accent),
                             )
                             .child(quota_text),
@@ -360,11 +381,11 @@ impl WorkspaceView {
                     .child(
                         h_flex()
                             .id("chip-proxy-status")
+                            .h(TOPBAR_CONTROL_HEIGHT)
                             .items_center()
                             .gap_1p5()
-                            .px(px(9.0))
-                            .py(px(4.0))
-                            .rounded(px(6.0))
+                            .px(px(10.0))
+                            .rounded(CONTROL_RADIUS)
                             .bg(pal.bg_panel)
                             .border_1()
                             .border_color(pal.border)
@@ -382,7 +403,7 @@ impl WorkspaceView {
                                     open_settings_dialog(window, cx);
                                 }
                             })
-                            .child(div().size(px(6.0)).rounded(px(99.0)).bg(if proxy_active {
+                            .child(div().size(px(6.5)).rounded(px(99.0)).bg(if proxy_active {
                                 pal.green
                             } else {
                                 pal.text_muted
@@ -392,8 +413,13 @@ impl WorkspaceView {
                     .child(
                         Button::new("btn-toggle-locale")
                             .outline()
-                            .small()
+                            .h(TOPBAR_CONTROL_HEIGHT)
+                            .px(px(10.0))
                             .label(locale.badge_label())
+                            .tooltip(locale.pick("Switch Language (Cmd+L)", "切换中英文 (Cmd+L)"))
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.prevent_default();
+                            })
                             .on_click(|_, _, cx| {
                                 GlobalStore::get(cx)
                                     .update(cx, crate::states::AppStore::toggle_locale);
@@ -402,11 +428,17 @@ impl WorkspaceView {
                     .child(
                         Button::new("btn-toggle-theme")
                             .outline()
-                            .small()
+                            .size(TOPBAR_CONTROL_HEIGHT)
                             .icon(if is_dark {
                                 IconName::Moon
                             } else {
                                 IconName::Sun
+                            })
+                            .tooltip(
+                                locale.pick("Toggle Dark / Light Theme", "切换深色 / 浅色主题"),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.prevent_default();
                             })
                             .on_click(|_, _, cx| {
                                 GlobalStore::get(cx)
@@ -416,8 +448,9 @@ impl WorkspaceView {
                     .child(
                         Button::new("btn-open-settings")
                             .outline()
-                            .small()
+                            .size(TOPBAR_CONTROL_HEIGHT)
                             .icon(IconName::Settings)
+                            .tooltip(locale.pick("Preferences (Cmd+,)", "系统偏好设置 (Cmd+,)"))
                             .on_mouse_down(MouseButton::Left, |_, window, _| {
                                 window.prevent_default();
                             })
@@ -430,8 +463,16 @@ impl WorkspaceView {
                     .child(
                         Button::new("btn-toggle-inspector")
                             .outline()
-                            .small()
+                            .size(TOPBAR_CONTROL_HEIGHT)
+                            .selected(self.show_inspector)
                             .icon(IconName::PanelRight)
+                            .tooltip(locale.pick(
+                                "Toggle Teardown Inspector (Cmd+I)",
+                                "显示/隐藏右侧拆解工作台 (Cmd+I)",
+                            ))
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.prevent_default();
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.toggle_inspector(cx);
                             })),

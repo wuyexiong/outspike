@@ -1,7 +1,8 @@
+use crate::assets::parse_pack_icon;
 use crate::components::OutlierCard;
 use crate::dialogs::open_settings_dialog;
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
-use crate::theme::OutscoutPalette;
+use crate::theme::{FILTER_CONTROL_HEIGHT, OutscoutPalette, fixed_select_box};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, IndexPath, Sizable as _, StyledExt as _, VirtualListScrollHandle, WindowExt as _,
@@ -15,7 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, SharedString, Size, Styled as _, Subscription, Window, div, px, size,
+    Pixels, Render, SharedString, Size, Styled as _, Subscription, Window, div, point, px, size,
 };
 use outscout_core::{
     export::ExportFormat,
@@ -27,7 +28,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 const MIN_CARD_WIDTH: f32 = 274.0;
-const CARD_ROW_HEIGHT: Pixels = px(286.0);
+const CARD_ROW_HEIGHT: Pixels = px(296.0);
 const GRID_GAP: Pixels = px(14.0);
 const GRID_PAD_X: f32 = 32.0;
 
@@ -286,8 +287,11 @@ impl RadarGridView {
                     });
                     cx.notify();
                 }
+                StoreEvent::NavChanged(_) => {
+                    this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+                    cx.notify();
+                }
                 StoreEvent::OutliersUpdated
-                | StoreEvent::NavChanged(_)
                 | StoreEvent::VideoSelected(_)
                 | StoreEvent::ThemeChanged(_)
                 | StoreEvent::ScanStateChanged { .. } => {
@@ -395,6 +399,7 @@ impl RadarGridView {
 
     fn reset_all_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let defaults = FilterSpec::default();
+        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
         self.max_subs_select.update(cx, |s, cx| {
             s.set_selected_value(&defaults.max_subs, window, cx);
         });
@@ -411,7 +416,7 @@ impl RadarGridView {
         self.sort_select.update(cx, |s, cx| {
             s.set_selected_value(&defaults.sort_by, window, cx);
         });
-        GlobalStore::get(cx).update(cx, |store, cx| store.update_filters(defaults, cx));
+        GlobalStore::get(cx).update(cx, crate::states::AppStore::reset_all_filters);
     }
 
     fn refresh_localized_selects(
@@ -478,71 +483,150 @@ impl RadarGridView {
         cols
     }
 
-    fn render_filter_bar(&self, locale: Locale, pal: &OutscoutPalette) -> impl IntoElement {
+    fn has_non_default_filters(filters: &FilterSpec) -> bool {
+        let defaults = FilterSpec::default();
+        !filters.keyword.trim().is_empty()
+            || filters.max_subs != defaults.max_subs
+            || (filters.min_multiplier - defaults.min_multiplier).abs() > 0.05
+            || filters.max_age_days != defaults.max_age_days
+            || filters.max_per_channel != defaults.max_per_channel
+            || filters.style != defaults.style
+            || filters.sort_by != defaults.sort_by
+    }
+
+    fn render_filter_bar(
+        &self,
+        locale: Locale,
+        has_filter_overrides: bool,
+        pal: &OutscoutPalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let s = locale.strings();
+        let (subs_w, mult_w, lang_w, win_w, cap_w, style_w, sort_w) = match locale {
+            Locale::En => (
+                px(124.0),
+                px(124.0),
+                px(108.0),
+                px(122.0),
+                px(134.0),
+                px(158.0),
+                px(184.0),
+            ),
+            Locale::ZhCn => (
+                px(140.0),
+                px(140.0),
+                px(128.0),
+                px(132.0),
+                px(150.0),
+                px(172.0),
+                px(192.0),
+            ),
+        };
 
         h_flex()
+            .id("radar-filter-bar")
             .w_full()
             .flex_shrink_0()
             .flex_wrap()
             .items_center()
             .gap_2()
             .px_4()
-            .py(px(9.0))
+            .py(px(8.0))
             .bg(pal.bg_panel)
             .border_b_1()
             .border_color(pal.border)
-            .child(
+            .child(fixed_select_box(
+                subs_w,
+                FILTER_CONTROL_HEIGHT,
                 Select::new(&self.max_subs_select)
-                    .small()
-                    .w(px(124.0))
+                    .id("filter-select-max-subs")
+                    .w_full()
+                    .h(FILTER_CONTROL_HEIGHT)
+                    .menu_width(px(144.0))
                     .title_prefix(format!("{}: ", s.filter_max_subs)),
-            )
-            .child(
+            ))
+            .child(fixed_select_box(
+                mult_w,
+                FILTER_CONTROL_HEIGHT,
                 Select::new(&self.min_mult_select)
-                    .small()
-                    .w(px(124.0))
+                    .id("filter-select-min-mult")
+                    .w_full()
+                    .h(FILTER_CONTROL_HEIGHT)
+                    .menu_width(px(144.0))
                     .title_prefix(format!("{}: ", s.filter_min_multiplier)),
-            )
-            .child(
+            ))
+            .child(fixed_select_box(
+                lang_w,
+                FILTER_CONTROL_HEIGHT,
                 Select::new(&self.lang_select)
-                    .small()
-                    .w(px(108.0))
+                    .id("filter-select-lang")
+                    .w_full()
+                    .h(FILTER_CONTROL_HEIGHT)
+                    .menu_width(px(132.0))
                     .title_prefix(format!("{}: ", s.filter_language)),
-            )
-            .child(
+            ))
+            .child(fixed_select_box(
+                win_w,
+                FILTER_CONTROL_HEIGHT,
                 Select::new(&self.window_select)
-                    .small()
-                    .w(px(118.0))
+                    .id("filter-select-window")
+                    .w_full()
+                    .h(FILTER_CONTROL_HEIGHT)
+                    .menu_width(px(136.0))
                     .title_prefix(format!("{}: ", s.filter_time_window)),
-            )
-            .child(
+            ))
+            .child(fixed_select_box(
+                cap_w,
+                FILTER_CONTROL_HEIGHT,
                 Select::new(&self.per_channel_select)
-                    .small()
-                    .w(px(126.0))
+                    .id("filter-select-per-channel")
+                    .w_full()
+                    .h(FILTER_CONTROL_HEIGHT)
+                    .menu_width(px(152.0))
                     .title_prefix(format!("{}: ", s.filter_per_channel_cap)),
-            )
-            .child(
+            ))
+            .child(fixed_select_box(
+                style_w,
+                FILTER_CONTROL_HEIGHT,
                 Select::new(&self.style_select)
-                    .small()
-                    .w(px(154.0))
+                    .id("filter-select-style")
+                    .w_full()
+                    .h(FILTER_CONTROL_HEIGHT)
+                    .menu_width(px(176.0))
                     .title_prefix(format!("{}: ", s.filter_style)),
-            )
+            ))
             .child(
                 h_flex()
                     .ml_auto()
+                    .flex_shrink_0()
                     .items_center()
                     .gap_2()
-                    .child(
+                    .when(has_filter_overrides, |el| {
+                        el.child(
+                            Button::new("filter-bar-reset")
+                                .ghost()
+                                .h(FILTER_CONTROL_HEIGHT)
+                                .icon(IconName::RotateCw)
+                                .label(locale.pick("Reset", "重置"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.reset_all_filters(window, cx);
+                                })),
+                        )
+                    })
+                    .child(fixed_select_box(
+                        sort_w,
+                        FILTER_CONTROL_HEIGHT,
                         Select::new(&self.sort_select)
-                            .small()
-                            .w(px(184.0))
+                            .id("filter-select-sort")
+                            .w_full()
+                            .h(FILTER_CONTROL_HEIGHT)
+                            .menu_width(px(210.0))
                             .title_prefix(format!("{}: ", s.filter_sort_by)),
-                    )
+                    ))
                     .child(
                         Button::new("btn-export-outliers")
                             .outline()
-                            .small()
+                            .h(FILTER_CONTROL_HEIGHT)
                             .icon(IconName::Download)
                             .label(locale.pick("Export", "导出"))
                             .dropdown_menu_with_anchor(
@@ -690,16 +774,40 @@ impl RadarGridView {
     }
 
     fn render_empty_state(pal: &OutscoutPalette, cx: &mut Context<Self>) -> impl IntoElement {
-        let (locale, has_api_key, total_cached, active_nav, scanning, progress_label) = {
+        let (
+            locale,
+            has_api_key,
+            total_cached,
+            active_nav,
+            active_pack_info,
+            active_pack_cached,
+            scanning,
+            progress_label,
+        ) = {
             let store = cx.global::<GlobalStore>().read(cx);
+            let (pack_info, pack_cached) = match &store.active_nav {
+                NavTarget::NichePack(pid) => (
+                    store.packs.iter().find(|p| p.id == pid.as_ref()).cloned(),
+                    store.pack_hit_count(pid.as_ref()),
+                ),
+                _ => (None, store.total_cached_count()),
+            };
             (
                 store.locale,
                 store.has_api_key,
                 store.total_cached_count(),
                 store.active_nav.clone(),
+                pack_info,
+                pack_cached,
                 store.scanning,
                 store.scan_progress_label.clone(),
             )
+        };
+
+        let scoped_cached_count = if matches!(active_nav, NavTarget::NichePack(_)) {
+            active_pack_cached
+        } else {
+            total_cached
         };
 
         let (icon, headline, subtitle) = if scanning {
@@ -743,7 +851,7 @@ impl RadarGridView {
                     )
                     .to_owned(),
             )
-        } else if !has_api_key && total_cached == 0 {
+        } else if !has_api_key && scoped_cached_count == 0 {
             (
                 IconName::KeyRound,
                 locale
@@ -755,11 +863,32 @@ impl RadarGridView {
                 locale
                     .pick(
                         "Paste your free BYOK API Key in Settings (Cmd+,), verify local proxy (:7897), and click Scout Active Pack.",
-                        "按 Cmd+, 打开系统设置填入免费申请的 YouTube API 密钥（加密存入系统钥匙串），点击左下角一键扫描当前赛道。",
+                        "按 Cmd+, 打开系统设置填入免费申请的 YouTube API 密钥（加密存入系统钥匙串），点击下方按钮按需扫描当前赛道。",
                     )
                     .to_owned(),
             )
-        } else if total_cached == 0 {
+        } else if let Some(ref pack) = active_pack_info
+            && scoped_cached_count == 0
+        {
+            let pack_title = pack.display_name(locale);
+            let seed_cnt = pack.queries.len();
+            let subs_cap = format_compact_views(pack.default_max_subs);
+            (
+                parse_pack_icon(&pack.icon),
+                match locale {
+                    Locale::En => format!("\"{pack_title}\" Has Not Been Scanned Yet"),
+                    Locale::ZhCn => format!("「{pack_title}」尚未扫描"),
+                },
+                match locale {
+                    Locale::En => format!(
+                        "Selecting an empty Niche Pack never spends API quota automatically. Ready with {seed_cnt} seed hooks (default <= {subs_cap} subs) — click Scout below when you want to scan."
+                    ),
+                    Locale::ZhCn => format!(
+                        "切换至空赛道包不会自动消耗 API 配额。当前赛道内置 {seed_cnt} 条高意图种子句式（默认订阅上限 <= {subs_cap}），点击下方按钮即可按需发起扫描。"
+                    ),
+                },
+            )
+        } else if scoped_cached_count == 0 {
             (
                 IconName::Radar,
                 locale
@@ -767,8 +896,8 @@ impl RadarGridView {
                     .to_owned(),
                 locale
                     .pick(
-                        "Pick any Niche Pack in the left sidebar or press Cmd+K to scout an ad-hoc topic.",
-                        "点击左侧任一精选赛道包，或按 Cmd+K 输入任意灵感关键词突击扫描全网黑马长片。",
+                        "Pick any Niche Pack in the left sidebar and click Scout Active Pack, or press Cmd+K to scout an ad-hoc topic.",
+                        "在左侧选择任一精选赛道包并点击「一键扫描当前赛道」，或按 Cmd+K 输入任意灵感关键词突击扫描。",
                     )
                     .to_owned(),
             )
@@ -785,11 +914,11 @@ impl RadarGridView {
             )
         };
 
-        let show_settings_cta = !scanning && !has_api_key && total_cached == 0;
+        let show_settings_cta = !scanning && !has_api_key && scoped_cached_count == 0;
         let show_scout_cta =
             !scanning && has_api_key && !matches!(active_nav, NavTarget::SavedBookmarks);
         let show_reset_cta = !scanning
-            && total_cached > 0
+            && scoped_cached_count > 0
             && !matches!(
                 active_nav,
                 NavTarget::SavedBookmarks | NavTarget::ChannelWatchlist
@@ -843,7 +972,7 @@ impl RadarGridView {
                                 el.child(
                                     Button::new("empty-open-settings")
                                         .primary()
-                                        .small()
+                                        .h(FILTER_CONTROL_HEIGHT)
                                         .icon(IconName::Settings)
                                         .label(
                                             locale
@@ -860,7 +989,7 @@ impl RadarGridView {
                                 el.child(
                                     Button::new("empty-scout-active")
                                         .primary()
-                                        .small()
+                                        .h(FILTER_CONTROL_HEIGHT)
                                         .icon(IconName::Radar)
                                         .label(locale.pick("Scout Active Pack", "一键扫描当前赛道"))
                                         .on_click(|_, _, cx| {
@@ -874,7 +1003,7 @@ impl RadarGridView {
                                 el.child(
                                     Button::new("empty-reset-filters")
                                         .outline()
-                                        .small()
+                                        .h(FILTER_CONTROL_HEIGHT)
                                         .icon(IconName::RotateCw)
                                         .label(locale.pick("Reset Filters", "重置筛选条件"))
                                         .on_click(cx.listener(|this, _, window, cx| {
@@ -890,7 +1019,15 @@ impl RadarGridView {
 impl Render for RadarGridView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = OutscoutPalette::current(cx);
-        let (locale, outliers, selected_id, active_nav, watched_channels, active_custom_query) = {
+        let (
+            locale,
+            outliers,
+            selected_id,
+            active_nav,
+            watched_channels,
+            active_custom_query,
+            has_filter_overrides,
+        ) = {
             let store = cx.global::<GlobalStore>().read(cx);
             (
                 store.locale,
@@ -902,6 +1039,7 @@ impl Render for RadarGridView {
                 store.active_nav.clone(),
                 store.watched_channels.clone(),
                 store.active_custom_query.clone(),
+                Self::has_non_default_filters(&store.filters),
             )
         };
 
@@ -918,7 +1056,7 @@ impl Render for RadarGridView {
             .min_h_0()
             .size_full()
             .bg(pal.bg_app)
-            .child(self.render_filter_bar(locale, &pal))
+            .child(self.render_filter_bar(locale, has_filter_overrides, &pal, cx))
             .when_some(active_custom_query, |el, kw| {
                 el.child(
                     h_flex()
@@ -1006,7 +1144,8 @@ impl Render for RadarGridView {
                             },
                         )
                         .track_scroll(&self.scroll_handle)
-                        .p_4()
+                        .px(px(16.0))
+                        .py(px(14.0))
                         .gap(GRID_GAP),
                     )
                     .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical)

@@ -1,12 +1,14 @@
 use crate::assets::parse_pack_icon;
 use crate::states::GlobalStore;
-use crate::theme::OutscoutPalette;
+use crate::theme::{
+    FORM_CONTROL_HEIGHT, OutscoutPalette, fixed_height_input, full_width_select_box,
+};
 use crate::views::radar_grid::FilterOption;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, IndexPath, Selectable as _, StyledExt as _, Theme, WindowExt as _,
     button::{Button, ButtonVariants as _},
-    dialog::{DialogClose, DialogFooter},
+    dialog::DialogFooter,
     form::{Field, Form},
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
@@ -328,18 +330,24 @@ impl Render for PackEditorFormView {
                         Field::new()
                             .label(locale.pick("English Name", "英文赛道名称"))
                             .child(
-                                Input::new(&self.name_en_input)
-                                    .id("pack-editor-name-en")
-                                    .cleanable(true),
+                                div().w_full().h(FORM_CONTROL_HEIGHT).child(fixed_height_input(
+                                    Input::new(&self.name_en_input)
+                                        .id("pack-editor-name-en")
+                                        .cleanable(true),
+                                    FORM_CONTROL_HEIGHT,
+                                )),
                             ),
                     )
                     .child(
                         Field::new()
                             .label(locale.pick("Chinese Name", "中文赛道名称"))
                             .child(
-                                Input::new(&self.name_zh_input)
-                                    .id("pack-editor-name-zh")
-                                    .cleanable(true),
+                                div().w_full().h(FORM_CONTROL_HEIGHT).child(fixed_height_input(
+                                    Input::new(&self.name_zh_input)
+                                        .id("pack-editor-name-zh")
+                                        .cleanable(true),
+                                    FORM_CONTROL_HEIGHT,
+                                )),
                             ),
                     ),
             )
@@ -369,12 +377,24 @@ impl Render for PackEditorFormView {
                     .child(
                         Field::new()
                             .label(locale.pick("Default Language", "默认检索语种"))
-                            .child(Select::new(&self.lang_select).w_full()),
+                            .child(full_width_select_box(
+                                FORM_CONTROL_HEIGHT,
+                                Select::new(&self.lang_select)
+                                    .id("pack-editor-lang-select")
+                                    .w_full()
+                                    .h(FORM_CONTROL_HEIGHT),
+                            )),
                     )
                     .child(
                         Field::new()
                             .label(locale.pick("Default Max Subscribers", "默认频道订阅上限"))
-                            .child(Select::new(&self.max_subs_select).w_full()),
+                            .child(full_width_select_box(
+                                FORM_CONTROL_HEIGHT,
+                                Select::new(&self.max_subs_select)
+                                    .id("pack-editor-max-subs-select")
+                                    .w_full()
+                                    .h(FORM_CONTROL_HEIGHT),
+                            )),
                     ),
             )
             .when_some(self.validation_error.clone(), |el, err_msg| {
@@ -539,6 +559,7 @@ pub fn open_pack_editor_dialog_with_handle(
         let left_action = if let Some(del_id) = existing_for_delete {
             Button::new("btn-delete-custom-pack")
                 .outline()
+                .h(FORM_CONTROL_HEIGHT)
                 .icon(IconName::Trash)
                 .label(s.action_delete_pack)
                 .on_click(move |_, window, cx| {
@@ -555,6 +576,7 @@ pub fn open_pack_editor_dialog_with_handle(
         } else {
             Button::new("btn-reset-builtin-packs")
                 .ghost()
+                .h(FORM_CONTROL_HEIGHT)
                 .icon(IconName::RotateCw)
                 .label(locale.pick("Reset Built-ins", "重置内置包"))
                 .on_click(move |_, _window, cx| {
@@ -582,15 +604,18 @@ pub fn open_pack_editor_dialog_with_handle(
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    DialogClose::new().child(
-                                        Button::new("cancel-pack-editor")
-                                            .outline()
-                                            .label(s.action_cancel),
-                                    ),
+                                    Button::new("cancel-pack-editor")
+                                        .outline()
+                                        .h(FORM_CONTROL_HEIGHT)
+                                        .label(s.action_cancel)
+                                        .on_click(|_, window, cx| {
+                                            window.close_dialog(cx);
+                                        }),
                                 )
                                 .child(
                                     Button::new("save-pack-editor")
                                         .primary()
+                                        .h(FORM_CONTROL_HEIGHT)
                                         .icon(IconName::Check)
                                         .label(locale.pick("Save Niche Pack", "保存赛道包"))
                                         .on_click(move |_, window, cx| {

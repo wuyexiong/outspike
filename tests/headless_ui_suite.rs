@@ -6,20 +6,24 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Entity, Focusable as _, TestAppContext, WindowHandle, px, size};
 use outscout::{
     actions, bind_workspace_global_actions,
+    components::CARD_THUMB_HEIGHT,
     core::{
         export::{ExportFormat, OutlierExportRow},
         i18n::Locale,
         models::{ContentStyle, FilterSpec, NichePack, SortBy, SourceMode, VideoOutlier},
         niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_PETS_ANIMALS},
     },
-    dialogs::open_pack_editor_dialog_with_handle,
+    dialogs::{open_pack_editor_dialog_with_handle, open_settings_dialog},
     states::{AppStore, GlobalStore, NavTarget},
     storage::{
         db::{get_niche_pack, list_niche_packs, open_db},
         paths::AppPaths,
         settings::AppSettings,
     },
-    theme::{self, DESKTOP_BASE_FONT_SIZE},
+    theme::{
+        self, DESKTOP_BASE_FONT_SIZE, FILTER_CONTROL_HEIGHT, FORM_CONTROL_HEIGHT,
+        SIDEBAR_ITEM_HEIGHT, TOPBAR_CONTROL_HEIGHT,
+    },
     views::WorkspaceView,
 };
 use std::sync::Arc;
@@ -148,6 +152,27 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
             Some("一键扫描当前赛道")
         );
         assert_eq!(window.find("btn-export-outliers").label(), Some("导出"));
+        for fid in [
+            "filter-select-max-subs",
+            "filter-select-min-mult",
+            "filter-select-lang",
+            "filter-select-window",
+            "filter-select-per-channel",
+            "filter-select-style",
+            "filter-select-sort",
+            "btn-export-outliers",
+        ] {
+            let fb_zh = window.find(fid).bounds();
+            assert_eq!(fb_zh.size.height, FILTER_CONTROL_HEIGHT);
+            assert!(
+                fb_zh.bottom() <= px(132.0),
+                "ZhCn filter control `{fid}` overflowed vertically out of top filter bar: {fb_zh:?}"
+            );
+        }
+        let zh_subs_b = window.find("filter-select-max-subs").bounds();
+        let zh_mult_b = window.find("filter-select-min-mult").bounds();
+        assert_eq!(zh_subs_b.origin.y, zh_mult_b.origin.y);
+        assert!(zh_mult_b.origin.x > zh_subs_b.right());
 
         // 3. Switch back to English
         window.click("btn-toggle-locale", cx);
@@ -591,4 +616,358 @@ fn cold_start_empty_settings_button_and_global_shortcuts_open_dialogs(cx: &mut T
     let saved_key = outscout::storage::secrets::read_youtube_api_key_with_paths(&paths)
         .unwrap_or_else(|e| panic!("saved key must persist: {e}"));
     assert_eq!(saved_key, "AIzaSyHeadlessRegressionKey123");
+}
+
+#[gpui_kit::test]
+fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_confirmation(
+    cx: &mut TestAppContext,
+) {
+    let (_temp, _paths, window, _ws) = mount_isolated_workspace(cx);
+
+    let v_biz = make_fixture_outlier(
+        "vid_biz_cached",
+        "Why Boring B2B Software Beats Consumer Apps",
+        "ch_biz",
+        PACK_BIZ_FINANCE,
+        9_500,
+        640_000,
+        82.0,
+    );
+    let v_saved = make_fixture_outlier(
+        "vid_indie_saved",
+        "Solo Rust App Architecture Walkthrough",
+        "ch_indie",
+        PACK_INDIE_SAAS,
+        4_100,
+        280_000,
+        46.0,
+    );
+
+    // 1. Seed 2 outliers (bookmarking 1) and verify topbar, sidebar, and filter-bar Design System geometry
+    let geom_and_empty_pack = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&[v_biz.clone(), v_saved.clone()], cx);
+            store.toggle_bookmark(&v_saved, cx);
+            store.apply_saved_settings(&"http://127.0.0.1:7897".into(), true, cx);
+            // Re-enable auto_network_fetch to prove clicking an empty Niche Pack NEVER triggers a scan
+            store.set_auto_network_fetch(true);
+        });
+        window.render_frame(cx);
+
+        // Topbar controls all share TOPBAR_CONTROL_HEIGHT (30px)
+        for id in [
+            "btn-toggle-sidebar",
+            "topbar-quick-search",
+            "btn-toggle-locale",
+            "btn-toggle-theme",
+            "btn-open-settings",
+            "btn-toggle-inspector",
+        ] {
+            let b = window.find(id).bounds();
+            assert_eq!(
+                b.size.height, TOPBAR_CONTROL_HEIGHT,
+                "topbar control `{id}` height mismatch: {b:?}"
+            );
+        }
+        for icon_id in [
+            "btn-toggle-sidebar",
+            "btn-toggle-theme",
+            "btn-open-settings",
+            "btn-toggle-inspector",
+        ] {
+            let b = window.find(icon_id).bounds();
+            assert_eq!(
+                b.size.width, TOPBAR_CONTROL_HEIGHT,
+                "topbar icon button `{icon_id}` width mismatch: {b:?}"
+            );
+        }
+
+        // Left sidebar items all respect SIDEBAR_ITEM_HEIGHT (34px)
+        let sidebar_items = window.find_all("sidebar-item");
+        assert_eq!(sidebar_items.len(), 12);
+        for item in &sidebar_items {
+            assert_eq!(
+                item.bounds().size.height,
+                SIDEBAR_ITEM_HEIGHT,
+                "sidebar item `{:?}` height too short: {:?}",
+                item.label(),
+                item.bounds()
+            );
+        }
+
+        // Center filter-bar Select triggers all have exact FILTER_CONTROL_HEIGHT (28px)
+        // and sit strictly in the compact top header (never overflowing downward behind the card list!)
+        let filter_ids = [
+            "filter-select-max-subs",
+            "filter-select-min-mult",
+            "filter-select-lang",
+            "filter-select-window",
+            "filter-select-per-channel",
+            "filter-select-style",
+            "filter-select-sort",
+            "btn-export-outliers",
+        ];
+        for fid in filter_ids {
+            let fb = window.find(fid).bounds();
+            assert_eq!(
+                fb.size.height, FILTER_CONTROL_HEIGHT,
+                "filter control `{fid}` height mismatch: {fb:?}"
+            );
+            assert!(
+                fb.bottom() <= px(132.0),
+                "filter control `{fid}` overflowed vertically out of top filter bar: {fb:?}"
+            );
+        }
+        // First two filter pills (`Subs` and `Mult`) sit horizontally side-by-side on the same top row
+        let subs_b = window.find("filter-select-max-subs").bounds();
+        let mult_b = window.find("filter-select-min-mult").bounds();
+        assert_eq!(subs_b.origin.y, mult_b.origin.y);
+        assert!(mult_b.origin.x > subs_b.right());
+
+        // Clicking an empty Niche Pack (`pets_animals` has 0 cached hits) must NOT auto-start a scan
+        let pets_pack_id: gpui_kit::SharedString = PACK_PETS_ANIMALS.into();
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            assert_eq!(store.pack_hit_count(PACK_PETS_ANIMALS), 0);
+            store.select_niche_pack(&pets_pack_id, cx);
+        });
+        window.render_frame(cx);
+
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.active_nav, NavTarget::NichePack(pets_pack_id));
+            assert!(
+                !store.scanning,
+                "clicking an empty Niche Pack must NOT immediately trigger scanning"
+            );
+            assert!(store.visible_outliers.is_empty());
+        }
+        // Empty pack shows Scout CTA, NOT the misleading "Reset Filters" CTA
+        assert!(window.find("empty-scout-active").visible());
+        assert!(window.try_find("empty-reset-filters").is_none());
+    });
+    assert!(geom_and_empty_pack.is_ok());
+
+    // 2. Open Preferences: verify Test Ping height == Proxy Input height, and Clear Cache requires 2-step confirmation
+    let open_prefs_and_cancel_clear = cx.update_window(window.into(), |_, window, cx| {
+        open_settings_dialog(window, cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+
+        let proxy_b = window.find("settings-proxy-uri").bounds();
+        let ping_b = window.find("btn-test-proxy-ping").bounds();
+        assert_eq!(proxy_b.size.height, FORM_CONTROL_HEIGHT);
+        assert_eq!(
+            ping_b.size.height, proxy_b.size.height,
+            "Test Ping button must have exact same height as proxy input"
+        );
+
+        // First click on Clear 24h Cache opens confirmation AlertDialog instead of deleting immediately
+        assert_eq!(cx.global::<GlobalStore>().read(cx).total_cached_count(), 2);
+        window.click("btn-clear-local-cache", cx);
+        window.render_frame(cx);
+        assert!(window.find("confirm-clear-cache").visible());
+        assert!(window.find("cancel-clear-cache").visible());
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).total_cached_count(),
+            2,
+            "cache must NOT be cleared before secondary confirmation"
+        );
+
+        // Cancel confirmation -> closes only the AlertDialog; SettingsDialog stays open & cache stays intact
+        window.click("cancel-clear-cache", cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert!(window.find("settings-proxy-uri").visible());
+        assert_eq!(cx.global::<GlobalStore>().read(cx).total_cached_count(), 2);
+
+        // Click Clear 24h Cache again and confirm
+        window.click("btn-clear-local-cache", cx);
+        window.render_frame(cx);
+        window.click("confirm-clear-cache", cx);
+    });
+    assert!(open_prefs_and_cancel_clear.is_ok());
+
+    cx.run_until_parked();
+
+    let after_confirm_clear = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        // SettingsDialog remains open; transient unbookmarked outlier was cleared while bookmarked outlier survived
+        assert!(window.has_active_dialog(cx));
+        assert_eq!(cx.global::<GlobalStore>().read(cx).total_cached_count(), 1);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).saved_bookmarks_count(),
+            1
+        );
+        window.close_dialog(cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+    });
+    assert!(after_confirm_clear.is_ok());
+}
+
+/// Writes an uncompressed 24-bit 480x360 (4:3 YouTube `hqdefault` aspect ratio) BMP image file
+/// without requiring external image encoder dev-dependencies.
+fn write_4x3_bmp_fixture(path: &std::path::Path) {
+    let width: u32 = 480;
+    let height: u32 = 360;
+    let row_bytes = width * 3; // 1440 is already a multiple of 4
+    let pixel_data_size = row_bytes * height;
+    let file_size = 54 + pixel_data_size;
+
+    let mut buf = Vec::with_capacity(file_size as usize);
+    // BITMAPFILEHEADER (14 bytes)
+    buf.extend_from_slice(b"BM");
+    buf.extend_from_slice(&file_size.to_le_bytes());
+    buf.extend_from_slice(&0_u32.to_le_bytes());
+    buf.extend_from_slice(&54_u32.to_le_bytes());
+    // BITMAPINFOHEADER (40 bytes)
+    buf.extend_from_slice(&40_u32.to_le_bytes());
+    buf.extend_from_slice(&width.to_le_bytes());
+    buf.extend_from_slice(&height.to_le_bytes());
+    buf.extend_from_slice(&1_u16.to_le_bytes());
+    buf.extend_from_slice(&24_u16.to_le_bytes());
+    buf.extend_from_slice(&0_u32.to_le_bytes());
+    buf.extend_from_slice(&pixel_data_size.to_le_bytes());
+    buf.extend_from_slice(&2835_u32.to_le_bytes());
+    buf.extend_from_slice(&2835_u32.to_le_bytes());
+    buf.extend_from_slice(&0_u32.to_le_bytes());
+    buf.extend_from_slice(&0_u32.to_le_bytes());
+    // Solid slate BGR pixels
+    buf.resize(file_size as usize, 0x28);
+
+    std::fs::write(path, buf).unwrap_or_else(|e| panic!("write bmp fixture: {e}"));
+}
+
+#[gpui_kit::test]
+fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4x3_cover(
+    cx: &mut TestAppContext,
+) {
+    let (temp, _paths, window, _ws) = mount_isolated_workspace(cx);
+    let thumb_file = temp.path().join("hqdefault_4x3.bmp");
+    write_4x3_bmp_fixture(&thumb_file);
+
+    let mut v1_raw = (*make_fixture_outlier(
+        "vid_cover_test",
+        "Why Video Titles Must Never Overlap The 16:9 Thumbnail Stage",
+        "ch_cover",
+        PACK_INDIE_SAAS,
+        8_200,
+        510_000,
+        64.5,
+    ))
+    .clone();
+    v1_raw.local_thumb_path = Some(thumb_file);
+    let v1 = Arc::new(v1_raw);
+
+    let v2 = make_fixture_outlier(
+        "vid_other_test",
+        "Building Local-First Desktop Apps With GPUI",
+        "ch_gpui",
+        PACK_INDIE_SAAS,
+        6_400,
+        390_000,
+        41.0,
+    );
+
+    // 1. Seed cards with a real 480x360 (4:3) cover image on disk
+    let seed_step = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&[v1.clone(), v2.clone()], cx);
+        });
+        window.render_frame(cx);
+    });
+    assert!(seed_step.is_ok());
+
+    // Let GPUI's background image decoder load the 480x360 BMP so `Img` applies intrinsic aspect_ratio
+    cx.run_until_parked();
+
+    let verify_cover_and_filter_step = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+
+        // Verify cover image bounds NEVER stretch past CARD_THUMB_HEIGHT (160px) and title starts strictly below cover!
+        let stage_bounds = window.find("outlier-thumb-stage-vid_cover_test").bounds();
+        let img_bounds = window.find("outlier-thumb-img-vid_cover_test").bounds();
+        let title_bounds = window.find("outlier-title-vid_cover_test").bounds();
+
+        assert_eq!(stage_bounds.size.height, CARD_THUMB_HEIGHT);
+        assert_eq!(
+            img_bounds.size.height, CARD_THUMB_HEIGHT,
+            "4:3 thumbnail image must stay clamped to CARD_THUMB_HEIGHT instead of overflowing behind title: {img_bounds:?}"
+        );
+        assert!(
+            title_bounds.origin.y >= stage_bounds.bottom(),
+            "card title ({title_bounds:?}) must render strictly below video cover ({stage_bounds:?})"
+        );
+        assert!(
+            title_bounds.origin.y >= img_bounds.bottom(),
+            "card title ({title_bounds:?}) must never overlap painted image ({img_bounds:?})"
+        );
+    });
+    assert!(verify_cover_and_filter_step.is_ok());
+
+    // 2a. Type a partial keyword in topbar-quick-search -> top filter-bar Reset button clears topbar-quick-search
+    let type_partial = cx.update_window(window.into(), |_, window, cx| {
+        window.click("topbar-quick-search", cx);
+        window.input("GPUI", cx);
+    });
+    assert!(type_partial.is_ok());
+
+    let click_bar_reset = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("topbar-quick-search").value(), Some("GPUI"));
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            1
+        );
+        assert!(window.find("filter-bar-reset").visible());
+
+        window.click("filter-bar-reset", cx);
+        window.render_frame(cx);
+    });
+    assert!(click_bar_reset.is_ok());
+
+    let verify_bar_reset = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("topbar-quick-search").value().unwrap_or(""),
+            "",
+            "clicking filter-bar Reset must clear topbar-quick-search input"
+        );
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            2
+        );
+
+        // 2b. Type an unmatched keyword -> empty-state "Reset Filters" button ALSO clears topbar-quick-search
+        window.click("topbar-quick-search", cx);
+        window.input("UnmatchedZeroHitQuery999", cx);
+    });
+    assert!(verify_bar_reset.is_ok());
+
+    let click_empty_reset = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            0
+        );
+        assert!(window.find("empty-reset-filters").visible());
+
+        window.click("empty-reset-filters", cx);
+        window.render_frame(cx);
+    });
+    assert!(click_empty_reset.is_ok());
+
+    let verify_empty_reset = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("topbar-quick-search").value().unwrap_or(""),
+            "",
+            "clicking empty-state Reset Filters must also clear topbar-quick-search input"
+        );
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            2
+        );
+    });
+    assert!(verify_empty_reset.is_ok());
 }

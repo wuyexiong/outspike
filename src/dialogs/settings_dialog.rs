@@ -1,10 +1,10 @@
 use crate::states::{GlobalStore, app_store::clear_all_local_caches_blocking};
-use crate::theme::{OutscoutPalette, format_bytes_human};
+use crate::theme::{FORM_CONTROL_HEIGHT, OutscoutPalette, fixed_height_input, format_bytes_human};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, Sizable as _, StyledExt as _, Theme, WindowExt as _,
     button::{Button, ButtonVariants as _},
-    dialog::{DialogAction, DialogClose, DialogFooter},
+    dialog::DialogFooter,
     form::{Field, Form},
     h_flex,
     input::{Input, InputContentType, InputState},
@@ -153,6 +153,71 @@ impl SettingsFormView {
         .detach();
     }
 
+    fn request_clear_cache_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.clearing_cache {
+            return;
+        }
+        let locale = self.locale;
+        let s = locale.strings();
+        let size_human = format_bytes_human(self.cache_bytes);
+        let form_entity = cx.entity();
+        let hot_color = OutscoutPalette::current(cx).hot;
+
+        let title_str = locale.pick(
+            "Clear Local API & Thumbnail Cache?",
+            "确认清空本地缓存与缩略图？",
+        );
+        let desc_str = match locale {
+            Locale::En => format!(
+                "This will remove the 24h YouTube API response cache and downloaded thumbnails (currently {size_human}). Your Saved Bookmarks, Channel Watchlist, Custom Niche Packs, and API Key will be preserved."
+            ),
+            Locale::ZhCn => format!(
+                "将清除 24 小时 API 响应缓存、未收藏的临时扫描结果及本地封面缩略图（当前占用 {size_human}）。已收藏样板视频、追踪频道库、自定义赛道包与 API 密钥均完整保留。"
+            ),
+        };
+
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let form_for_confirm = form_entity.clone();
+            alert
+                .centered()
+                .width(px(440.0))
+                .icon(
+                    Icon::new(IconName::TriangleAlert)
+                        .size(px(18.0))
+                        .text_color(hot_color),
+                )
+                .title(title_str)
+                .description(desc_str.clone())
+                .footer(
+                    DialogFooter::new()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("cancel-clear-cache")
+                                .outline()
+                                .h(FORM_CONTROL_HEIGHT)
+                                .label(s.action_cancel)
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                }),
+                        )
+                        .child(
+                            Button::new("confirm-clear-cache")
+                                .danger()
+                                .h(FORM_CONTROL_HEIGHT)
+                                .icon(IconName::Trash)
+                                .label(locale.pick("Clear Cache", "确认清空"))
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    form_for_confirm.update(cx, |form, cx| {
+                                        form.trigger_clear_cache(window, cx);
+                                    });
+                                }),
+                        ),
+                )
+        });
+    }
+
     fn trigger_clear_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.clearing_cache {
             return;
@@ -252,11 +317,14 @@ impl Render for SettingsFormView {
                                 "官方每日免费赠送 10,000 点额度（太平洋午夜重置），密钥 100% 留存本机。",
                             ))
                             .child(
-                                Input::new(&self.api_key_input)
-                                    .id("settings-api-key")
-                                    .content_type(InputContentType::Password)
-                                    .mask_toggle()
-                                    .cleanable(true),
+                                div().w_full().h(FORM_CONTROL_HEIGHT).child(fixed_height_input(
+                                    Input::new(&self.api_key_input)
+                                        .id("settings-api-key")
+                                        .content_type(InputContentType::Password)
+                                        .mask_toggle()
+                                        .cleanable(true),
+                                    FORM_CONTROL_HEIGHT,
+                                )),
                             ),
                     )
                     .child(
@@ -276,22 +344,26 @@ impl Render for SettingsFormView {
                                             .items_center()
                                             .gap_2()
                                             .child(
-                                                div().flex_1().child(
-                                                    Input::new(&self.proxy_input)
-                                                        .id("settings-proxy-uri")
-                                                        .cleanable(true),
+                                                div().flex_1().h(FORM_CONTROL_HEIGHT).child(
+                                                    fixed_height_input(
+                                                        Input::new(&self.proxy_input)
+                                                            .id("settings-proxy-uri")
+                                                            .cleanable(true),
+                                                        FORM_CONTROL_HEIGHT,
+                                                    ),
                                                 ),
                                             )
                                             .child(
                                                 Button::new("btn-test-proxy-ping")
                                                     .outline()
-                                                    .small()
+                                                    .h(FORM_CONTROL_HEIGHT)
+                                                    .px(px(12.0))
                                                     .icon(IconName::Activity)
                                                     .loading(matches!(
                                                         self.ping_state,
                                                         PingUiState::Testing
                                                     ))
-                                                    .label(locale.pick("Test Ping", "Test Ping"))
+                                                    .label(locale.pick("Test Ping", "测试 Ping"))
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.run_proxy_ping(cx);
                                                     })),
@@ -344,12 +416,14 @@ impl Render for SettingsFormView {
                                     .child(
                                         Button::new("btn-clear-local-cache")
                                             .outline()
-                                            .xsmall()
+                                            .small()
+                                            .h(px(26.0))
+                                            .px(px(9.0))
                                             .icon(IconName::Trash)
                                             .loading(self.clearing_cache)
                                             .label(s.settings_clear_cache)
                                             .on_click(cx.listener(|this, _, window, cx| {
-                                                this.trigger_clear_cache(window, cx);
+                                                this.request_clear_cache_confirmation(window, cx);
                                             })),
                                     ),
                             ),
@@ -425,60 +499,54 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
                     .justify_end()
                     .gap_2()
                     .child(
-                        DialogClose::new().child(
-                            Button::new("cancel-settings")
-                                .outline()
-                                .label(s.action_cancel),
-                        ),
+                        Button::new("cancel-settings")
+                            .outline()
+                            .h(FORM_CONTROL_HEIGHT)
+                            .label(s.action_cancel)
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                            }),
                     )
                     .child(
-                        DialogAction::new().child(
-                            Button::new("save-settings")
-                                .primary()
-                                .icon(IconName::ShieldCheck)
-                                .label(locale.pick("Save to Keychain", "保存设置"))
-                                .on_click(move |_, window, cx| {
-                                    let raw_key =
-                                        api_key_for_save.read(cx).value().trim().to_owned();
-                                    let raw_proxy =
-                                        proxy_for_save.read(cx).value().trim().to_owned();
-                                    let clean_proxy: SharedString = if raw_proxy.is_empty() {
-                                        DEFAULT_LOCAL_PROXY.into()
-                                    } else {
-                                        raw_proxy.clone().into()
-                                    };
-                                    let had_key = form_for_save.read(cx).had_stored_key;
-                                    let has_key_after = !raw_key.is_empty();
+                        Button::new("save-settings")
+                            .primary()
+                            .h(FORM_CONTROL_HEIGHT)
+                            .icon(IconName::ShieldCheck)
+                            .label(locale.pick("Save to Keychain", "保存设置"))
+                            .on_click(move |_, window, cx| {
+                                let raw_key = api_key_for_save.read(cx).value().trim().to_owned();
+                                let raw_proxy = proxy_for_save.read(cx).value().trim().to_owned();
+                                let clean_proxy: SharedString = if raw_proxy.is_empty() {
+                                    DEFAULT_LOCAL_PROXY.into()
+                                } else {
+                                    raw_proxy.clone().into()
+                                };
+                                let had_key = form_for_save.read(cx).had_stored_key;
+                                let has_key_after = !raw_key.is_empty();
 
-                                    GlobalStore::get(cx).update(cx, |store, cx| {
-                                        store.apply_saved_settings(&clean_proxy, has_key_after, cx);
-                                    });
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.apply_saved_settings(&clean_proxy, has_key_after, cx);
+                                });
 
-                                    let paths_bg = paths_for_save.clone();
-                                    cx.background_executor()
-                                        .spawn(async move {
-                                            if !raw_key.is_empty() {
-                                                let _ = write_youtube_api_key_with_paths(
-                                                    &paths_bg, &raw_key,
-                                                );
-                                            } else if had_key {
-                                                let _ =
-                                                    delete_youtube_api_key_with_paths(&paths_bg);
-                                            }
-                                        })
-                                        .detach();
+                                let paths_bg = paths_for_save.clone();
+                                cx.background_executor()
+                                    .spawn(async move {
+                                        if !raw_key.is_empty() {
+                                            let _ = write_youtube_api_key_with_paths(
+                                                &paths_bg, &raw_key,
+                                            );
+                                        } else if had_key {
+                                            let _ = delete_youtube_api_key_with_paths(&paths_bg);
+                                        }
+                                    })
+                                    .detach();
 
-                                    let saved_msg = locale.pick(
-                                        "Settings saved securely.",
-                                        "系统设置与密钥已安全保存。",
-                                    );
-                                    window.push_notification(
-                                        (NotificationType::Success, saved_msg),
-                                        cx,
-                                    );
-                                    window.close_dialog(cx);
-                                }),
-                        ),
+                                let saved_msg = locale
+                                    .pick("Settings saved securely.", "系统设置与密钥已安全保存。");
+                                window
+                                    .push_notification((NotificationType::Success, saved_msg), cx);
+                                window.close_dialog(cx);
+                            }),
                     ),
             )
     });

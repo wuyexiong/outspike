@@ -63,6 +63,7 @@ pub enum StoreEvent {
     NavChanged(NavTarget),
     PacksUpdated,
     FiltersSynced,
+    FiltersReset,
     ScanStateChanged {
         scanning: bool,
         progress_label: SharedString,
@@ -415,7 +416,8 @@ impl AppStore {
         cx.notify();
     }
 
-    /// Left sidebar Niche Pack click: switch active pack immediately from local pool, then run 24h cache / live scan.
+    /// Left sidebar Niche Pack click: switch active pack immediately from local pool without auto-triggering a live scan.
+    /// Users explicitly trigger scanning via `Scout Active Pack`, right-click `Scout This Pack`, or `Cmd+R`.
     pub fn select_niche_pack(&mut self, pack_id: &SharedString, cx: &mut Context<Self>) {
         self.active_pack_id = pack_id.clone();
         self.active_custom_query = None;
@@ -448,14 +450,6 @@ impl AppStore {
         }
         cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
         cx.emit(StoreEvent::OutliersUpdated);
-
-        if self.auto_network_fetch
-            && let Some(pack) = self.active_pack()
-        {
-            self.scan_generation = self.scan_generation.wrapping_add(1);
-            let generation = self.scan_generation;
-            self.spawn_scan_pipeline(pack, false, false, generation, cx);
-        }
         cx.notify();
     }
 
@@ -946,6 +940,8 @@ impl AppStore {
         })
         .detach();
 
+        let scanned_pack_id = pack.id.clone();
+        let is_custom_blitz = scanned_pack_id.starts_with("custom:");
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
@@ -986,7 +982,9 @@ impl AppStore {
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
                         store.merge_scanned_outliers(&outliers);
-                        store.current_pack_outliers = outliers;
+                        if is_custom_blitz || store.active_pack_id.as_ref() == scanned_pack_id {
+                            store.current_pack_outliers = outliers;
+                        }
                         store.recompute_pack_counts();
                         store.recompute_visible_snapshot();
                         if !store.selection_in_visible() {
@@ -1070,6 +1068,19 @@ impl AppStore {
             let first = self.visible_outliers.front().cloned();
             self.apply_selected_video(first, cx);
         }
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Resets all local filter thresholds AND clears the topbar keyword filter (`StoreEvent::FiltersReset`).
+    pub fn reset_all_filters(&mut self, cx: &mut Context<Self>) {
+        self.filters = FilterSpec::default();
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+        cx.emit(StoreEvent::FiltersReset);
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
     }
