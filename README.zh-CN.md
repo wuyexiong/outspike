@@ -8,6 +8,7 @@
   </p>
   <p>
     <img src="https://img.shields.io/badge/Rust-1.100.0-0D1117?style=flat-square&logo=rust" alt="Rust 1.100.0" />
+    <img src="https://img.shields.io/badge/Platforms-macOS_%7C_Windows_%7C_Linux-0EA5E9?style=flat-square" alt="macOS | Windows | Linux" />
     <img src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz_GPU)-06B6D4?style=flat-square" alt="GPUI Kit 1.0" />
     <img src="https://img.shields.io/badge/Pricing-BYOK_零月费-10B981?style=flat-square" alt="BYOK 零月费" />
     <img src="https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-3B82F6?style=flat-square" alt="License MIT OR Apache-2.0" />
@@ -27,8 +28,8 @@
 | **使用成本** | `$29 ～ $79 / 月` 持续订阅费 | 免费，但依赖手工跑脚本与拼表 | **$0 / 月（BYOK 自带免费 YouTube 官方 API Key）** |
 | **基线纯净度** | 常被 Shorts 短视频拉偏均值，或混入买量广告视频 | 缺乏频道历史作品穿透与中位数基线核算 | **自动剔除 Shorts (`<180s`)、精准拦截买量投流假爆款（赞播比 `<0.15%`）、穿透核算近 15 期真实长片中位数** |
 | **拆解闭环度** | 仅停留在“看卡片”，封面验字、热评、字幕需跨工具搬运 | 只有冰冷 JSON/CSV，无法直观验看封面层级 | **内置四合一法医拆解台：15 期对比柱状图、`180px` 手机信息流微缩验字、Top 20 高赞热评、`00:00-00:45` 黄金钩子逐字稿、4 套 AI 拆解指令一键复制** |
-| **性能与质感** | 百张高清封面滚动掉帧、网页内存占用高 | 无图形界面 | **Rust + GPUI 原生 Metal 120Hz 虚拟化网格（安装包仅十余 MB，零 Electron / 零 Tokio 冗余）** |
-| **数据与隐私** | 搜索词与关注列表上传第三方云端服务器 | API Key 明文散落在 `.env` 文件 | **100% 本地 SQLite (`WAL`) 存储 + 系统钥匙串加密保存密钥 + 零遥测上报** |
+| **性能与质感** | 百张高清封面滚动掉帧、网页内存占用高 | 无图形界面 | **Rust + GPUI 原生 Metal / Direct3D 11 / Vulkan 120Hz 虚拟化网格（零 Electron / 零 Tokio 冗余，Windows 静态链接 CRT 开箱即用）** |
+| **数据与隐私** | 搜索词与关注列表上传第三方云端服务器 | API Key 明文散落在 `.env` 文件 | **100% 本地 SQLite (`WAL`) 存储 + 系统原生凭据库加密（macOS 钥匙串 / Windows 凭据管理器 / Linux 密钥环）+ 零遥测上报** |
 
 ---
 
@@ -43,9 +44,9 @@
 
 ### 2. 三栏式 120Hz 原生工作台与一键导出
 - **左侧导航栏（Discover + Niche Packs）**：集中管理全部命中黑马、已收藏样板库（`Saved Bookmarks`）、追踪中的黑马小号（`Channel Watchlist`）、9 大内置全品类赛道包与无限自定义赛道包。
-- **中栏虚拟化高清封面墙**：经由本地代理并发原子缓存高清缩略图，支持订阅上限、均值倍数、检索语种、时间窗口、同频道最多展示 1～2 条（防单一连爆号霸屏）、内容形态（案例拆解 / 个人 Vlog）及 7 种维度实时排序，并支持**一键导出干净的 UTF-8 `JSON` 或 `CSV` 文件至系统下载目录（`~/Downloads`）**。
-- **顶栏全局突击检索（`Cmd+K`）**：输入时毫秒级过滤当前标题与频道；按 `Enter` 即刻解锁全领域限制，按任意灵感关键词突击扫描全网低粉黑马。
-- **中英双语与深浅色主题零刷新瞬切**：顶栏一键切换 `EN / 简体中文`（`Cmd+L`）与深色黑曜石 / 浅色陶瓷主题，所有界面控件与 AI 拆解 Prompt 模板实时同步。
+- **中栏虚拟化高清封面墙**：经由本地代理并发原子缓存高清缩略图，支持订阅上限、均值倍数、检索语种、时间窗口、同频道最多展示 1～2 条（防单一连爆号霸屏）、内容形态（案例拆解 / 个人 Vlog）及 7 种维度实时排序，并支持**一键导出 UTF-8 `JSON` 或自带 UTF-8 BOM 的 `CSV` 文件至系统下载目录（`~/Downloads` / `%USERPROFILE%\Downloads`，Windows Excel 双击直开中文零乱码）**。
+- **顶栏全局突击检索（`Cmd+K` / `Ctrl+K`）**：输入时毫秒级过滤当前标题与频道；按 `Enter` 即刻解锁全领域限制，按任意灵感关键词突击扫描全网低粉黑马。
+- **中英双语、深浅色主题与原生跨平台桌面体验**：顶栏一键瞬切 `EN / 简体中文`（`Cmd+L` / `Ctrl+L`）与深色黑曜石 / 浅色陶瓷主题；Windows 10/11 原生提供 `Min/Max/Restore/Close` 控制三键、Win11 Snap Layouts 分屏、`PerMonitorV2` 高分屏（最小尺寸 `1120x640` 适配 1080p@150% 笔记本）、无黑框 GUI 启动、静默 `yt-dlp` 兜底及偏好设置内一键打开日志目录。
 
 ### 3. 右栏四合一法医拆解工作台（Teardown Inspector）
 1. **异常图谱（`Math`）**：采用 `gpui-kit` 原生绘制该频道近 15 期长视频播放量对比柱状图（高亮当前异常爆款），并内置 **`高清原图 / 180px 缩略验字`** 一键切换舞台——真实还原手机信息流微缩尺寸，一眼检验封面大字是否清晰可读。
@@ -57,8 +58,8 @@
    - *前 45 秒黄金留存钩子逐句逆向（First 45s Retention Hook Reverse）*
    - *跨赛道借骨还魂改编蓝图（Cross-Niche Structural Adaptation）*
 
-### 4. 自定义赛道包可视化编辑器（`Cmd+N`）
-- 点击左栏 `精选赛道包` 旁的 `+ 新建`（或按 `Cmd+N`，或点击已有自定义包右侧编辑图标 / 右键菜单），即可打开可视化编辑器。
+### 4. 自定义赛道包可视化编辑器（`Cmd+N` / `Ctrl+N`）
+- 点击左栏 `精选赛道包` 旁的 `+ 新建`（或按 `Cmd+N` / `Ctrl+N`，或点击已有自定义包右侧编辑图标 / 右键菜单），即可打开可视化编辑器。
 - 内置 **24 枚精选纯 Lucide 线性矢量图标网格选择器**（全工程严格执行 **Zero-Emoji 规范**，杜绝跨平台字体基线错位与廉价网页玩具感）。
 - 支持配置英文/中文名称、多行种子搜索句式（每行一条）、默认目标语种（`EN / ZH / JA / ES / KO / 全球不限`）与默认订阅上限（`<= 5K` 至 `<= 100K`），自动持久化至本地 SQLite 并支持随时删除自定义包或一键重置 9 大内置赛道包。
 
@@ -91,18 +92,18 @@ Outspike **不设任何中转收费服务器**，只需填入你自己免费申�
 3. 进入 **APIs & Services -> Credentials（凭据）**，点击 **Create Credentials -> API key**，复制生成的密钥（以 `AIzaSy` 开头）。
 4. *（推荐安全加固）* 在密钥详情页的 **API restrictions** 中勾选仅允许调用 **YouTube Data API v3**。
 5. 启动 **Outspike**，按 `Cmd+,`（Windows/Linux 按 `Ctrl+,`）打开偏好设置：
-   - 粘贴 API Key（自动加密存入 **macOS 系统钥匙串 Keychain** / Windows 凭据管理器，绝不明文落盘）。
-   - 确认本地 HTTP 或 SOCKS5 代理地址（默认预填 `http://127.0.0.1:7897`；海外直连网络可填 `none`），点击 **Test Ping** 一键验证连通性与延迟。
-   - 点击左下角 **一键扫描当前赛道** 或按 `Cmd+K` 即可开始挖掘。
+   - 粘贴 API Key（自动加密存入 **macOS 钥匙串** / **Windows 凭据管理器** / **Linux 系统密钥环**，绝不明文落盘）。
+   - 配置代理模式：填写显式 HTTP / SOCKS5 代理（默认预填 `http://127.0.0.1:7897`）、**留空并保存**以自动跟随系统手动代理（macOS `scutil` / Windows WinINET 注册表 / 环境变量，不含 PAC 脚本），或填入 `none` 强制直连（`yt-dlp` 同步直连）；点击 **Test Ping** 一键验证连通性与延迟。
+   - 点击左下角 **一键扫描当前赛道** 或按 `Cmd+K`（Windows/Linux 按 `Ctrl+K`）即可开始挖掘。
 
 > **免费配额消耗账本说明**：Google 官方每日免费赠送 **10,000 点配额**（美西太平洋时间午夜自动重置，Outspike 顶栏内置夏令时/冬令时精确感知的 `America/Los_Angeles` 实时配额表）。得益于 Outspike 的 50 条批量合并查询（50 个视频详情仅耗 `1 点`）与 24 小时 SQLite 缓存，完整深度穿透一个赛道包通常仅耗约 `620 点`，**每天免费额度足够深度扫描 15 个以上赛道（数千条候选视频）**。
 
 ---
 
-## 架构亮点（`Rust 1.100 + GPUI Kit 1.0 + Metal 120Hz`）
+## 架构亮点（`Rust 1.100 + GPUI Kit 1.0 + Metal / Direct3D 11 120Hz`）
 
-- **核心业务与 UI 渲染层物理隔离**：Workspace 拆分为零 GPUI 依赖的 `outspike-core`（四步漏斗算法、中位数与防买量评分、多格式字幕解析、双语 Prompt 组装、JSON/CSV 导出引擎）、零 GPUI 依赖的 `outspike-storage`（静态内置 SQLite WAL、系统钥匙串、原子配置、太平洋时间配额账本、并发代理封面缓存）以及顶层 GPUI 原生桌面视图层。
-- **单一 `gpui = "=0.3.0"` 渲染内核**：基于 `gpui-kit 1.0.0` 构建，macOS 原生调用 Apple Metal 120Hz 硬件渲染管线，无任何 WebView / Electron 内存开销。
+- **核心业务与 UI 渲染层物理隔离**：Workspace 拆分为零 GPUI 依赖的 `outspike-core`（四步漏斗算法、中位数与防买量评分、多格式字幕解析、双语 Prompt 组装、JSON/CSV 导出引擎）、零 GPUI 依赖的 `outspike-storage`（静态内置 SQLite WAL、系统原生凭据库、原子配置、太平洋时间配额账本、并发代理封面缓存）以及顶层 GPUI 原生桌面视图层。
+- **单一 `gpui = "=0.3.0"` 渲染内核**：基于 `gpui-kit 1.0.0` 构建，macOS 原生调用 Apple Metal、Windows 原生调用 Direct3D 11（静态链接 CRT 免装 VC++ 运行库，内置 6 档分辨率 `assets/icon.ico` 与 Win11 Snap Layouts 原生标题栏）、Linux 调用 Vulkan/X11/Wayland 120Hz 硬件渲染管线，无任何 WebView / Electron 内存开销。
 - **零 Tokio 单异步运行时**：所有网络请求、图片原子落盘与 SQLite 读写全部调度在 GPUI 内置 `smol` `background_executor` 线程池，配合单调递增 `generation` 令牌消除快速切换赛道时的竞态覆盖，主线程保持 120Hz 零卡顿。
 - **纯 Rust TLS 与三级代理穿透**：基于 `ureq 3` + `rustls` + 系统原生证书链（零 OpenSSL C 依赖），支持显式 HTTP/SOCKS5 代理、环境变量以及系统手动代理自动回退（macOS 走 `scutil --proxy`，Windows 读取 WinINET 注册表 `Internet Settings`，不含 PAC 脚本）。
 - **工业级防闪退编译护栏**：全工作区强制启用 `unsafe_code = "deny"` 与 `unwrap_used = "deny"`，配备全源码 Lucide 矢量图标防空白单测、`#[gpui_kit::test]` 无头窗口交互回归测试及 CI 全仓 Zero-Emoji 静态门禁。
@@ -116,8 +117,9 @@ Outspike **不设任何中转收费服务器**，只需填入你自己免费申�
 | `Cmd+K` / `Ctrl+K` | 聚焦顶栏搜索框（输入即时本地过滤当前结果，按 `Enter` 发起全网关键词突击扫描） |
 | `Cmd+N` / `Ctrl+N` | 打开自定义赛道包可视化编辑器 |
 | `Cmd+R` / `Ctrl+R` | 强制刷新并重新扫描当前赛道包或突击关键词 |
-| `Cmd+E` / `Ctrl+E` | 将当前筛选出的爆款列表一键导出为 CSV 至下载目录 |
-| `Cmd+,` / `Ctrl+,` | 打开系统偏好设置（API 钥匙串加密管理、代理延迟测速、清理 24h 缓存） |
+| `Cmd+E` / `Ctrl+E` | 将当前筛选出的爆款列表一键导出为带 UTF-8 BOM 的 CSV（Windows Excel 直开无乱码）至下载目录 |
+| `Cmd+Shift+E` / `Ctrl+Shift+E` | 将当前筛选出的爆款列表一键导出为 UTF-8 JSON 至下载目录 |
+| `Cmd+,` / `Ctrl+,` | 打开系统偏好设置（API 凭据库加密管理、代理延迟测速、清理 24h 缓存与打开日志目录） |
 | `Cmd+B` / `Ctrl+B` | 折叠 / 展开左侧导航栏 |
 | `Cmd+I` / `Ctrl+I` | 折叠 / 展开右侧法医拆解工作台 |
 | `Cmd+L` / `Ctrl+L` | `EN / 简体中文` 界面与拆解 Prompt 语言零刷新瞬切 |

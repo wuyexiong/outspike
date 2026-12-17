@@ -8,6 +8,7 @@
   </p>
   <p>
     <img src="https://img.shields.io/badge/Rust-1.100.0-0D1117?style=flat-square&logo=rust" alt="Rust 1.100.0" />
+    <img src="https://img.shields.io/badge/Platforms-macOS_%7C_Windows_%7C_Linux-0EA5E9?style=flat-square" alt="macOS | Windows | Linux" />
     <img src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz_GPU)-06B6D4?style=flat-square" alt="GPUI Kit 1.0" />
     <img src="https://img.shields.io/badge/Pricing-BYOK_$0%2Fmo-10B981?style=flat-square" alt="BYOK $0/mo" />
     <img src="https://img.shields.io/badge/License-MIT_%2F_Apache--2.0-3B82F6?style=flat-square" alt="License MIT OR Apache-2.0" />
@@ -27,8 +28,8 @@ The strongest proof of **validated topic selection + high-CTR cover/title curios
 | **Monthly Cost** | `$29` to `$79 / month` recurring subscription | Free, brittle, manual CSV wrangling | **$0 / month (BYOK free YouTube Data API v3 quota)** |
 | **Baseline Accuracy** | Often skewed by YouTube Shorts or paid ad traffic | Rarely computes per-channel long-form medians | **Excludes Shorts (`<180s`), rejects paid-ad spikes (`<0.15%` like/view), mines true 15-upload median** |
 | **Teardown Workflow** | Discovery grid only; copy-pasting links elsewhere | Raw JSON dumps without visual inspection | **Integrated 4-Tab Forensic Inspector: 15-bar baseline chart, `180px` mobile feed legibility stage, Top 20 hot comments, `00:00-00:45` hook transcript, 4 AI prompt templates** |
-| **Runtime & Feel** | Heavy browser DOM lag on large thumbnail grids | Terminal text only | **Native Metal / DirectX / Vulkan 120Hz virtualized grid (`~15 MB` binary, zero Electron/Tokio bloat)** |
-| **Privacy & Data** | Searches and watchlists tracked on vendor cloud | Plaintext API keys in `.env` files | **100% local SQLite (`WAL`) + OS Keychain encrypted API key + zero telemetry** |
+| **Runtime & Feel** | Heavy browser DOM lag on large thumbnail grids | Terminal text only | **Native Metal / Direct3D 11 / Vulkan 120Hz virtualized grid (zero Electron/Tokio bloat; standalone static-CRT Windows binary)** |
+| **Privacy & Data** | Searches and watchlists tracked on vendor cloud | Plaintext API keys in `.env` files | **100% local SQLite (`WAL`) + OS credential vault (`macOS Keychain` / `Windows Credential Manager` / `Secret Service`) + zero telemetry** |
 
 ---
 
@@ -78,15 +79,16 @@ The strongest proof of **validated topic selection + high-CTR cover/title curios
    - *Cross-Niche Structural Adaptation Blueprint*
 
 ### 4. Custom Niche Pack Builder & 1-Click JSON / CSV Export
-- **Custom Niche Pack Editor (`Cmd+N`)**: Create, edit, clone, or delete custom Niche Packs with a **24-icon pure Lucide vector picker** (strict Zero-Emoji design language), bilingual titles, multi-line seed phrases, default search language (`EN`, `ZH`, `JA`, `ES`, `KO`, `Any`), and default subscriber cap (`<= 5K` to `<= 100K`), persisted in SQLite `niche_packs`. Includes 1-click factory reset for built-in packs.
-- **Clean Data Export (`Cmd+E` / Filter Bar `Export`)**: Export any filtered and sorted outlier view directly to `~/Downloads` as clean, host-path-free **UTF-8 JSON** or **RFC 4180 CSV** for Notion, Airtable, DuckDB, pandas, or team swipe files.
-- **Instant Bilingual & Theme Hot-Switch**: Toggle `EN / 简体中文` (`Cmd+L`) and `Dark / Light` mode on the fly with zero window reload.
+- **Custom Niche Pack Editor (`Cmd+N` / `Ctrl+N`)**: Create, edit, clone, or delete custom Niche Packs with a **24-icon pure Lucide vector picker** (strict Zero-Emoji design language), bilingual titles, multi-line seed phrases, default search language (`EN`, `ZH`, `JA`, `ES`, `KO`, `Any`), and default subscriber cap (`<= 5K` to `<= 100K`), persisted in SQLite `niche_packs`. Includes 1-click factory reset for built-in packs.
+- **Clean Data Export (`Cmd+E` / `Ctrl+E` for CSV, `Cmd+Shift+E` / `Ctrl+Shift+E` for JSON, or Filter Bar `Export`)**: Export any filtered and sorted outlier view directly to your system Downloads folder (`~/Downloads` / `%USERPROFILE%\Downloads`) as clean, host-path-free **UTF-8 JSON** or **RFC 4180 UTF-8 BOM CSV** (opens directly in Windows Excel & Apple Numbers without CJK mojibake).
+- **Instant Bilingual & Theme Hot-Switch**: Toggle `EN / 简体中文` (`Cmd+L` / `Ctrl+L`) and `Dark / Light` mode on the fly with zero window reload.
+- **Native Desktop Integration (macOS, Windows 10/11 & Linux)**: Native titlebar with Windows 11 Snap Layouts (`Min / Max / Restore / Close`), high-DPI `PerMonitorV2` scaling (`1120x640` minimum viewport for 1080p@150% laptops), zero-console-window GUI launch and silent `yt-dlp` fallback on Windows, and 1-click **Logs** folder access inside Preferences.
 
 ---
 
 ## Nine Built-in Creator Niche Packs
 
-Outspike ships ready for creators across technical, educational, lifestyle, and entertainment verticals—plus `Cmd+K` ad-hoc keyword blitz across any topic worldwide:
+Outspike ships ready for creators across technical, educational, lifestyle, and entertainment verticals—plus `Cmd+K` / `Ctrl+K` ad-hoc keyword blitz across any topic worldwide:
 
 | Pack ID | Vector Icon | Niche Pack | Creator Scenarios | Sample High-Intent Seed Phrases |
 | :--- | :--- | :--- | :--- | :--- |
@@ -111,9 +113,9 @@ Outspike requires **zero paid subscriptions** and **zero backend accounts**. You
 3. Navigate to **APIs & Services -> Credentials**, click **Create Credentials -> API key**, and copy the generated key (`AIzaSy...`).
 4. *(Recommended)* Under **API restrictions**, restrict the key to **YouTube Data API v3**.
 5. Launch **Outspike**, press `Cmd+,` (`Ctrl+,` on Windows/Linux) to open **Preferences**:
-   - Paste your API key (encrypted directly in **macOS Keychain**, Windows Credential Manager, or Linux Secret Service).
-   - Configure your HTTP or SOCKS5 proxy if needed (defaults to `http://127.0.0.1:7897`, or enter `none` for direct connection) and click **Test Ping** to verify latency.
-   - Click **Scout Active Pack** or press `Cmd+K` to start hunting outliers.
+   - Paste your API key (encrypted directly in **macOS Keychain**, **Windows Credential Manager**, or **Linux Secret Service**).
+   - Configure your HTTP or SOCKS5 proxy if needed: enter an explicit URI (e.g. `http://127.0.0.1:7897` or `socks5://...`), **leave empty** to auto-follow your OS manual system proxy (macOS `scutil` / Windows WinINET registry / env vars; PAC scripts unsupported), or enter `none` to force direct connection—then click **Test Ping** to verify latency.
+   - Click **Scout Active Pack** or press `Cmd+K` (`Ctrl+K` on Windows/Linux) to start hunting outliers.
 
 > **Daily Free Quota Math**: Google grants **10,000 free units every day** (resetting automatically at Midnight Pacific Time, tracked live in Outspike's DST-aware `America/Los_Angeles` quota ledger). Because Outspike batches `videos.list` and `channels.list` in chunks of 50 IDs (`1 unit` per 50 items) and caches responses in SQLite for 24 hours, a full 6-seed Niche Pack deep scan typically costs only `~620 units`, letting you run **15+ deep scans (thousands of audited videos) per day for $0**.
 
@@ -130,14 +132,14 @@ outspike/
 │   │                       # 4-stage API funnel, median/streak scoring, timedtext/VTT parser,
 │   │                       # 4 bilingual prompt builders, RFC 4180 CSV & JSON exporters
 │   └── outspike-storage/   # Local persistence & security layer (zero GPUI dependency)
-│                           # Bundled SQLite (WAL), OS Keychain secrets, atomic settings,
+│                           # Bundled SQLite (WAL), OS credential vault secrets, atomic settings,
 │                           # Pacific Time DST quota ledger, proxied concurrent thumbnail cache
 └── src/                    # Native 120Hz GPU UI (GPUI Kit 1.0.0 / official gpui =0.3.0)
-                            # Virtualized cover grid, 15-bar baseline chart, external-entity
-                            # modal dialogs (BC-07), compile-time SVG icon verification
+                            # Virtualized cover grid, 15-bar baseline chart, native TitleBar,
+                            # external-entity modal dialogs (BC-07), compile-time SVG icon verification
 ```
 
-- **Rust `1.100.0` (Edition 2024) + `gpui-kit 1.0.0`**: Single unified `gpui = "=0.3.0"` dependency tree rendering directly via Apple Metal (macOS), DirectX (Windows), and Vulkan/X11/Wayland (Linux) at 120Hz.
+- **Rust `1.100.0` (Edition 2024) + `gpui-kit 1.0.0`**: Single unified `gpui = "=0.3.0"` dependency tree rendering directly via Apple Metal (macOS), Direct3D 11 (Windows, static CRT with zero VC++ Redistributable dependency and embedded 6-resolution `assets/icon.ico`), and Vulkan/X11/Wayland (Linux) at 120Hz.
 - **Zero-Tokio Single Async Runtime**: Every HTTP call, SQLite WAL transaction, thumbnail write, and file export executes on GPUI's native `smol` `background_executor` with monotonic generation tokens to discard stale results during rapid pack switching.
 - **Pure-Rust TLS & Three-Tier Proxy Resolution**: Powered by `ureq 3` + `rustls` + `platform-verifier` (zero OpenSSL C dependency), supporting explicit HTTP/SOCKS5 proxies, environment variables, and automatic OS manual system proxy fallback (`scutil --proxy` on macOS, WinINET registry `Internet Settings` on Windows; PAC scripts are not executed).
 - **Compile-Time Crash Prevention & Zero-Emoji Gate**: Enforces `unsafe_code = "deny"` and `unwrap_used = "deny"` workspace-wide, backed by full-source Lucide SVG asset verification, `#[gpui_kit::test]` headless window regression tests, and CI Zero-Emoji static scanning.
@@ -151,8 +153,9 @@ outspike/
 | `Cmd+K` / `Ctrl+K` | Focus Topbar Quick Search (type to filter locally, `Enter` for universal keyword blitz) |
 | `Cmd+N` / `Ctrl+N` | Open Custom Niche Pack Builder |
 | `Cmd+R` / `Ctrl+R` | Force-refresh active Niche Pack or custom search |
-| `Cmd+E` / `Ctrl+E` | Export currently filtered outlier list as CSV to `~/Downloads` |
-| `Cmd+,` / `Ctrl+,` | Open Preferences (API Keychain vault, Proxy Ping, 24h Cache manager) |
+| `Cmd+E` / `Ctrl+E` | Export currently filtered outlier list as UTF-8 BOM CSV (Windows Excel ready) to Downloads |
+| `Cmd+Shift+E` / `Ctrl+Shift+E` | Export currently filtered outlier list as UTF-8 JSON to Downloads |
+| `Cmd+,` / `Ctrl+,` | Open Preferences (OS Credential Vault, Proxy Ping, 24h Cache & Open Logs Folder) |
 | `Cmd+B` / `Ctrl+B` | Toggle Left Navigation Sidebar |
 | `Cmd+I` / `Ctrl+I` | Toggle Right Forensic Teardown Inspector |
 | `Cmd+L` / `Ctrl+L` | Instant `EN / 简体中文` UI & Prompt Studio language switch |
