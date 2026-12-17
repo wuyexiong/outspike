@@ -1,0 +1,479 @@
+use crate::dialogs::open_settings_dialog;
+use crate::states::{GlobalStore, StoreEvent};
+use crate::theme::{
+    INSPECTOR_DEFAULT_WIDTH, OutscoutPalette, SIDEBAR_DEFAULT_WIDTH, STATUSBAR_HEIGHT,
+    TITLEBAR_HEIGHT, format_proxy_chip_label, format_reset_countdown, format_with_commas,
+};
+use crate::views::{
+    inspector_placeholder::InspectorPlaceholderView, radar_grid::RadarGridView,
+    sidebar::SidebarView,
+};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{
+    Icon, Sizable as _, StyledExt as _, Theme, WindowExt as _,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    kbd::Kbd,
+    resizable::{h_resizable, resizable_panel},
+    spinner::Spinner,
+    v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, WindowControlArea, div, px,
+};
+use outscout_core::i18n::Locale;
+
+pub struct WorkspaceView {
+    quick_search: Entity<InputState>,
+    sidebar_view: Entity<SidebarView>,
+    radar_grid_view: Entity<RadarGridView>,
+    inspector_view: Entity<InspectorPlaceholderView>,
+    show_sidebar: bool,
+    show_inspector: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl WorkspaceView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let store_entity = cx.global::<GlobalStore>().entity();
+        let (initial_locale, show_sidebar, show_inspector) = {
+            let store = store_entity.read(cx);
+            (
+                store.locale,
+                !store.settings.window.left_sidebar_collapsed,
+                store.settings.window.right_inspector_open,
+            )
+        };
+
+        let quick_search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(initial_locale.strings().search_placeholder)
+                .clean_on_escape()
+        });
+
+        let sidebar_view = cx.new(|cx| SidebarView::new(window, cx));
+        let radar_grid_view = cx.new(|cx| RadarGridView::new(window, cx));
+        let inspector_view = cx.new(|cx| InspectorPlaceholderView::new(window, cx));
+
+        let mut subscriptions = Vec::with_capacity(2);
+
+        subscriptions.push(cx.subscribe_in(
+            &quick_search,
+            window,
+            |_this, state, event: &InputEvent, _window, cx| match event {
+                InputEvent::Change => {
+                    let text = state.read(cx).value();
+                    GlobalStore::get(cx).update(cx, |store, cx| {
+                        store.set_local_keyword_filter(text.as_ref(), cx);
+                    });
+                }
+                InputEvent::PressEnter { .. } => {
+                    let keyword = state.read(cx).value();
+                    GlobalStore::get(cx).update(cx, |store, cx| {
+                        store.scout_custom_keyword(keyword, cx);
+                    });
+                }
+                _ => {}
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &store_entity,
+            window,
+            |this, _store, event: &StoreEvent, window, cx| match event {
+                StoreEvent::LocaleChanged(locale) => {
+                    this.quick_search.update(cx, |state, cx| {
+                        state.set_placeholder(locale.strings().search_placeholder, window, cx);
+                    });
+                    cx.notify();
+                }
+                StoreEvent::Notify { kind, message } => {
+                    window.push_notification((*kind, message.clone()), cx);
+                }
+                StoreEvent::QuotaUpdated(_)
+                | StoreEvent::OutliersUpdated
+                | StoreEvent::ScanStateChanged { .. }
+                | StoreEvent::ThemeChanged(_)
+                | StoreEvent::SettingsUpdated
+                | StoreEvent::NavChanged(_) => {
+                    cx.notify();
+                }
+                _ => {}
+            },
+        ));
+
+        Self {
+            quick_search,
+            sidebar_view,
+            radar_grid_view,
+            inspector_view,
+            show_sidebar,
+            show_inspector,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn focus_quick_search(&self, window: &mut Window, cx: &mut App) {
+        self.quick_search.focus_handle(cx).focus(window, cx);
+    }
+
+    pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.show_sidebar = !self.show_sidebar;
+        let sb = self.show_sidebar;
+        let insp = self.show_inspector;
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.persist_sidebar_and_inspector_visibility(sb, insp, cx);
+        });
+        cx.notify();
+    }
+
+    pub fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
+        self.show_inspector = !self.show_inspector;
+        let sb = self.show_sidebar;
+        let insp = self.show_inspector;
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.persist_sidebar_and_inspector_visibility(sb, insp, cx);
+        });
+        cx.notify();
+    }
+
+    fn render_titlebar(
+        &self,
+        locale: Locale,
+        pal: &OutscoutPalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mono_font = Theme::global(cx).mono_font_family.clone();
+        let (quota, proxy_uri, is_dark) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            (
+                store.quota.clone(),
+                store.proxy_uri.clone(),
+                store.theme_mode.is_dark(),
+            )
+        };
+
+        let s = locale.strings();
+        let quota_text = format!(
+            "{} {} / {}",
+            s.quota_prefix,
+            format_with_commas(quota.used_units),
+            format_with_commas(quota.daily_limit)
+        );
+        let (proxy_active, proxy_label) = format_proxy_chip_label(proxy_uri.as_ref(), locale);
+
+        let left_pad = if cfg!(target_os = "macos") {
+            px(78.0)
+        } else {
+            px(14.0)
+        };
+        let shortcut_hint = if cfg!(target_os = "macos") {
+            "Cmd+K"
+        } else {
+            "Ctrl+K"
+        };
+
+        h_flex()
+            .id("outscout-titlebar")
+            .w_full()
+            .h(TITLEBAR_HEIGHT)
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .pl(left_pad)
+            .pr(px(14.0))
+            .gap_3()
+            .bg(pal.bg_sidebar)
+            .border_b_1()
+            .border_color(pal.border)
+            .child(
+                // Left: Geometric Brand Mark + OUTSCOUT + 120Hz Tag + Sidebar Toggle
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(
+                        div()
+                            .size(px(20.0))
+                            .rounded(px(5.0))
+                            .bg(pal.accent)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(IconName::Target)
+                                    .size(px(13.0))
+                                    .text_color(pal.accent_fg),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_bold()
+                            .text_color(pal.text)
+                            .child(s.app_name),
+                    )
+                    .child(
+                        div()
+                            .px(px(5.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .bg(pal.bg_elevated)
+                            .border_1()
+                            .border_color(pal.border)
+                            .font_family(mono_font.clone())
+                            .text_size(px(10.0))
+                            .text_color(pal.text_muted)
+                            .child("GPUI 120Hz"),
+                    )
+                    .child(
+                        Button::new("btn-toggle-sidebar")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::PanelLeft)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_sidebar(cx);
+                            })),
+                    ),
+            )
+            .child(
+                // Center: Draggable flex spacer + Quick Search Input (Cmd+K) + Draggable flex spacer
+                h_flex()
+                    .flex_1()
+                    .h_full()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .window_control_area(WindowControlArea::Drag),
+                    )
+                    .child(
+                        div().w(px(396.0)).child(
+                            Input::new(&self.quick_search)
+                                .id("topbar-quick-search")
+                                .small()
+                                .cleanable(true)
+                                .prefix(Icon::new(IconName::Search).small())
+                                .suffix(Kbd::label(shortcut_hint).outline()),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .window_control_area(WindowControlArea::Drag),
+                    ),
+            )
+            .child(
+                // Right: Quota Capsule + Clickable Proxy Status Capsule + EN/中文 + Theme + Settings
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px(px(9.0))
+                            .py(px(4.0))
+                            .rounded(px(6.0))
+                            .bg(pal.bg_panel)
+                            .border_1()
+                            .border_color(pal.border)
+                            .font_family(mono_font.clone())
+                            .text_size(px(11.5))
+                            .font_semibold()
+                            .text_color(pal.text_sec)
+                            .child(
+                                Icon::new(IconName::Zap)
+                                    .size(px(13.0))
+                                    .text_color(pal.accent),
+                            )
+                            .child(quota_text),
+                    )
+                    .child(
+                        h_flex()
+                            .id("chip-proxy-status")
+                            .items_center()
+                            .gap_1p5()
+                            .px(px(9.0))
+                            .py(px(4.0))
+                            .rounded(px(6.0))
+                            .bg(pal.bg_panel)
+                            .border_1()
+                            .border_color(pal.border)
+                            .cursor_pointer()
+                            .hover(|el| el.border_color(pal.text_sec))
+                            .font_family(mono_font)
+                            .text_size(px(11.5))
+                            .font_semibold()
+                            .text_color(pal.text_sec)
+                            .on_click(|_, window, cx| {
+                                open_settings_dialog(window, cx);
+                            })
+                            .child(div().size(px(6.0)).rounded(px(99.0)).bg(if proxy_active {
+                                pal.green
+                            } else {
+                                pal.text_muted
+                            }))
+                            .child(proxy_label),
+                    )
+                    .child(
+                        Button::new("btn-toggle-locale")
+                            .outline()
+                            .small()
+                            .label(locale.badge_label())
+                            .on_click(|_, _, cx| {
+                                GlobalStore::get(cx)
+                                    .update(cx, crate::states::AppStore::toggle_locale);
+                            }),
+                    )
+                    .child(
+                        Button::new("btn-toggle-theme")
+                            .outline()
+                            .small()
+                            .icon(if is_dark {
+                                IconName::Moon
+                            } else {
+                                IconName::Sun
+                            })
+                            .on_click(|_, _, cx| {
+                                GlobalStore::get(cx)
+                                    .update(cx, crate::states::AppStore::toggle_theme);
+                            }),
+                    )
+                    .child(
+                        Button::new("btn-open-settings")
+                            .outline()
+                            .small()
+                            .icon(IconName::Settings)
+                            .on_click(|_, window, cx| {
+                                open_settings_dialog(window, cx);
+                            }),
+                    ),
+            )
+    }
+
+    fn render_statusbar(locale: Locale, pal: &OutscoutPalette, cx: &App) -> impl IntoElement {
+        let mono_font = Theme::global(cx).mono_font_family.clone();
+        let store = cx.global::<GlobalStore>().read(cx);
+        let s = locale.strings();
+
+        let visible_cnt = store.visible_outliers.len();
+        let channel_cnt = store.visible_channel_count;
+        let from_cache = store.last_source_was_cache;
+        let scanning = store.scanning;
+        let progress = store.scan_progress_label.clone();
+        let reset_label = format_reset_countdown(store.quota.seconds_until_reset);
+
+        let left_status: SharedString = if scanning {
+            if progress.is_empty() {
+                s.status_scanning.into()
+            } else {
+                progress
+            }
+        } else {
+            let cache_suffix = if from_cache {
+                format!(" ({})", s.status_cache_hit_24h)
+            } else {
+                String::new()
+            };
+            match locale {
+                Locale::En => format!(
+                    "{} · Showing {visible_cnt} outliers across {channel_cnt} channels{cache_suffix}",
+                    s.status_ready
+                )
+                .into(),
+                Locale::ZhCn => format!(
+                    "{} · 当前展示 {visible_cnt} 条黑马爆款，覆盖 {channel_cnt} 个低粉频道{cache_suffix}",
+                    s.status_ready
+                )
+                .into(),
+            }
+        };
+
+        let right_status = match locale {
+            Locale::En => format!(
+                "Paid-Ad Guard (<0.15% like/view) ON · Shorts Filter (<180s) ON · {} {reset_label}",
+                s.quota_resets_in
+            ),
+            Locale::ZhCn => format!(
+                "买量假爆款守卫 (<0.15% 赞播比) 开启 · Shorts 剔除 (<180s) 开启 · {} {reset_label}",
+                s.quota_resets_in
+            ),
+        };
+
+        h_flex()
+            .id("outscout-statusbar")
+            .w_full()
+            .h(STATUSBAR_HEIGHT)
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .px(px(14.0))
+            .bg(pal.bg_sidebar)
+            .border_t_1()
+            .border_color(pal.border)
+            .font_family(mono_font)
+            .text_size(px(11.0))
+            .text_color(pal.text_muted)
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .when(scanning, |el| el.child(Spinner::new().xsmall()))
+                    .when(!scanning, |el| {
+                        el.child(div().size(px(6.0)).rounded(px(99.0)).bg(pal.green))
+                    })
+                    .child(div().truncate().child(left_status)),
+            )
+            .child(div().flex_shrink_0().child(right_status))
+    }
+}
+
+impl Render for WorkspaceView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pal = OutscoutPalette::current(cx);
+        let locale = cx.global::<GlobalStore>().read(cx).locale;
+
+        v_flex()
+            .id("outscout-workspace-root")
+            .size_full()
+            .bg(pal.bg_app)
+            .text_color(pal.text)
+            .child(self.render_titlebar(locale, &pal, cx))
+            .child(
+                div().flex_1().min_h_0().w_full().child(
+                    h_resizable("outscout-main-split")
+                        .child(
+                            resizable_panel()
+                                .visible(self.show_sidebar)
+                                .size(SIDEBAR_DEFAULT_WIDTH)
+                                .size_range(px(196.0)..px(320.0))
+                                // BC-08: fixed + flex_none prevents sibling panels from ballooning when one side hides
+                                .fixed()
+                                .flex_none()
+                                .child(self.sidebar_view.clone()),
+                        )
+                        // Center Radar Grid is flexible, absorbing 100% of resized/toggled space
+                        .child(resizable_panel().child(self.radar_grid_view.clone()))
+                        .child(
+                            resizable_panel()
+                                .visible(self.show_inspector)
+                                .size(INSPECTOR_DEFAULT_WIDTH)
+                                .size_range(px(360.0)..px(580.0))
+                                .fixed()
+                                .flex_none()
+                                .child(self.inspector_view.clone()),
+                        ),
+                ),
+            )
+            .child(Self::render_statusbar(locale, &pal, cx))
+    }
+}

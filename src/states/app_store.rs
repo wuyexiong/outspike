@@ -1,0 +1,1040 @@
+use crate::theme::{apply_outscout_theme, pref_from_theme_mode, theme_mode_from_pref};
+use chrono::Utc;
+use gpui_kit::component::{ThemeMode, notification::NotificationType};
+use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString};
+use imbl::Vector;
+use outscout_core::{
+    i18n::Locale,
+    models::{
+        FilterSpec, NichePack, QuotaStatus, ScanParams, TeardownMaterials, VideoOutlier,
+        WatchedChannel,
+    },
+    niche_presets::{PACK_INDIE_SAAS, builtin_niche_packs},
+    scoring::apply_local_filters,
+    youtube_api::{ScanStage, build_proxied_agent, run_four_stage_funnel_with_progress},
+};
+use outscout_storage::{
+    StorageError,
+    db::{
+        SqliteApiCache, clear_transient_scan_cache, commit_scan_results, list_all_cached_outliers,
+        list_bookmarked_outliers, list_niche_packs, list_watched_channels,
+        load_cached_pack_outliers, open_db, read_today_pt_quota, remove_watched_channel,
+        set_outlier_bookmarked, upsert_watched_channel,
+    },
+    paths::AppPaths,
+    secrets::read_youtube_api_key_with_paths,
+    settings::{AppSettings, save_settings_to},
+    thumb_cache::{
+        clear_thumbnail_cache_dir, hydrate_existing_local_thumbnails, populate_outlier_thumbnails,
+    },
+};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NavTarget {
+    AllOutliers,
+    SavedBookmarks,
+    ChannelWatchlist,
+    NichePack(SharedString),
+}
+
+#[derive(Clone, Debug)]
+pub enum StoreEvent {
+    NavChanged(NavTarget),
+    ScanStateChanged {
+        scanning: bool,
+        progress_label: SharedString,
+    },
+    OutliersUpdated,
+    VideoSelected(Option<Arc<VideoOutlier>>),
+    MaterialsLoaded {
+        video_id: SharedString,
+    },
+    QuotaUpdated(QuotaStatus),
+    LocaleChanged(Locale),
+    ThemeChanged(ThemeMode),
+    SettingsUpdated,
+    Notify {
+        kind: NotificationType,
+        message: SharedString,
+    },
+}
+
+struct ColdStartPayload {
+    has_api_key: bool,
+    packs: Vec<NichePack>,
+    quota: QuotaStatus,
+    all_outliers: Vec<Arc<VideoOutlier>>,
+    bookmarked: Vec<Arc<VideoOutlier>>,
+    watchlist: Vec<WatchedChannel>,
+}
+
+enum ScanOutcome {
+    Loaded {
+        outliers: Vec<Arc<VideoOutlier>>,
+        quota: QuotaStatus,
+        from_cache: bool,
+    },
+    MissingApiKey,
+}
+
+pub struct AppStore {
+    pub settings: AppSettings,
+    pub locale: Locale,
+    pub theme_mode: ThemeMode,
+    pub proxy_uri: SharedString,
+    pub has_api_key: bool,
+    pub search_lang: SharedString,
+    pub active_nav: NavTarget,
+    pub active_pack_id: SharedString,
+    pub active_custom_query: Option<SharedString>,
+    pub packs: Arc<[NichePack]>,
+    pub filters: FilterSpec,
+    all_cached_outliers: Vec<Arc<VideoOutlier>>,
+    current_pack_outliers: Vec<Arc<VideoOutlier>>,
+    pub bookmarked_outliers: Vec<Arc<VideoOutlier>>,
+    pub watched_channels: Vec<WatchedChannel>,
+    pub pack_hit_counts: HashMap<String, usize>,
+    /// Filtered & sorted O(1)-cloneable snapshot read directly by 120Hz `RadarGridView::render()`.
+    pub visible_outliers: Vector<Arc<VideoOutlier>>,
+    pub visible_channel_count: usize,
+    pub last_source_was_cache: bool,
+    pub selected_video: Option<Arc<VideoOutlier>>,
+    pub active_materials: Option<Arc<TeardownMaterials>>,
+    pub quota: QuotaStatus,
+    pub scanning: bool,
+    pub scan_progress_label: SharedString,
+    /// Monotonic request token: discards stale background scan results when user switches packs quickly.
+    scan_generation: u64,
+}
+
+impl EventEmitter<StoreEvent> for AppStore {}
+
+#[derive(Clone)]
+pub struct GlobalStore {
+    entity: Entity<AppStore>,
+}
+
+impl Global for GlobalStore {}
+
+impl GlobalStore {
+    pub fn new(entity: Entity<AppStore>) -> Self {
+        Self { entity }
+    }
+
+    pub fn get(cx: &App) -> Self {
+        cx.global::<Self>().clone()
+    }
+
+    pub fn entity(&self) -> Entity<AppStore> {
+        self.entity.clone()
+    }
+
+    pub fn read<'a>(&self, cx: &'a App) -> &'a AppStore {
+        self.entity.read(cx)
+    }
+
+    pub fn update<R, C: AppContext>(
+        &self,
+        cx: &mut C,
+        f: impl FnOnce(&mut AppStore, &mut Context<AppStore>) -> R,
+    ) -> R {
+        self.entity.update(cx, f)
+    }
+}
+
+impl AppStore {
+    pub fn new(settings: AppSettings, cx: &mut Context<Self>) -> Self {
+        let locale = settings.locale;
+        let theme_mode = theme_mode_from_pref(settings.theme);
+        let proxy_uri: SharedString = settings.proxy_url.clone().into();
+        let builtin = builtin_niche_packs();
+
+        let store = Self {
+            settings,
+            locale,
+            theme_mode,
+            proxy_uri,
+            has_api_key: false,
+            search_lang: SharedString::new_static("en"),
+            active_nav: NavTarget::AllOutliers,
+            active_pack_id: SharedString::new_static(PACK_INDIE_SAAS),
+            active_custom_query: None,
+            packs: Arc::from(builtin),
+            filters: FilterSpec::default(),
+            all_cached_outliers: Vec::new(),
+            current_pack_outliers: Vec::new(),
+            bookmarked_outliers: Vec::new(),
+            watched_channels: Vec::new(),
+            pack_hit_counts: HashMap::new(),
+            visible_outliers: Vector::new(),
+            visible_channel_count: 0,
+            last_source_was_cache: false,
+            selected_video: None,
+            active_materials: None,
+            quota: QuotaStatus::default(),
+            scanning: false,
+            scan_progress_label: SharedString::default(),
+            scan_generation: 0,
+        };
+
+        Self::spawn_initial_hydration(cx);
+        store
+    }
+
+    pub fn total_cached_count(&self) -> usize {
+        self.all_cached_outliers.len()
+    }
+
+    pub fn saved_bookmarks_count(&self) -> usize {
+        self.bookmarked_outliers.len()
+    }
+
+    pub fn watchlist_count(&self) -> usize {
+        self.watched_channels.len()
+    }
+
+    pub fn pack_hit_count(&self, pack_id: &str) -> usize {
+        self.pack_hit_counts.get(pack_id).copied().unwrap_or(0)
+    }
+
+    pub fn is_channel_watched(&self, channel_id: &str) -> bool {
+        self.watched_channels
+            .iter()
+            .any(|ch| ch.channel_id == channel_id)
+    }
+
+    pub fn active_pack(&self) -> Option<NichePack> {
+        self.packs
+            .iter()
+            .find(|p| p.id == self.active_pack_id.as_ref())
+            .cloned()
+    }
+
+    #[cfg(test)]
+    pub fn seed_test_outliers(&mut self, outliers: &[Arc<VideoOutlier>], cx: &mut Context<Self>) {
+        self.merge_scanned_outliers(outliers);
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        self.selected_video = self.visible_outliers.front().cloned();
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+        cx.notify();
+    }
+
+    fn spawn_initial_hydration(cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move { load_cold_start_state() })
+                .await;
+
+            let _ = this.update(cx, |store, cx| match loaded {
+                Ok(payload) => {
+                    store.has_api_key = payload.has_api_key;
+                    if !payload.packs.is_empty() {
+                        store.packs = Arc::from(payload.packs);
+                    }
+                    store.quota = payload.quota.clone();
+                    store.all_cached_outliers = payload.all_outliers;
+                    store.bookmarked_outliers = payload.bookmarked;
+                    store.watched_channels = payload.watchlist;
+                    store.last_source_was_cache = !store.all_cached_outliers.is_empty();
+                    store.recompute_pack_counts();
+                    store.recompute_visible_snapshot();
+                    if store.selected_video.is_none() {
+                        store.selected_video = store.visible_outliers.front().cloned();
+                    }
+                    cx.emit(StoreEvent::QuotaUpdated(payload.quota));
+                    cx.emit(StoreEvent::OutliersUpdated);
+                    cx.emit(StoreEvent::VideoSelected(store.selected_video.clone()));
+                    cx.notify();
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "Cold-start storage hydration encountered error");
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Left sidebar DISCOVER navigation (`All Outliers` / `Saved Bookmarks` / `Channel Watchlist`).
+    pub fn select_discover_nav(&mut self, nav: NavTarget, cx: &mut Context<Self>) {
+        if matches!(nav, NavTarget::AllOutliers) {
+            self.active_custom_query = None;
+        }
+        self.active_nav = nav.clone();
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            self.selected_video = self.visible_outliers.front().cloned();
+            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+        }
+        cx.emit(StoreEvent::NavChanged(nav));
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Left sidebar Niche Pack click: switch active pack immediately from local pool, then run 24h cache / live scan.
+    pub fn select_niche_pack(&mut self, pack_id: &SharedString, cx: &mut Context<Self>) {
+        self.active_pack_id = pack_id.clone();
+        self.active_custom_query = None;
+        self.active_nav = NavTarget::NichePack(pack_id.clone());
+        self.current_pack_outliers = self
+            .all_cached_outliers
+            .iter()
+            .filter(|v| v.pack_id == pack_id.as_ref())
+            .cloned()
+            .collect();
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            self.selected_video = self.visible_outliers.front().cloned();
+            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+        }
+        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        cx.emit(StoreEvent::OutliersUpdated);
+
+        if let Some(pack) = self.active_pack() {
+            self.scan_generation = self.scan_generation.wrapping_add(1);
+            let generation = self.scan_generation;
+            self.spawn_scan_pipeline(pack, false, false, generation, cx);
+        }
+        cx.notify();
+    }
+
+    /// Triggered by sidebar `Scout Active Pack` button or `Cmd+R` (`RefreshRadar`).
+    pub fn scout_active_pack(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        if let Some(custom_kw) = self.active_custom_query.clone()
+            && matches!(self.active_nav, NavTarget::AllOutliers)
+        {
+            self.scout_custom_keyword_inner(&custom_kw, force_refresh, cx);
+            return;
+        }
+
+        let pack_id = self.active_pack_id.clone();
+        self.active_custom_query = None;
+        self.active_nav = NavTarget::NichePack(pack_id.clone());
+        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+
+        if let Some(pack) = self.active_pack() {
+            let should_force = force_refresh || !self.current_pack_outliers.is_empty();
+            self.scan_generation = self.scan_generation.wrapping_add(1);
+            let generation = self.scan_generation;
+            self.spawn_scan_pipeline(pack, should_force, true, generation, cx);
+        }
+        cx.notify();
+    }
+
+    /// Topbar `Cmd+K` Enter action: scouts any ad-hoc keyword across all domains (`enforce_domain_anchor = false`).
+    pub fn scout_custom_keyword(
+        &mut self,
+        keyword: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        let raw: SharedString = keyword.into();
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let clean_kw: SharedString = trimmed.to_owned().into();
+        self.scout_custom_keyword_inner(&clean_kw, false, cx);
+    }
+
+    fn scout_custom_keyword_inner(
+        &mut self,
+        clean_kw: &SharedString,
+        force_refresh: bool,
+        cx: &mut Context<Self>,
+    ) {
+        // Clear local filter keyword so deep-mined sibling hits on qualifying channels remain visible.
+        self.filters.keyword.clear();
+        self.active_custom_query = Some(clean_kw.clone());
+        self.active_nav = NavTarget::AllOutliers;
+        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+
+        let lang = self.search_lang.to_string();
+        let adhoc_pack = NichePack {
+            id: format!("custom:{}", clean_kw.to_ascii_lowercase()),
+            name_en: format!("Search: {clean_kw}"),
+            name_zh: format!("突击搜索: {clean_kw}"),
+            icon: "Search".to_owned(),
+            queries: vec![clean_kw.to_string()],
+            default_lang: lang,
+            default_max_subs: self.filters.max_subs,
+            is_builtin: false,
+            sort_order: 999,
+        };
+
+        self.scan_generation = self.scan_generation.wrapping_add(1);
+        let generation = self.scan_generation;
+        self.spawn_scan_pipeline(adhoc_pack, force_refresh, true, generation, cx);
+        cx.notify();
+    }
+
+    fn spawn_scan_pipeline(
+        &mut self,
+        pack: NichePack,
+        force_refresh: bool,
+        user_initiated: bool,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let locale = self.locale;
+        let initial_msg: SharedString = locale.strings().status_scanning.into();
+        self.scanning = true;
+        self.scan_progress_label = initial_msg.clone();
+        cx.emit(StoreEvent::ScanStateChanged {
+            scanning: true,
+            progress_label: initial_msg.clone(),
+        });
+
+        let proxy_uri = self.proxy_uri.to_string();
+        let search_lang = self.search_lang.to_string();
+        let max_subs = self.filters.max_subs;
+        let progress_slot: Arc<Mutex<SharedString>> = Arc::new(Mutex::new(initial_msg));
+        let finished_flag = Arc::new(AtomicBool::new(false));
+
+        let progress_writer = Arc::clone(&progress_slot);
+        let finished_writer = Arc::clone(&finished_flag);
+
+        // Poll shared stage progress every 80ms while background job runs so the CTA button & StatusBar update live.
+        let progress_reader = Arc::clone(&progress_slot);
+        let finished_reader = Arc::clone(&finished_flag);
+        cx.spawn(async move |this, cx| {
+            while !finished_reader.load(Ordering::Acquire) {
+                cx.background_executor()
+                    .timer(Duration::from_millis(80))
+                    .await;
+                if finished_reader.load(Ordering::Acquire) {
+                    break;
+                }
+                let latest = progress_reader
+                    .lock()
+                    .ok()
+                    .map_or_else(SharedString::default, |g| g.clone());
+                let should_stop = this
+                    .update(cx, |store, cx| {
+                        if store.scan_generation != generation || !store.scanning {
+                            return true;
+                        }
+                        if store.scan_progress_label != latest && !latest.is_empty() {
+                            store.scan_progress_label = latest.clone();
+                            cx.emit(StoreEvent::ScanStateChanged {
+                                scanning: true,
+                                progress_label: latest,
+                            });
+                            cx.notify();
+                        }
+                        false
+                    })
+                    .unwrap_or(true);
+                if should_stop {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    let res = execute_scan_job(
+                        &pack,
+                        &proxy_uri,
+                        &search_lang,
+                        max_subs,
+                        force_refresh,
+                        locale,
+                        &progress_writer,
+                    );
+                    finished_writer.store(true, Ordering::Release);
+                    res
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                if store.scan_generation != generation {
+                    return;
+                }
+                store.scanning = false;
+                store.scan_progress_label = SharedString::default();
+                cx.emit(StoreEvent::ScanStateChanged {
+                    scanning: false,
+                    progress_label: SharedString::default(),
+                });
+
+                match outcome {
+                    Ok(ScanOutcome::Loaded {
+                        outliers,
+                        quota,
+                        from_cache,
+                    }) => {
+                        store.has_api_key = true;
+                        store.last_source_was_cache = from_cache;
+                        store.quota = quota.clone();
+                        store.merge_scanned_outliers(&outliers);
+                        store.current_pack_outliers = outliers;
+                        store.recompute_pack_counts();
+                        store.recompute_visible_snapshot();
+                        if !store.selection_in_visible() {
+                            store.selected_video = store.visible_outliers.front().cloned();
+                            cx.emit(StoreEvent::VideoSelected(store.selected_video.clone()));
+                        }
+                        cx.emit(StoreEvent::QuotaUpdated(quota));
+                        cx.emit(StoreEvent::OutliersUpdated);
+                    }
+                    Ok(ScanOutcome::MissingApiKey) => {
+                        store.has_api_key = false;
+                        if user_initiated {
+                            let msg = store.locale.pick(
+                                "YouTube Data API v3 Key not configured. Open Settings (Cmd+,) to save your key.",
+                                "尚未配置 YouTube Data API v3 密钥，请按 Cmd+, 打开设置填入密钥。",
+                            );
+                            cx.emit(StoreEvent::Notify {
+                                kind: NotificationType::Warning,
+                                message: msg.into(),
+                            });
+                        }
+                    }
+                    Err(err) => {
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Error,
+                            message: format!("{err:#}").into(),
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn merge_scanned_outliers(&mut self, fresh: &[Arc<VideoOutlier>]) {
+        if fresh.is_empty() {
+            return;
+        }
+        let fresh_by_id: HashMap<&str, &Arc<VideoOutlier>> = fresh
+            .iter()
+            .map(|item| (item.video_id.as_str(), item))
+            .collect();
+
+        let mut merged: Vec<Arc<VideoOutlier>> =
+            Vec::with_capacity(self.all_cached_outliers.len() + fresh.len());
+        let mut seen = HashSet::with_capacity(self.all_cached_outliers.len() + fresh.len());
+
+        for item in fresh {
+            if seen.insert(item.video_id.clone()) {
+                merged.push(Arc::clone(item));
+            }
+        }
+        for existing in &self.all_cached_outliers {
+            if seen.insert(existing.video_id.clone()) {
+                if let Some(updated) = fresh_by_id.get(existing.video_id.as_str()) {
+                    merged.push(Arc::clone(updated));
+                } else {
+                    merged.push(Arc::clone(existing));
+                }
+            }
+        }
+        self.all_cached_outliers = merged;
+    }
+
+    fn recompute_pack_counts(&mut self) {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for item in &self.all_cached_outliers {
+            if !item.pack_id.is_empty() {
+                *counts.entry(item.pack_id.clone()).or_insert(0) += 1;
+            }
+        }
+        self.pack_hit_counts = counts;
+    }
+
+    /// Center pane filter bar action: pure in-memory millisecond filtering (0 API quota).
+    pub fn update_filters(&mut self, next: FilterSpec, cx: &mut Context<Self>) {
+        self.filters = next;
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            self.selected_video = self.visible_outliers.front().cloned();
+            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    pub fn set_local_keyword_filter(&mut self, keyword: &str, cx: &mut Context<Self>) {
+        let trimmed = keyword.trim();
+        if self.filters.keyword == trimmed {
+            return;
+        }
+        trimmed.clone_into(&mut self.filters.keyword);
+        self.recompute_visible_snapshot();
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    pub fn set_search_language(&mut self, lang: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let next = lang.into();
+        if self.search_lang == next {
+            return;
+        }
+        self.search_lang = next;
+        cx.notify();
+    }
+
+    /// Center pane card click: select outlier -> wake Right Overview / Teardown Inspector.
+    pub fn select_video(&mut self, outlier: Option<Arc<VideoOutlier>>, cx: &mut Context<Self>) {
+        self.selected_video.clone_from(&outlier);
+        self.active_materials = None;
+        cx.emit(StoreEvent::VideoSelected(outlier));
+        cx.notify();
+    }
+
+    /// Toggles bookmark state on an outlier card (`Saved Bookmarks`) with 0ms optimistic UI update + async SQLite write.
+    pub fn toggle_bookmark(&mut self, target: &VideoOutlier, cx: &mut Context<Self>) {
+        let next_bookmarked = !target.is_bookmarked;
+        let mut updated_record = target.clone();
+        updated_record.is_bookmarked = next_bookmarked;
+        let updated_arc = Arc::new(updated_record.clone());
+
+        for slot in &mut self.all_cached_outliers {
+            if slot.video_id == target.video_id {
+                *slot = Arc::clone(&updated_arc);
+            }
+        }
+        for slot in &mut self.current_pack_outliers {
+            if slot.video_id == target.video_id {
+                *slot = Arc::clone(&updated_arc);
+            }
+        }
+
+        if next_bookmarked {
+            self.bookmarked_outliers
+                .retain(|v| v.video_id != target.video_id);
+            self.bookmarked_outliers.insert(0, Arc::clone(&updated_arc));
+        } else {
+            self.bookmarked_outliers
+                .retain(|v| v.video_id != target.video_id);
+        }
+
+        if self
+            .selected_video
+            .as_ref()
+            .is_some_and(|sel| sel.video_id == target.video_id)
+        {
+            self.selected_video = Some(Arc::clone(&updated_arc));
+            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+        }
+
+        self.recompute_visible_snapshot();
+        cx.emit(StoreEvent::OutliersUpdated);
+        let toast_msg = if next_bookmarked {
+            self.locale
+                .pick("Saved outlier to Bookmarks.", "已收藏至爆款样板库。")
+        } else {
+            self.locale
+                .pick("Removed from Saved Bookmarks.", "已从收藏库移除。")
+        };
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: toast_msg.into(),
+        });
+        cx.notify();
+
+        cx.background_executor()
+            .spawn(async move {
+                let db_path = AppPaths::resolve().sqlite_db_path();
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = set_outlier_bookmarked(&conn, &updated_record, next_bookmarked);
+                }
+            })
+            .detach();
+    }
+
+    /// Adds or removes a channel from `Channel Watchlist` (`watched_channels`).
+    pub fn toggle_watch_channel_from_video(
+        &mut self,
+        video: &VideoOutlier,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_channel_watched(&video.channel_id) {
+            let cid = video.channel_id.clone();
+            self.remove_watched_channel_by_id(&cid, cx);
+            return;
+        }
+
+        let entry = WatchedChannel {
+            channel_id: video.channel_id.clone(),
+            channel_title: video.channel_title.clone(),
+            channel_handle: video.channel_handle.clone(),
+            subs: video.subs,
+            median_views: video.median_views,
+            added_at_unix: Utc::now().timestamp(),
+        };
+        self.watched_channels
+            .retain(|c| c.channel_id != entry.channel_id);
+        self.watched_channels.insert(0, entry.clone());
+
+        if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
+            self.recompute_visible_snapshot();
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        let msg = self.locale.pick(
+            "Added channel to Watchlist.",
+            "已将该黑马频道加入追踪列表。",
+        );
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: msg.into(),
+        });
+        cx.notify();
+
+        cx.background_executor()
+            .spawn(async move {
+                let db_path = AppPaths::resolve().sqlite_db_path();
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = upsert_watched_channel(&conn, &entry);
+                }
+            })
+            .detach();
+    }
+
+    pub fn remove_watched_channel_by_id(&mut self, channel_id: &str, cx: &mut Context<Self>) {
+        let cid = channel_id.to_owned();
+        self.watched_channels.retain(|c| c.channel_id != cid);
+        if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
+            self.recompute_visible_snapshot();
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        let msg = self.locale.pick(
+            "Removed channel from Watchlist.",
+            "已从追踪列表移除该频道。",
+        );
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Info,
+            message: msg.into(),
+        });
+        cx.notify();
+
+        cx.background_executor()
+            .spawn(async move {
+                let db_path = AppPaths::resolve().sqlite_db_path();
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = remove_watched_channel(&conn, &cid);
+                }
+            })
+            .detach();
+    }
+
+    /// Hot-switches English <-> Simplified Chinese without reloading the window (`Contract 6`).
+    pub fn toggle_locale(&mut self, cx: &mut Context<Self>) {
+        self.locale = self.locale.toggle();
+        self.settings.locale = self.locale;
+        gpui_kit::component::set_locale(self.locale.gpui_code());
+        self.persist_preferences_async(cx);
+        cx.emit(StoreEvent::LocaleChanged(self.locale));
+        cx.notify();
+        cx.refresh_windows();
+    }
+
+    /// Hot-switches Dark <-> Porcelain Light theme while restoring `14px` base font (`BC-10`).
+    pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
+        self.theme_mode = match self.theme_mode {
+            ThemeMode::Dark => ThemeMode::Light,
+            ThemeMode::Light => ThemeMode::Dark,
+        };
+        self.settings.theme = pref_from_theme_mode(self.theme_mode);
+        apply_outscout_theme(self.theme_mode, cx);
+        self.persist_preferences_async(cx);
+        cx.emit(StoreEvent::ThemeChanged(self.theme_mode));
+        cx.notify();
+    }
+
+    /// Updates proxy URI & API key presence after `SettingsDialog` save.
+    pub fn apply_saved_settings(
+        &mut self,
+        proxy_uri: &SharedString,
+        has_api_key: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.proxy_uri = proxy_uri.clone();
+        self.settings.proxy_url = proxy_uri.to_string();
+        self.has_api_key = has_api_key;
+        self.persist_preferences_async(cx);
+        cx.emit(StoreEvent::SettingsUpdated);
+        cx.notify();
+    }
+
+    /// Clears transient 24h API cache, unbookmarked scan hits, and local `.jpg` thumbnails while keeping Saved Bookmarks.
+    pub fn clear_local_caches_adopted(&mut self, cx: &mut Context<Self>) {
+        self.all_cached_outliers.retain(|v| v.is_bookmarked);
+        self.current_pack_outliers.retain(|v| v.is_bookmarked);
+        for slot in &mut self.all_cached_outliers {
+            Arc::make_mut(slot).local_thumb_path = None;
+        }
+        for slot in &mut self.bookmarked_outliers {
+            Arc::make_mut(slot).local_thumb_path = None;
+        }
+        self.last_source_was_cache = false;
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            self.selected_video = self.visible_outliers.front().cloned();
+            cx.emit(StoreEvent::VideoSelected(self.selected_video.clone()));
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    pub fn persist_sidebar_and_inspector_visibility(
+        &mut self,
+        show_sidebar: bool,
+        show_inspector: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.window.left_sidebar_collapsed = !show_sidebar;
+        self.settings.window.right_inspector_open = show_inspector;
+        self.persist_preferences_async(cx);
+    }
+
+    fn persist_preferences_async(&self, cx: &mut Context<Self>) {
+        let snapshot = self.settings.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let path = AppPaths::resolve().settings_file_path();
+                let _ = save_settings_to(&path, &snapshot);
+            })
+            .detach();
+    }
+
+    fn selection_in_visible(&self) -> bool {
+        let Some(ref sel) = self.selected_video else {
+            return false;
+        };
+        self.visible_outliers
+            .iter()
+            .any(|item| item.video_id == sel.video_id)
+    }
+
+    fn recompute_visible_snapshot(&mut self) {
+        let mut effective_spec = self.filters.clone();
+        effective_spec.pack_id = None;
+
+        let source_pool: Vec<Arc<VideoOutlier>> = match &self.active_nav {
+            NavTarget::AllOutliers => {
+                if self.active_custom_query.is_some() {
+                    self.current_pack_outliers.clone()
+                } else {
+                    self.all_cached_outliers.clone()
+                }
+            }
+            NavTarget::SavedBookmarks => self.bookmarked_outliers.clone(),
+            NavTarget::ChannelWatchlist => {
+                let watched_ids: HashSet<&str> = self
+                    .watched_channels
+                    .iter()
+                    .map(|c| c.channel_id.as_str())
+                    .collect();
+                self.all_cached_outliers
+                    .iter()
+                    .filter(|v| watched_ids.contains(v.channel_id.as_str()))
+                    .cloned()
+                    .collect()
+            }
+            NavTarget::NichePack(pack_id) => {
+                if !self.current_pack_outliers.is_empty()
+                    && self
+                        .current_pack_outliers
+                        .first()
+                        .is_some_and(|v| v.pack_id == pack_id.as_ref())
+                {
+                    self.current_pack_outliers.clone()
+                } else {
+                    self.all_cached_outliers
+                        .iter()
+                        .filter(|v| v.pack_id == pack_id.as_ref())
+                        .cloned()
+                        .collect()
+                }
+            }
+        };
+
+        let filtered = apply_local_filters(&source_pool, &effective_spec);
+        let unique_channels: HashSet<&str> =
+            filtered.iter().map(|v| v.channel_id.as_str()).collect();
+        self.visible_channel_count = unique_channels.len();
+        self.visible_outliers = Vector::from(filtered);
+    }
+}
+
+fn load_cold_start_state() -> anyhow::Result<ColdStartPayload> {
+    let paths = AppPaths::resolve();
+    let _ = paths.ensure_dirs();
+    let has_api_key = read_youtube_api_key_with_paths(&paths).is_ok();
+    let db_path = paths.sqlite_db_path();
+    let thumb_dir = paths.thumb_cache_dir();
+
+    let conn = open_db(&db_path)?;
+    let packs = list_niche_packs(&conn)?;
+    let quota = read_today_pt_quota(&conn)?;
+    let mut all_outliers = list_all_cached_outliers(&conn)?;
+    hydrate_existing_local_thumbnails(&thumb_dir, &mut all_outliers);
+
+    let mut bookmarked = list_bookmarked_outliers(&conn)?;
+    hydrate_existing_local_thumbnails(&thumb_dir, &mut bookmarked);
+
+    let watchlist = list_watched_channels(&conn)?;
+
+    Ok(ColdStartPayload {
+        has_api_key,
+        packs,
+        quota,
+        all_outliers,
+        bookmarked,
+        watchlist,
+    })
+}
+
+fn format_stage_progress(stage: ScanStage, locale: Locale) -> SharedString {
+    match stage {
+        ScanStage::SearchingSeeds { current, total } => match locale {
+            Locale::En => format!("1/5 Searching seeds ({current}/{total})...").into(),
+            Locale::ZhCn => format!("1/5 检索种子句式 ({current}/{total})...").into(),
+        },
+        ScanStage::AuditingVideos { candidate_count } => match locale {
+            Locale::En => format!("2/5 Auditing {candidate_count} videos...").into(),
+            Locale::ZhCn => format!("2/5 批量核验 {candidate_count} 条候选长片...").into(),
+        },
+        ScanStage::FilteringChannels { channel_count } => match locale {
+            Locale::En => format!("3/5 Filtering {channel_count} channels...").into(),
+            Locale::ZhCn => format!("3/5 筛选 {channel_count} 个低粉频道...").into(),
+        },
+        ScanStage::MiningBaselines {
+            small_channel_count,
+        } => match locale {
+            Locale::En => format!("4/5 Mining {small_channel_count} channel medians...").into(),
+            Locale::ZhCn => format!("4/5 穿透 {small_channel_count} 个小号近15期中位数...").into(),
+        },
+    }
+}
+
+fn execute_scan_job(
+    pack: &NichePack,
+    proxy_uri: &str,
+    search_lang: &str,
+    max_subs_override: u64,
+    force_refresh: bool,
+    locale: Locale,
+    progress_slot: &Arc<Mutex<SharedString>>,
+) -> anyhow::Result<ScanOutcome> {
+    let paths = AppPaths::resolve();
+    paths.ensure_dirs()?;
+    let db_path = paths.sqlite_db_path();
+    let thumb_dir = paths.thumb_cache_dir();
+
+    let conn = open_db(&db_path)?;
+    let norm_lang = search_lang.trim().to_ascii_lowercase();
+    let effective_lang = if norm_lang.is_empty() {
+        pack.default_lang.clone()
+    } else {
+        norm_lang
+    };
+    let cache_pack_key = if effective_lang.eq_ignore_ascii_case("en") {
+        pack.id.clone()
+    } else {
+        format!("{}:{}", pack.id, effective_lang)
+    };
+
+    if !force_refresh && let Some(mut cached) = load_cached_pack_outliers(&conn, &cache_pack_key)? {
+        hydrate_existing_local_thumbnails(&thumb_dir, &mut cached);
+        let missing_thumbs = cached.iter().any(|v| v.local_thumb_path.is_none());
+        if missing_thumbs && let Ok(agent) = build_proxied_agent(proxy_uri) {
+            let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut cached);
+        }
+        let quota = read_today_pt_quota(&conn)?;
+        return Ok(ScanOutcome::Loaded {
+            outliers: cached,
+            quota,
+            from_cache: true,
+        });
+    }
+
+    let api_key = match read_youtube_api_key_with_paths(&paths) {
+        Ok(key) => key,
+        Err(StorageError::SecretNotFound) => return Ok(ScanOutcome::MissingApiKey),
+        Err(err) => return Err(err.into()),
+    };
+
+    let mut params = if pack.id.starts_with("custom:") {
+        ScanParams::for_custom_query(&effective_lang)
+    } else {
+        let mut p = ScanParams::for_pack(pack);
+        p.lang.clone_from(&effective_lang);
+        p.allow_non_en = !effective_lang.eq_ignore_ascii_case("en");
+        p
+    };
+    params.max_subs = max_subs_override.max(pack.default_max_subs);
+
+    let agent = build_proxied_agent(proxy_uri)?;
+    let ttl = if force_refresh { 0 } else { 86_400 };
+    let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
+
+    let (mut outliers, spent_entries) = run_four_stage_funnel_with_progress(
+        &agent,
+        &api_key,
+        pack,
+        &params,
+        &mut sqlite_cache,
+        |stage| {
+            if let Ok(mut guard) = progress_slot.lock() {
+                *guard = format_stage_progress(stage, locale);
+            }
+        },
+    )?;
+
+    commit_scan_results(&conn, &cache_pack_key, &outliers, &spent_entries)?;
+
+    if !outliers.is_empty() {
+        if let Ok(mut guard) = progress_slot.lock() {
+            *guard = match locale {
+                Locale::En => format!("5/5 Caching {} HD thumbnails...", outliers.len()).into(),
+                Locale::ZhCn => format!("5/5 并发缓存 {} 张高清封面...", outliers.len()).into(),
+            };
+        }
+        let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut outliers);
+    }
+
+    // Re-load from SQLite pack cache so existing bookmark flags on previously saved videos are preserved.
+    if let Some(mut synced) = load_cached_pack_outliers(&conn, &cache_pack_key)? {
+        hydrate_existing_local_thumbnails(&thumb_dir, &mut synced);
+        outliers = synced;
+    }
+
+    let quota = read_today_pt_quota(&conn)?;
+    Ok(ScanOutcome::Loaded {
+        outliers,
+        quota,
+        from_cache: false,
+    })
+}
+
+/// Clears local API cache + unbookmarked scan hits + `.jpg` thumbnail files on background executor.
+pub fn clear_all_local_caches_blocking(paths: &AppPaths) -> anyhow::Result<u64> {
+    let db_path = paths.sqlite_db_path();
+    let thumb_dir = paths.thumb_cache_dir();
+    if db_path.exists() {
+        let conn = open_db(&db_path)?;
+        let _ = clear_transient_scan_cache(&conn)?;
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+    let _ = clear_thumbnail_cache_dir(&thumb_dir)?;
+    Ok(outscout_storage::thumb_cache::measure_local_cache_bytes(
+        &db_path, &thumb_dir,
+    ))
+}

@@ -3,61 +3,471 @@ extern crate gpui_kit as gpui;
 pub use outscout_core as core;
 pub use outscout_storage as storage;
 
-use chrono::Utc;
-use imbl::Vector;
-use outscout_core::{i18n::Locale, models::VideoOutlier};
-use rust_embed::RustEmbed;
-use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+pub mod actions;
+pub mod assets;
+pub mod components;
+pub mod dialogs;
+pub mod states;
+pub mod theme;
+pub mod views;
 
-#[derive(RustEmbed)]
-#[folder = "docs"]
-#[include = "PRD.md"]
-pub struct EmbeddedMetaStub;
+pub use theme::{STATUSBAR_HEIGHT, TITLEBAR_HEIGHT};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct BootstrapDiagnostics {
-    pub app_id: String,
-    pub detected_locale: Locale,
-    pub initialized_at_unix: i64,
-    pub cached_count: usize,
-}
+use dialogs::open_settings_dialog;
+use gpui_kit::component::{WindowExt as _, notification::NotificationType};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Bounds, SharedString, TaskExt as _, TitlebarOptions,
+    WeakEntity, WindowBounds, WindowOptions, point, px, size,
+};
+use outscout_core::i18n::Locale;
+use outscout_storage::{paths::AppPaths, settings::load_settings};
+use states::{AppStore, GlobalStore};
+use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt as _, util::SubscriberInitExt as _};
+use views::WorkspaceView;
 
 /// Detects system locale (`Locale::ZhCn` when OS locale starts with `zh`, otherwise default `Locale::En`).
 pub fn detect_system_locale() -> Locale {
     sys_locale::get_locale().map_or(Locale::En, |code| Locale::from_code(&code))
 }
 
-/// Minimal Milestone 1 headless bootstrap check verifying single GPUI dependency tree and logging crates.
-pub fn app_identifier() -> gpui::SharedString {
-    gpui::SharedString::new_static(outscout_storage::paths::APP_IDENTIFIER)
+/// Returns Outscout's canonical application bundle identifier.
+pub fn app_identifier() -> SharedString {
+    SharedString::new_static(outscout_storage::paths::APP_IDENTIFIER)
 }
 
-pub fn headless_diagnostics_json() -> anyhow::Result<String> {
-    let _ = tracing_subscriber::EnvFilter::try_from_default_env();
-    let _ = std::any::type_name::<tracing_appender::non_blocking::WorkerGuard>();
-    let _ = EmbeddedMetaStub::iter().count();
-    let empty_snapshot: Vector<Arc<VideoOutlier>> = Vector::new();
-    let diag = BootstrapDiagnostics {
-        app_id: app_identifier().to_string(),
-        detected_locale: detect_system_locale(),
-        initialized_at_unix: Utc::now().timestamp(),
-        cached_count: empty_snapshot.len(),
-    };
-    Ok(serde_json::to_string(&diag)?)
+fn init_logging() -> tracing_appender::non_blocking::WorkerGuard {
+    let paths = AppPaths::resolve();
+    let logs_dir = paths.logs_dir();
+    let _ = std::fs::create_dir_all(&logs_dir);
+
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("outscout=info,outscout_core=info,warn"));
+
+    let file_appender = tracing_appender::rolling::daily(logs_dir, "outscout.log");
+    let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
+
+    let file_layer = fmt::layer().with_ansi(false).with_writer(non_blocking);
+    let stderr_layer = fmt::layer().with_target(false);
+
+    let _ = tracing_subscriber::registry()
+        .with(filter)
+        .with(file_layer)
+        .with(stderr_layer)
+        .try_init();
+
+    guard
+}
+
+fn bind_workspace_global_actions(
+    win_handle: AnyWindowHandle,
+    weak_ws: WeakEntity<WorkspaceView>,
+    cx: &mut App,
+) {
+    {
+        let ws = weak_ws.clone();
+        cx.on_action(move |_: &actions::QuickSearch, cx: &mut App| {
+            let ws_inner = ws.clone();
+            let _ = win_handle.update(cx, |_, window, cx| {
+                if let Some(view) = ws_inner.upgrade() {
+                    view.update(cx, |ws, cx| ws.focus_quick_search(window, cx));
+                }
+            });
+        });
+    }
+
+    cx.on_action(move |_: &actions::OpenSettings, cx: &mut App| {
+        let _ = win_handle.update(cx, |_, window, cx| {
+            if !window.has_active_dialog(cx) {
+                open_settings_dialog(window, cx);
+            }
+        });
+    });
+
+    cx.on_action(|_: &actions::RefreshRadar, cx: &mut App| {
+        GlobalStore::get(cx).update(cx, |store, cx| store.scout_active_pack(true, cx));
+    });
+
+    {
+        let ws = weak_ws.clone();
+        cx.on_action(move |_: &actions::ToggleSidebar, cx: &mut App| {
+            if let Some(view) = ws.upgrade() {
+                view.update(cx, WorkspaceView::toggle_sidebar);
+            }
+        });
+    }
+
+    {
+        let ws = weak_ws;
+        cx.on_action(move |_: &actions::ToggleInspector, cx: &mut App| {
+            if let Some(view) = ws.upgrade() {
+                view.update(cx, WorkspaceView::toggle_inspector);
+            }
+        });
+    }
+
+    cx.on_action(|_: &actions::ToggleLocale, cx: &mut App| {
+        GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+    });
+
+    cx.on_action(|_: &actions::ToggleTheme, cx: &mut App| {
+        GlobalStore::get(cx).update(cx, AppStore::toggle_theme);
+    });
+
+    cx.on_action(move |_: &actions::NewNichePack, cx: &mut App| {
+        let _ = win_handle.update(cx, |_, window, cx| {
+            let locale = cx.global::<GlobalStore>().read(cx).locale;
+            let note = locale.pick(
+                "Custom Niche Pack Builder lands in Milestone 4. Use topbar Cmd+K to scout any custom keyword right now.",
+                "自定义赛道包可视化编辑器将在 Milestone 4 交付；当前可随时按 Cmd+K 输入任意关键词突击扫描全网。",
+            );
+            window.push_notification((NotificationType::Info, note), cx);
+        });
+    });
+
+    cx.on_action(move |_: &actions::AboutOutscout, cx: &mut App| {
+        let _ = win_handle.update(cx, |_, window, cx| {
+            let note = concat!(
+                "Outscout v",
+                env!("CARGO_PKG_VERSION"),
+                " — Native GPU-accelerated YouTube outlier scout (GPUI Kit 1.0.0)."
+            );
+            window.push_notification((NotificationType::Info, note), cx);
+        });
+    });
+
+    cx.on_action(move |_: &actions::OpenLogsFolder, cx: &mut App| {
+        let _ = win_handle.update(cx, |_, window, cx| {
+            let logs_dir = AppPaths::resolve().logs_dir();
+            let _ = std::fs::create_dir_all(&logs_dir);
+            window.push_notification(
+                (
+                    NotificationType::Info,
+                    format!("Logs folder: {}", logs_dir.display()),
+                ),
+                cx,
+            );
+        });
+    });
+
+    cx.on_action(move |_: &actions::CloseWindow, cx: &mut App| {
+        let _ = win_handle.update(cx, |_, window, _cx| {
+            window.remove_window();
+        });
+    });
+}
+
+/// Launches the Outscout native desktop application (`GPUI Kit 1.0.0` / `gpui 0.3.0`).
+pub fn run() {
+    let _log_guard = init_logging();
+    let settings = load_settings().unwrap_or_default();
+
+    gpui_kit::application()
+        .with_assets(assets::AppAssets)
+        .run(move |cx: &mut App| {
+            // 1. MUST initialize gpui-kit layers before touching Theme, Input, or Windows
+            gpui_kit::init(cx);
+
+            // 2. Apply initial locale + Outscout dual-theme tokens & pin 14px desktop rem base (BC-10)
+            gpui_kit::component::set_locale(settings.locale.gpui_code());
+            let initial_mode = theme::theme_mode_from_pref(settings.theme);
+            theme::apply_outscout_theme(initial_mode, cx);
+
+            // 3. Initialize single-source-of-truth GlobalStore (spawns non-blocking SQLite/thumb hydration)
+            let initial_win_geom = settings.window.clone().sanitized();
+            let store_entity = cx.new(|cx| AppStore::new(settings.clone(), cx));
+            cx.set_global(GlobalStore::new(store_entity));
+
+            // 4. Register global shortcuts, macOS native menus (including Edit -> Paste), and app lifecycle actions
+            actions::register_keybindings(cx);
+            cx.set_menus(actions::build_app_menus());
+            cx.on_action(|_: &actions::Quit, cx: &mut App| cx.quit());
+            #[cfg(target_os = "macos")]
+            {
+                cx.on_action(|_: &actions::Hide, cx: &mut App| cx.hide());
+                cx.on_action(|_: &actions::HideOthers, cx: &mut App| cx.hide_other_apps());
+                cx.on_action(|_: &actions::ShowAll, cx: &mut App| cx.unhide_other_apps());
+            }
+
+            // 5. Build 1440x900 centered window options (min 1120x720) with macOS immersive titlebar
+            let mut win_size = size(px(initial_win_geom.width), px(initial_win_geom.height));
+            if let Some(display) = cx.primary_display() {
+                let ds = display.bounds().size;
+                win_size.width = win_size.width.min(ds.width * 0.92).max(px(1120.0));
+                win_size.height = win_size.height.min(ds.height * 0.90).max(px(720.0));
+            }
+            let bounds = Bounds::centered(None, win_size, cx);
+
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(1120.0), px(720.0))),
+                #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+                titlebar: Some(TitlebarOptions {
+                    title: None,
+                    appears_transparent: true,
+                    // Centers macOS traffic lights vertically inside Outscout's 46px TitleBar
+                    traffic_light_position: Some(point(px(14.0), px(14.0))),
+                }),
+                app_owns_titlebar_drag: true,
+                // macOS only: start hidden and reveal on first painted frame to eliminate white flash
+                show: cfg!(not(target_os = "macos")),
+                ..Default::default()
+            };
+
+            cx.activate(true);
+
+            // 6. CRITICAL BC-03 CONTRACT: open_window returns Task<Result<...>>; MUST detach_and_log_err(cx).
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                #[cfg(target_os = "macos")]
+                window.on_next_frame(|window, _cx| window.activate_window());
+
+                // Smoke check gate: cleanly quit run loop once first GPU frame paints
+                if std::env::var("OUTSCOUT_SMOKE_TEST").is_ok_and(|v| v == "1") {
+                    window.on_next_frame(|_window, cx| {
+                        println!("OUTSCOUT_SMOKE_OK");
+                        cx.quit();
+                    });
+                }
+
+                let workspace = cx.new(|cx| WorkspaceView::new(window, cx));
+                bind_workspace_global_actions(window.window_handle(), workspace.downgrade(), cx);
+                workspace
+            })
+            .detach_and_log_err(cx);
+        });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{
+        DESKTOP_BASE_FONT_SIZE, format_bytes_human, format_proxy_chip_label,
+        format_reset_countdown, format_with_commas,
+    };
+    use gpui_kit::TestAppContext;
+    use gpui_kit::base::Root;
+    use gpui_kit::component::{Theme, ThemeMode};
+    use gpui_kit::test::TestWindowExt as _;
+    use outscout_storage::settings::AppSettings;
 
     #[test]
-    fn minimal_root_stub_resolves_app_id_and_isolated_dir() -> anyhow::Result<()> {
+    fn bootstrap_helpers_format_tabular_metrics_cleanly() -> anyhow::Result<()> {
         let dir = tempfile::TempDir::new()?;
-        let paths = outscout_storage::paths::AppPaths::from_isolated_root(dir.path());
+        let paths = AppPaths::from_isolated_root(dir.path());
         assert!(paths.is_isolated);
         assert_eq!(app_identifier().as_ref(), "com.outscout.app");
-        assert_ne!(headless_diagnostics_json()?, "");
+
+        assert_eq!(format_with_commas(0), "0");
+        assert_eq!(format_with_commas(1_995), "1,995");
+        assert_eq!(format_with_commas(10_000), "10,000");
+        assert_eq!(format_bytes_human(0), "0 B");
+        assert_eq!(format_bytes_human(1_572_864), "1.5 MB");
+        assert_eq!(format_reset_countdown(22_440), "6h 14m");
+
+        let (active, label) = format_proxy_chip_label("http://127.0.0.1:7897", Locale::En);
+        assert!(active);
+        assert_eq!(label, "Proxy :7897");
+
+        let (direct_active, direct_label) = format_proxy_chip_label("none", Locale::ZhCn);
+        assert!(!direct_active);
+        assert_eq!(direct_label, "直连");
         Ok(())
+    }
+
+    #[gpui_kit::test]
+    fn headless_workspace_mounts_and_preserves_14px_theme_and_bilingual_switch(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            actions::register_keybindings(cx);
+            let _menus = actions::build_app_menus();
+            gpui_kit::component::set_locale("en");
+            theme::apply_outscout_theme(ThemeMode::Dark, cx);
+            let store = cx.new(|cx| AppStore::new(AppSettings::default(), cx));
+            cx.set_global(GlobalStore::new(store));
+        });
+
+        let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let ws = cx.new(|cx| WorkspaceView::new(window, cx));
+            Root::new(ws, window, cx)
+        });
+
+        let update_res = cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(Theme::global(cx).font_size, DESKTOP_BASE_FONT_SIZE);
+
+            // Verify BC-10: toggling Dark -> Light -> Dark preserves 14px base font size
+            GlobalStore::get(cx).update(cx, AppStore::toggle_theme);
+            assert_eq!(Theme::global(cx).mode, ThemeMode::Light);
+            assert_eq!(Theme::global(cx).font_size, DESKTOP_BASE_FONT_SIZE);
+
+            // Verify Contract 6: hot-switching EN -> ZhCn updates GlobalStore and gpui-kit locale
+            GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+            assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::ZhCn);
+            assert_eq!(&*gpui_kit::component::locale(), "zh-CN");
+            window.render_frame(cx);
+        });
+        assert!(update_res.is_ok());
+    }
+
+    fn sample_outlier(
+        video_id: &str,
+        title: &str,
+        channel_id: &str,
+        pack_id: &str,
+        subs: u64,
+        mult: f64,
+        streak: bool,
+    ) -> std::sync::Arc<outscout_core::models::VideoOutlier> {
+        use outscout_core::models::{ContentStyle, SourceMode, VideoOutlier};
+        std::sync::Arc::new(VideoOutlier {
+            video_id: video_id.to_owned(),
+            url: format!("https://www.youtube.com/watch?v={video_id}"),
+            title: title.to_owned(),
+            description: "Forensic case study".to_owned(),
+            channel_id: channel_id.to_owned(),
+            channel_title: format!("Channel {channel_id}"),
+            channel_handle: format!("@{channel_id}"),
+            channel_url: format!("https://www.youtube.com/@{channel_id}"),
+            published_at: "2026-12-01".to_owned(),
+            age_days: 16.0,
+            duration_sec: 969,
+            duration_fmt: "16:09".to_owned(),
+            views: 420_000,
+            likes: 19_000,
+            comments: 840,
+            views_per_day: 26_250,
+            thumbnail_url: format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"),
+            local_thumb_path: None,
+            pack_id: pack_id.to_owned(),
+            lane_label: "Indie SaaS".to_owned(),
+            matched_query: "boring app makes month".to_owned(),
+            source_mode: if streak {
+                SourceMode::Mined
+            } else {
+                SourceMode::Search
+            },
+            content_style: ContentStyle::Teardown,
+            subs,
+            channel_video_count: 24,
+            median_views: 4_200,
+            recent_longform_count: 12,
+            outlier_multiplier: mult,
+            views_to_subs: 42.0,
+            is_consistent_winner: streak,
+            effective_outlier_score: mult,
+            teardown_priority_score: mult * 1.15,
+            recent_uploads: Vec::new(),
+            is_bookmarked: false,
+        })
+    }
+
+    #[gpui_kit::test]
+    fn headless_radar_grid_filters_bookmarks_watchlist_and_settings_dialog_idempotency(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::states::NavTarget;
+        use outscout_core::models::FilterSpec;
+        use outscout_core::niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS};
+
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            actions::register_keybindings(cx);
+            let _menus = actions::build_app_menus();
+            gpui_kit::component::set_locale("en");
+            theme::apply_outscout_theme(ThemeMode::Dark, cx);
+            let store = cx.new(|cx| AppStore::new(AppSettings::default(), cx));
+            cx.set_global(GlobalStore::new(store));
+        });
+
+        let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let ws = cx.new(|cx| WorkspaceView::new(window, cx));
+            Root::new(ws, window, cx)
+        });
+
+        let v1 = sample_outlier(
+            "vid_adobe_1",
+            "Adobe Charged Him to Cancel. So He Rebuilt Adobe.",
+            "ch_pete",
+            PACK_BIZ_FINANCE,
+            10_500,
+            246.7,
+            false,
+        );
+        let v2 = sample_outlier(
+            "vid_tolan_2",
+            "How This Simple AI App Makes $900K/Mo",
+            "ch_builder",
+            PACK_INDIE_SAAS,
+            4_200,
+            6.8,
+            true,
+        );
+
+        let check = cx.update_window(window.into(), |_, window, cx| {
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.seed_test_outliers(&[v1.clone(), v2.clone()], cx);
+            });
+            window.render_frame(cx);
+
+            assert_eq!(cx.global::<GlobalStore>().read(cx).packs.len(), 9);
+            assert_eq!(
+                cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+                2
+            );
+
+            // 1. Test local filter (max_subs <= 5K narrows from 2 cards to 1 card)
+            let tight_spec = FilterSpec {
+                max_subs: 5_000,
+                ..FilterSpec::default()
+            };
+            GlobalStore::get(cx).update(cx, |store, cx| store.update_filters(tight_spec, cx));
+            assert_eq!(
+                cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+                1
+            );
+
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.update_filters(FilterSpec::default(), cx);
+            });
+            assert_eq!(
+                cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+                2
+            );
+
+            // 2. Test Bookmark + Watchlist navigation views
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.toggle_bookmark(&v1, cx);
+                store.toggle_watch_channel_from_video(&v2, cx);
+                store.select_discover_nav(NavTarget::SavedBookmarks, cx);
+            });
+            window.render_frame(cx);
+            assert_eq!(
+                cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+                1
+            );
+
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.select_discover_nav(NavTarget::ChannelWatchlist, cx);
+            });
+            window.render_frame(cx);
+            assert_eq!(cx.global::<GlobalStore>().read(cx).watchlist_count(), 1);
+            assert_eq!(
+                cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+                1
+            );
+
+            // 3. Test BC-07 SettingsDialog idempotency across multiple frame renders
+            open_settings_dialog(window, cx);
+            window.render_frame(cx);
+            assert!(window.has_active_dialog(cx));
+            window.click("settings-proxy-uri", cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+            assert!(window.has_active_dialog(cx));
+            window.close_dialog(cx);
+            window.render_frame(cx);
+        });
+        assert!(check.is_ok());
     }
 }

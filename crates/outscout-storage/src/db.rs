@@ -681,6 +681,32 @@ pub fn list_bookmarked_outliers(conn: &Connection) -> StorageResult<Vec<Arc<Vide
     Ok(list)
 }
 
+/// Lists all locally persisted outlier videos (both bookmarked and cached scan hits)
+/// ordered by `updated_at_unix DESC` for instant cold-start hydration.
+pub fn list_all_cached_outliers(conn: &Connection) -> StorageResult<Vec<Arc<VideoOutlier>>> {
+    let mut stmt = conn.prepare(
+        "SELECT payload_json, is_bookmarked FROM saved_outliers
+         ORDER BY updated_at_unix DESC, video_id ASC",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    let mut list = Vec::new();
+    for r in rows {
+        let (raw, bookmarked_int) = r?;
+        let mut parsed: VideoOutlier = serde_json::from_str(&raw)?;
+        parsed.is_bookmarked = bookmarked_int != 0;
+        list.push(Arc::new(parsed));
+    }
+    Ok(list)
+}
+
+/// Clears non-bookmarked scan history from `saved_outliers` alongside `api_cache` while preserving user bookmarks.
+pub fn clear_transient_scan_cache(conn: &Connection) -> StorageResult<usize> {
+    let removed_api = clear_all_api_cache(conn)?;
+    let removed_unbookmarked =
+        conn.execute("DELETE FROM saved_outliers WHERE is_bookmarked = 0", [])?;
+    Ok(removed_api + removed_unbookmarked)
+}
+
 // ── Watchlist (`watched_channels`) CRUD ──
 
 pub fn upsert_watched_channel(conn: &Connection, channel: &WatchedChannel) -> StorageResult<()> {

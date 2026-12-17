@@ -157,3 +157,70 @@ pub fn populate_outlier_thumbnails(
 ) -> Vec<(String, PathBuf)> {
     cache_thumbnails_concurrently(agent, thumb_dir, outliers, DEFAULT_CONCURRENCY)
 }
+
+/// Attaches existing on-disk cached thumbnail paths (`<thumb_dir>/<video_id>.jpg`) without network I/O.
+pub fn hydrate_existing_local_thumbnails(thumb_dir: &Path, outliers: &mut [Arc<VideoOutlier>]) {
+    for slot in outliers {
+        let already_valid = slot
+            .local_thumb_path
+            .as_ref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .is_some_and(|m| m.is_file() && m.len() > 0);
+        if already_valid {
+            continue;
+        }
+        if let Some(candidate) = thumb_file_path_in(thumb_dir, &slot.video_id)
+            && let Ok(meta) = std::fs::metadata(&candidate)
+            && meta.is_file()
+            && meta.len() > 0
+        {
+            Arc::make_mut(slot).local_thumb_path = Some(candidate);
+        }
+    }
+}
+
+/// Measures combined disk usage (in bytes) of the SQLite database (+ `-wal`/`-shm`) and thumbnail cache directory.
+pub fn measure_local_cache_bytes(db_path: &Path, thumb_dir: &Path) -> u64 {
+    let mut total: u64 = 0;
+    for suffix in ["", "-wal", "-shm"] {
+        let candidate = if suffix.is_empty() {
+            db_path.to_path_buf()
+        } else {
+            let mut os = db_path.as_os_str().to_os_string();
+            os.push(suffix);
+            PathBuf::from(os)
+        };
+        if let Ok(meta) = std::fs::metadata(candidate)
+            && meta.is_file()
+        {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(thumb_dir) {
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata()
+                && meta.is_file()
+            {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
+/// Removes all cached `.jpg` thumbnail files inside `thumb_dir`, returning the count of removed files.
+pub fn clear_thumbnail_cache_dir(thumb_dir: &Path) -> StorageResult<usize> {
+    if !thumb_dir.exists() {
+        return Ok(0);
+    }
+    let mut removed = 0usize;
+    for entry in std::fs::read_dir(thumb_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_file() {
+            std::fs::remove_file(path)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}

@@ -931,6 +931,15 @@ pub fn run_four_stage_funnel(
     }
 }
 
+/// Real-time stage progress emitted during a 4-stage YouTube Data API v3 scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanStage {
+    SearchingSeeds { current: usize, total: usize },
+    AuditingVideos { candidate_count: usize },
+    FilteringChannels { channel_count: usize },
+    MiningBaselines { small_channel_count: usize },
+}
+
 /// Executes the full 4-stage quota-saving YouTube Data API v3 outlier funnel (1:1 port of `outlier_hunter.py` v2.1).
 pub fn run_four_stage_funnel_with_params(
     agent: &Agent,
@@ -939,8 +948,27 @@ pub fn run_four_stage_funnel_with_params(
     params: &ScanParams,
     cache: &mut dyn ApiCacheStore,
 ) -> CoreResult<(Vec<Arc<VideoOutlier>>, Vec<QuotaSpendEntry>)> {
+    run_four_stage_funnel_with_progress(agent, api_key, pack, params, cache, |_| {})
+}
+
+/// Executes the 4-stage YouTube Data API v3 outlier funnel while reporting live `ScanStage` milestones.
+pub fn run_four_stage_funnel_with_progress(
+    agent: &Agent,
+    api_key: &str,
+    pack: &NichePack,
+    params: &ScanParams,
+    cache: &mut dyn ApiCacheStore,
+    on_progress: impl FnMut(ScanStage),
+) -> CoreResult<(Vec<Arc<VideoOutlier>>, Vec<QuotaSpendEntry>)> {
     let client = YouTubeApiClient::new(agent, api_key)?;
-    run_four_stage_funnel_with_client(&client, pack, params, Utc::now(), cache)
+    run_four_stage_funnel_with_client_and_progress(
+        &client,
+        pack,
+        params,
+        Utc::now(),
+        cache,
+        on_progress,
+    )
 }
 
 /// Inner testable 4-stage funnel accepting a `YouTubeApiClient` and explicit `now_utc` reference clock.
@@ -950,6 +978,18 @@ pub fn run_four_stage_funnel_with_client(
     params: &ScanParams,
     now_utc: DateTime<Utc>,
     cache: &mut dyn ApiCacheStore,
+) -> CoreResult<(Vec<Arc<VideoOutlier>>, Vec<QuotaSpendEntry>)> {
+    run_four_stage_funnel_with_client_and_progress(client, pack, params, now_utc, cache, |_| {})
+}
+
+/// Inner testable 4-stage funnel with real-time `ScanStage` callback support.
+pub fn run_four_stage_funnel_with_client_and_progress(
+    client: &YouTubeApiClient<'_>,
+    pack: &NichePack,
+    params: &ScanParams,
+    now_utc: DateTime<Utc>,
+    cache: &mut dyn ApiCacheStore,
+    mut on_progress: impl FnMut(ScanStage),
 ) -> CoreResult<(Vec<Arc<VideoOutlier>>, Vec<QuotaSpendEntry>)> {
     let mut spent_entries: Vec<QuotaSpendEntry> = Vec::new();
     let published_after = (now_utc - ChronoDuration::days(i64::from(params.days)))
@@ -965,12 +1005,19 @@ pub fn run_four_stage_funnel_with_client(
     // Stage 1: Search candidate video IDs (maxResults=50 costs the same 100 units as smaller counts)
     let mut vid_to_query: Vec<(String, String)> = Vec::new();
     let mut seen_search_vids: HashSet<String> = HashSet::new();
+    let active_queries: Vec<&str> = pack
+        .queries
+        .iter()
+        .map(|q| q.trim())
+        .filter(|q| !q.is_empty())
+        .collect();
+    let total_seeds = active_queries.len();
 
-    for query in &pack.queries {
-        let q = query.trim();
-        if q.is_empty() {
-            continue;
-        }
+    for (seed_ix, q) in active_queries.into_iter().enumerate() {
+        on_progress(ScanStage::SearchingSeeds {
+            current: seed_ix + 1,
+            total: total_seeds,
+        });
         for &vdur in durations {
             let (ids, spend) = client.search_list(
                 q,
@@ -996,6 +1043,9 @@ pub fn run_four_stage_funnel_with_client(
     }
 
     // Stage 2: Batch fetch video details (50 per request) + Hard English & Shorts (<180s) filter
+    on_progress(ScanStage::AuditingVideos {
+        candidate_count: vid_to_query.len(),
+    });
     let ordered_vids: Vec<String> = vid_to_query.iter().map(|(id, _)| id.clone()).collect();
     let query_by_vid: HashMap<&str, &str> = vid_to_query
         .iter()
@@ -1052,6 +1102,9 @@ pub fn run_four_stage_funnel_with_client(
     }
 
     // Stage 3: Batch fetch channel subscriber counts & uploads playlist IDs (50 per request)
+    on_progress(ScanStage::FilteringChannels {
+        channel_count: channel_ids_vec.len(),
+    });
     let (channel_items, stage3_spends) = client.channels_list(&channel_ids_vec, cache)?;
     spent_entries.extend(stage3_spends);
 
@@ -1118,6 +1171,9 @@ pub fn run_four_stage_funnel_with_client(
     qualifying_cids.sort();
 
     // Stage 4: Fetch latest 15 uploads per qualifying small channel (true long-form median + 0-quota deep-mining)
+    on_progress(ScanStage::MiningBaselines {
+        small_channel_count: qualifying_cids.len(),
+    });
     let mut cid_to_recent_vids: HashMap<String, Vec<String>> = HashMap::new();
     let mut missing_baseline_vids: Vec<String> = Vec::new();
     let mut seen_missing_baseline: HashSet<String> = HashSet::new();
