@@ -1,5 +1,5 @@
 [package]
-name = "outscout"
+name = "outspike"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,22 +7,22 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Native GPU-accelerated YouTube outlier video scout and forensic teardown studio."
-default-run = "outscout"
+default-run = "outspike"
 
 [lib]
-name = "outscout"
+name = "outspike"
 path = "src/lib.rs"
 
 [[bin]]
-name = "outscout"
+name = "outspike"
 path = "src/main.rs"
 
 [workspace]
 resolver = "3"
 members = [
     ".",
-    "crates/outscout-core",
-    "crates/outscout-storage",
+    "crates/outspike-core",
+    "crates/outspike-storage",
 ]
 default-members = ["."]
 
@@ -32,15 +32,15 @@ edition = "2024"
 # gpui-pre-macros =0.3.16 uses str::trim_prefix (stabilized in Rust 1.100.0)
 rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/hahaxiong/outscout"
-authors = ["Outscout Contributors"]
+repository = "https://github.com/hahaxiong/outspike"
+authors = ["Outspike Contributors"]
 
 [workspace.dependencies]
-outscout-core = { path = "crates/outscout-core", version = "0.1.0" }
-outscout-storage = { path = "crates/outscout-storage", version = "0.1.0" }
+outspike-core = { path = "crates/outspike-core", version = "0.1.0" }
+outspike-storage = { path = "crates/outspike-storage", version = "0.1.0" }
 
 # UI Kernel & Components: single facade dependency pinning official gpui =0.3.0.
-# Disable `web-threads` default feature since Outscout targets native desktop only.
+# Disable `web-threads` default feature since Outspike targets native desktop only.
 gpui-kit = { version = "1.0.0", default-features = false, features = [
     "gpui-pre",
     "component",
@@ -92,8 +92,8 @@ tracing-appender = "0.2"
 tempfile = "3"
 
 [dependencies]
-outscout-core.workspace = true
-outscout-storage.workspace = true
+outspike-core.workspace = true
+outspike-storage.workspace = true
 gpui-kit.workspace = true
 rust-embed.workspace = true
 imbl.workspace = true
@@ -139,7 +139,7 @@ cast_sign_loss = "allow"
 too_many_lines = "allow"
 struct_excessive_bools = "allow"
 
-# Dev Profile: Instant incremental builds for Outscout + 120Hz optimized GPUI deps
+# Dev Profile: Instant incremental builds for Outspike + 120Hz optimized GPUI deps
 [profile.dev]
 debug = "limited"
 split-debuginfo = "unpacked"
@@ -173,21 +173,21 @@ opt-level = "s"
 
 # Native App Packaging Metadata (cargo-bundle / cargo-deb / cargo-generate-rpm)
 [package.metadata.bundle]
-name = "Outscout"
-identifier = "com.outscout.app"
+name = "Outspike"
+identifier = "com.outspike.app"
 icon = ["assets/icon.icns"]
 category = "public.app-category.productivity"
 osx_minimum_system_version = "12.0"
 short_description = "Native GPU-accelerated YouTube outlier scout and teardown studio."
-copyright = "Copyright (c) 2026 Outscout Contributors. MIT OR Apache-2.0."
+copyright = "Copyright (c) 2026 Outspike Contributors. MIT OR Apache-2.0."
 
 [package.metadata.deb]
-name = "outscout"
+name = "outspike"
 section = "utility"
 priority = "optional"
 depends = "$auto, libxkbcommon-x11-0"
 assets = [
-    ["target/release/outscout", "usr/bin/", "755"],
-    ["assets/outscout.desktop", "usr/share/applications/outscout.desktop", "644"],
-    ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/outscout.png", "644"],
+    ["target/release/outspike", "usr/bin/", "755"],
+    ["assets/outspike.desktop", "usr/share/applications/outspike.desktop", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/outspike.png", "644"],
 ]

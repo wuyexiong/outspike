@@ -1,4 +1,4 @@
-# Outscout — Rust + GPUI Kit 1.0.0 确定性架构与 API 代码契约说明书
+# Outspike — Rust + GPUI Kit 1.0.0 确定性架构与 API 代码契约说明书
 
 > **文档版本**：v1.0.0（基于 `longbridge/gpui-kit` `1.0.0`、`vicanso/zedis` `main`、`AprilNEA/OpenLogi` `master` 源码级穿透核验）
 > **编译器与语言基准**：Rust Edition 2024，`rustc 1.100.0`（`aarch64-apple-darwin`）
@@ -14,7 +14,7 @@
 3. [契约二：启动流水线、矢量图标资产与窗口生命周期 (`1.0.0`)](#3-契约二启动流水线矢量图标资产与窗口生命周期-100)
 4. [契约三：单一数据源状态管理与三栏事件通信范式](#4-契约三单一数据源状态管理与三栏事件通信范式)
 5. [契约四：120Hz 零阻塞后台 I/O 模板 (`ureq 3` 代理 + `rusqlite`)](#5-契约四120hz-零阻塞后台-io-模板-ureq-3-代理--rusqlite)
-6. [契约五：Outscout 必用组件的 `gpui-kit 1.0.0` 精确调用签名](#6-契约五outscout-必用组件的-gpui-kit-100-精确调用签名)
+6. [契约五：Outspike 必用组件的 `gpui-kit 1.0.0` 精确调用签名](#6-契约五outspike-必用组件的-gpui-kit-100-精确调用签名)
 7. [契约六：中英双语 (EN / 简体中文) 无刷新热切换与深浅色主题方案](#7-契约六中英双语-en--简体中文-无刷新热切换与深浅色主题方案)
 8. [契约七：跨平台打包脚本与 GitHub Actions CI/Release 矩阵](#8-契约七跨平台打包脚本与-github-actions-cirelease-矩阵)
 
@@ -24,7 +24,7 @@
 
 ### 1.1 三大基准仓库吸纳边界
 
-| 参考仓库 | 版本 / 分支 | 吸纳至 Outscout 的核心架构资产 | 明确舍弃项 |
+| 参考仓库 | 版本 / 分支 | 吸纳至 Outspike 的核心架构资产 | 明确舍弃项 |
 | :--- | :--- | :--- | :--- |
 | `longbridge/gpui-kit` | `v1.0.0` | 单一 `gpui = "=0.3.0"` 门面导出、`open_window` 异步任务模型、`icon_assets!` 静态零拷贝矢量图标宏、11 个核心 UI 组件最新签名、`#[gpui_kit::test]` 无头 UI 测试工具链 | `gpui-shell` (QuickJS 运行时)、`gpui-webview`、`tree-sitter-languages` 重型语法包 |
 | `vicanso/zedis` | `main` (`0.19.0` / `gpui-kit 1.0.0`) | `rust-version = "1.100.0"` 工具链对齐、`GlobalStore(Entity<T>)` + `EventEmitter` 状态总线、macOS 首帧防白屏启动、Dock 启动 `scutil --proxy` 代理回退、开发态钥匙串防弹窗回退、`icon_assets!` 全量引用静态扫描单测、`cargo-bundle` + `create-dmg` 发布流水线 | `zedis-web` (WASM 浏览器构建目标)、`tokio` + `russh` 双运行时桥接、8 语种 TOML 动态解析器 |
@@ -32,14 +32,14 @@
 
 ### 1.2 `gpui-kit 0.10 -> 1.0.0` 关键破坏性变更与避坑核对表
 
-在编写 Outscout 任何 UI 代码前，必须严格遵守以下经 `1.0.0` 源码逐行核实的 10 项变更契约：
+在编写 Outspike 任何 UI 代码前，必须严格遵守以下经 `1.0.0` 源码逐行核实的 10 项变更契约：
 
 | 编号 | 变更点 | 旧版 (`0.10` / 旧指南) 写法 | `gpui-kit 1.0.0` 确定性契约与根因 |
 | :--- | :--- | :--- | :--- |
 | **BC-01** | **底层 GPUI 包名切换** | 底层依赖 `gpui-pre`，用 `cargo tree -i gpui-pre` 检查分裂 | `1.0.0` 默认 `gpui-pre` feature 已切换至官方正式版 **`gpui = "=0.3.0"`** 与 `gpui_platform = "=0.3.0"`；验收命令改为 `cargo tree -i gpui`（仅 1 个版本）且 `cargo tree -i gpui-pre` 为空 |
 | **BC-02** | **编译器 MSRV 硬性门槛** | `rustc 1.98+` | 必须锁定 **`rust-version = "1.100.0"`**。根因：`gpui-pre-macros = "=0.3.16"` 调用了 `1.100.0` 刚稳定化的 `str::trim_prefix` |
 | **BC-03** | **`open_window` 改为异步 `Task`** | `gpui_kit::open_window(...).expect("...")` | `1.0.0` 返回 **`Task<Result<(AnyWindowHandle, Entity<V>)>>`**。若用 `let _ = open_window(...)` 丢弃 `Task` 会直接取消建窗导致窗口永不出现！必须调用 **`.detach_and_log_err(cx)`** 或在 `cx.spawn` 中 `.await` |
-| **BC-04** | **默认 `Assets` 仅含 107 个基础图标** | `.with_assets(gpui_kit::assets::Assets)` 后直接使用任意 Lucide 图标 | `Assets` 仅打包组件内部使用的 107 个图标（`default-icons.txt`），Outscout 9 大赛道的 `Rocket`、`Briefcase`、`Bike`、`PawPrint`、`Gamepad2` 等均不在其中，直接渲染会**静默空白**！必须组合 **`icon_assets!`** 静态嵌入或使用 **`gpui_kit::assets::AllAssets`** |
+| **BC-04** | **默认 `Assets` 仅含 107 个基础图标** | `.with_assets(gpui_kit::assets::Assets)` 后直接使用任意 Lucide 图标 | `Assets` 仅打包组件内部使用的 107 个图标（`default-icons.txt`），Outspike 9 大赛道的 `Rocket`、`Briefcase`、`Bike`、`PawPrint`、`Gamepad2` 等均不在其中，直接渲染会**静默空白**！必须组合 **`icon_assets!`** 静态嵌入或使用 **`gpui_kit::assets::AllAssets`** |
 | **BC-05** | **双 `IconName` 枚举命名空间** | `gpui_kit::component::IconName::*` | `component::IconName` 仅为 `#[non_exhaustive]` 的 107 图标兼容子集；业务侧必须统一导入 **`gpui_kit::assets::IconName`**（完整 1,830 个 Lucide 图标，且注意新版命名：`ChartColumn` 替代 `BarChart`、`TriangleAlert` 替代 `AlertTriangle`、`SlidersHorizontal` / `ListFilter` 替代 `Filter`） |
 | **BC-06** | **`BarChart` 轴映射签名重构** | `.x(\|d\| ...)` / `.y(\|d\| ...)` | `1.0.0` 彻底重构为 **`BarChart::new(data).band(\|d\| ...).value(\|d\| ...).fill(\|d, bar_bounds, chart_bounds, align\| ...)`**，并通过 `#[derive(IntoPlot)]` 直接实现 `IntoElement` |
 | **BC-07** | **`open_dialog` / `open_sheet` 闭包幂等契约** | 在 `open_dialog` 闭包内 `cx.new(\|cx\| InputState::new(...))` | `1.0.0` 的 `open_dialog` / `open_sheet` 闭包是**可重入渲染闭包**而非一次性构造函数！在闭包内 `cx.new` 会在每次弹窗层重绘时丢失用户输入状态。所有 `Entity<InputState>` / 子视图必须在调用 `open_dialog` **之前**创建并移入闭包，首次聚焦必须用 `Cell::new(true)` 单次守卫 |
@@ -67,7 +67,7 @@ components = ["rustfmt", "clippy"]
 
 ```toml
 [package]
-name = "outscout"
+name = "outspike"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -75,22 +75,22 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Native GPU-accelerated YouTube outlier video scout and forensic teardown studio."
-default-run = "outscout"
+default-run = "outspike"
 
 [lib]
-name = "outscout"
+name = "outspike"
 path = "src/lib.rs"
 
 [[bin]]
-name = "outscout"
+name = "outspike"
 path = "src/main.rs"
 
 [workspace]
 resolver = "3"
 members = [
     ".",
-    "crates/outscout-core",
-    "crates/outscout-storage",
+    "crates/outspike-core",
+    "crates/outspike-storage",
 ]
 default-members = ["."]
 
@@ -100,15 +100,15 @@ edition = "2024"
 # gpui-pre-macros =0.3.16 uses str::trim_prefix (stabilized in Rust 1.100.0)
 rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/hahaxiong/outscout"
-authors = ["Outscout Contributors"]
+repository = "https://github.com/hahaxiong/outspike"
+authors = ["Outspike Contributors"]
 
 [workspace.dependencies]
-outscout-core = { path = "crates/outscout-core", version = "0.1.0" }
-outscout-storage = { path = "crates/outscout-storage", version = "0.1.0" }
+outspike-core = { path = "crates/outspike-core", version = "0.1.0" }
+outspike-storage = { path = "crates/outspike-storage", version = "0.1.0" }
 
 # UI Kernel & Components: single facade dependency pinning official gpui =0.3.0.
-# Disable `web-threads` default feature since Outscout targets native desktop only.
+# Disable `web-threads` default feature since Outspike targets native desktop only.
 gpui-kit = { version = "1.0.0", default-features = false, features = [
     "gpui-pre",
     "component",
@@ -157,8 +157,8 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 tracing-appender = "0.2"
 
 [dependencies]
-outscout-core.workspace = true
-outscout-storage.workspace = true
+outspike-core.workspace = true
+outspike-storage.workspace = true
 gpui-kit.workspace = true
 rust-embed.workspace = true
 imbl.workspace = true
@@ -204,7 +204,7 @@ cast_sign_loss = "allow"
 too_many_lines = "allow"
 struct_excessive_bools = "allow"
 
-# ── Dev Profile: Instant incremental builds for Outscout + 120Hz optimized GPUI deps ──
+# ── Dev Profile: Instant incremental builds for Outspike + 120Hz optimized GPUI deps ──
 [profile.dev]
 debug = "limited"
 split-debuginfo = "unpacked"
@@ -238,30 +238,30 @@ opt-level = "s"
 
 # ── Native App Packaging Metadata (cargo-bundle / cargo-deb / cargo-generate-rpm) ──
 [package.metadata.bundle]
-name = "Outscout"
-identifier = "com.outscout.app"
+name = "Outspike"
+identifier = "com.outspike.app"
 icon = ["assets/icon.icns"]
 category = "public.app-category.productivity"
 osx_minimum_system_version = "12.0"
 short_description = "Native GPU-accelerated YouTube outlier scout and teardown studio."
-copyright = "Copyright (c) 2026 Outscout Contributors. MIT OR Apache-2.0."
+copyright = "Copyright (c) 2026 Outspike Contributors. MIT OR Apache-2.0."
 
 [package.metadata.deb]
-name = "outscout"
+name = "outspike"
 section = "utility"
 priority = "optional"
 depends = "$auto, libxkbcommon-x11-0"
 assets = [
-    ["target/release/outscout", "usr/bin/", "755"],
-    ["assets/outscout.desktop", "usr/share/applications/outscout.desktop", "644"],
-    ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/outscout.png", "644"],
+    ["target/release/outspike", "usr/bin/", "755"],
+    ["assets/outspike.desktop", "usr/share/applications/outspike.desktop", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/outspike.png", "644"],
 ]
 ```
 
 ### 2.3 子 Crate 物理隔离契约（零 GPUI 依赖）
 
-- `crates/outscout-core/Cargo.toml`：仅依赖 `ureq`、`serde`、`serde_json`、`chrono`、`chrono-tz`、`imbl`、`thiserror`、`tracing`，设置 `[lints] workspace = true`。
-- `crates/outscout-storage/Cargo.toml`：仅依赖 `outscout-core`、`rusqlite`、`keyring`、`directories`、`atomic-write-file`、`ureq`、`serde`、`serde_json`、`chrono`、`chrono-tz`、`thiserror`、`tracing`，设置 `[lints] workspace = true`。
+- `crates/outspike-core/Cargo.toml`：仅依赖 `ureq`、`serde`、`serde_json`、`chrono`、`chrono-tz`、`imbl`、`thiserror`、`tracing`，设置 `[lints] workspace = true`。
+- `crates/outspike-storage/Cargo.toml`：仅依赖 `outspike-core`、`rusqlite`、`keyring`、`directories`、`atomic-write-file`、`ureq`、`serde`、`serde_json`、`chrono`、`chrono-tz`、`thiserror`、`tracing`，设置 `[lints] workspace = true`。
 - **依赖树不分裂门禁**：初始化后必须执行以下两条命令验收：
   ```bash
   # 必须仅输出唯一一行 gpui v0.3.0
@@ -269,7 +269,7 @@ assets = [
   # 必须输出为空（无旧版 gpui-pre 混入）
   cargo tree -i gpui-pre
   # 纯业务与存储层在无 Metal / 无窗口环境下毫秒级跑通测试
-  cargo test -p outscout-core -p outscout-storage
+  cargo test -p outspike-core -p outspike-storage
   ```
 
 ---
@@ -278,7 +278,7 @@ assets = [
 
 ### 3.1 纯 Lucide 矢量图标静态注册与防漏检单测 (`src/assets.rs`)
 
-`gpui_kit::assets::Assets` 仅包含组件库自用的 107 个默认图标。Outscout 采用 `zedis` 验证过的 **`ComponentAssets` + `icon_assets!` 双源零拷贝组合方案**，并附带编译期/单测期全源码 `IconName::*` 扫描防漏检测试，既避免打包全部 1,830 个未用 SVG，又从根源杜绝任何图标渲染空白：
+`gpui_kit::assets::Assets` 仅包含组件库自用的 107 个默认图标。Outspike 采用 `zedis` 验证过的 **`ComponentAssets` + `icon_assets!` 双源零拷贝组合方案**，并附带编译期/单测期全源码 `IconName::*` 扫描防漏检测试，既避免打包全部 1,830 个未用 SVG，又从根源杜绝任何图标渲染空白：
 
 ```rust
 use anyhow::anyhow;
@@ -292,10 +292,10 @@ use std::borrow::Cow;
 #[include = "fonts/*.ttf"]
 pub struct EmbeddedFiles;
 
-// Statically borrow only the extra Lucide SVGs used by Outscout UI & Niche Pack Picker.
+// Statically borrow only the extra Lucide SVGs used by Outspike UI & Niche Pack Picker.
 // Zero runtime heap copy; each entry points directly to &'static [u8] inside gpui-kit-assets.
 icon_assets!(
-    OutscoutIcons,
+    OutspikeIcons,
     [
         // 9 Built-in Niche Pack Icons
         Rocket,
@@ -349,7 +349,7 @@ impl AssetSource for AppAssets {
         if let Some(file) = ComponentAssets::get(path) {
             return Ok(Some(file.data));
         }
-        if let Some(bytes) = OutscoutIcons.load(path)? {
+        if let Some(bytes) = OutspikeIcons.load(path)? {
             return Ok(Some(bytes));
         }
         EmbeddedFiles::get(path)
@@ -361,7 +361,7 @@ impl AssetSource for AppAssets {
         let mut out: Vec<SharedString> = ComponentAssets::iter()
             .filter_map(|p| p.starts_with(path).then(|| p.into()))
             .collect();
-        out.extend(OutscoutIcons.list(path)?);
+        out.extend(OutspikeIcons.list(path)?);
         out.extend(
             EmbeddedFiles::iter().filter_map(|p| p.starts_with(path).then(|| p.into())),
         );
@@ -370,7 +370,7 @@ impl AssetSource for AppAssets {
 }
 ```
 
-> **防空白单测契约**：在 `src/assets.rs` 的 `#[cfg(test)]` 模块中复用 `zedis` 的静态扫描器，扫描 `src/` 与 `crates/` 下所有 `IconName::<Variant>` 标识符并断言 `AppAssets.load(variant.path().as_ref())` 返回包含 `<svg` 的字节流。任何新增图标忘记加入 `OutscoutIcons` 时，`cargo test` 立即精确报错拦截。
+> **防空白单测契约**：在 `src/assets.rs` 的 `#[cfg(test)]` 模块中复用 `zedis` 的静态扫描器，扫描 `src/` 与 `crates/` 下所有 `IconName::<Variant>` 标识符并断言 `AppAssets.load(variant.path().as_ref())` 返回包含 `<svg` 的字节流。任何新增图标忘记加入 `OutspikeIcons` 时，`cargo test` 立即精确报错拦截。
 
 ### 3.2 全局 `actions!`、快捷键与 macOS 原生菜单栏 (`src/actions.rs`)
 
@@ -381,7 +381,7 @@ use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction};
 
 gpui_kit::actions!(
-    outscout,
+    outspike,
     [
         QuickSearch,
         OpenSettings,
@@ -391,7 +391,7 @@ gpui_kit::actions!(
         ToggleInspector,
         ToggleLocale,
         ToggleTheme,
-        AboutOutscout,
+        AboutOutspike,
         OpenLogsFolder,
         Hide,
         HideOthers,
@@ -428,17 +428,17 @@ pub fn build_app_menus() -> Vec<Menu> {
 
     vec![
         menu(
-            "Outscout",
+            "Outspike",
             vec![
-                MenuItem::action("About Outscout", AboutOutscout),
+                MenuItem::action("About Outspike", AboutOutspike),
                 MenuItem::separator(),
                 MenuItem::action("Settings...", OpenSettings),
                 MenuItem::separator(),
-                MenuItem::action("Hide Outscout", Hide),
+                MenuItem::action("Hide Outspike", Hide),
                 MenuItem::action("Hide Others", HideOthers),
                 MenuItem::action("Show All", ShowAll),
                 MenuItem::separator(),
-                MenuItem::action("Quit Outscout", Quit),
+                MenuItem::action("Quit Outspike", Quit),
             ],
         ),
         menu(
@@ -546,7 +546,7 @@ pub fn run() {
                 titlebar: Some(TitlebarOptions {
                     title: None,
                     appears_transparent: true,
-                    // Centers macOS traffic lights vertically inside Outscout's 46px TitleBar
+                    // Centers macOS traffic lights vertically inside Outspike's 46px TitleBar
                     traffic_light_position: Some(point(px(14.0), px(14.0))),
                 }),
                 // Prevents AppKit from sending a second zoom: on custom TitleBar double-click
@@ -566,9 +566,9 @@ pub fn run() {
                 window.on_next_frame(|window, _cx| window.activate_window());
 
                 // Optional CI smoke gate: exit 0 once first Metal/DX12 frame paints
-                if std::env::var("OUTSCOUT_SMOKE_TEST").is_ok_and(|v| v == "1") {
+                if std::env::var("OUTSPIKE_SMOKE_TEST").is_ok_and(|v| v == "1") {
                     window.on_next_frame(|_window, _cx| {
-                        println!("OUTSCOUT_SMOKE_OK");
+                        println!("OUTSPIKE_SMOKE_OK");
                         std::process::exit(0);
                     });
                 }
@@ -594,7 +594,7 @@ pub fn run() {
 
 ## 4. 契约三：单一数据源状态管理与三栏事件通信范式
 
-遵循 `zedis` 的 `ZedisGlobalStore` 架构，Outscout 严禁在左栏、中栏、右栏之间层层透传回调函数，统一采用 **`GlobalStore(Entity<AppStore>)` + `EventEmitter<StoreEvent>` + `imbl::Vector<Arc<VideoOutlier>>` 快照 + `_subscriptions: Vec<Subscription>`** 驱动三栏联动：
+遵循 `zedis` 的 `ZedisGlobalStore` 架构，Outspike 严禁在左栏、中栏、右栏之间层层透传回调函数，统一采用 **`GlobalStore(Entity<AppStore>)` + `EventEmitter<StoreEvent>` + `imbl::Vector<Arc<VideoOutlier>>` 快照 + `_subscriptions: Vec<Subscription>`** 驱动三栏联动：
 
 ```mermaid
 flowchart LR
@@ -610,7 +610,7 @@ flowchart LR
 use gpui_kit::component::{ThemeMode, notification::NotificationType};
 use gpui_kit::*;
 use imbl::Vector;
-use outscout_core::{
+use outspike_core::{
     i18n::Locale,
     models::{FilterSpec, NichePack, QuotaStatus, TeardownMaterials, VideoOutlier},
 };
@@ -715,7 +715,7 @@ impl AppStore {
     }
 
     fn recompute_visible_snapshot(&mut self) {
-        let filtered = outscout_core::scoring::apply_local_filters(&self.raw_outliers, &self.filters);
+        let filtered = outspike_core::scoring::apply_local_filters(&self.raw_outliers, &self.filters);
         self.visible_outliers = Vector::from(filtered);
     }
 }
@@ -764,7 +764,7 @@ impl InspectorView {
 
 ## 5. 契约四：120Hz 零阻塞后台 I/O 模板 (`ureq 3` 代理 + `rusqlite`)
 
-### 5.1 代理三级解析与 `ureq 3` 连接池构建 (`crates/outscout-core/src/youtube_api.rs`)
+### 5.1 代理三级解析与 `ureq 3` 连接池构建 (`crates/outspike-core/src/youtube_api.rs`)
 
 结合 `zedis`（解决 macOS 从 Finder/Dock 启动不继承终端 `HTTPS_PROXY` 环境变量的痛点）与 `OpenLogi`（启用 `RootCerts::PlatformVerifier` 兼容本机系统证书信任链，复用单一 `ureq::Agent` Keep-Alive 连接池）：
 
@@ -782,18 +782,18 @@ use ureq::{
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GLOBAL_TIMEOUT: Duration = Duration::from_secs(25);
 
-pub fn build_proxied_agent(proxy_setting: &str) -> Result<Agent, outscout_core::CoreError> {
+pub fn build_proxied_agent(proxy_setting: &str) -> Result<Agent, outspike_core::CoreError> {
     let trimmed = proxy_setting.trim();
     let proxy: Option<Proxy> = if trimmed.eq_ignore_ascii_case("none") {
         None
     } else if !trimmed.is_empty() {
-        Some(Proxy::new(trimmed).map_err(|e| outscout_core::CoreError::InvalidProxy(e.to_string()))?)
+        Some(Proxy::new(trimmed).map_err(|e| outspike_core::CoreError::InvalidProxy(e.to_string()))?)
     } else {
         Proxy::try_from_env()
     };
 
     let config = Agent::config_builder()
-        .user_agent(concat!("outscout/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("outspike/", env!("CARGO_PKG_VERSION")))
         .proxy(proxy)
         .tls_config(
             TlsConfig::builder()
@@ -839,8 +839,8 @@ fn execute_scan_job(
 
     // 1. Return 24h SQLite cache immediately when valid (0 YouTube API quota spent)
     if !force_refresh {
-        if let Some(cached) = outscout_storage::db::load_cached_pack_outliers(&conn, pack_id)? {
-            let quota = outscout_storage::db::read_today_pt_quota(&conn)?;
+        if let Some(cached) = outspike_storage::db::load_cached_pack_outliers(&conn, pack_id)? {
+            let quota = outspike_storage::db::read_today_pt_quota(&conn)?;
             return Ok((cached, quota));
         }
     }
@@ -848,10 +848,10 @@ fn execute_scan_job(
     // 2. Execute 4-stage quota-saving YouTube Data API v3 funnel over :7897 proxy
     let agent = build_proxied_agent(proxy_uri)?;
     let (mut outliers, spent_entries) =
-        outscout_core::youtube_api::run_four_stage_funnel(&agent, api_key, pack_id)?;
+        outspike_core::youtube_api::run_four_stage_funnel(&agent, api_key, pack_id)?;
 
     // 3. Record PT quota ledger & persist 24h cache in one SQLite transaction
-    outscout_storage::db::commit_scan_results(&conn, pack_id, &outliers, &spent_entries)?;
+    outspike_storage::db::commit_scan_results(&conn, pack_id, &outliers, &spent_entries)?;
 
     // 4. Download missing 16:9 thumbnails through the same proxied keep-alive Agent
     std::fs::create_dir_all(thumb_cache_dir)?;
@@ -873,7 +873,7 @@ fn execute_scan_job(
         }
     }
 
-    let quota = outscout_storage::db::read_today_pt_quota(&conn)?;
+    let quota = outspike_storage::db::read_today_pt_quota(&conn)?;
     Ok((outliers, quota))
 }
 
@@ -886,8 +886,8 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) {
         self.scanning = true;
-        let db_path = outscout_storage::paths::sqlite_db_path();
-        let thumb_dir = outscout_storage::paths::thumb_cache_dir();
+        let db_path = outspike_storage::paths::sqlite_db_path();
+        let thumb_dir = outspike_storage::paths::thumb_cache_dir();
         let proxy_uri = self.proxy_uri.to_string();
         let pack_key = pack_id.to_string();
 
@@ -896,7 +896,7 @@ impl AppStore {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let api_key = outscout_storage::secrets::read_youtube_api_key()?;
+                    let api_key = outspike_storage::secrets::read_youtube_api_key()?;
                     execute_scan_job(&db_path, &thumb_dir, &api_key, &proxy_uri, &pack_key, force_refresh)
                 })
                 .await;
@@ -930,16 +930,16 @@ impl AppStore {
 }
 ```
 
-### 5.3 开发态与无头测试态的 Keychain 防弹窗回退 (`crates/outscout-storage/src/secrets.rs`)
+### 5.3 开发态与无头测试态的 Keychain 防弹窗回退 (`crates/outspike-storage/src/secrets.rs`)
 
 吸纳 `zedis` `master_key.rs` 实战经验：macOS 上每次 `cargo run` / `cargo test` 重新编译出的未签名二进制具有新的 CDHash，若测试或隔离目录直接访问系统 Keychain，macOS `securityd` 会频繁弹出密码授权框并阻塞 CI：
 
-- **生产态（macOS / Windows）**：调用 `keyring::Entry::new("com.outscout.app", "youtube_api_key")` 读写系统原生钥匙串。
-- **隔离测试态 / Linux 无守护进程回退**：当检测到 `OUTSCOUT_CONFIG_DIR` 覆盖环境变量（单测与 CI 冒烟测试均设置临时目录）或 Linux 无 Secret Service 时，自动降级读写配置目录下权限为 `0600` 的 `.youtube_api_key` 本地密钥文件，主配置文件 `settings.json` 始终保持零明文密钥。
+- **生产态（macOS / Windows）**：调用 `keyring::Entry::new("com.outspike.app", "youtube_api_key")` 读写系统原生钥匙串。
+- **隔离测试态 / Linux 无守护进程回退**：当检测到 `OUTSPIKE_CONFIG_DIR` 覆盖环境变量（单测与 CI 冒烟测试均设置临时目录）或 Linux 无 Secret Service 时，自动降级读写配置目录下权限为 `0600` 的 `.youtube_api_key` 本地密钥文件，主配置文件 `settings.json` 始终保持零明文密钥。
 
 ---
 
-## 6. 契约五：Outscout 必用组件的 `gpui-kit 1.0.0` 精确调用签名
+## 6. 契约五：Outspike 必用组件的 `gpui-kit 1.0.0` 精确调用签名
 
 以下全部代码片段均已对照 `/tmp/gpui-ref/gpui-kit/crates/component/src/` 与 `crates/story/src/stories/` 的 `1.0.0` 源码逐一核对参数顺序、Trait 导入与生命周期约束。
 
@@ -950,7 +950,7 @@ use gpui_kit::component::resizable::{h_resizable, resizable_panel};
 use gpui_kit::*;
 
 // Inside WorkspaceView::render(&mut self, _window: &mut Window, _cx: &mut Context<Self>)
-h_resizable("outscout-main-split")
+h_resizable("outspike-main-split")
     .child(
         resizable_panel()
             .visible(self.show_sidebar)
@@ -984,7 +984,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 
-Sidebar::new("outscout-sidebar")
+Sidebar::new("outspike-sidebar")
     .collapsible(SidebarCollapsible::Offcanvas)
     .collapsed(!self.show_sidebar)
     .w_full()
@@ -1294,7 +1294,7 @@ pub fn render_channel_uploads_chart(
                 .value(|d| d.views)
                 .name("Views")
                 .tooltip_title(|d| d.title.clone())
-                .tooltip_value(|_d, v| outscout_core::scoring::format_compact_views(v as u64).into())
+                .tooltip_value(|_d, v| outspike_core::scoring::format_compact_views(v as u64).into())
                 .fill(move |d, _bar_bounds, _chart_bounds, _align| {
                     if d.is_target_outlier { accent } else { baseline }
                 })
@@ -1302,7 +1302,7 @@ pub fn render_channel_uploads_chart(
                 .padding_inner(0.35)
                 .value_axis(true)
                 .value_tick_count(3)
-                .value_tick_format(|v| outscout_core::scoring::format_compact_views(v as u64).into())
+                .value_tick_format(|v| outspike_core::scoring::format_compact_views(v as u64).into())
                 .grid_dashed(true),
         )
 }
@@ -1406,7 +1406,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
         let proxy_for_save = proxy_input.clone();
 
         dialog
-            .title("Outscout Settings")
+            .title("Outspike Settings")
             .w(px(520.0))
             .overlay_closable(true)
             .child(
@@ -1462,7 +1462,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
 
 ### 6.10 `Notification` Toast 与系统剪贴板写入（一键复制法医拆解 Prompt）
 
-Outscout 提供两种 `1.0.0` 官方剪贴板写入范式：
+Outspike 提供两种 `1.0.0` 官方剪贴板写入范式：
 
 1. **大按钮编程式复制（推荐用于右栏底部主按钮 `[Copy Forensic Prompt]`）**：
    ```rust
@@ -1543,18 +1543,18 @@ mod ui_tests {
 
 ### 7.1 `rust-i18n` 与强类型双语引擎选型对比
 
-| 评估维度 | `rust-i18n` + TOML 方案（`zedis` 采用） | 强类型零分配双语词典 + `gpui_kit::component::set_locale`（Outscout 选定） |
+| 评估维度 | `rust-i18n` + TOML 方案（`zedis` 采用） | 强类型零分配双语词典 + `gpui_kit::component::set_locale`（Outspike 选定） |
 | :--- | :--- | :--- |
 | **目标语种规模** | 适合 8+ 语种社区众包（Crowdin 同步） | 专为 **EN（默认）+ 简体中文** 双语极速瞬切定制 |
 | **二进制与编译开销** | 默认宏产生 ~600KiB `HashMap` 插入指令，`zedis` 不得不手写 537 行 `LazyLocaleBackend` + `locales_stub` 绕过 | **0 字节**运行时解析器、**0 次堆内存分配**（直接返回 `SharedString::new_static`） |
 | **类型安全与漏翻保护** | 字符串键 `t!("sidebar.title")` 拼写错误仅在运行时暴露 | **100% 编译期穷尽检查**，漏写任一中文或英文字段直接拒绝编译 |
-| **与 `outscout-core` 隔离性** | 需在无 UI 核心库同步引入 `rust-i18n` 宏状态 | `Locale` 定义在零依赖 `outscout-core::i18n`，天然同时驱动赛道名、拆解 Prompt 模板与 GPUI 视图 |
+| **与 `outspike-core` 隔离性** | 需在无 UI 核心库同步引入 `rust-i18n` 宏状态 | `Locale` 定义在零依赖 `outspike-core::i18n`，天然同时驱动赛道名、拆解 Prompt 模板与 GPUI 视图 |
 | **`gpui-kit` 内置控件翻译** | 需额外同步 `gpui_kit::component::set_locale` | 切换时同步调用 **`gpui_kit::component::set_locale(locale.gpui_code())`**，内置弹窗/右键菜单同步切中文 |
 
 ### 7.2 零刷新双语 + 深浅色主题瞬切实现契约
 
 ```rust
-// 1. In crates/outscout-core/src/i18n.rs (Zero GPUI dependency)
+// 1. In crates/outspike-core/src/i18n.rs (Zero GPUI dependency)
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1650,14 +1650,14 @@ impl AppStore {
 
 ### 8.2 macOS `.app` / `.dmg` 本地与发布构建脚本 (`scripts/package-macos.sh`)
 
-> **路径避坑（实测自 `cargo-bundle@0.11.0`）**：`cargo bundle --release` 在 macOS 上的真实输出目录为 **`target/release/bundle/osx/Outscout.app`**（带 `--target` 时为 `target/<triple>/release/bundle/osx/Outscout.app`），而非旧文档常误写的 `bundle/macos/`。
+> **路径避坑（实测自 `cargo-bundle@0.11.0`）**：`cargo bundle --release` 在 macOS 上的真实输出目录为 **`target/release/bundle/osx/Outspike.app`**（带 `--target` 时为 `target/<triple>/release/bundle/osx/Outspike.app`），而非旧文档常误写的 `bundle/macos/`。
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 
 TARGET="${1:-aarch64-apple-darwin}"
-APP_NAME="Outscout"
+APP_NAME="Outspike"
 
 # 1. Ensure locked cargo-bundle version (prevents transitive yanked-crate breakage)
 if ! command -v cargo-bundle >/dev/null 2>&1; then
@@ -1670,9 +1670,9 @@ APP_DIR="target/${TARGET}/release/bundle/osx/${APP_NAME}.app"
 test -d "${APP_DIR}"
 
 # 3. Run first-frame GPU smoke check in isolated temporary config directory
-OUTSCOUT_SMOKE_TEST=1 \
-OUTSCOUT_CONFIG_DIR="$(mktemp -d)" \
-  "target/${TARGET}/release/outscout"
+OUTSPIKE_SMOKE_TEST=1 \
+OUTSPIKE_CONFIG_DIR="$(mktemp -d)" \
+  "target/${TARGET}/release/outspike"
 
 # 4. Sign .app (Developer ID when MACOS_CERT_NAME is set, ad-hoc '-' locally)
 SIGN_ID="${MACOS_CERT_NAME:--}"
@@ -1796,7 +1796,7 @@ jobs:
       - name: Workspace Unit & Headless UI Tests
         shell: bash
         run: |
-          OUTSCOUT_CONFIG_DIR="$(mktemp -d)" cargo test --workspace
+          OUTSPIKE_CONFIG_DIR="$(mktemp -d)" cargo test --workspace
 ```
 
 ### 8.4 GitHub Actions 三端发布矩阵 `.github/workflows/release.yml`
@@ -1847,7 +1847,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Outscout-${{ matrix.target }}.dmg
+          files: dist/Outspike-${{ matrix.target }}.dmg
 
   windows:
     name: Windows (x86_64)
@@ -1867,13 +1867,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/outscout.exe `
-            -DestinationPath dist/Outscout-x86_64-pc-windows-msvc.zip
+          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/outspike.exe `
+            -DestinationPath dist/Outspike-x86_64-pc-windows-msvc.zip
       - name: Upload ZIP to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Outscout-x86_64-pc-windows-msvc.zip
+          files: dist/Outspike-x86_64-pc-windows-msvc.zip
 
   linux:
     name: Linux (x86_64)
@@ -1896,12 +1896,12 @@ jobs:
           cargo install --locked cargo-deb@3.7.0
           cargo build --release
           mkdir -p dist
-          cargo deb --no-build -o dist/outscout-linux-x86_64.deb
-          tar -czvf dist/outscout-linux-x86_64.tar.gz -C target/release outscout
+          cargo deb --no-build -o dist/outspike-linux-x86_64.deb
+          tar -czvf dist/outspike-linux-x86_64.tar.gz -C target/release outspike
       - name: Upload Linux packages to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/outscout-linux-x86_64.deb
-            dist/outscout-linux-x86_64.tar.gz
+            dist/outspike-linux-x86_64.deb
+            dist/outspike-linux-x86_64.tar.gz

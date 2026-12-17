@@ -41,7 +41,7 @@ struct CachedScutilProxy {
 static SCUTIL_PROXY_CACHE: LazyLock<Mutex<Option<CachedScutilProxy>>> =
     LazyLock::new(|| Mutex::new(None));
 
-/// Pluggable 24-hour API response cache interface so `outscout-core` stays storage-agnostic.
+/// Pluggable 24-hour API response cache interface so `outspike-core` stays storage-agnostic.
 pub trait ApiCacheStore {
     fn get_cached(&mut self, cache_key: &str) -> Option<String>;
     fn put_cached(&mut self, cache_key: &str, endpoint: &str, response_json: &str);
@@ -175,9 +175,9 @@ pub fn resolve_proxy_setting(proxy_setting: &str) -> CoreResult<(Option<Proxy>, 
 /// Builds a reusable `ureq 3` keep-alive connection pool `Agent` with `PlatformVerifier` TLS and 3-tier proxy fallback.
 pub fn build_proxied_agent(proxy_setting: &str) -> CoreResult<Agent> {
     let (proxy, source) = resolve_proxy_setting(proxy_setting)?;
-    tracing::debug!(proxy_source = %source, "Initialized Outscout ureq 3 keep-alive agent");
+    tracing::debug!(proxy_source = %source, "Initialized Outspike ureq 3 keep-alive agent");
     let config = Agent::config_builder()
-        .user_agent(concat!("outscout/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("outspike/", env!("CARGO_PKG_VERSION")))
         .proxy(proxy)
         .http_status_as_error(false)
         .tls_config(
@@ -260,7 +260,7 @@ pub fn ping_youtube_proxy(
 ) -> CoreResult<ProxyPingReport> {
     let (proxy, resolved_via) = resolve_proxy_setting(proxy_setting)?;
     let config = Agent::config_builder()
-        .user_agent(concat!("outscout/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("outspike/", env!("CARGO_PKG_VERSION")))
         .proxy(proxy)
         .http_status_as_error(false)
         .tls_config(

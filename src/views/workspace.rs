@@ -1,7 +1,7 @@
 use crate::dialogs::open_settings_dialog;
 use crate::states::{GlobalStore, StoreEvent};
 use crate::theme::{
-    CONTROL_RADIUS, INSPECTOR_DEFAULT_WIDTH, OutscoutPalette, SIDEBAR_DEFAULT_WIDTH,
+    CONTROL_RADIUS, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH,
     STATUSBAR_HEIGHT, TITLEBAR_HEIGHT, TOPBAR_CONTROL_HEIGHT, fixed_height_input,
     format_proxy_chip_label, format_reset_countdown, format_with_commas,
 };
@@ -23,7 +23,7 @@ use gpui_kit::{
     MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowControlArea, div, px,
 };
-use outscout_core::i18n::Locale;
+use outspike_core::i18n::Locale;
 
 pub struct WorkspaceView {
     quick_search: Entity<InputState>,
@@ -173,7 +173,7 @@ impl WorkspaceView {
     fn render_titlebar(
         &self,
         locale: Locale,
-        pal: &OutscoutPalette,
+        pal: &OutspikePalette,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -208,7 +208,7 @@ impl WorkspaceView {
         };
 
         h_flex()
-            .id("outscout-titlebar")
+            .id("outspike-titlebar")
             .w_full()
             .h(TITLEBAR_HEIGHT)
             .flex_shrink_0()
@@ -261,7 +261,7 @@ impl WorkspaceView {
                 }
             }))
             .child(
-                // Left: Geometric Brand Mark + OUTSCOUT + 120Hz Tag + Sidebar Toggle
+                // Left: Geometric Brand Mark + OUTSPIKE + 120Hz Tag + Sidebar Toggle
                 h_flex()
                     .items_center()
                     .gap_2()
@@ -480,7 +480,7 @@ impl WorkspaceView {
             )
     }
 
-    fn render_statusbar(locale: Locale, pal: &OutscoutPalette, cx: &App) -> impl IntoElement {
+    fn render_statusbar(locale: Locale, pal: &OutspikePalette, cx: &App) -> impl IntoElement {
         let mono_font = Theme::global(cx).mono_font_family.clone();
         let store = cx.global::<GlobalStore>().read(cx);
         let s = locale.strings();
@@ -530,7 +530,7 @@ impl WorkspaceView {
         };
 
         h_flex()
-            .id("outscout-statusbar")
+            .id("outspike-statusbar")
             .w_full()
             .h(STATUSBAR_HEIGHT)
             .flex_shrink_0()
@@ -560,18 +560,18 @@ impl WorkspaceView {
 
 impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = OutscoutPalette::current(cx);
+        let pal = OutspikePalette::current(cx);
         let locale = cx.global::<GlobalStore>().read(cx).locale;
 
         v_flex()
-            .id("outscout-workspace-root")
+            .id("outspike-workspace-root")
             .size_full()
             .bg(pal.bg_app)
             .text_color(pal.text)
             .child(self.render_titlebar(locale, &pal, window, cx))
             .child(
                 div().flex_1().min_h_0().w_full().child(
-                    h_resizable("outscout-main-split")
+                    h_resizable("outspike-main-split")
                         .child(
                             resizable_panel()
                                 .visible(self.show_sidebar)

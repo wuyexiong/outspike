@@ -1,7 +1,7 @@
 use crate::assets::parse_pack_icon;
 use crate::states::GlobalStore;
 use crate::theme::{
-    FORM_CONTROL_HEIGHT, OutscoutPalette, fixed_height_input, full_width_select_box,
+    FORM_CONTROL_HEIGHT, OutspikePalette, fixed_height_input, full_width_select_box,
 };
 use crate::views::radar_grid::FilterOption;
 use gpui_kit::assets::IconName;
@@ -21,7 +21,7 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
 };
-use outscout_core::{i18n::Locale, models::NichePack, niche_presets::CURATED_PACK_ICONS};
+use outspike_core::{i18n::Locale, models::NichePack, niche_presets::CURATED_PACK_ICONS};
 use std::cell::Cell;
 
 const ICON_GRID_COLS: usize = 8;
@@ -222,7 +222,7 @@ impl PackEditorFormView {
 
     fn render_icon_selector(
         &self,
-        pal: &OutscoutPalette,
+        pal: &OutspikePalette,
         mono_font: SharedString,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -303,7 +303,7 @@ impl PackEditorFormView {
 
 impl Render for PackEditorFormView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = OutscoutPalette::current(cx);
+        let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
         let locale = self.locale;
         let query_count = self

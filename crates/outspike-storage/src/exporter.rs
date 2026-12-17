@@ -1,7 +1,7 @@
 use crate::{StorageResult, paths::AppPaths};
 use atomic_write_file::AtomicWriteFile;
 use chrono::Local;
-use outscout_core::{
+use outspike_core::{
     export::{
         ExportFormat, build_export_filename, serialize_outliers_csv, serialize_outliers_json,
     },
@@ -28,7 +28,7 @@ pub fn write_outlier_export_file(
     if dest_path.exists() {
         let stem = base_filename
             .strip_suffix(&format!(".{}", format.extension()))
-            .unwrap_or("outscout-export");
+            .unwrap_or("outspike-export");
         for n in 2_u32..1_000 {
             let candidate = dir.join(format!("{stem}-{n}.{}", format.extension()));
             if !candidate.exists() {

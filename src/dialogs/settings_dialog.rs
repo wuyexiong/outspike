@@ -1,5 +1,5 @@
 use crate::states::{GlobalStore, app_store::clear_all_local_caches_blocking};
-use crate::theme::{FORM_CONTROL_HEIGHT, OutscoutPalette, fixed_height_input, format_bytes_human};
+use crate::theme::{FORM_CONTROL_HEIGHT, OutspikePalette, fixed_height_input, format_bytes_human};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, Sizable as _, StyledExt as _, Theme, WindowExt as _,
@@ -16,11 +16,11 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Window, div, px,
 };
-use outscout_core::{
+use outspike_core::{
     i18n::Locale,
     youtube_api::{DEFAULT_LOCAL_PROXY, ping_youtube_proxy},
 };
-use outscout_storage::{
+use outspike_storage::{
     paths::AppPaths,
     secrets::{
         delete_youtube_api_key_with_paths, read_youtube_api_key_with_paths,
@@ -161,7 +161,7 @@ impl SettingsFormView {
         let s = locale.strings();
         let size_human = format_bytes_human(self.cache_bytes);
         let form_entity = cx.entity();
-        let hot_color = OutscoutPalette::current(cx).hot;
+        let hot_color = OutspikePalette::current(cx).hot;
 
         let title_str = locale.pick(
             "Clear Local API & Thumbnail Cache?",
@@ -259,7 +259,7 @@ impl SettingsFormView {
 
 impl Render for SettingsFormView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = OutscoutPalette::current(cx);
+        let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
         let locale = self.locale;
         let s = locale.strings();
@@ -440,7 +440,7 @@ impl Render for SettingsFormView {
     }
 }
 
-/// Opens Outscout's Settings modal while strictly enforcing `BC-07`:
+/// Opens Outspike's Settings modal while strictly enforcing `BC-07`:
 /// all `Entity<InputState>` and `Entity<SettingsFormView>` instances are pre-created
 /// OUTSIDE the idempotent `window.open_dialog` render closure, with a `Cell::new(true)` focus guard.
 pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
@@ -490,7 +490,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
         let paths_for_save = paths.clone();
 
         dialog
-            .title(locale.pick("Outscout Preferences", "Outscout 系统偏好设置"))
+            .title(locale.pick("Outspike Preferences", "Outspike 系统偏好设置"))
             .w(px(540.0))
             .overlay_closable(true)
             .child(form_view.clone())

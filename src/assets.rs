@@ -9,10 +9,10 @@ use std::borrow::Cow;
 #[include = "fonts/*.ttf"]
 pub struct EmbeddedFiles;
 
-// Statically borrow only the extra Lucide SVGs used by Outscout UI & Niche Pack catalog.
+// Statically borrow only the extra Lucide SVGs used by Outspike UI & Niche Pack catalog.
 // Zero runtime heap copy; each entry points directly to &'static [u8] inside gpui-kit-assets.
 icon_assets!(
-    OutscoutIcons,
+    OutspikeIcons,
     [
         // 9 Built-in Niche Pack Icons
         Rocket,
@@ -100,7 +100,7 @@ impl AssetSource for AppAssets {
         if let Some(file) = ComponentAssets::get(path) {
             return Ok(Some(file.data));
         }
-        if let Some(bytes) = OutscoutIcons.load(path)? {
+        if let Some(bytes) = OutspikeIcons.load(path)? {
             return Ok(Some(bytes));
         }
         EmbeddedFiles::get(path)
@@ -112,7 +112,7 @@ impl AssetSource for AppAssets {
         let mut out: Vec<SharedString> = ComponentAssets::iter()
             .filter_map(|p| p.starts_with(path).then(|| p.into()))
             .collect();
-        out.extend(OutscoutIcons.list(path)?);
+        out.extend(OutspikeIcons.list(path)?);
         out.extend(EmbeddedFiles::iter().filter_map(|p| p.starts_with(path).then(|| p.into())));
         Ok(out)
     }
@@ -154,7 +154,7 @@ mod tests {
     use super::{AppAssets, parse_pack_icon};
     use gpui_kit::AssetSource as _;
     use gpui_kit::assets::IconName;
-    use outscout_core::niche_presets::{CURATED_PACK_ICONS, builtin_niche_packs};
+    use outspike_core::niche_presets::{CURATED_PACK_ICONS, builtin_niche_packs};
     use std::collections::{BTreeSet, HashMap};
     use std::path::{Path, PathBuf};
 
@@ -256,7 +256,7 @@ mod tests {
                 }
                 Ok(None) => {
                     failures.push(format!(
-                        "{origin}: IconName::{variant_name} (`{asset_path}`) returned None (missing from OutscoutIcons!)"
+                        "{origin}: IconName::{variant_name} (`{asset_path}`) returned None (missing from OutspikeIcons!)"
                     ));
                 }
                 Err(err) => {

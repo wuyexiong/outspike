@@ -1,9 +1,9 @@
 [Desktop Entry]
-Name=Outscout
+Name=Outspike
 Comment=Native GPU-accelerated YouTube outlier video scout and forensic teardown studio
-Exec=outscout
-Icon=outscout
+Exec=outspike
+Icon=outspike
 Terminal=false
 Type=Application
 Categories=Utility;AudioVideo;Development;
-StartupWMClass=outscout
+StartupWMClass=outspike

@@ -39,7 +39,7 @@ pub const CURATED_PACK_ICONS: &[&str] = &[
 ];
 
 /// Returns `true` if `text` contains any Unicode Emoji codepoints or variation selectors
-/// prohibited by Outscout's Zero-Emoji visual specification.
+/// prohibited by Outspike's Zero-Emoji visual specification.
 pub fn contains_forbidden_emoji(text: &str) -> bool {
     text.chars().any(|ch| {
         matches!(

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic Zero-Dependency Geometric Radar App Icon Generator for Outscout.
+Deterministic Zero-Dependency Geometric Radar App Icon Generator for Outspike.
 
 Renders a 1024x1024 analytical-SDF anti-aliased PNG master icon featuring:
 - macOS continuous-squircle obsidian slate chassis (#0B101B -> #131C2E)
@@ -304,7 +304,7 @@ def render_master_1024(dest_png: pathlib.Path) -> None:
     write_rgba_png(dest_png, size, size, buf)
 
 
-def build_assets(repo_root: pathlib.Path) -> None:
+def build_assets(repo_root: pathlib.Path, source_png: pathlib.Path | None = None) -> None:
     assets_dir = repo_root / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
     icon_png = assets_dir / "icon.png"
@@ -313,7 +313,10 @@ def build_assets(repo_root: pathlib.Path) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = pathlib.Path(tmp)
         master_1024 = tmp_path / "master_1024.png"
-        render_master_1024(master_1024)
+        if source_png is not None:
+            shutil.copy2(source_png, master_1024)
+        else:
+            render_master_1024(master_1024)
 
         if shutil.which("sips") and shutil.which("iconutil"):
             subprocess.run(
@@ -322,7 +325,7 @@ def build_assets(repo_root: pathlib.Path) -> None:
                 stdout=subprocess.DEVNULL,
             )
 
-            iconset_dir = tmp_path / "Outscout.iconset"
+            iconset_dir = tmp_path / "Outspike.iconset"
             iconset_dir.mkdir(parents=True, exist_ok=True)
             sizes = [
                 ("icon_16x16.png", 16),
@@ -365,6 +368,7 @@ def build_assets(repo_root: pathlib.Path) -> None:
 
 if __name__ == "__main__":
     root = pathlib.Path(__file__).resolve().parent.parent
-    build_assets(root)
+    src = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+    build_assets(root, source_png=src)
     print("Generated assets/icon.png and assets/icon.icns successfully.")
     sys.exit(0)

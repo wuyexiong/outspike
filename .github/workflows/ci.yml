@@ -82,4 +82,4 @@ jobs:
       - name: Workspace Unit & Headless UI Tests
         shell: bash
         run: |
-          OUTSCOUT_CONFIG_DIR="$(mktemp -d)" cargo test --workspace
+          OUTSPIKE_CONFIG_DIR="$(mktemp -d)" cargo test --workspace

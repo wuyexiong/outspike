@@ -42,8 +42,8 @@ fn format_transcript_sections(segments: &[TranscriptSegment], locale: Locale) ->
     if segments.is_empty() {
         return locale
             .pick(
-                "(Transcript not loaded yet — click Fetch Transcript in Outscout to include verbatim timeline.)",
-                "（尚未加载时间轴字幕 — 可在 Outscout 拆解台点击提取字幕后自动嵌入逐字稿。）",
+                "(Transcript not loaded yet — click Fetch Transcript in Outspike to include verbatim timeline.)",
+                "（尚未加载时间轴字幕 — 可在 Outspike 拆解台点击提取字幕后自动嵌入逐字稿。）",
             )
             .to_owned();
     }
@@ -109,8 +109,8 @@ fn format_hot_comments(comments: &[HotComment], locale: Locale) -> String {
     if comments.is_empty() {
         return locale
             .pick(
-                "(Top 20 hot comments not loaded yet — click Fetch Hot Comments in Outscout to include audience sentiment.)",
-                "（尚未加载 Top 20 高赞评论 — 可在 Outscout 拆解台点击拉取热评后自动附带观众情绪样本。）",
+                "(Top 20 hot comments not loaded yet — click Fetch Hot Comments in Outspike to include audience sentiment.)",
+                "（尚未加载 Top 20 高赞评论 — 可在 Outspike 拆解台点击拉取热评后自动附带观众情绪样本。）",
             )
             .to_owned();
     }

@@ -1,5 +1,5 @@
 use chrono::{TimeZone, Utc};
-use outscout_core::{
+use outspike_core::{
     i18n::Locale,
     models::{
         ChannelRecentUpload, ContentStyle, FilterSpec, HotComment, NichePack, PromptTemplateKind,
@@ -881,11 +881,11 @@ fn videos_batching_50_and_hot_comments_top20_work_over_http() -> TestResult {
 
 #[test]
 fn export_serializers_and_custom_pack_helpers_enforce_zero_emoji_and_rfc4180() -> TestResult {
-    use outscout_core::export::{
+    use outspike_core::export::{
         ExportFormat, OutlierExportRow, build_export_filename, serialize_outliers_csv,
         serialize_outliers_json,
     };
-    use outscout_core::niche_presets::{
+    use outspike_core::niche_presets::{
         CURATED_PACK_ICONS, contains_forbidden_emoji, generate_custom_pack_id,
     };
 
@@ -931,7 +931,7 @@ fn export_serializers_and_custom_pack_helpers_enforce_zero_emoji_and_rfc4180() -
 
     assert_eq!(
         build_export_filename("Indie SaaS: Blitz!", ExportFormat::Csv, "20261218-010000"),
-        "outscout-indie_saas_blitz-20261218-010000.csv"
+        "outspike-indie_saas_blitz-20261218-010000.csv"
     );
     Ok(())
 }

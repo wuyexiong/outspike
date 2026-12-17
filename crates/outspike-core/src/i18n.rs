@@ -148,7 +148,7 @@ pub struct UiStrings {
 }
 
 pub const EN_STRINGS: UiStrings = UiStrings {
-    app_name: "OUTSCOUT",
+    app_name: "OUTSPIKE",
     search_placeholder: "Quick scout any keyword... (Cmd+K)",
     quota_prefix: "Quota",
     quota_resets_in: "Quota resets in",
@@ -230,7 +230,7 @@ pub const EN_STRINGS: UiStrings = UiStrings {
 };
 
 pub const ZH_CN_STRINGS: UiStrings = UiStrings {
-    app_name: "OUTSCOUT",
+    app_name: "OUTSPIKE",
     search_placeholder: "输入任意关键词突击扫描... (Cmd+K)",
     quota_prefix: "今日配额",
     quota_resets_in: "距离配额重置",

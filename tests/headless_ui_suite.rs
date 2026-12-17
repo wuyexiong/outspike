@@ -4,7 +4,7 @@ use gpui_kit::base::Root;
 use gpui_kit::component::{Theme, ThemeMode, WindowExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Entity, Focusable as _, TestAppContext, WindowHandle, px, size};
-use outscout::{
+use outspike::{
     actions, bind_workspace_global_actions,
     components::CARD_THUMB_HEIGHT,
     core::{
@@ -41,7 +41,7 @@ fn mount_isolated_workspace(
         actions::register_keybindings(cx);
         let _menus = actions::build_app_menus();
         gpui_kit::component::set_locale("en");
-        theme::apply_outscout_theme(ThemeMode::Dark, cx);
+        theme::apply_outspike_theme(ThemeMode::Dark, cx);
         let store = cx.new(|cx| {
             let mut s = AppStore::new_with_paths(AppSettings::default(), paths_for_store, cx);
             s.set_auto_network_fetch(false);
@@ -613,7 +613,7 @@ fn cold_start_empty_settings_button_and_global_shortcuts_open_dialogs(cx: &mut T
     assert!(after_cmd_k.is_ok());
 
     cx.run_until_parked();
-    let saved_key = outscout::storage::secrets::read_youtube_api_key_with_paths(&paths)
+    let saved_key = outspike::storage::secrets::read_youtube_api_key_with_paths(&paths)
         .unwrap_or_else(|e| panic!("saved key must persist: {e}"));
     assert_eq!(saved_key, "AIzaSyHeadlessRegressionKey123");
 }

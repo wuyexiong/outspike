@@ -41,7 +41,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Outscout-${{ matrix.target }}.dmg
+          files: dist/Outspike-${{ matrix.target }}.dmg
 
   windows:
     name: Windows (x86_64)
@@ -61,13 +61,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/outscout.exe `
-            -DestinationPath dist/Outscout-x86_64-pc-windows-msvc.zip
+          Compress-Archive -Path target/x86_64-pc-windows-msvc/release/outspike.exe `
+            -DestinationPath dist/Outspike-x86_64-pc-windows-msvc.zip
       - name: Upload ZIP to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Outscout-x86_64-pc-windows-msvc.zip
+          files: dist/Outspike-x86_64-pc-windows-msvc.zip
 
   linux:
     name: Linux (x86_64)
@@ -90,12 +90,12 @@ jobs:
           cargo install --locked cargo-deb@3.7.0
           cargo build --release
           mkdir -p dist
-          cargo deb --no-build -o dist/outscout-linux-x86_64.deb
-          tar -czvf dist/outscout-linux-x86_64.tar.gz -C target/release outscout
+          cargo deb --no-build -o dist/outspike-linux-x86_64.deb
+          tar -czvf dist/outspike-linux-x86_64.tar.gz -C target/release outspike
       - name: Upload Linux packages to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/outscout-linux-x86_64.deb
-            dist/outscout-linux-x86_64.tar.gz
+            dist/outspike-linux-x86_64.deb
+            dist/outspike-linux-x86_64.tar.gz

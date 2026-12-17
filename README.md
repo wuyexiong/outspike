@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="assets/icon.png" width="104" height="104" alt="Outscout Icon" />
-  <h1>Outscout</h1>
+  <img src="assets/icon.png" width="104" height="104" alt="Outspike Icon" />
+  <h1>Outspike</h1>
   <p><strong>Native GPU-accelerated YouTube outlier video scout and forensic teardown studio.</strong></p>
   <p>Built with <code>Rust 1.100</code> + <code>GPUI Kit 1.0</code> + <code>Metal 120Hz</code> · Zero subscriptions (BYOK) · 100% Local-First</p>
   <p>
@@ -16,13 +16,13 @@
 
 ---
 
-## Why Outscout?
+## Why Outspike?
 
 Studying 1,000,000-subscriber YouTube creators introduces severe **Subscriber Bias**: massive channels can get 200,000 views from routine uploads regardless of topic or packaging.
 
 The strongest proof of **validated topic selection + high-CTR cover/title curiosity gap + first-45-second retention hook** comes from **low-subscriber channels (500 to 30,000 subscribers)** whose single long-form upload reaches **5x to 500x their own recent 15-upload median**.
 
-| Dimension | Commercial Web SaaS (`1of10`, `TubeLab`, `Viewstats Pro`) | Ad-Hoc CLI Scrapers / Browser Extensions | **Outscout (Open-Source Native Studio)** |
+| Dimension | Commercial Web SaaS (`1of10`, `TubeLab`, `Viewstats Pro`) | Ad-Hoc CLI Scrapers / Browser Extensions | **Outspike (Open-Source Native Studio)** |
 | :--- | :--- | :--- | :--- |
 | **Monthly Cost** | `$29` to `$79 / month` recurring subscription | Free, brittle, manual CSV wrangling | **$0 / month (BYOK free YouTube Data API v3 quota)** |
 | **Baseline Accuracy** | Often skewed by YouTube Shorts or paid ad traffic | Rarely computes per-channel long-form medians | **Excludes Shorts (`<180s`), rejects paid-ad spikes (`<0.15%` like/view), mines true 15-upload median** |
@@ -38,13 +38,13 @@ The strongest proof of **validated topic selection + high-CTR cover/title curios
 - **Shorts & Paid-Ad Guards**: Automatically drops videos shorter than `180s` and filters out Google Ads paid-promotion spikes where `likes / views < 0.15%` (while safely preserving creators who hide public like counts).
 - **True Long-Form Median**: Audits each qualifying low-subscriber channel's last 15 uploads to compute an unskewed long-form view median.
 - **Dual-Track Detection**: Captures both **Outlier Spikes** (single upload surging `3.5x` to `500x+` above channel median) and **Streak Winners** (breakout young channels consistently hitting high views-to-subscribers ratios across 4+ consecutive long-form uploads).
-- **Zero-Extra-Quota Sibling Deep-Mining**: While inspecting a qualifying channel's recent 15 uploads in Stage 4, Outscout automatically surfaces any sibling monster hits on the same channel at **0 extra search quota**.
+- **Zero-Extra-Quota Sibling Deep-Mining**: While inspecting a qualifying channel's recent 15 uploads in Stage 4, Outspike automatically surfaces any sibling monster hits on the same channel at **0 extra search quota**.
 - **24-Hour SQLite WAL Cache**: Re-filtering by subscriber cap, multiplier, time window, style, or sort mode runs in memory in under `1 ms` at **0 API quota**.
 
 ### 2. Three-Pane 120Hz Native Desktop Workbench
 ```text
 +------------------------------------------------------------------------------------------------------+
-| o o o  OUTSCOUT  [GPUI 120Hz]    [ Quick scout any keyword... (Cmd+K) ]   Quota 612/10K :7897  EN/中 |
+| o o o  OUTSPIKE  [GPUI 120Hz]    [ Quick scout any keyword... (Cmd+K) ]   Quota 612/10K :7897  EN/中 |
 +--------------------+---------------------------------------------------+-----------------------------+
 | DISCOVER           | [Subs <=50K] [Mult >=3.5x] [Lang: EN] [180d]      | TEARDOWN INSPECTOR       X  |
 |  - All Outliers    | [Max/Ch: 2]  [Style: All]  [Sort: Score] [Export] | +-------------------------+ |
@@ -86,7 +86,7 @@ The strongest proof of **validated topic selection + high-CTR cover/title curios
 
 ## Nine Built-in Creator Niche Packs
 
-Outscout ships ready for creators across technical, educational, lifestyle, and entertainment verticals—plus `Cmd+K` ad-hoc keyword blitz across any topic worldwide:
+Outspike ships ready for creators across technical, educational, lifestyle, and entertainment verticals—plus `Cmd+K` ad-hoc keyword blitz across any topic worldwide:
 
 | Pack ID | Vector Icon | Niche Pack | Creator Scenarios | Sample High-Intent Seed Phrases |
 | :--- | :--- | :--- | :--- | :--- |
@@ -104,32 +104,32 @@ Outscout ships ready for creators across technical, educational, lifestyle, and 
 
 ## 1-Minute Free BYOK Setup (YouTube Data API v3)
 
-Outscout requires **zero paid subscriptions** and **zero backend accounts**. You use your own free Google Cloud API key:
+Outspike requires **zero paid subscriptions** and **zero backend accounts**. You use your own free Google Cloud API key:
 
 1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
 2. Navigate to **APIs & Services -> Library**, search for **YouTube Data API v3**, and click **Enable**.
 3. Navigate to **APIs & Services -> Credentials**, click **Create Credentials -> API key**, and copy the generated key (`AIzaSy...`).
 4. *(Recommended)* Under **API restrictions**, restrict the key to **YouTube Data API v3**.
-5. Launch **Outscout**, press `Cmd+,` (`Ctrl+,` on Windows/Linux) to open **Preferences**:
+5. Launch **Outspike**, press `Cmd+,` (`Ctrl+,` on Windows/Linux) to open **Preferences**:
    - Paste your API key (encrypted directly in **macOS Keychain**, Windows Credential Manager, or Linux Secret Service).
    - Configure your HTTP or SOCKS5 proxy if needed (defaults to `http://127.0.0.1:7897`, or enter `none` for direct connection) and click **Test Ping** to verify latency.
    - Click **Scout Active Pack** or press `Cmd+K` to start hunting outliers.
 
-> **Daily Free Quota Math**: Google grants **10,000 free units every day** (resetting automatically at Midnight Pacific Time, tracked live in Outscout's DST-aware `America/Los_Angeles` quota ledger). Because Outscout batches `videos.list` and `channels.list` in chunks of 50 IDs (`1 unit` per 50 items) and caches responses in SQLite for 24 hours, a full 6-seed Niche Pack deep scan typically costs only `~620 units`, letting you run **15+ deep scans (thousands of audited videos) per day for $0**.
+> **Daily Free Quota Math**: Google grants **10,000 free units every day** (resetting automatically at Midnight Pacific Time, tracked live in Outspike's DST-aware `America/Los_Angeles` quota ledger). Because Outspike batches `videos.list` and `channels.list` in chunks of 50 IDs (`1 unit` per 50 items) and caches responses in SQLite for 24 hours, a full 6-seed Niche Pack deep scan typically costs only `~620 units`, letting you run **15+ deep scans (thousands of audited videos) per day for $0**.
 
 ---
 
 ## Architecture Highlights
 
-Outscout is engineered to the same native desktop rigor as **Zed**, **Linear**, and **TablePlus**:
+Outspike is engineered to the same native desktop rigor as **Zed**, **Linear**, and **TablePlus**:
 
 ```text
-outscout/
+outspike/
 ├── crates/
-│   ├── outscout-core/      # Pure domain & math engine (zero GPUI dependency)
+│   ├── outspike-core/      # Pure domain & math engine (zero GPUI dependency)
 │   │                       # 4-stage API funnel, median/streak scoring, timedtext/VTT parser,
 │   │                       # 4 bilingual prompt builders, RFC 4180 CSV & JSON exporters
-│   └── outscout-storage/   # Local persistence & security layer (zero GPUI dependency)
+│   └── outspike-storage/   # Local persistence & security layer (zero GPUI dependency)
 │                           # Bundled SQLite (WAL), OS Keychain secrets, atomic settings,
 │                           # Pacific Time DST quota ledger, proxied concurrent thumbnail cache
 └── src/                    # Native 120Hz GPU UI (GPUI Kit 1.0.0 / official gpui =0.3.0)
@@ -173,8 +173,8 @@ outscout/
 ### Run & Test Locally
 ```bash
 # Clone the repository
-git clone https://github.com/hahaxiong/outscout.git
-cd outscout
+git clone https://github.com/hahaxiong/outspike.git
+cd outspike
 
 # Run in optimized release mode
 cargo run --release
@@ -183,24 +183,24 @@ cargo run --release
 cargo test --workspace
 ```
 
-### Build Native `Outscout.app` & `.dmg` on macOS
+### Build Native `Outspike.app` & `.dmg` on macOS
 ```bash
 ./scripts/package-macos.sh
 # Outputs:
-#   target/aarch64-apple-darwin/release/bundle/osx/Outscout.app
-#   dist/Outscout-aarch64-apple-darwin.dmg
+#   target/aarch64-apple-darwin/release/bundle/osx/Outspike.app
+#   dist/Outspike-aarch64-apple-darwin.dmg
 ```
 
 ---
 
 ## Privacy & Security
 
-- **Zero Telemetry, Zero Cloud Servers**: Outscout communicates exclusively with `googleapis.com` and `youtube.com` / `i.ytimg.com` directly from your machine (or through your configured local proxy).
+- **Zero Telemetry, Zero Cloud Servers**: Outspike communicates exclusively with `googleapis.com` and `youtube.com` / `i.ytimg.com` directly from your machine (or through your configured local proxy).
 - **OS Keychain Secret Isolation**: Your YouTube Data API v3 Key is stored in your operating system's native credential vault (`macOS Keychain` / `Windows Credential Manager` / `Secret Service`) and is never written to `settings.json` or logs.
 - **Transparent Local Storage**:
-  - macOS Database & Preferences: `~/Library/Application Support/com.outscout.app/`
-  - macOS Thumbnail Cache & Rolling Logs: `~/Library/Caches/com.outscout.app/`
-  - Isolated Testing Override: Set `OUTSCOUT_CONFIG_DIR=/path/to/dir` to run completely isolated from your personal database and Keychain.
+  - macOS Database & Preferences: `~/Library/Application Support/com.outspike.app/`
+  - macOS Thumbnail Cache & Rolling Logs: `~/Library/Caches/com.outspike.app/`
+  - Isolated Testing Override: Set `OUTSPIKE_CONFIG_DIR=/path/to/dir` to run completely isolated from your personal database and Keychain.
 
 ---
 

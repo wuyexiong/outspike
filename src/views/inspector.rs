@@ -2,7 +2,7 @@ use crate::actions::ToggleInspector;
 use crate::dialogs::open_settings_dialog;
 use crate::states::{CommentsLoadState, GlobalStore, StoreEvent, TranscriptLoadState};
 use crate::theme::{
-    FILTER_CONTROL_HEIGHT, OutscoutPalette, PANEL_HEADER_HEIGHT, PRIMARY_CTA_HEIGHT,
+    FILTER_CONTROL_HEIGHT, OutspikePalette, PANEL_HEADER_HEIGHT, PRIMARY_CTA_HEIGHT,
     fixed_height_input, full_width_select_box,
 };
 use gpui_kit::assets::IconName;
@@ -28,7 +28,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, img,
     point, px, relative, rgb,
 };
-use outscout_core::{
+use outspike_core::{
     i18n::Locale,
     models::{
         ChannelRecentUpload, HotComment, PromptTemplateKind, SourceMode, TeardownMaterials,
@@ -234,7 +234,7 @@ struct InspectorRenderTheme<'a> {
     is_dark: bool,
     has_api_key: bool,
     mono_font: SharedString,
-    pal: &'a OutscoutPalette,
+    pal: &'a OutspikePalette,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -549,7 +549,7 @@ impl InspectorView {
         is_watched: bool,
         locale: Locale,
         mono_font: SharedString,
-        pal: &OutscoutPalette,
+        pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let s = locale.strings();
@@ -841,7 +841,7 @@ impl InspectorView {
         value_color: Hsla,
         mono_font: SharedString,
         trailing: Option<gpui_kit::AnyElement>,
-        pal: &OutscoutPalette,
+        pal: &OutspikePalette,
     ) -> impl IntoElement {
         h_flex()
             .w_full()
@@ -1495,7 +1495,7 @@ impl InspectorView {
         row_id: SharedString,
         locale: Locale,
         mono_font: SharedString,
-        pal: &OutscoutPalette,
+        pal: &OutspikePalette,
     ) -> impl IntoElement {
         let ts_label = seg.timestamp_label();
         let line_to_copy = format!("[{ts_label}] {}", seg.text);
@@ -2169,7 +2169,7 @@ impl Render for InspectorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_prompt_preview(window, cx);
 
-        let pal = OutscoutPalette::current(cx);
+        let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
         let (
             locale,
@@ -2404,7 +2404,7 @@ mod tests {
         InspectorTab, build_upload_chart_bars, escape_markdown_literal, filter_transcript_segments,
         format_raw_transcript,
     };
-    use outscout_core::{
+    use outspike_core::{
         i18n::Locale,
         models::{ChannelRecentUpload, ContentStyle, SourceMode, TranscriptSegment, VideoOutlier},
     };

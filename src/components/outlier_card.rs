@@ -1,6 +1,6 @@
 use crate::components::MetricPill;
 use crate::states::GlobalStore;
-use crate::theme::OutscoutPalette;
+use crate::theme::OutspikePalette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, Theme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -9,7 +9,7 @@ use gpui_kit::{
     ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, TestSupportExt as _, Window, div, img, px, relative, rgb, rgba,
 };
-use outscout_core::{
+use outspike_core::{
     i18n::Locale,
     models::{SourceMode, VideoOutlier},
     scoring::format_compact_views,
@@ -50,7 +50,7 @@ fn render_metric_cell(
     value: String,
     label: &'static str,
     mono_font: SharedString,
-    pal: &OutscoutPalette,
+    pal: &OutspikePalette,
 ) -> impl IntoElement {
     v_flex()
         .flex_1()
@@ -76,7 +76,7 @@ fn render_metric_cell(
 
 impl RenderOnce for OutlierCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let pal = OutscoutPalette::current(cx);
+        let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
         let strings = self.locale.strings();
         let item = self.item;

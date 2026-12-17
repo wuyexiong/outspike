@@ -1,9 +1,9 @@
-use crate::theme::{apply_outscout_theme, pref_from_theme_mode, theme_mode_from_pref};
+use crate::theme::{apply_outspike_theme, pref_from_theme_mode, theme_mode_from_pref};
 use chrono::Utc;
 use gpui_kit::component::{ThemeMode, notification::NotificationType};
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString};
 use imbl::Vector;
-use outscout_core::{
+use outspike_core::{
     CoreError,
     export::ExportFormat,
     i18n::Locale,
@@ -22,7 +22,7 @@ use outscout_core::{
         run_four_stage_funnel_with_progress,
     },
 };
-use outscout_storage::{
+use outspike_storage::{
     StorageError,
     db::{
         CachedTeardownRecord, SqliteApiCache, clear_transient_scan_cache, commit_scan_results,
@@ -495,7 +495,7 @@ impl AppStore {
         {
             return Err(locale
                 .pick(
-                    "Unicode Emoji is prohibited by Outscout's Zero-Emoji policy. Use pure Lucide icons and plain text.",
+                    "Unicode Emoji is prohibited by Outspike's Zero-Emoji policy. Use pure Lucide icons and plain text.",
                     "严格执行 Zero-Emoji 规范：名称与种子句式中禁止包含 Emoji 表情符号。",
                 )
                 .into());
@@ -1588,7 +1588,7 @@ impl AppStore {
             ThemeMode::Light => ThemeMode::Dark,
         };
         self.settings.theme = pref_from_theme_mode(self.theme_mode);
-        apply_outscout_theme(self.theme_mode, cx);
+        apply_outspike_theme(self.theme_mode, cx);
         self.persist_preferences_async(cx);
         cx.emit(StoreEvent::ThemeChanged(self.theme_mode));
         cx.notify();
@@ -1875,7 +1875,7 @@ pub fn clear_all_local_caches_blocking(paths: &AppPaths) -> anyhow::Result<u64> 
         let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
     }
     let _ = clear_thumbnail_cache_dir(&thumb_dir)?;
-    Ok(outscout_storage::thumb_cache::measure_local_cache_bytes(
+    Ok(outspike_storage::thumb_cache::measure_local_cache_bytes(
         &db_path, &thumb_dir,
     ))
 }

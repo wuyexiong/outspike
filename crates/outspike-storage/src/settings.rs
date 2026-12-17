@@ -1,6 +1,6 @@
 use crate::{StorageResult, paths::AppPaths};
 use atomic_write_file::AtomicWriteFile;
-use outscout_core::{i18n::Locale, youtube_api::DEFAULT_LOCAL_PROXY};
+use outspike_core::{i18n::Locale, youtube_api::DEFAULT_LOCAL_PROXY};
 use serde::{Deserialize, Serialize};
 use std::{io::Write as _, path::Path};
 
@@ -52,7 +52,7 @@ impl Default for WindowGeometry {
 }
 
 impl WindowGeometry {
-    /// Clamps persisted window bounds to Outscout's minimum `1120 x 720` desktop constraints.
+    /// Clamps persisted window bounds to Outspike's minimum `1120 x 720` desktop constraints.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         self.width = self.width.max(1120.0);

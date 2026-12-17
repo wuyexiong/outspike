@@ -48,7 +48,7 @@ fn delete_fallback_secret_file(path: &Path) -> StorageResult<()> {
 }
 
 /// Writes the YouTube Data API v3 Key using OS Keychain in production, or an isolated `0600` local file
-/// when `paths.is_isolated` is active (`OUTSCOUT_CONFIG_DIR` / test mode) or headless secret service is unavailable.
+/// when `paths.is_isolated` is active (`OUTSPIKE_CONFIG_DIR` / test mode) or headless secret service is unavailable.
 pub fn write_youtube_api_key_with_paths(paths: &AppPaths, api_key: &str) -> StorageResult<()> {
     let trimmed = api_key.trim();
     if trimmed.is_empty() {

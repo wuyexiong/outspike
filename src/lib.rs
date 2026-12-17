@@ -1,7 +1,7 @@
 extern crate gpui_kit as gpui;
 
-pub use outscout_core as core;
-pub use outscout_storage as storage;
+pub use outspike_core as core;
+pub use outspike_storage as storage;
 
 pub mod actions;
 pub mod assets;
@@ -19,8 +19,8 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, SharedString, TaskExt as _, TitlebarOptions,
     WeakEntity, WindowBounds, WindowOptions, point, px, size,
 };
-use outscout_core::i18n::Locale;
-use outscout_storage::{paths::AppPaths, settings::load_settings};
+use outspike_core::i18n::Locale;
+use outspike_storage::{paths::AppPaths, settings::load_settings};
 use states::{AppStore, GlobalStore};
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt as _, util::SubscriberInitExt as _};
 use views::WorkspaceView;
@@ -30,9 +30,9 @@ pub fn detect_system_locale() -> Locale {
     sys_locale::get_locale().map_or(Locale::En, |code| Locale::from_code(&code))
 }
 
-/// Returns Outscout's canonical application bundle identifier.
+/// Returns Outspike's canonical application bundle identifier.
 pub fn app_identifier() -> SharedString {
-    SharedString::new_static(outscout_storage::paths::APP_IDENTIFIER)
+    SharedString::new_static(outspike_storage::paths::APP_IDENTIFIER)
 }
 
 fn init_logging() -> tracing_appender::non_blocking::WorkerGuard {
@@ -41,9 +41,9 @@ fn init_logging() -> tracing_appender::non_blocking::WorkerGuard {
     let _ = std::fs::create_dir_all(&logs_dir);
 
     let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("outscout=info,outscout_core=info,warn"));
+        .unwrap_or_else(|_| EnvFilter::new("outspike=info,outspike_core=info,warn"));
 
-    let file_appender = tracing_appender::rolling::daily(logs_dir, "outscout.log");
+    let file_appender = tracing_appender::rolling::daily(logs_dir, "outspike.log");
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
     let file_layer = fmt::layer().with_ansi(false).with_writer(non_blocking);
@@ -58,7 +58,7 @@ fn init_logging() -> tracing_appender::non_blocking::WorkerGuard {
     guard
 }
 
-/// Binds Outscout's global keyboard shortcuts and menu actions to `WorkspaceView`.
+/// Binds Outspike's global keyboard shortcuts and menu actions to `WorkspaceView`.
 ///
 /// Note: GPUI dispatches keybindings, native menu commands, and `window.dispatch_action(...)`
 /// while holding the active `Window` lease (`cx.windows[id]` is temporarily `None`).
@@ -135,21 +135,21 @@ pub fn bind_workspace_global_actions(
 
     cx.on_action(|_: &actions::ExportJson, cx: &mut App| {
         GlobalStore::get(cx).update(cx, |store, cx| {
-            store.export_visible_outliers(outscout_core::export::ExportFormat::Json, cx);
+            store.export_visible_outliers(outspike_core::export::ExportFormat::Json, cx);
         });
     });
 
     cx.on_action(|_: &actions::ExportCsv, cx: &mut App| {
         GlobalStore::get(cx).update(cx, |store, cx| {
-            store.export_visible_outliers(outscout_core::export::ExportFormat::Csv, cx);
+            store.export_visible_outliers(outspike_core::export::ExportFormat::Csv, cx);
         });
     });
 
-    cx.on_action(move |_: &actions::AboutOutscout, cx: &mut App| {
+    cx.on_action(move |_: &actions::AboutOutspike, cx: &mut App| {
         cx.defer(move |cx| {
             let _ = win_handle.update(cx, |_, window, cx| {
                 let note = concat!(
-                    "Outscout v",
+                    "Outspike v",
                     env!("CARGO_PKG_VERSION"),
                     " — Native GPU-accelerated YouTube outlier scout (GPUI Kit 1.0.0)."
                 );
@@ -183,7 +183,7 @@ pub fn bind_workspace_global_actions(
     });
 }
 
-/// Launches the Outscout native desktop application (`GPUI Kit 1.0.0` / `gpui 0.3.0`).
+/// Launches the Outspike native desktop application (`GPUI Kit 1.0.0` / `gpui 0.3.0`).
 pub fn run() {
     let _log_guard = init_logging();
     let settings = load_settings().unwrap_or_default();
@@ -194,10 +194,10 @@ pub fn run() {
             // 1. MUST initialize gpui-kit layers before touching Theme, Input, or Windows
             gpui_kit::init(cx);
 
-            // 2. Apply initial locale + Outscout dual-theme tokens & pin 14px desktop rem base (BC-10)
+            // 2. Apply initial locale + Outspike dual-theme tokens & pin 14px desktop rem base (BC-10)
             gpui_kit::component::set_locale(settings.locale.gpui_code());
             let initial_mode = theme::theme_mode_from_pref(settings.theme);
-            theme::apply_outscout_theme(initial_mode, cx);
+            theme::apply_outspike_theme(initial_mode, cx);
 
             // 3. Initialize single-source-of-truth GlobalStore (spawns non-blocking SQLite/thumb hydration)
             let initial_win_geom = settings.window.clone().sanitized();
@@ -231,7 +231,7 @@ pub fn run() {
                 titlebar: Some(TitlebarOptions {
                     title: None,
                     appears_transparent: true,
-                    // Centers macOS traffic lights vertically inside Outscout's 46px TitleBar
+                    // Centers macOS traffic lights vertically inside Outspike's 46px TitleBar
                     traffic_light_position: Some(point(px(14.0), px(14.0))),
                 }),
                 app_owns_titlebar_drag: true,
@@ -248,9 +248,9 @@ pub fn run() {
                 window.on_next_frame(|window, _cx| window.activate_window());
 
                 // Smoke check gate: cleanly quit run loop once first GPU frame paints
-                if std::env::var("OUTSCOUT_SMOKE_TEST").is_ok_and(|v| v == "1") {
+                if std::env::var("OUTSPIKE_SMOKE_TEST").is_ok_and(|v| v == "1") {
                     window.on_next_frame(|_window, cx| {
-                        println!("OUTSCOUT_SMOKE_OK");
+                        println!("OUTSPIKE_SMOKE_OK");
                         cx.quit();
                     });
                 }
@@ -274,14 +274,14 @@ mod tests {
     use gpui_kit::base::Root;
     use gpui_kit::component::{Theme, ThemeMode};
     use gpui_kit::test::TestWindowExt as _;
-    use outscout_storage::settings::AppSettings;
+    use outspike_storage::settings::AppSettings;
 
     #[test]
     fn bootstrap_helpers_format_tabular_metrics_cleanly() -> anyhow::Result<()> {
         let dir = tempfile::TempDir::new()?;
         let paths = AppPaths::from_isolated_root(dir.path());
         assert!(paths.is_isolated);
-        assert_eq!(app_identifier().as_ref(), "com.outscout.app");
+        assert_eq!(app_identifier().as_ref(), "com.outspike.app");
 
         assert_eq!(format_with_commas(0), "0");
         assert_eq!(format_with_commas(1_995), "1,995");
@@ -311,7 +311,7 @@ mod tests {
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
-            theme::apply_outscout_theme(ThemeMode::Dark, cx);
+            theme::apply_outspike_theme(ThemeMode::Dark, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
@@ -348,8 +348,8 @@ mod tests {
         subs: u64,
         mult: f64,
         streak: bool,
-    ) -> std::sync::Arc<outscout_core::models::VideoOutlier> {
-        use outscout_core::models::{ContentStyle, SourceMode, VideoOutlier};
+    ) -> std::sync::Arc<outspike_core::models::VideoOutlier> {
+        use outspike_core::models::{ContentStyle, SourceMode, VideoOutlier};
         std::sync::Arc::new(VideoOutlier {
             video_id: video_id.to_owned(),
             url: format!("https://www.youtube.com/watch?v={video_id}"),
@@ -397,8 +397,8 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         use crate::states::NavTarget;
-        use outscout_core::models::FilterSpec;
-        use outscout_core::niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS};
+        use outspike_core::models::FilterSpec;
+        use outspike_core::niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS};
 
         let temp_dir = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
         let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
@@ -407,7 +407,7 @@ mod tests {
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
-            theme::apply_outscout_theme(ThemeMode::Dark, cx);
+            theme::apply_outspike_theme(ThemeMode::Dark, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
@@ -510,10 +510,10 @@ mod tests {
     ) {
         use crate::states::TranscriptLoadState;
         use crate::views::InspectorTab;
-        use outscout_core::models::{
+        use outspike_core::models::{
             ChannelRecentUpload, HotComment, PromptTemplateKind, TranscriptSegment,
         };
-        use outscout_core::niche_presets::PACK_BIZ_FINANCE;
+        use outspike_core::niche_presets::PACK_BIZ_FINANCE;
 
         let temp_dir = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
         let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
@@ -522,7 +522,7 @@ mod tests {
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
-            theme::apply_outscout_theme(ThemeMode::Dark, cx);
+            theme::apply_outspike_theme(ThemeMode::Dark, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));

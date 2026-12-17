@@ -1,4 +1,4 @@
-//! Persistence, OS Keychain secret management, atomic settings, and proxied thumbnail cache for Outscout.
+//! Persistence, OS Keychain secret management, atomic settings, and proxied thumbnail cache for Outspike.
 //! Strictly zero GPUI dependency.
 
 pub mod db;
@@ -22,7 +22,7 @@ pub enum StorageError {
     Io(#[from] std::io::Error),
 
     #[error("core engine error: {0}")]
-    Core(#[from] outscout_core::CoreError),
+    Core(#[from] outspike_core::CoreError),
 
     #[error("YouTube Data API Key is not configured yet")]
     SecretNotFound,

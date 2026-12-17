@@ -5610,15 +5610,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "outscout"
+name = "outspike"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
  "gpui-kit",
  "imbl",
- "outscout-core",
- "outscout-storage",
+ "outspike-core",
+ "outspike-storage",
  "rust-embed",
  "serde",
  "serde_json",
@@ -5630,7 +5630,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "outscout-core"
+name = "outspike-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -5644,7 +5644,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "outscout-storage"
+name = "outspike-storage"
 version = "0.1.0"
 dependencies = [
  "atomic-write-file",
@@ -5652,7 +5652,7 @@ dependencies = [
  "chrono-tz",
  "directories",
  "keyring",
- "outscout-core",
+ "outspike-core",
  "rusqlite",
  "serde",
  "serde_json",

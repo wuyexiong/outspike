@@ -1,6 +1,6 @@
 use crate::{StorageError, StorageResult, paths::thumb_file_path_in};
 use atomic_write_file::AtomicWriteFile;
-use outscout_core::models::VideoOutlier;
+use outspike_core::models::VideoOutlier;
 use std::{
     io::Write as _,
     path::{Path, PathBuf},

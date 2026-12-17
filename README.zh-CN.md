@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="assets/icon.png" width="104" height="104" alt="Outscout Icon" />
-  <h1>Outscout</h1>
+  <img src="assets/icon.png" width="104" height="104" alt="Outspike Icon" />
+  <h1>Outspike</h1>
   <p><strong>原生 GPU 硬件加速（Metal 120Hz）的 YouTube 低粉黑马爆款雷达与法医级拆解工作站</strong></p>
   <p>基于 <code>Rust 1.100</code> + <code>GPUI Kit 1.0</code> 构建 · BYOK 零月费 · 100% 本地隐私优先</p>
   <p>
@@ -16,13 +16,13 @@
 
 ---
 
-## 为什么需要 Outscout？
+## 为什么需要 Outspike？
 
 在 YouTube 推荐算法下，盲目模仿百万粉大 V 存在严重的**粉丝滤镜偏差（Subscriber Bias）**——头部大号即便选题平庸、封面随意，依靠粉丝基数也能轻松获得数十万播放。
 
 真正用真金白银验证了 **【高需求选题 + 高点击封面标题好奇缺口 + 前 45 秒高留存钩子】** 的，是**订阅量极低（如 500 ～ 30,000 订）、但单条长视频播放量飙升至该频道平时近 15 期中位数 5x ～ 500x 的异常黑马爆款（Outliers）**。
 
-| 对比维度 | 海外商业网页 SaaS (`1of10` / `TubeLab` / `Viewstats Pro`) | 零散 CLI 爬虫脚本 / 简易浏览器插件 | **Outscout（开源原生桌面工作站）** |
+| 对比维度 | 海外商业网页 SaaS (`1of10` / `TubeLab` / `Viewstats Pro`) | 零散 CLI 爬虫脚本 / 简易浏览器插件 | **Outspike（开源原生桌面工作站）** |
 | :--- | :--- | :--- | :--- |
 | **使用成本** | `$29 ～ $79 / 月` 持续订阅费 | 免费，但依赖手工跑脚本与拼表 | **$0 / 月（BYOK 自带免费 YouTube 官方 API Key）** |
 | **基线纯净度** | 常被 Shorts 短视频拉偏均值，或混入买量广告视频 | 缺乏频道历史作品穿透与中位数基线核算 | **自动剔除 Shorts (`<180s`)、精准拦截买量投流假爆款（赞播比 `<0.15%`）、穿透核算近 15 期真实长片中位数** |
@@ -66,7 +66,7 @@
 
 ## 内置 9 大全品类创作者赛道包
 
-不仅服务独立开发者与科技博主，Outscout 原生覆盖语言学习、旅行摄影、骑行户外、萌宠科普、独立游戏与效率生活等主流创作者生态：
+不仅服务独立开发者与科技博主，Outspike 原生覆盖语言学习、旅行摄影、骑行户外、萌宠科普、独立游戏与效率生活等主流创作者生态：
 
 | Pack ID | Lucide 图标 | 赛道包名称 | 典型适用创作者群体 | 核心爆款检索种子句式示例（节选） |
 | :--- | :--- | :--- | :--- | :--- |
@@ -84,24 +84,24 @@
 
 ## 1 分钟免费申请 YouTube API Key 指引（BYOK 零成本）
 
-Outscout **不设任何中转收费服务器**，只需填入你自己免费申请的官方 `YouTube Data API v3 Key` 即可永久零月费使用：
+Outspike **不设任何中转收费服务器**，只需填入你自己免费申请的官方 `YouTube Data API v3 Key` 即可永久零月费使用：
 
 1. 打开 [Google Cloud Console](https://console.cloud.google.com/)，新建或选择一个项目。
 2. 进入 **APIs & Services（API 和服务）-> Library（库）**，搜索 **YouTube Data API v3** 并点击 **Enable（启用）**。
 3. 进入 **APIs & Services -> Credentials（凭据）**，点击 **Create Credentials -> API key**，复制生成的密钥（以 `AIzaSy` 开头）。
 4. *（推荐安全加固）* 在密钥详情页的 **API restrictions** 中勾选仅允许调用 **YouTube Data API v3**。
-5. 启动 **Outscout**，按 `Cmd+,`（Windows/Linux 按 `Ctrl+,`）打开偏好设置：
+5. 启动 **Outspike**，按 `Cmd+,`（Windows/Linux 按 `Ctrl+,`）打开偏好设置：
    - 粘贴 API Key（自动加密存入 **macOS 系统钥匙串 Keychain** / Windows 凭据管理器，绝不明文落盘）。
    - 确认本地 HTTP 或 SOCKS5 代理地址（默认预填 `http://127.0.0.1:7897`；海外直连网络可填 `none`），点击 **Test Ping** 一键验证连通性与延迟。
    - 点击左下角 **一键扫描当前赛道** 或按 `Cmd+K` 即可开始挖掘。
 
-> **免费配额消耗账本说明**：Google 官方每日免费赠送 **10,000 点配额**（美西太平洋时间午夜自动重置，Outscout 顶栏内置夏令时/冬令时精确感知的 `America/Los_Angeles` 实时配额表）。得益于 Outscout 的 50 条批量合并查询（50 个视频详情仅耗 `1 点`）与 24 小时 SQLite 缓存，完整深度穿透一个赛道包通常仅耗约 `620 点`，**每天免费额度足够深度扫描 15 个以上赛道（数千条候选视频）**。
+> **免费配额消耗账本说明**：Google 官方每日免费赠送 **10,000 点配额**（美西太平洋时间午夜自动重置，Outspike 顶栏内置夏令时/冬令时精确感知的 `America/Los_Angeles` 实时配额表）。得益于 Outspike 的 50 条批量合并查询（50 个视频详情仅耗 `1 点`）与 24 小时 SQLite 缓存，完整深度穿透一个赛道包通常仅耗约 `620 点`，**每天免费额度足够深度扫描 15 个以上赛道（数千条候选视频）**。
 
 ---
 
 ## 架构亮点（`Rust 1.100 + GPUI Kit 1.0 + Metal 120Hz`）
 
-- **核心业务与 UI 渲染层物理隔离**：Workspace 拆分为零 GPUI 依赖的 `outscout-core`（四步漏斗算法、中位数与防买量评分、多格式字幕解析、双语 Prompt 组装、JSON/CSV 导出引擎）、零 GPUI 依赖的 `outscout-storage`（静态内置 SQLite WAL、系统钥匙串、原子配置、太平洋时间配额账本、并发代理封面缓存）以及顶层 GPUI 原生桌面视图层。
+- **核心业务与 UI 渲染层物理隔离**：Workspace 拆分为零 GPUI 依赖的 `outspike-core`（四步漏斗算法、中位数与防买量评分、多格式字幕解析、双语 Prompt 组装、JSON/CSV 导出引擎）、零 GPUI 依赖的 `outspike-storage`（静态内置 SQLite WAL、系统钥匙串、原子配置、太平洋时间配额账本、并发代理封面缓存）以及顶层 GPUI 原生桌面视图层。
 - **单一 `gpui = "=0.3.0"` 渲染内核**：基于 `gpui-kit 1.0.0` 构建，macOS 原生调用 Apple Metal 120Hz 硬件渲染管线，无任何 WebView / Electron 内存开销。
 - **零 Tokio 单异步运行时**：所有网络请求、图片原子落盘与 SQLite 读写全部调度在 GPUI 内置 `smol` `background_executor` 线程池，配合单调递增 `generation` 令牌消除快速切换赛道时的竞态覆盖，主线程保持 120Hz 零卡顿。
 - **纯 Rust TLS 与三级代理穿透**：基于 `ureq 3` + `rustls` + 系统原生证书链（零 OpenSSL C 依赖），支持显式 HTTP/SOCKS5 代理、环境变量以及从 macOS Finder 双击启动时的 `scutil --proxy` 系统代理自动回退。
@@ -137,8 +137,8 @@ Outscout **不设任何中转收费服务器**，只需填入你自己免费申�
 
 ### 源码运行与测试
 ```bash
-git clone https://github.com/hahaxiong/outscout.git
-cd outscout
+git clone https://github.com/hahaxiong/outspike.git
+cd outspike
 
 # 启动 Release 高性能原生客户端
 cargo run --release
@@ -147,24 +147,24 @@ cargo run --release
 cargo test --workspace
 ```
 
-### 打包 macOS 原生 `Outscout.app` 与 `.dmg` 镜像
+### 打包 macOS 原生 `Outspike.app` 与 `.dmg` 镜像
 ```bash
 ./scripts/package-macos.sh
 # 产物路径：
-#   target/aarch64-apple-darwin/release/bundle/osx/Outscout.app
-#   dist/Outscout-aarch64-apple-darwin.dmg
+#   target/aarch64-apple-darwin/release/bundle/osx/Outspike.app
+#   dist/Outspike-aarch64-apple-darwin.dmg
 ```
 
 ---
 
 ## 隐私与安全声明
 
-- **零后端、零遥测**：Outscout 仅直接（或经由你配置的本地代理）请求 YouTube 官方接口与封面图源，不包含任何用户行为追踪代码或第三方服务器。
+- **零后端、零遥测**：Outspike 仅直接（或经由你配置的本地代理）请求 YouTube 官方接口与封面图源，不包含任何用户行为追踪代码或第三方服务器。
 - **系统级密钥隔离**：`YouTube Data API v3 Key` 加密保存在操作系统原生钥匙串中，绝不写入 `settings.json` 或日志文件。
 - **本地数据透明可控**：
-  - macOS 数据库与偏好目录：`~/Library/Application Support/com.outscout.app/`
-  - macOS 缩略图缓存与滚动日志：`~/Library/Caches/com.outscout.app/`
-  - 隔离沙箱环境变量：设置 `OUTSCOUT_CONFIG_DIR=/path/to/dir` 可在完全隔离的临时目录中运行测试与冒烟校验。
+  - macOS 数据库与偏好目录：`~/Library/Application Support/com.outspike.app/`
+  - macOS 缩略图缓存与滚动日志：`~/Library/Caches/com.outspike.app/`
+  - 隔离沙箱环境变量：设置 `OUTSPIKE_CONFIG_DIR=/path/to/dir` 可在完全隔离的临时目录中运行测试与冒烟校验。
 
 ---
 

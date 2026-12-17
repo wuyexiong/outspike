@@ -1,5 +1,5 @@
 use chrono::{TimeZone, Utc};
-use outscout_core::{
+use outspike_core::{
     i18n::Locale,
     models::{
         ChannelRecentUpload, ContentStyle, HotComment, NichePack, QuotaSpendEntry, SourceMode,
@@ -8,7 +8,7 @@ use outscout_core::{
     niche_presets::{PACK_INDIE_SAAS, PACK_PETS_ANIMALS},
     youtube_api::{DEFAULT_LOCAL_PROXY, build_proxied_agent},
 };
-use outscout_storage::{
+use outspike_storage::{
     StorageError,
     db::{
         clear_all_api_cache, commit_scan_results_at, delete_custom_niche_pack, get_api_cache_at,
@@ -307,7 +307,7 @@ fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestRes
     assert!(!is_channel_watched(&conn, "UC_1")?);
 
     // 4. Teardown Materials partial upserts (comments first, transcript second -> both retained)
-    assert!(outscout_storage::db::load_cached_teardown_record(&conn, "vid_1")?.is_none());
+    assert!(outspike_storage::db::load_cached_teardown_record(&conn, "vid_1")?.is_none());
     save_hot_comments(
         &conn,
         "vid_1",
@@ -320,7 +320,7 @@ fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestRes
             published_at: "2026-12-11".to_owned(),
         }],
     )?;
-    let partial_rec = outscout_storage::db::load_cached_teardown_record(&conn, "vid_1")?
+    let partial_rec = outspike_storage::db::load_cached_teardown_record(&conn, "vid_1")?
         .ok_or("partial record cached")?;
     assert!(partial_rec.comments.is_some());
     assert!(partial_rec.transcript.is_none());
@@ -334,7 +334,7 @@ fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestRes
         ],
     )?;
 
-    let full_rec = outscout_storage::db::load_cached_teardown_record(&conn, "vid_1")?
+    let full_rec = outspike_storage::db::load_cached_teardown_record(&conn, "vid_1")?
         .ok_or("full record cached")?;
     assert_eq!(full_rec.comments.as_ref().map(Vec::len), Some(1));
     assert_eq!(full_rec.transcript.as_ref().map(Vec::len), Some(2));
@@ -411,7 +411,7 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
     // 3. Local HTTP server verifying concurrent ureq thumbnail download & atomic caching
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let addr = listener.local_addr()?;
-    let fake_jpeg: &'static [u8] = b"\xFF\xD8\xFF\xE0OUTSCOUT_TEST_THUMB\xFF\xD9";
+    let fake_jpeg: &'static [u8] = b"\xFF\xD8\xFF\xE0OUTSPIKE_TEST_THUMB\xFF\xD9";
 
     let server_handle = std::thread::spawn(move || {
         for _ in 0..2 {
@@ -453,16 +453,16 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
     assert_eq!(cached_hit.len(), 2);
 
     // 4. Atomic JSON & CSV export writer into isolated downloads_dir()
-    let json_path = outscout_storage::exporter::write_outlier_export_file(
+    let json_path = outspike_storage::exporter::write_outlier_export_file(
         &paths,
         "indie_saas",
-        outscout_core::export::ExportFormat::Json,
+        outspike_core::export::ExportFormat::Json,
         &outliers,
     )?;
-    let csv_path = outscout_storage::exporter::write_outlier_export_file(
+    let csv_path = outspike_storage::exporter::write_outlier_export_file(
         &paths,
         "indie_saas",
-        outscout_core::export::ExportFormat::Csv,
+        outspike_core::export::ExportFormat::Csv,
         &outliers,
     )?;
     assert!(json_path.starts_with(paths.downloads_dir()));

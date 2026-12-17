@@ -2,7 +2,7 @@
 set -euo pipefail
 
 TARGET="${1:-aarch64-apple-darwin}"
-APP_NAME="Outscout"
+APP_NAME="Outspike"
 
 # 1. Ensure locked cargo-bundle version (prevents transitive yanked-crate breakage)
 if ! command -v cargo-bundle >/dev/null 2>&1; then
@@ -15,9 +15,14 @@ APP_DIR="target/${TARGET}/release/bundle/osx/${APP_NAME}.app"
 test -d "${APP_DIR}"
 
 # 3. Run first-frame GPU smoke check in isolated temporary config directory
-OUTSCOUT_SMOKE_TEST=1 \
-OUTSCOUT_CONFIG_DIR="$(mktemp -d)" \
-  "target/${TARGET}/release/outscout"
+SMOKE_TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "${SMOKE_TMP_DIR}"' EXIT
+SMOKE_OUT="$(
+  OUTSPIKE_SMOKE_TEST=1 \
+  OUTSPIKE_CONFIG_DIR="${SMOKE_TMP_DIR}" \
+    "target/${TARGET}/release/outspike"
+)"
+grep -q "OUTSPIKE_SMOKE_OK" <<<"${SMOKE_OUT}"
 
 # 4. Sign .app (Developer ID when MACOS_CERT_NAME is set, ad-hoc '-' locally)
 SIGN_ID="${MACOS_CERT_NAME:--}"

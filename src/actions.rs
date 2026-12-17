@@ -2,7 +2,7 @@ use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction};
 
 gpui_kit::actions!(
-    outscout,
+    outspike,
     [
         QuickSearch,
         OpenSettings,
@@ -14,7 +14,7 @@ gpui_kit::actions!(
         ToggleInspector,
         ToggleLocale,
         ToggleTheme,
-        AboutOutscout,
+        AboutOutspike,
         OpenLogsFolder,
         Hide,
         HideOthers,
@@ -62,17 +62,17 @@ pub fn build_app_menus() -> Vec<Menu> {
 
     vec![
         menu(
-            "Outscout",
+            "Outspike",
             vec![
-                MenuItem::action("About Outscout", AboutOutscout),
+                MenuItem::action("About Outspike", AboutOutspike),
                 MenuItem::separator(),
                 MenuItem::action("Settings...", OpenSettings),
                 MenuItem::separator(),
-                MenuItem::action("Hide Outscout", Hide),
+                MenuItem::action("Hide Outspike", Hide),
                 MenuItem::action("Hide Others", HideOthers),
                 MenuItem::action("Show All", ShowAll),
                 MenuItem::separator(),
-                MenuItem::action("Quit Outscout", Quit),
+                MenuItem::action("Quit Outspike", Quit),
             ],
         ),
         menu(

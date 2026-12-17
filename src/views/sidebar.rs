@@ -1,7 +1,7 @@
 use crate::assets::parse_pack_icon;
 use crate::dialogs::open_pack_editor_dialog;
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
-use crate::theme::{OutscoutPalette, PRIMARY_CTA_HEIGHT, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT};
+use crate::theme::{OutspikePalette, PRIMARY_CTA_HEIGHT, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Sizable as _, StyledExt as _, Theme, WindowExt as _,
@@ -49,7 +49,7 @@ impl SidebarView {
 }
 
 fn render_count_badge(count: usize, cx: &App) -> gpui_kit::AnyElement {
-    let pal = OutscoutPalette::current(cx);
+    let pal = OutspikePalette::current(cx);
     let mono_font = Theme::global(cx).mono_font_family.clone();
     div()
         .px(px(6.5))
@@ -78,7 +78,7 @@ fn style_sidebar_item(item: SidebarMenuItem) -> SidebarMenuItem {
 
 impl Render for SidebarView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = OutscoutPalette::current(cx);
+        let pal = OutspikePalette::current(cx);
         let (
             locale,
             active_nav,
@@ -276,7 +276,7 @@ impl Render for SidebarView {
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll_handle)
                             .child(
-                                Sidebar::new("outscout-sidebar")
+                                Sidebar::new("outspike-sidebar")
                                     .collapsible(SidebarCollapsible::None)
                                     .w_full()
                                     .border_0()

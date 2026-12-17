@@ -4,11 +4,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const APP_IDENTIFIER: &str = "com.outscout.app";
-pub const ENV_CONFIG_DIR_OVERRIDE: &str = "OUTSCOUT_CONFIG_DIR";
-pub const ENV_DISABLE_KEYCHAIN: &str = "OUTSCOUT_DISABLE_KEYCHAIN";
+pub const APP_IDENTIFIER: &str = "com.outspike.app";
+pub const ENV_CONFIG_DIR_OVERRIDE: &str = "OUTSPIKE_CONFIG_DIR";
+pub const ENV_DISABLE_KEYCHAIN: &str = "OUTSPIKE_DISABLE_KEYCHAIN";
 
-/// Resolved filesystem layout for Outscout configuration, SQLite WAL database, logs, and thumbnail cache.
+/// Resolved filesystem layout for Outspike configuration, SQLite WAL database, logs, and thumbnail cache.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppPaths {
     pub config_dir: PathBuf,
@@ -17,7 +17,7 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Constructs an isolated directory layout rooted under a single base directory (used for tests & `OUTSCOUT_CONFIG_DIR`).
+    /// Constructs an isolated directory layout rooted under a single base directory (used for tests & `OUTSPIKE_CONFIG_DIR`).
     pub fn from_isolated_root(root: impl Into<PathBuf>) -> Self {
         let base = root.into();
         let cache_dir = base.join("cache");
@@ -37,7 +37,12 @@ impl AppPaths {
             }
         }
 
-        if let Some(proj) = ProjectDirs::from("com", "outscout", "app") {
+        let app_dir_token = if cfg!(target_os = "macos") {
+            "app"
+        } else {
+            "outspike"
+        };
+        if let Some(proj) = ProjectDirs::from("com", "outspike", app_dir_token) {
             return Self {
                 config_dir: proj.config_dir().to_path_buf(),
                 cache_dir: proj.cache_dir().to_path_buf(),
@@ -49,7 +54,7 @@ impl AppPaths {
         Self::from_isolated_root(fallback)
     }
 
-    /// Resolves paths honoring `OUTSCOUT_CONFIG_DIR` when set, or OS standard `directories::ProjectDirs`.
+    /// Resolves paths honoring `OUTSPIKE_CONFIG_DIR` when set, or OS standard `directories::ProjectDirs`.
     pub fn resolve() -> Self {
         let override_val = std::env::var_os(ENV_CONFIG_DIR_OVERRIDE);
         let mut paths = Self::resolve_with_override(override_val.as_deref());
@@ -60,7 +65,7 @@ impl AppPaths {
     }
 
     pub fn sqlite_db_path(&self) -> PathBuf {
-        self.config_dir.join("outscout.sqlite3")
+        self.config_dir.join("outspike.sqlite3")
     }
 
     pub fn settings_file_path(&self) -> PathBuf {
@@ -80,7 +85,7 @@ impl AppPaths {
     }
 
     /// Resolves the target directory for 1-click JSON / CSV result exports (`~/Downloads` in desktop runtime,
-    /// or `<isolated_root>/downloads` under `OUTSCOUT_CONFIG_DIR` / isolated test suites).
+    /// or `<isolated_root>/downloads` under `OUTSPIKE_CONFIG_DIR` / isolated test suites).
     pub fn downloads_dir(&self) -> PathBuf {
         if self.is_isolated {
             return self.config_dir.join("downloads");

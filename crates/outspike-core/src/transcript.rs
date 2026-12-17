@@ -578,7 +578,7 @@ fn fetch_transcript_via_yt_dlp(
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let temp_dir = std::env::temp_dir().join(format!(
-        "outscout_sub_{}_{}_{}",
+        "outspike_sub_{}_{}_{}",
         std::process::id(),
         video_id,
         nonce

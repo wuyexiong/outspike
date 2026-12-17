@@ -1,7 +1,7 @@
 use crate::{StorageError, StorageResult};
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::America::Los_Angeles;
-use outscout_core::{
+use outspike_core::{
     models::{
         HotComment, NichePack, QuotaSpendEntry, QuotaStatus, TeardownMaterials, TranscriptSegment,
         VideoOutlier, WatchedChannel,
@@ -388,7 +388,7 @@ pub fn clear_all_api_cache(conn: &Connection) -> StorageResult<usize> {
     Ok(removed)
 }
 
-/// Adapter bridging `rusqlite::Connection` directly into `outscout_core`'s 4-stage YouTube API funnel.
+/// Adapter bridging `rusqlite::Connection` directly into `outspike_core`'s 4-stage YouTube API funnel.
 pub struct SqliteApiCache<'a> {
     conn: &'a Connection,
     ttl_secs: i64,

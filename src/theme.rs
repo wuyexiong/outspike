@@ -3,8 +3,8 @@ use gpui_kit::{
     Anchor, App, Div, Hsla, IntoElement, ParentElement as _, Pixels, Styled as _, div, px, rgb,
     rgba,
 };
-use outscout_core::i18n::Locale;
-use outscout_storage::settings::ThemePreference;
+use outspike_core::i18n::Locale;
+use outspike_storage::settings::ThemePreference;
 
 // ── Layout Chrome Dimensions ──
 
@@ -74,7 +74,7 @@ pub fn fixed_height_input(
 /// Exact dual-theme design tokens aligned 1:1 with `docs/ui-prototype.html`
 /// (Obsidian Dark & Porcelain Light).
 #[derive(Clone, Copy, Debug)]
-pub struct OutscoutPalette {
+pub struct OutspikePalette {
     pub bg_app: Hsla,
     pub bg_sidebar: Hsla,
     pub bg_panel: Hsla,
@@ -100,7 +100,7 @@ pub struct OutscoutPalette {
     pub thumb_overlay_border: Hsla,
 }
 
-impl OutscoutPalette {
+impl OutspikePalette {
     pub fn for_mode(mode: ThemeMode) -> Self {
         if mode.is_dark() {
             Self::dark()
@@ -185,11 +185,11 @@ pub fn pref_from_theme_mode(mode: ThemeMode) -> ThemePreference {
     }
 }
 
-/// Applies Outscout's Dark or Porcelain Light theme tokens while enforcing `BC-10`
+/// Applies Outspike's Dark or Porcelain Light theme tokens while enforcing `BC-10`
 /// (`font_size = px(14.0)`) and BottomRight toast docking above the 27px StatusBar.
-pub fn apply_outscout_theme(mode: ThemeMode, cx: &mut App) {
+pub fn apply_outspike_theme(mode: ThemeMode, cx: &mut App) {
     Theme::change(mode, None, cx);
-    let pal = OutscoutPalette::for_mode(mode);
+    let pal = OutspikePalette::for_mode(mode);
 
     Theme::update(cx, |theme| {
         // BC-10: Theme::change resets font_size to 16px; restore compact 14px desktop rem base.

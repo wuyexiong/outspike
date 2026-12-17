@@ -1,8 +1,8 @@
-# Outscout — 产品需求与架构设计说明书 (PRD & Technical Blueprint v1.0)
+# Outspike — 产品需求与架构设计说明书 (PRD & Technical Blueprint v1.0)
 
 > **定位**：开源、跨赛道、GPU 硬件加速（120Hz Metal）的原生桌面端 YouTube 黑马爆款雷达与法医拆解工作站  
 > **一句话 Slogan**：*Native GPU-accelerated outlier video scout & teardown studio, built with Rust + GPUI Kit.*  
-> **工程路径**：`<home>/development/opensource/outscout`  
+> **工程路径**：`outspike`  
 > **架构准则**：严格遵循 `docs/GPUI_ARCHITECTURE_SPEC.md`（Rust Edition 2024，`rustc 1.100.0` + `gpui-kit = "1.0.0"` 单一 `gpui = "=0.3.0"` 依赖树 + 核心业务与 UI 物理隔离 + 120Hz 主线程零阻塞）
 
 ---
@@ -45,11 +45,11 @@
 | **并发与异步执行** | GPUI 内置 `smol` (`background_executor`) | **不引入 `tokio`**！所有网络请求、图片落盘、SQLite 查询均在 `cx.background_executor().spawn(...)` 线程池运行，杜绝双异步运行时冲突，编译提速约 45%，二进制体积减少 5MB+ |
 | **网络与代理穿透** | `ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip", "socks-proxy", "json"] }` | 纯 Rust `rustls` TLS + `platform-verifier` 系统证书信任链（零 OpenSSL 依赖），开启 `gzip` 加速 JSON 拉取，支持 `http://127.0.0.1:7897` / SOCKS5 代理及 macOS Finder 启动时的 `scutil --proxy` 系统回退 |
 | **本地结构化存储** | `rusqlite = { version = "0.37", features = ["bundled"] }` | 内置静态编译 SQLite（开启 `WAL` 并发日志与 `busy_timeout = 5000`），持久化保存 API 24h 缓存、配额明细账本、爆款库、收藏夹、自定义赛道包与已抓字幕/热评 |
-| **系统安全钥匙串** | `keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }` | 生产态调用 macOS Keychain / Windows Credential Manager 存储 `YouTube Data API Key`；单测与隔离目录（`OUTSCOUT_CONFIG_DIR`）自动回退 `0600` 本地密钥文件，避免未签名开发构建频繁触发系统钥匙串弹窗 |
-| **路径与原子写入** | `directories = "6"` + `atomic-write-file = "0.3"` | 规范存放配置（`~/Library/Application Support/com.outscout.app/`）与缩略图缓存（`~/Library/Caches/com.outscout.app/thumbs/`），临时文件原子重命名防崩溃损坏 |
+| **系统安全钥匙串** | `keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }` | 生产态调用 macOS Keychain / Windows Credential Manager 存储 `YouTube Data API Key`；单测与隔离目录（`OUTSPIKE_CONFIG_DIR`）自动回退 `0600` 本地密钥文件，避免未签名开发构建频繁触发系统钥匙串弹窗 |
+| **路径与原子写入** | `directories = "6"` + `atomic-write-file = "0.3"` | 规范存放配置（`~/Library/Application Support/com.outspike.app/`）与缩略图缓存（`~/Library/Caches/com.outspike.app/thumbs/`），临时文件原子重命名防崩溃损坏 |
 | **不可变快照集合** | `imbl = { version = "7", features = ["serde"] }` | 供 UI `render()` 120Hz `O(1)` 零拷贝读取百级/千级过滤后卡片列表快照 |
 | **序列化、时区与语种** | `serde` + `serde_json` + `chrono = "0.4"` + `chrono-tz = "0.10"` + `sys-locale = "0.3"` | 解析 ISO-8601 时长/发布时间，通过 `America/Los_Angeles` 精确处理美西夏令时/冬令时（UTC-7/UTC-8）每日 API 配额重置点 |
-| **错误处理与日志** | `thiserror = "2"` + `anyhow = "1"` + `tracing` + `tracing-subscriber` + `tracing-appender` | `outscout-core` / `outscout-storage` 用 `thiserror` 强类型错误，GUI 层用 `anyhow` + Toast 友好提示，滚动日志写入本地 `logs/` |
+| **错误处理与日志** | `thiserror = "2"` + `anyhow = "1"` + `tracing` + `tracing-subscriber` + `tracing-appender` | `outspike-core` / `outspike-storage` 用 `thiserror` 强类型错误，GUI 层用 `anyhow` + Toast 友好提示，滚动日志写入本地 `logs/` |
 | **编译期防闪退护栏** | `[workspace.lints]` (`unsafe_code = "deny"`, `unwrap_used = "deny"`) | 对齐 `OpenLogi` 与 `zedis` 最高工程纪律，全工作区禁止 `unsafe` 与裸 `.unwrap()`，从编译期根除桌面端异常闪退 |
 
 ### 3.1 `gpui-kit 0.10 -> 1.0.0` 破坏性变更与实战避坑清单
@@ -72,7 +72,7 @@
 ## 4. 视觉设计铁律与三栏式交互架构（UI & Design Specification）
 
 ### 4.1 强制视觉规范：Zero-Emoji 纯矢量工业级质感（Mandatory Design Rule）
-为确保 Outscout 具备与 **Zed、Linear、Raycast、TablePlus** 同等级别的原生桌面专业软件质感，全工程严格执行 **Zero-Emoji 规范**：
+为确保 Outspike 具备与 **Zed、Linear、Raycast、TablePlus** 同等级别的原生桌面专业软件质感，全工程严格执行 **Zero-Emoji 规范**：
 1. **严禁使用任何 Unicode Emoji 表情符号**：整个应用的所有代码、导航栏、赛道包名称、爆款倍数角标、按钮、Tab 标签、弹窗标题、空状态提示及状态栏中，**一律禁止出现任何 Emoji 字符**（避免跨系统字体渲染不一致、破坏 120Hz 行高基线对齐以及廉价的“AI 网页玩具感”）。
 2. **统一使用 `gpui-kit` 内置 Lucide 线性矢量图标**：所有图形语义均通过 `gpui_kit::assets::IconName`（`14px ~ 16px`，统一 `1.5px ~ 1.75px` 描边，色彩绑定主题语义 Token）表达；自定义赛道包同样提供精选 Lucide 图标选择器而非 Emoji 输入。
 3. **几何状态指示器与等宽数字排版**：在线状态采用 `6px` 纯色几何圆点；爆款等级采用高对比度胶囊徽标（如 `246.7x`、`STREAK`）搭配 SVG 矢量图标；所有播放量、倍数、配额与时间戳强制启用等宽数字特性（Tabular Numerals），保证列表纵向严丝合缝对齐。
@@ -82,7 +82,7 @@
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ o o o   OUTSCOUT        [ [Search] Quick scout any keyword... (Cmd+K) ]  Quota 1,995/10K  :7897 EN/中│ 46px Titlebar
+│ o o o   OUTSPIKE        [ [Search] Quick scout any keyword... (Cmd+K) ]  Quota 1,995/10K  :7897 EN/中│ 46px Titlebar
 ├────────────────────┬───────────────────────────────────────────────────┬─────────────────────────────┤
 │ DISCOVER           │ [Subs <=50K v] [Mult >=3.5x v] [90d v] [Max 2 v]  │ TEARDOWN INSPECTOR       X  │
 │  * Radar Results   │ [Lang: EN v]   [Style: All v]  [Sort: Outlier v]  │ ┌─────────────────────────┐ │
@@ -110,10 +110,10 @@
 
 ## 5. Cargo Workspace 分层工程结构
 
-严格执行 **“纯业务逻辑与 GPUI 渲染层物理隔离”**，确保 `outscout-core` 与 `outscout-storage` 可在无窗口环境下毫秒级跑通 `cargo test`：
+严格执行 **“纯业务逻辑与 GPUI 渲染层物理隔离”**，确保 `outspike-core` 与 `outspike-storage` 可在无窗口环境下毫秒级跑通 `cargo test`：
 
 ```text
-~/development/opensource/outscout/
+~/development/opensource/outspike/
 ├── Cargo.toml                      # Workspace (resolver="3") + LTO/Strip 瘦身 + [workspace.lints] (unsafe/unwrap_used="deny")
 ├── rust-toolchain.toml             # 锁定 channel = "1.100.0" + rustfmt / clippy
 ├── Entitlements.plist              # macOS Hardened Runtime 网络客户端权限声明
@@ -125,7 +125,7 @@
 │       ├── ci.yml                  # Zero-Emoji 静态门禁 + rustfmt + 三端 Clippy + Headless UI 测试
 │       └── release.yml             # Tag 触发 macOS (.dmg) / Windows (.zip) / Linux (.deb/.tar.gz) 矩阵发布
 ├── scripts/
-│   └── package-macos.sh            # cargo-bundle@0.11.0 (bundle/osx/Outscout.app) + 首帧冒烟测试 + DMG 打包签名
+│   └── package-macos.sh            # cargo-bundle@0.11.0 (bundle/osx/Outspike.app) + 首帧冒烟测试 + DMG 打包签名
 ├── docs/
 │   ├── PRD.md                      # 本需求与架构蓝图
 │   ├── GPUI_ARCHITECTURE_SPEC.md   # gpui-kit 1.0.0 源码级架构契约与最小可编译 API 代码集
@@ -134,7 +134,7 @@
 │   ├── icon.icns                   # macOS 应用图标
 │   └── icon.png                    # Linux / 跨平台 512x512 应用图标
 ├── crates/
-│   ├── outscout-core/              # 【零 GPUI 依赖】核心领域模型与算法引擎
+│   ├── outspike-core/              # 【零 GPUI 依赖】核心领域模型与算法引擎
 │   │   ├── Cargo.toml
 │   │   └── src/
 │   │       ├── lib.rs
@@ -145,11 +145,11 @@
 │   │       ├── transcript.rs       # 零配额时间轴字幕提取（内置 timedtext 解析 + 本地 yt-dlp 兜底 + 前45s钩子切分）
 │   │       ├── prompt_builder.rs   # 4 套中英双语 AI 法医拆解 Prompt 组装引擎
 │   │       └── i18n.rs             # 类型安全零分配双语词典 (Locale::En / Locale::ZhCn)
-│   └── outscout-storage/           # 【零 GPUI 依赖】持久化与安全存储层
+│   └── outspike-storage/           # 【零 GPUI 依赖】持久化与安全存储层
 │       ├── Cargo.toml
 │       └── src/
 │           ├── lib.rs
-│           ├── paths.rs            # directories 标准路径解析与 OUTSCOUT_CONFIG_DIR 测试隔离覆盖
+│           ├── paths.rs            # directories 标准路径解析与 OUTSPIKE_CONFIG_DIR 测试隔离覆盖
 │           ├── db.rs               # rusqlite (WAL) 表初始化、24h API 缓存、太平洋时间配额账本、收藏夹与自定义赛道包 CRUD
 │           ├── secrets.rs          # keyring 系统钥匙串读写 API Key（含隔离测试态/Linux 0600 本地密钥回退）
 │           ├── settings.rs         # 应用偏好 (代理端口、语言、主题、窗口尺寸) atomic-write-file 原子落盘
@@ -178,7 +178,7 @@
 
 ## 6. SQLite 本地数据模型（Schema 设计）
 
-数据库文件位置：`~/Library/Application Support/com.outscout.app/outscout.sqlite3`
+数据库文件位置：`~/Library/Application Support/com.outspike.app/outspike.sqlite3`
 
 ```sql
 -- 1. 赛道包表（内置包 is_builtin=1 可重置，用户自定义包 is_builtin=0）
@@ -265,9 +265,9 @@ CREATE TABLE IF NOT EXISTS teardown_materials (
 遵循“小步快跑、每阶段均可独立编译运行并通过测试”的原则，拆分为 **4 个清晰迭代**：
 
 ### Milestone 1：核心引擎与存储底座（纯 Rust 无 UI · `cargo test` 100% 验证）
-- 初始化 `<home>/development/opensource/outscout` Cargo Workspace；
-- 实现 `outscout-storage`（SQLite 6 张表、Keychain 密钥存取、Settings 原子读写、太平洋时间配额账本、代理缩略图下载器）；
-- 实现 `outscout-core`（移植并强化 `outlier_hunter v2.1` 四步漏斗算法、9 大全品类赛道包、双语 `i18n` 词典、Top 20 热评拉取、时间轴字幕提取器与 4 套 AI 拆解 Prompt 组装引擎）；
+- 初始化 `outspike` Cargo Workspace；
+- 实现 `outspike-storage`（SQLite 6 张表、Keychain 密钥存取、Settings 原子读写、太平洋时间配额账本、代理缩略图下载器）；
+- 实现 `outspike-core`（移植并强化 `outlier_hunter v2.1` 四步漏斗算法、9 大全品类赛道包、双语 `i18n` 词典、Top 20 热评拉取、时间轴字幕提取器与 4 套 AI 拆解 Prompt 组装引擎）；
 - 编写单元测试覆盖中位数边界、假广告过滤、ISO 时长解析与 SQLite 缓存命中。
 
 ### Milestone 2：GPUI 原生三栏主框架 + 设置弹窗 + 实时搜索卡片墙
@@ -283,5 +283,5 @@ CREATE TABLE IF NOT EXISTS teardown_materials (
 
 ### Milestone 4：自定义赛道包编辑器 + 开源门面打包打磨
 - 实现 `New Niche Pack` 自定义赛道包增删改弹窗（带精选 Lucide 矢量图标选择器，严格执行 Zero-Emoji 规范）与 CSV/JSON 导出；
-- 配置 `cargo-bundle@0.11.0`（通过 `scripts/package-macos.sh` 产出 `target/release/bundle/osx/Outscout.app` 及 `.dmg`）、GitHub Actions 跨平台构建工作流（`.github/workflows/ci.yml` + `release.yml`）与中英双语开源 `README.md`；
+- 配置 `cargo-bundle@0.11.0`（通过 `scripts/package-macos.sh` 产出 `target/release/bundle/osx/Outspike.app` 及 `.dmg`）、GitHub Actions 跨平台构建工作流（`.github/workflows/ci.yml` + `release.yml`）与中英双语开源 `README.md`；
 - 执行 `cargo clippy --workspace --all-targets -- -D warnings`（`unsafe_code = "deny"`、`unwrap_used = "deny"` 零告警）、`#[gpui_kit::test]` 无头 UI 回归测试与全仓 Zero-Emoji 静态扫描。

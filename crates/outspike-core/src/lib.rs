@@ -1,4 +1,4 @@
-//! Core headless library for Outscout (strictly zero GPUI dependency).
+//! Core headless library for Outspike (strictly zero GPUI dependency).
 
 pub mod export;
 pub mod i18n;

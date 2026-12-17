@@ -2,7 +2,7 @@ use crate::assets::parse_pack_icon;
 use crate::components::OutlierCard;
 use crate::dialogs::open_settings_dialog;
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
-use crate::theme::{FILTER_CONTROL_HEIGHT, OutscoutPalette, fixed_select_box};
+use crate::theme::{FILTER_CONTROL_HEIGHT, OutspikePalette, fixed_select_box};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, IndexPath, Sizable as _, StyledExt as _, VirtualListScrollHandle, WindowExt as _,
@@ -18,7 +18,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Pixels, Render, SharedString, Size, Styled as _, Subscription, Window, div, point, px, size,
 };
-use outscout_core::{
+use outspike_core::{
     export::ExportFormat,
     i18n::Locale,
     models::{ContentStyle, FilterSpec, SortBy, WatchedChannel},
@@ -498,7 +498,7 @@ impl RadarGridView {
         &self,
         locale: Locale,
         has_filter_overrides: bool,
-        pal: &OutscoutPalette,
+        pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let s = locale.strings();
@@ -673,7 +673,7 @@ impl RadarGridView {
     fn render_watchlist_banner(
         watched: &[WatchedChannel],
         locale: Locale,
-        pal: &OutscoutPalette,
+        pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         v_flex()
@@ -773,7 +773,7 @@ impl RadarGridView {
             )
     }
 
-    fn render_empty_state(pal: &OutscoutPalette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_empty_state(pal: &OutspikePalette, cx: &mut Context<Self>) -> impl IntoElement {
         let (
             locale,
             has_api_key,
@@ -1018,7 +1018,7 @@ impl RadarGridView {
 
 impl Render for RadarGridView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = OutscoutPalette::current(cx);
+        let pal = OutspikePalette::current(cx);
         let (
             locale,
             outliers,

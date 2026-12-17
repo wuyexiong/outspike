@@ -1,4 +1,4 @@
-use crate::theme::OutscoutPalette;
+use crate::theme::OutspikePalette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, Theme, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -6,7 +6,7 @@ use gpui_kit::{
     App, Hsla, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, px,
     rgb, rgba,
 };
-use outscout_core::i18n::Locale;
+use outspike_core::i18n::Locale;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PillTone {
@@ -93,7 +93,7 @@ impl MetricPill {
 
 impl RenderOnce for MetricPill {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let pal = OutscoutPalette::current(cx);
+        let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
 
         let (bg, fg, border): (Hsla, Hsla, Option<Hsla>) = match self.tone {
