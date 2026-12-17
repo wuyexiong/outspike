@@ -130,7 +130,7 @@ tar -czvf dist/outspike-linux-x86_64.tar.gz -C target/release outspike
 ## CI & Release Pipelines
 
 - **CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))**:
-  1. `zero-emoji-and-fmt`: Enforces the repository-wide Zero-Emoji policy (`U+1F300..U+1FAFF`, `U+2600..U+27BF`, `U+FE0F`), validates the 6-frame PNG-in-ICO header of `assets/icon.ico`, and checks `cargo fmt --all -- --check`.
+  1. `zero-emoji-and-fmt`: Runs `python3 scripts/check-static-gates.py` to enforce the repository-wide Zero-Emoji policy (`U+1F000..U+1FAFF`, `U+2600..U+27BF`, `U+FE0F`) and validate the 6-frame PNG-in-ICO header of `assets/icon.ico`, then checks `cargo fmt --all -- --check`.
   2. `lint-and-test`: Runs `cargo clippy --workspace --all-targets -- -D warnings` and isolated `cargo test --workspace` on `macos-latest`, `ubuntu-22.04`, and `windows-latest`.
 - **Release ([`.github/workflows/release.yml`](../.github/workflows/release.yml))**: Triggered on `v*` tags (or manual dispatch) to build and upload macOS (`arm64`, `x64`), Windows (`Setup.exe`, portable `.zip`, `.sha256`), and Linux (`.deb`, `.tar.gz`) release artifacts.
 
