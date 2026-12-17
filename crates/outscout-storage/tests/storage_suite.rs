@@ -451,5 +451,23 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
     // Second call hits local disk cache without needing the closed HTTP server
     let cached_hit = cache_thumbnails_concurrently(&direct_agent, &thumb_dir, &mut outliers, 2);
     assert_eq!(cached_hit.len(), 2);
+
+    // 4. Atomic JSON & CSV export writer into isolated downloads_dir()
+    let json_path = outscout_storage::exporter::write_outlier_export_file(
+        &paths,
+        "indie_saas",
+        outscout_core::export::ExportFormat::Json,
+        &outliers,
+    )?;
+    let csv_path = outscout_storage::exporter::write_outlier_export_file(
+        &paths,
+        "indie_saas",
+        outscout_core::export::ExportFormat::Csv,
+        &outliers,
+    )?;
+    assert!(json_path.starts_with(paths.downloads_dir()));
+    assert!(csv_path.starts_with(paths.downloads_dir()));
+    assert!(std::fs::read_to_string(&json_path)?.contains("\"video_id\": \"vid_a\""));
+    assert!(std::fs::read_to_string(&csv_path)?.contains("1,vid_a,"));
     Ok(())
 }

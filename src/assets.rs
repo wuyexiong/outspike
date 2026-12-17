@@ -64,6 +64,7 @@ icon_assets!(
         Wifi,
         Activity,
         FolderOpen,
+        Download,
         RefreshCw,
         RotateCw,
         ExternalLink,

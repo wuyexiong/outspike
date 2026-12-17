@@ -1,5 +1,6 @@
 //! Core headless library for Outscout (strictly zero GPUI dependency).
 
+pub mod export;
 pub mod i18n;
 pub mod models;
 pub mod niche_presets;

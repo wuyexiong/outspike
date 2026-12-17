@@ -39,6 +39,7 @@ enum PingUiState {
 }
 
 struct SettingsFormView {
+    paths: AppPaths,
     locale: Locale,
     api_key_input: Entity<InputState>,
     proxy_input: Entity<InputState>,
@@ -52,17 +53,18 @@ struct SettingsFormView {
 
 impl SettingsFormView {
     fn new(
+        paths: AppPaths,
         locale: Locale,
         api_key_input: Entity<InputState>,
         proxy_input: Entity<InputState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let paths = AppPaths::resolve();
         let is_isolated_key_file = paths.is_isolated;
         let db_display_path: SharedString = paths.sqlite_db_path().display().to_string().into();
 
         let mut view = Self {
+            paths,
             locale,
             api_key_input,
             proxy_input,
@@ -79,11 +81,11 @@ impl SettingsFormView {
 
     fn hydrate_secret_and_cache_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input_handle = self.api_key_input.clone();
+        let paths = self.paths.clone();
         cx.spawn_in(window, async move |this, cx| {
             let (existing_key, measured_bytes) = cx
                 .background_executor()
                 .spawn(async move {
-                    let paths = AppPaths::resolve();
                     let secret = read_youtube_api_key_with_paths(&paths).ok();
                     let bytes = measure_local_cache_bytes(
                         &paths.sqlite_db_path(),
@@ -158,13 +160,11 @@ impl SettingsFormView {
         self.clearing_cache = true;
         cx.notify();
 
+        let paths = self.paths.clone();
         cx.spawn_in(window, async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(async move {
-                    let paths = AppPaths::resolve();
-                    clear_all_local_caches_blocking(&paths)
-                })
+                .spawn(async move { clear_all_local_caches_blocking(&paths) })
                 .await;
 
             let _ = this.update_in(cx, |form, window, cx| {
@@ -370,9 +370,9 @@ impl Render for SettingsFormView {
 /// all `Entity<InputState>` and `Entity<SettingsFormView>` instances are pre-created
 /// OUTSIDE the idempotent `window.open_dialog` render closure, with a `Cell::new(true)` focus guard.
 pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
-    let (locale, current_proxy) = {
+    let (paths, locale, current_proxy) = {
         let store = cx.global::<GlobalStore>().read(cx);
-        (store.locale, store.proxy_uri.clone())
+        (store.paths.clone(), store.locale, store.proxy_uri.clone())
     };
 
     // 1. CRITICAL BC-07 CONTRACT: Pre-create persistent entities BEFORE window.open_dialog!
@@ -389,8 +389,10 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
             .default_value(current_proxy)
             .placeholder(format!("{DEFAULT_LOCAL_PROXY} (or 'none')"))
     });
+    let paths_for_form = paths.clone();
     let form_view = cx.new(|cx| {
         SettingsFormView::new(
+            paths_for_form,
             locale,
             api_key_input.clone(),
             proxy_input.clone(),
@@ -411,6 +413,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
         let api_key_for_save = api_key_input.clone();
         let proxy_for_save = proxy_input.clone();
         let form_for_save = form_view.clone();
+        let paths_for_save = paths.clone();
 
         dialog
             .title(locale.pick("Outscout Preferences", "Outscout 系统偏好设置"))
@@ -451,15 +454,16 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
                                         store.apply_saved_settings(&clean_proxy, has_key_after, cx);
                                     });
 
+                                    let paths_bg = paths_for_save.clone();
                                     cx.background_executor()
                                         .spawn(async move {
-                                            let paths = AppPaths::resolve();
                                             if !raw_key.is_empty() {
                                                 let _ = write_youtube_api_key_with_paths(
-                                                    &paths, &raw_key,
+                                                    &paths_bg, &raw_key,
                                                 );
                                             } else if had_key {
-                                                let _ = delete_youtube_api_key_with_paths(&paths);
+                                                let _ =
+                                                    delete_youtube_api_key_with_paths(&paths_bg);
                                             }
                                         })
                                         .detach();

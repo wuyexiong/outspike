@@ -878,3 +878,60 @@ fn videos_batching_50_and_hot_comments_top20_work_over_http() -> TestResult {
     assert_eq!(comment_spend.ok_or("comment spend")?.units, 1);
     Ok(())
 }
+
+#[test]
+fn export_serializers_and_custom_pack_helpers_enforce_zero_emoji_and_rfc4180() -> TestResult {
+    use outscout_core::export::{
+        ExportFormat, OutlierExportRow, build_export_filename, serialize_outliers_csv,
+        serialize_outliers_json,
+    };
+    use outscout_core::niche_presets::{
+        CURATED_PACK_ICONS, contains_forbidden_emoji, generate_custom_pack_id,
+    };
+
+    assert_eq!(CURATED_PACK_ICONS.len(), 24);
+    assert!(!contains_forbidden_emoji(
+        "Camera & Filmmaking / 摄影器材评测"
+    ));
+    let rocket_cp = char::from_u32(0x1F680).ok_or("valid codepoint")?;
+    let bad_title = format!("Growth {rocket_cp}");
+    assert!(contains_forbidden_emoji(&bad_title));
+
+    let existing = ["indie_saas", "user_camera_filmmaking"];
+    assert_eq!(
+        generate_custom_pack_id("Camera & Filmmaking", "摄影器材", &existing),
+        "user_camera_filmmaking_2"
+    );
+    let zh_only_id = generate_custom_pack_id("", "独立咖啡烘焙", &existing);
+    assert!(zh_only_id.starts_with("user_pack_"));
+
+    let mut tricky = (*sample_outlier(
+        "vid_csv_1",
+        "UC_CSV",
+        450_000,
+        8_200,
+        90.0,
+        54.88,
+        ContentStyle::Teardown,
+    ))
+    .clone();
+    tricky.title = "Adobe, \"Figma\" & The $20B Deal\nPart 2".to_owned();
+    let list = vec![Arc::new(tricky)];
+
+    let json_text = serialize_outliers_json(&list)?;
+    let parsed_rows: Vec<OutlierExportRow> = serde_json::from_str(&json_text)?;
+    assert_eq!(parsed_rows.len(), 1);
+    assert_eq!(parsed_rows[0].rank, 1);
+    assert_eq!(parsed_rows[0].video_id, "vid_csv_1");
+    assert!((parsed_rows[0].outlier_multiplier - 90.0).abs() < f64::EPSILON);
+
+    let csv_text = serialize_outliers_csv(&list);
+    assert!(csv_text.starts_with("rank,video_id,url,title,channel_title,"));
+    assert!(csv_text.contains("\"Adobe, \"\"Figma\"\" & The $20B Deal\nPart 2\""));
+
+    assert_eq!(
+        build_export_filename("Indie SaaS: Blitz!", ExportFormat::Csv, "20261218-010000"),
+        "outscout-indie_saas_blitz-20261218-010000.csv"
+    );
+    Ok(())
+}

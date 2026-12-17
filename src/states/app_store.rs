@@ -5,12 +5,16 @@ use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedStr
 use imbl::Vector;
 use outscout_core::{
     CoreError,
+    export::ExportFormat,
     i18n::Locale,
     models::{
         FilterSpec, HotComment, NichePack, QuotaStatus, ScanParams, TeardownMaterials,
         TranscriptSegment, VideoOutlier, WatchedChannel,
     },
-    niche_presets::{PACK_INDIE_SAAS, builtin_niche_packs},
+    niche_presets::{
+        CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
+        generate_custom_pack_id,
+    },
     scoring::apply_local_filters,
     transcript::fetch_video_transcript,
     youtube_api::{
@@ -22,11 +26,13 @@ use outscout_storage::{
     StorageError,
     db::{
         CachedTeardownRecord, SqliteApiCache, clear_transient_scan_cache, commit_scan_results,
-        list_all_cached_outliers, list_bookmarked_outliers, list_niche_packs,
-        list_watched_channels, load_cached_pack_outliers, load_cached_teardown_record, open_db,
-        read_today_pt_quota, record_quota_spend_at, remove_watched_channel, save_hot_comments,
-        save_transcript, set_outlier_bookmarked, upsert_watched_channel,
+        delete_custom_niche_pack, list_all_cached_outliers, list_bookmarked_outliers,
+        list_niche_packs, list_watched_channels, load_cached_pack_outliers,
+        load_cached_teardown_record, open_db, read_today_pt_quota, record_quota_spend_at,
+        remove_watched_channel, reset_builtin_niche_packs, save_hot_comments, save_transcript,
+        set_outlier_bookmarked, upsert_custom_niche_pack, upsert_watched_channel,
     },
+    exporter::write_outlier_export_file,
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
     settings::{AppSettings, save_settings_to},
@@ -55,6 +61,8 @@ pub enum NavTarget {
 #[derive(Clone, Debug)]
 pub enum StoreEvent {
     NavChanged(NavTarget),
+    PacksUpdated,
+    FiltersSynced,
     ScanStateChanged {
         scanning: bool,
         progress_label: SharedString,
@@ -68,6 +76,7 @@ pub enum StoreEvent {
     LocaleChanged(Locale),
     ThemeChanged(ThemeMode),
     SettingsUpdated,
+    ExportCompleted(std::path::PathBuf),
     Notify {
         kind: NotificationType,
         message: SharedString,
@@ -137,6 +146,7 @@ enum TranscriptJobOutcome {
 }
 
 pub struct AppStore {
+    pub paths: AppPaths,
     pub settings: AppSettings,
     pub locale: Locale,
     pub theme_mode: ThemeMode,
@@ -163,12 +173,15 @@ pub struct AppStore {
     pub transcript_state: TranscriptLoadState,
     pub materials_revision: u64,
     pub quota: QuotaStatus,
+    pub last_export_path: Option<std::path::PathBuf>,
     pub scanning: bool,
     pub scan_progress_label: SharedString,
     /// Monotonic request token: discards stale background scan results when user switches packs quickly.
     scan_generation: u64,
     /// Monotonic request token: discards stale background comment/transcript fetches on rapid card clicks.
     materials_generation: u64,
+    /// Monotonic counter incremented on custom pack CRUD so cold-start hydration never clobbers newer edits.
+    packs_mutation_epoch: u64,
     /// Enabled in desktop runtime; disabled in synthetic headless unit tests so fake video IDs never dial YouTube.
     auto_network_fetch: bool,
 }
@@ -210,12 +223,17 @@ impl GlobalStore {
 
 impl AppStore {
     pub fn new(settings: AppSettings, cx: &mut Context<Self>) -> Self {
+        Self::new_with_paths(settings, AppPaths::resolve(), cx)
+    }
+
+    pub fn new_with_paths(settings: AppSettings, paths: AppPaths, cx: &mut Context<Self>) -> Self {
         let locale = settings.locale;
         let theme_mode = theme_mode_from_pref(settings.theme);
         let proxy_uri: SharedString = settings.proxy_url.clone().into();
         let builtin = builtin_niche_packs();
 
         let store = Self {
+            paths: paths.clone(),
             settings,
             locale,
             theme_mode,
@@ -241,15 +259,21 @@ impl AppStore {
             transcript_state: TranscriptLoadState::NotLoaded,
             materials_revision: 0,
             quota: QuotaStatus::default(),
+            last_export_path: None,
             scanning: false,
             scan_progress_label: SharedString::default(),
             scan_generation: 0,
             materials_generation: 0,
+            packs_mutation_epoch: 0,
             auto_network_fetch: true,
         };
 
-        Self::spawn_initial_hydration(cx);
+        Self::spawn_initial_hydration(paths, cx);
         store
+    }
+
+    pub fn set_auto_network_fetch(&mut self, enabled: bool) {
+        self.auto_network_fetch = enabled;
     }
 
     pub fn total_cached_count(&self) -> usize {
@@ -281,7 +305,8 @@ impl AppStore {
             .cloned()
     }
 
-    #[cfg(test)]
+    /// Seeds synthetic outlier fixtures into `AppStore` with background network dialing disabled
+    /// (used by both unit tests and `tests/headless_ui_suite.rs` integration tests).
     pub fn seed_test_outliers(&mut self, outliers: &[Arc<VideoOutlier>], cx: &mut Context<Self>) {
         self.auto_network_fetch = false;
         self.merge_scanned_outliers(outliers);
@@ -331,23 +356,30 @@ impl AppStore {
         self.auto_network_fetch
     }
 
-    fn spawn_initial_hydration(cx: &mut Context<Self>) {
+    fn spawn_initial_hydration(paths: AppPaths, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_executor()
-                .spawn(async move { load_cold_start_state() })
+                .spawn(async move { load_cold_start_state(&paths) })
                 .await;
 
             let _ = this.update(cx, |store, cx| match loaded {
                 Ok(payload) => {
                     store.has_api_key = payload.has_api_key;
-                    if !payload.packs.is_empty() {
+                    if store.packs_mutation_epoch == 0 && !payload.packs.is_empty() {
                         store.packs = Arc::from(payload.packs);
+                        cx.emit(StoreEvent::PacksUpdated);
                     }
                     store.quota = payload.quota.clone();
-                    store.all_cached_outliers = payload.all_outliers;
-                    store.bookmarked_outliers = payload.bookmarked;
-                    store.watched_channels = payload.watchlist;
+                    if store.all_cached_outliers.is_empty() {
+                        store.all_cached_outliers = payload.all_outliers;
+                    }
+                    if store.bookmarked_outliers.is_empty() {
+                        store.bookmarked_outliers = payload.bookmarked;
+                    }
+                    if store.watched_channels.is_empty() {
+                        store.watched_channels = payload.watchlist;
+                    }
                     store.last_source_was_cache = !store.all_cached_outliers.is_empty();
                     store.recompute_pack_counts();
                     store.recompute_visible_snapshot();
@@ -388,6 +420,21 @@ impl AppStore {
         self.active_pack_id = pack_id.clone();
         self.active_custom_query = None;
         self.active_nav = NavTarget::NichePack(pack_id.clone());
+        if let Some(pack) = self.active_pack() {
+            let next_lang: SharedString = pack.default_lang.clone().into();
+            let mut filters_changed = false;
+            if self.search_lang != next_lang {
+                self.search_lang = next_lang;
+                filters_changed = true;
+            }
+            if self.filters.max_subs != pack.default_max_subs {
+                self.filters.max_subs = pack.default_max_subs;
+                filters_changed = true;
+            }
+            if filters_changed {
+                cx.emit(StoreEvent::FiltersSynced);
+            }
+        }
         self.current_pack_outliers = self
             .all_cached_outliers
             .iter()
@@ -402,12 +449,367 @@ impl AppStore {
         cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
         cx.emit(StoreEvent::OutliersUpdated);
 
-        if let Some(pack) = self.active_pack() {
+        if self.auto_network_fetch
+            && let Some(pack) = self.active_pack()
+        {
             self.scan_generation = self.scan_generation.wrapping_add(1);
             let generation = self.scan_generation;
             self.spawn_scan_pipeline(pack, false, false, generation, cx);
         }
         cx.notify();
+    }
+
+    /// Creates or updates a user-defined custom Niche Pack (`is_builtin = false`), updates the left sidebar
+    /// immediately (`0ms`), and persists to SQLite `niche_packs` on `background_executor`.
+    pub fn save_custom_niche_pack(
+        &mut self,
+        mut draft: NichePack,
+        editing_existing_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Result<NichePack, SharedString> {
+        let locale = self.locale;
+        let raw_en = draft.name_en.trim().to_owned();
+        let raw_zh = draft.name_zh.trim().to_owned();
+        if raw_en.is_empty() && raw_zh.is_empty() {
+            return Err(locale
+                .pick(
+                    "Please enter an English or Chinese Niche Pack name.",
+                    "请输入英文或中文赛道包名称。",
+                )
+                .into());
+        }
+
+        let clean_queries: Vec<String> = draft
+            .queries
+            .iter()
+            .map(|q| q.trim().to_owned())
+            .filter(|q| !q.is_empty())
+            .collect();
+        if clean_queries.is_empty() {
+            return Err(locale
+                .pick(
+                    "Please enter at least one seed search phrase (one per line).",
+                    "请至少输入一条种子搜索句式（每行一条）。",
+                )
+                .into());
+        }
+
+        if contains_forbidden_emoji(&raw_en)
+            || contains_forbidden_emoji(&raw_zh)
+            || contains_forbidden_emoji(&draft.icon)
+            || clean_queries.iter().any(|q| contains_forbidden_emoji(q))
+        {
+            return Err(locale
+                .pick(
+                    "Unicode Emoji is prohibited by Outscout's Zero-Emoji policy. Use pure Lucide icons and plain text.",
+                    "严格执行 Zero-Emoji 规范：名称与种子句式中禁止包含 Emoji 表情符号。",
+                )
+                .into());
+        }
+
+        let name_en = if raw_en.is_empty() {
+            raw_zh.clone()
+        } else {
+            raw_en
+        };
+        let name_zh = if raw_zh.is_empty() {
+            name_en.clone()
+        } else {
+            raw_zh
+        };
+
+        let icon_trimmed = draft.icon.trim();
+        let valid_icon = if CURATED_PACK_ICONS.contains(&icon_trimmed) {
+            icon_trimmed.to_owned()
+        } else {
+            "Layers".to_owned()
+        };
+
+        let pack_id = if let Some(existing_id) = editing_existing_id {
+            let trimmed_id = existing_id.trim();
+            if self
+                .packs
+                .iter()
+                .any(|p| p.id == trimmed_id && p.is_builtin)
+            {
+                return Err(locale
+                    .pick(
+                        "Built-in Niche Packs cannot be overwritten directly.",
+                        "内置精选赛道包不可直接覆盖，请另存为自定义包。",
+                    )
+                    .into());
+            }
+            trimmed_id.to_owned()
+        } else if !draft.id.trim().is_empty() && !self.packs.iter().any(|p| p.id == draft.id.trim())
+        {
+            draft.id.trim().to_owned()
+        } else {
+            let existing_ids: Vec<&str> = self.packs.iter().map(|p| p.id.as_str()).collect();
+            generate_custom_pack_id(&name_en, &name_zh, &existing_ids)
+        };
+
+        let sort_order = self.packs.iter().find(|p| p.id == pack_id).map_or_else(
+            || {
+                let max_existing = self.packs.iter().map(|p| p.sort_order).max().unwrap_or(90);
+                max_existing.max(90) + 10
+            },
+            |existing| existing.sort_order,
+        );
+
+        let clean_lang = {
+            let l = draft.default_lang.trim().to_ascii_lowercase();
+            if l.is_empty() { "en".to_owned() } else { l }
+        };
+        let clean_max_subs = draft.default_max_subs.max(1_000);
+
+        draft = NichePack {
+            id: pack_id.clone(),
+            name_en,
+            name_zh,
+            icon: valid_icon,
+            queries: clean_queries,
+            default_lang: clean_lang.clone(),
+            default_max_subs: clean_max_subs,
+            is_builtin: false,
+            sort_order,
+        };
+
+        let mut next_packs: Vec<NichePack> = self
+            .packs
+            .iter()
+            .filter(|p| p.id != pack_id)
+            .cloned()
+            .collect();
+        next_packs.push(draft.clone());
+        next_packs.sort_by(|a, b| {
+            a.sort_order
+                .cmp(&b.sort_order)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+
+        self.packs_mutation_epoch = self.packs_mutation_epoch.wrapping_add(1);
+        self.packs = Arc::from(next_packs);
+
+        let pid_shared: SharedString = pack_id.into();
+        self.active_pack_id = pid_shared.clone();
+        self.active_custom_query = None;
+        self.active_nav = NavTarget::NichePack(pid_shared);
+        self.search_lang = clean_lang.into();
+        self.filters.max_subs = clean_max_subs;
+        self.current_pack_outliers = self
+            .all_cached_outliers
+            .iter()
+            .filter(|v| v.pack_id == draft.id)
+            .cloned()
+            .collect();
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+
+        cx.emit(StoreEvent::PacksUpdated);
+        cx.emit(StoreEvent::FiltersSynced);
+        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+
+        let paths = self.paths.clone();
+        let persisted = draft.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let _ = paths.ensure_dirs();
+                if let Ok(conn) = open_db(&paths.sqlite_db_path()) {
+                    let _ = upsert_custom_niche_pack(&conn, &persisted);
+                }
+            })
+            .detach();
+
+        Ok(draft)
+    }
+
+    /// Deletes a user-created custom Niche Pack (`is_builtin = false`) from memory and SQLite `niche_packs`.
+    pub fn delete_custom_niche_pack(
+        &mut self,
+        pack_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), SharedString> {
+        let locale = self.locale;
+        let Some(existing) = self.packs.iter().find(|p| p.id == pack_id).cloned() else {
+            return Err(locale
+                .pick("Custom Niche Pack not found.", "未找到该自定义赛道包。")
+                .into());
+        };
+        if existing.is_builtin {
+            return Err(locale
+                .pick(
+                    "Built-in Niche Packs cannot be deleted.",
+                    "内置精选赛道包不可删除。",
+                )
+                .into());
+        }
+
+        let next_packs: Vec<NichePack> = self
+            .packs
+            .iter()
+            .filter(|p| p.id != pack_id)
+            .cloned()
+            .collect();
+        self.packs_mutation_epoch = self.packs_mutation_epoch.wrapping_add(1);
+        self.packs = Arc::from(next_packs);
+
+        if self.active_pack_id.as_ref() == pack_id {
+            let fallback_id: SharedString = self
+                .packs
+                .first()
+                .map_or_else(|| PACK_INDIE_SAAS.into(), |p| p.id.clone().into());
+            self.active_pack_id = fallback_id;
+        }
+        if matches!(&self.active_nav, NavTarget::NichePack(active_id) if active_id.as_ref() == pack_id)
+        {
+            self.active_nav = NavTarget::AllOutliers;
+            cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        }
+
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+
+        let msg: SharedString = match locale {
+            Locale::En => format!("Deleted custom Niche Pack \"{}\".", existing.name_en).into(),
+            Locale::ZhCn => format!("已删除自定义赛道包「{}」。", existing.name_zh).into(),
+        };
+        cx.emit(StoreEvent::PacksUpdated);
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Info,
+            message: msg,
+        });
+        cx.notify();
+
+        let paths = self.paths.clone();
+        let pid_owned = pack_id.to_owned();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&paths.sqlite_db_path()) {
+                    let _ = delete_custom_niche_pack(&conn, &pid_owned);
+                }
+            })
+            .detach();
+
+        Ok(())
+    }
+
+    /// Resets all 9 built-in Niche Packs back to factory defaults while keeping user custom packs intact.
+    pub fn reset_builtin_packs(&mut self, cx: &mut Context<Self>) {
+        let mut merged = builtin_niche_packs();
+        for custom in self.packs.iter().filter(|p| !p.is_builtin) {
+            merged.push(custom.clone());
+        }
+        merged.sort_by(|a, b| {
+            a.sort_order
+                .cmp(&b.sort_order)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+
+        self.packs_mutation_epoch = self.packs_mutation_epoch.wrapping_add(1);
+        self.packs = Arc::from(merged);
+
+        let msg = self.locale.pick(
+            "Reset all 9 built-in Niche Packs to factory defaults (custom packs preserved).",
+            "已重置 9 大内置精选赛道包为出厂设置（自定义赛道包完整保留）。",
+        );
+        cx.emit(StoreEvent::PacksUpdated);
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: msg.into(),
+        });
+        cx.notify();
+
+        let paths = self.paths.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let _ = paths.ensure_dirs();
+                if let Ok(conn) = open_db(&paths.sqlite_db_path()) {
+                    let _ = reset_builtin_niche_packs(&conn);
+                }
+            })
+            .detach();
+    }
+
+    /// Exports the currently filtered & sorted `visible_outliers` list to `~/Downloads` (or isolated downloads folder)
+    /// as clean UTF-8 `JSON` or `CSV` on `background_executor` and pops a Toast containing the destination path.
+    pub fn export_visible_outliers(&mut self, format: ExportFormat, cx: &mut Context<Self>) {
+        if self.visible_outliers.is_empty() {
+            let msg = self.locale.pick(
+                "No visible outliers to export under current filters.",
+                "当前筛选列表为空，暂无可导出的爆款数据。",
+            );
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: msg.into(),
+            });
+            return;
+        }
+
+        let snapshot: Vec<Arc<VideoOutlier>> = self.visible_outliers.iter().cloned().collect();
+        let count = snapshot.len();
+        let scope = match &self.active_nav {
+            NavTarget::AllOutliers => self
+                .active_custom_query
+                .as_deref()
+                .unwrap_or("all_outliers")
+                .to_owned(),
+            NavTarget::SavedBookmarks => "saved_bookmarks".to_owned(),
+            NavTarget::ChannelWatchlist => "watchlist".to_owned(),
+            NavTarget::NichePack(pid) => pid.to_string(),
+        };
+        let paths = self.paths.clone();
+        let locale = self.locale;
+
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { write_outlier_export_file(&paths, &scope, format, &snapshot) })
+                .await;
+
+            let _ = this.update(cx, |store, cx| match outcome {
+                Ok(dest_path) => {
+                    let toast: SharedString = match locale {
+                        Locale::En => format!(
+                            "Exported {} outliers ({}) to {}",
+                            count,
+                            format.label(),
+                            dest_path.display()
+                        )
+                        .into(),
+                        Locale::ZhCn => format!(
+                            "已导出 {} 条黑马结果 ({}) 至 {}",
+                            count,
+                            format.label(),
+                            dest_path.display()
+                        )
+                        .into(),
+                    };
+                    store.last_export_path = Some(dest_path.clone());
+                    cx.emit(StoreEvent::ExportCompleted(dest_path));
+                    cx.emit(StoreEvent::Notify {
+                        kind: NotificationType::Success,
+                        message: toast,
+                    });
+                    cx.notify();
+                }
+                Err(err) => {
+                    cx.emit(StoreEvent::Notify {
+                        kind: NotificationType::Error,
+                        message: format!("Export failed: {err:#}").into(),
+                    });
+                }
+            });
+        })
+        .detach();
     }
 
     /// Triggered by sidebar `Scout Active Pack` button or `Cmd+R` (`RefreshRadar`).
@@ -496,6 +898,7 @@ impl AppStore {
             progress_label: initial_msg.clone(),
         });
 
+        let paths = self.paths.clone();
         let proxy_uri = self.proxy_uri.to_string();
         let search_lang = self.search_lang.to_string();
         let max_subs = self.filters.max_subs;
@@ -548,6 +951,7 @@ impl AppStore {
                 .background_executor()
                 .spawn(async move {
                     let res = execute_scan_job(
+                        &paths,
                         &pack,
                         &proxy_uri,
                         &search_lang,
@@ -719,6 +1123,7 @@ impl AppStore {
             return;
         };
 
+        let paths = self.paths.clone();
         let video_id = video.video_id.clone();
         let thumb_url = video.thumbnail_url.clone();
         let needs_thumb = video.local_thumb_path.is_none() && self.auto_network_fetch;
@@ -729,11 +1134,10 @@ impl AppStore {
             let (cached_rec, hydrated_thumb) = cx
                 .background_executor()
                 .spawn(async move {
-                    let rec = read_cached_teardown_record_blocking(&video_id)
+                    let rec = read_cached_teardown_record_blocking(&paths, &video_id)
                         .ok()
                         .flatten();
                     let thumb = if needs_thumb && !thumb_url.trim().is_empty() {
-                        let paths = AppPaths::resolve();
                         build_proxied_agent(&proxy_uri).ok().and_then(|agent| {
                             fetch_or_cache_thumbnail(
                                 &agent,
@@ -867,6 +1271,7 @@ impl AppStore {
             return;
         }
 
+        let paths = self.paths.clone();
         let generation = self.materials_generation;
         let video_id = video.video_id.clone();
         let proxy_uri = self.proxy_uri.to_string();
@@ -877,9 +1282,9 @@ impl AppStore {
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(
-                    async move { execute_hot_comments_job(&video_id, &proxy_uri, force_refresh) },
-                )
+                .spawn(async move {
+                    execute_hot_comments_job(&paths, &video_id, &proxy_uri, force_refresh)
+                })
                 .await;
 
             let _ = this.update(cx, |store, cx| {
@@ -947,6 +1352,7 @@ impl AppStore {
             return;
         }
 
+        let paths = self.paths.clone();
         let generation = self.materials_generation;
         let video_id = video.video_id.clone();
         let proxy_uri = self.proxy_uri.to_string();
@@ -959,7 +1365,13 @@ impl AppStore {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    execute_transcript_job(&video_id, &preferred_lang, &proxy_uri, force_refresh)
+                    execute_transcript_job(
+                        &paths,
+                        &video_id,
+                        &preferred_lang,
+                        &proxy_uri,
+                        force_refresh,
+                    )
                 })
                 .await;
 
@@ -1062,9 +1474,9 @@ impl AppStore {
         });
         cx.notify();
 
+        let db_path = self.paths.sqlite_db_path();
         cx.background_executor()
             .spawn(async move {
-                let db_path = AppPaths::resolve().sqlite_db_path();
                 if let Ok(conn) = open_db(&db_path) {
                     let _ = set_outlier_bookmarked(&conn, &updated_record, next_bookmarked);
                 }
@@ -1110,9 +1522,9 @@ impl AppStore {
         });
         cx.notify();
 
+        let db_path = self.paths.sqlite_db_path();
         cx.background_executor()
             .spawn(async move {
-                let db_path = AppPaths::resolve().sqlite_db_path();
                 if let Ok(conn) = open_db(&db_path) {
                     let _ = upsert_watched_channel(&conn, &entry);
                 }
@@ -1137,9 +1549,9 @@ impl AppStore {
         });
         cx.notify();
 
+        let db_path = self.paths.sqlite_db_path();
         cx.background_executor()
             .spawn(async move {
-                let db_path = AppPaths::resolve().sqlite_db_path();
                 if let Ok(conn) = open_db(&db_path) {
                     let _ = remove_watched_channel(&conn, &cid);
                 }
@@ -1220,9 +1632,9 @@ impl AppStore {
 
     fn persist_preferences_async(&self, cx: &mut Context<Self>) {
         let snapshot = self.settings.clone();
+        let path = self.paths.settings_file_path();
         cx.background_executor()
             .spawn(async move {
-                let path = AppPaths::resolve().settings_file_path();
                 let _ = save_settings_to(&path, &snapshot);
             })
             .detach();
@@ -1288,10 +1700,9 @@ impl AppStore {
     }
 }
 
-fn load_cold_start_state() -> anyhow::Result<ColdStartPayload> {
-    let paths = AppPaths::resolve();
+fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
     let _ = paths.ensure_dirs();
-    let has_api_key = read_youtube_api_key_with_paths(&paths).is_ok();
+    let has_api_key = read_youtube_api_key_with_paths(paths).is_ok();
     let db_path = paths.sqlite_db_path();
     let thumb_dir = paths.thumb_cache_dir();
 
@@ -1339,7 +1750,12 @@ fn format_stage_progress(stage: ScanStage, locale: Locale) -> SharedString {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Background scan job explicitly captures isolated paths, pack config, proxy, and progress slot without borrowing AppStore."
+)]
 fn execute_scan_job(
+    paths: &AppPaths,
     pack: &NichePack,
     proxy_uri: &str,
     search_lang: &str,
@@ -1348,7 +1764,6 @@ fn execute_scan_job(
     locale: Locale,
     progress_slot: &Arc<Mutex<SharedString>>,
 ) -> anyhow::Result<ScanOutcome> {
-    let paths = AppPaths::resolve();
     paths.ensure_dirs()?;
     let db_path = paths.sqlite_db_path();
     let thumb_dir = paths.thumb_cache_dir();
@@ -1380,7 +1795,7 @@ fn execute_scan_job(
         });
     }
 
-    let api_key = match read_youtube_api_key_with_paths(&paths) {
+    let api_key = match read_youtube_api_key_with_paths(paths) {
         Ok(key) => key,
         Err(StorageError::SecretNotFound) => return Ok(ScanOutcome::MissingApiKey),
         Err(err) => return Err(err.into()),
@@ -1455,9 +1870,9 @@ pub fn clear_all_local_caches_blocking(paths: &AppPaths) -> anyhow::Result<u64> 
 }
 
 fn read_cached_teardown_record_blocking(
+    paths: &AppPaths,
     video_id: &str,
 ) -> anyhow::Result<Option<CachedTeardownRecord>> {
-    let paths = AppPaths::resolve();
     let db_path = paths.sqlite_db_path();
     if !db_path.exists() {
         return Ok(None);
@@ -1467,11 +1882,11 @@ fn read_cached_teardown_record_blocking(
 }
 
 fn execute_hot_comments_job(
+    paths: &AppPaths,
     video_id: &str,
     proxy_uri: &str,
     force_refresh: bool,
 ) -> anyhow::Result<HotCommentsJobOutcome> {
-    let paths = AppPaths::resolve();
     paths.ensure_dirs()?;
     let db_path = paths.sqlite_db_path();
     let conn = open_db(&db_path)?;
@@ -1488,7 +1903,7 @@ fn execute_hot_comments_job(
         });
     }
 
-    let api_key = match read_youtube_api_key_with_paths(&paths) {
+    let api_key = match read_youtube_api_key_with_paths(paths) {
         Ok(key) => key,
         Err(StorageError::SecretNotFound) => return Ok(HotCommentsJobOutcome::MissingApiKey),
         Err(err) => return Err(err.into()),
@@ -1528,12 +1943,12 @@ fn execute_hot_comments_job(
 }
 
 fn execute_transcript_job(
+    paths: &AppPaths,
     video_id: &str,
     preferred_lang: &str,
     proxy_uri: &str,
     force_refresh: bool,
 ) -> anyhow::Result<TranscriptJobOutcome> {
-    let paths = AppPaths::resolve();
     paths.ensure_dirs()?;
     let db_path = paths.sqlite_db_path();
     let conn = open_db(&db_path)?;

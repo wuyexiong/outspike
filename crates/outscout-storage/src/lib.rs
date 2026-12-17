@@ -2,6 +2,7 @@
 //! Strictly zero GPUI dependency.
 
 pub mod db;
+pub mod exporter;
 pub mod paths;
 pub mod secrets;
 pub mod settings;

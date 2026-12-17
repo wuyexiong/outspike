@@ -6,7 +6,7 @@ use outscout_core::{
         HotComment, NichePack, QuotaSpendEntry, QuotaStatus, TeardownMaterials, TranscriptSegment,
         VideoOutlier, WatchedChannel,
     },
-    niche_presets::builtin_niche_packs,
+    niche_presets::{builtin_niche_packs, contains_forbidden_emoji},
     youtube_api::ApiCacheStore,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -214,6 +214,15 @@ pub fn upsert_custom_niche_pack(conn: &Connection, pack: &NichePack) -> StorageR
     if pack.name_en.trim().is_empty() && pack.name_zh.trim().is_empty() {
         return Err(StorageError::Validation(
             "Niche pack name must not be empty".to_owned(),
+        ));
+    }
+    if contains_forbidden_emoji(&pack.name_en)
+        || contains_forbidden_emoji(&pack.name_zh)
+        || contains_forbidden_emoji(&pack.icon)
+        || pack.queries.iter().any(|q| contains_forbidden_emoji(q))
+    {
+        return Err(StorageError::Validation(
+            "Unicode Emoji characters are prohibited by Zero-Emoji policy".to_owned(),
         ));
     }
     let clean_queries: Vec<String> = pack

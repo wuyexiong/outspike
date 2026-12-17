@@ -1,4 +1,4 @@
-use directories::ProjectDirs;
+use directories::{ProjectDirs, UserDirs};
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
@@ -77,6 +77,20 @@ impl AppPaths {
 
     pub fn logs_dir(&self) -> PathBuf {
         self.cache_dir.join("logs")
+    }
+
+    /// Resolves the target directory for 1-click JSON / CSV result exports (`~/Downloads` in desktop runtime,
+    /// or `<isolated_root>/downloads` under `OUTSCOUT_CONFIG_DIR` / isolated test suites).
+    pub fn downloads_dir(&self) -> PathBuf {
+        if self.is_isolated {
+            return self.config_dir.join("downloads");
+        }
+        if let Some(user_dirs) = UserDirs::new() {
+            return user_dirs
+                .download_dir()
+                .map_or_else(|| user_dirs.home_dir().join("Downloads"), Path::to_path_buf);
+        }
+        self.config_dir.join("downloads")
     }
 
     pub fn ensure_dirs(&self) -> std::io::Result<()> {

@@ -1,4 +1,5 @@
-use crate::actions::{OpenSettings, ToggleInspector};
+use crate::actions::ToggleInspector;
+use crate::dialogs::open_settings_dialog;
 use crate::states::{CommentsLoadState, GlobalStore, StoreEvent, TranscriptLoadState};
 use crate::theme::OutscoutPalette;
 use gpui_kit::assets::IconName;
@@ -1246,7 +1247,9 @@ impl InspectorView {
                                     .icon(IconName::Settings)
                                     .label(locale.pick("Open Settings (Cmd+,)", "打开设置 (Cmd+,)"))
                                     .on_click(|_, window, cx| {
-                                        window.dispatch_action(Box::new(OpenSettings), cx);
+                                        if !window.has_active_dialog(cx) {
+                                            open_settings_dialog(window, cx);
+                                        }
                                     })
                             } else {
                                 Button::new("btn-fetch-hot-comments")

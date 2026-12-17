@@ -1,12 +1,13 @@
-use crate::actions::OpenSettings;
 use crate::components::OutlierCard;
+use crate::dialogs::open_settings_dialog;
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
 use crate::theme::OutscoutPalette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, IndexPath, Sizable as _, StyledExt as _, VirtualListScrollHandle,
+    Icon, IndexPath, Sizable as _, StyledExt as _, VirtualListScrollHandle, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
+    menu::{DropdownMenu as _, PopupMenuItem},
     scroll::{ScrollableElement as _, ScrollbarAxis},
     select::{Select, SelectEvent, SelectItem, SelectState},
     v_flex, v_virtual_list,
@@ -17,6 +18,7 @@ use gpui_kit::{
     Pixels, Render, SharedString, Size, Styled as _, Subscription, Window, div, px, size,
 };
 use outscout_core::{
+    export::ExportFormat,
     i18n::Locale,
     models::{ContentStyle, FilterSpec, SortBy, WatchedChannel},
     scoring::format_compact_views,
@@ -56,6 +58,10 @@ fn build_max_subs_options() -> Vec<FilterOption<u64>> {
         FilterOption {
             label: "<= 15K".into(),
             value: 15_000,
+        },
+        FilterOption {
+            label: "<= 30K".into(),
+            value: 30_000,
         },
         FilterOption {
             label: "<= 50K".into(),
@@ -99,6 +105,14 @@ fn build_lang_options(locale: Locale) -> Vec<FilterOption<SharedString>> {
         FilterOption {
             label: "JA".into(),
             value: SharedString::new_static("ja"),
+        },
+        FilterOption {
+            label: "ES".into(),
+            value: SharedString::new_static("es"),
+        },
+        FilterOption {
+            label: "KO".into(),
+            value: SharedString::new_static("ko"),
         },
         FilterOption {
             label: locale.pick("Any", "全语种").into(),
@@ -195,7 +209,7 @@ impl RadarGridView {
         let max_subs_select = cx.new(|cx| {
             SelectState::new(
                 build_max_subs_options(),
-                Some(IndexPath::default().row(2)), // Default: <= 50K
+                Some(IndexPath::default().row(3)), // Default: <= 50K
                 window,
                 cx,
             )
@@ -257,6 +271,19 @@ impl RadarGridView {
             |this, _store, event: &StoreEvent, window, cx| match event {
                 StoreEvent::LocaleChanged(locale) => {
                     this.refresh_localized_selects(*locale, window, cx);
+                    cx.notify();
+                }
+                StoreEvent::FiltersSynced => {
+                    let (max_subs, lang) = {
+                        let s = cx.global::<GlobalStore>().read(cx);
+                        (s.filters.max_subs, s.search_lang.clone())
+                    };
+                    this.max_subs_select.update(cx, |sel, cx| {
+                        sel.set_selected_value(&max_subs, window, cx);
+                    });
+                    this.lang_select.update(cx, |sel, cx| {
+                        sel.set_selected_value(&lang, window, cx);
+                    });
                     cx.notify();
                 }
                 StoreEvent::OutliersUpdated
@@ -502,12 +529,60 @@ impl RadarGridView {
                     .title_prefix(format!("{}: ", s.filter_style)),
             )
             .child(
-                div().ml_auto().child(
-                    Select::new(&self.sort_select)
-                        .small()
-                        .w(px(184.0))
-                        .title_prefix(format!("{}: ", s.filter_sort_by)),
-                ),
+                h_flex()
+                    .ml_auto()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Select::new(&self.sort_select)
+                            .small()
+                            .w(px(184.0))
+                            .title_prefix(format!("{}: ", s.filter_sort_by)),
+                    )
+                    .child(
+                        Button::new("btn-export-outliers")
+                            .outline()
+                            .small()
+                            .icon(IconName::Download)
+                            .label(locale.pick("Export", "导出"))
+                            .dropdown_menu_with_anchor(
+                                gpui_kit::Anchor::TopRight,
+                                move |menu, _window, _cx| {
+                                    menu.item(
+                                        PopupMenuItem::new(
+                                            locale.pick("Export JSON (.json)", "导出 JSON (.json)"),
+                                        )
+                                        .icon(IconName::Code)
+                                        .on_click(
+                                            |_, _, cx| {
+                                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                                    store.export_visible_outliers(
+                                                        ExportFormat::Json,
+                                                        cx,
+                                                    );
+                                                });
+                                            },
+                                        ),
+                                    )
+                                    .item(
+                                        PopupMenuItem::new(
+                                            locale.pick("Export CSV (.csv)", "导出 CSV (.csv)"),
+                                        )
+                                        .icon(IconName::FileText)
+                                        .on_click(
+                                            |_, _, cx| {
+                                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                                    store.export_visible_outliers(
+                                                        ExportFormat::Csv,
+                                                        cx,
+                                                    );
+                                                });
+                                            },
+                                        ),
+                                    )
+                                },
+                            ),
+                    ),
             )
     }
 
@@ -775,7 +850,9 @@ impl RadarGridView {
                                                 .pick("Open Settings (Cmd+,)", "打开设置 (Cmd+,)"),
                                         )
                                         .on_click(|_, window, cx| {
-                                            window.dispatch_action(Box::new(OpenSettings), cx);
+                                            if !window.has_active_dialog(cx) {
+                                                open_settings_dialog(window, cx);
+                                            }
                                         }),
                                 )
                             })

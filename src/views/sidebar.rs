@@ -1,12 +1,13 @@
-use crate::actions::NewNichePack;
 use crate::assets::parse_pack_icon;
+use crate::dialogs::open_pack_editor_dialog;
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
 use crate::theme::OutscoutPalette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Sizable as _, StyledExt as _, Theme,
+    Sizable as _, StyledExt as _, Theme, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
+    menu::PopupMenuItem,
     scroll::{ScrollableElement as _, ScrollbarAxis},
     sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem},
     spinner::Spinner,
@@ -29,6 +30,7 @@ impl SidebarView {
             if matches!(
                 event,
                 StoreEvent::NavChanged(_)
+                    | StoreEvent::PacksUpdated
                     | StoreEvent::OutliersUpdated
                     | StoreEvent::ScanStateChanged { .. }
                     | StoreEvent::LocaleChanged(_)
@@ -103,11 +105,134 @@ impl Render for SidebarView {
                 let icon = parse_pack_icon(&pack.icon);
                 let label: SharedString = pack.display_name(locale).to_owned().into();
                 let click_id = pack_id.clone();
+                let is_builtin = pack.is_builtin;
+                let pack_for_suffix = pack.clone();
+                let pack_for_ctx = pack.clone();
 
                 SidebarMenuItem::new(label)
+                    .id(SharedString::from(format!("sidebar-pack-{}", pack.id)))
                     .icon(icon)
                     .active(is_active)
-                    .suffix(move |_, cx| render_count_badge(hit_cnt, cx))
+                    .suffix(move |_, cx| {
+                        if is_builtin {
+                            render_count_badge(hit_cnt, cx)
+                        } else {
+                            let edit_pack = pack_for_suffix.clone();
+                            let edit_btn_id =
+                                SharedString::from(format!("btn-edit-pack-{}", edit_pack.id));
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    Button::new(edit_btn_id)
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::Pencil)
+                                        .on_click(move |_, window, cx| {
+                                            if !window.has_active_dialog(cx) {
+                                                open_pack_editor_dialog(
+                                                    Some(edit_pack.clone()),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        }),
+                                )
+                                .child(render_count_badge(hit_cnt, cx))
+                                .into_any_element()
+                        }
+                    })
+                    .context_menu(move |menu, _window, _cx| {
+                        let ctx_pack = pack_for_ctx.clone();
+                        let s = locale.strings();
+                        let scout_id: SharedString = ctx_pack.id.clone().into();
+
+                        if ctx_pack.is_builtin {
+                            let clone_pack = ctx_pack.clone();
+                            menu.item(
+                                PopupMenuItem::new(
+                                    locale.pick("Scout This Pack", "立即扫描此赛道"),
+                                )
+                                .icon(IconName::Radar)
+                                .on_click(move |_, _, cx| {
+                                    let pid = scout_id.clone();
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.select_niche_pack(&pid, cx);
+                                        store.scout_active_pack(false, cx);
+                                    });
+                                }),
+                            )
+                            .item(
+                                PopupMenuItem::new(
+                                    locale.pick(
+                                        "Clone as Custom Pack...",
+                                        "以此为模板新建自定义包...",
+                                    ),
+                                )
+                                .icon(IconName::Copy)
+                                .on_click(move |_, window, cx| {
+                                    if !window.has_active_dialog(cx) {
+                                        open_pack_editor_dialog(
+                                            Some(clone_pack.clone()),
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                }),
+                            )
+                            .separator()
+                            .item(
+                                PopupMenuItem::new(
+                                    locale.pick("Reset Built-in Packs", "重置全部内置赛道包"),
+                                )
+                                .icon(IconName::RotateCw)
+                                .on_click(|_, _, cx| {
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.reset_builtin_packs(cx);
+                                    });
+                                }),
+                            )
+                        } else {
+                            let edit_pack = ctx_pack.clone();
+                            let del_id = ctx_pack.id.clone();
+                            menu.item(
+                                PopupMenuItem::new(s.action_edit_pack)
+                                    .icon(IconName::Pencil)
+                                    .on_click(move |_, window, cx| {
+                                        if !window.has_active_dialog(cx) {
+                                            open_pack_editor_dialog(
+                                                Some(edit_pack.clone()),
+                                                window,
+                                                cx,
+                                            );
+                                        }
+                                    }),
+                            )
+                            .item(
+                                PopupMenuItem::new(
+                                    locale.pick("Scout This Pack", "立即扫描此赛道"),
+                                )
+                                .icon(IconName::Radar)
+                                .on_click(move |_, _, cx| {
+                                    let pid = scout_id.clone();
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.select_niche_pack(&pid, cx);
+                                        store.scout_active_pack(false, cx);
+                                    });
+                                }),
+                            )
+                            .separator()
+                            .item(
+                                PopupMenuItem::new(s.action_delete_pack)
+                                    .icon(IconName::Trash)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.delete_custom_niche_pack(&del_id, cx)
+                                        });
+                                    }),
+                            )
+                        }
+                    })
                     .on_click(move |_, _, cx| {
                         let pid = click_id.clone();
                         GlobalStore::get(cx)
@@ -231,10 +356,11 @@ impl Render for SidebarView {
                                                     .icon(IconName::Plus)
                                                     .label(locale.pick("New", "新建"))
                                                     .on_click(|_, window, cx| {
-                                                        window.dispatch_action(
-                                                            Box::new(NewNichePack),
-                                                            cx,
-                                                        );
+                                                        if !window.has_active_dialog(cx) {
+                                                            open_pack_editor_dialog(
+                                                                None, window, cx,
+                                                            );
+                                                        }
                                                     })
                                             })
                                             .child(SidebarMenu::new().children(pack_rows)),

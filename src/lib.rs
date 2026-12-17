@@ -13,7 +13,7 @@ pub mod views;
 
 pub use theme::{STATUSBAR_HEIGHT, TITLEBAR_HEIGHT};
 
-use dialogs::open_settings_dialog;
+use dialogs::{open_pack_editor_dialog, open_settings_dialog};
 use gpui_kit::component::{WindowExt as _, notification::NotificationType};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, SharedString, TaskExt as _, TitlebarOptions,
@@ -58,7 +58,13 @@ fn init_logging() -> tracing_appender::non_blocking::WorkerGuard {
     guard
 }
 
-fn bind_workspace_global_actions(
+/// Binds Outscout's global keyboard shortcuts and menu actions to `WorkspaceView`.
+///
+/// Note: GPUI dispatches keybindings, native menu commands, and `window.dispatch_action(...)`
+/// while holding the active `Window` lease (`cx.windows[id]` is temporarily `None`).
+/// Any handler that calls `win_handle.update(cx, ...)` MUST schedule via `cx.defer(...)`
+/// so `App::flush_effects()` runs it immediately after the outer window lease returns.
+pub fn bind_workspace_global_actions(
     win_handle: AnyWindowHandle,
     weak_ws: WeakEntity<WorkspaceView>,
     cx: &mut App,
@@ -67,19 +73,23 @@ fn bind_workspace_global_actions(
         let ws = weak_ws.clone();
         cx.on_action(move |_: &actions::QuickSearch, cx: &mut App| {
             let ws_inner = ws.clone();
-            let _ = win_handle.update(cx, |_, window, cx| {
-                if let Some(view) = ws_inner.upgrade() {
-                    view.update(cx, |ws, cx| ws.focus_quick_search(window, cx));
-                }
+            cx.defer(move |cx| {
+                let _ = win_handle.update(cx, |_, window, cx| {
+                    if let Some(view) = ws_inner.upgrade() {
+                        view.update(cx, |ws, cx| ws.focus_quick_search(window, cx));
+                    }
+                });
             });
         });
     }
 
     cx.on_action(move |_: &actions::OpenSettings, cx: &mut App| {
-        let _ = win_handle.update(cx, |_, window, cx| {
-            if !window.has_active_dialog(cx) {
-                open_settings_dialog(window, cx);
-            }
+        cx.defer(move |cx| {
+            let _ = win_handle.update(cx, |_, window, cx| {
+                if !window.has_active_dialog(cx) {
+                    open_settings_dialog(window, cx);
+                }
+            });
         });
     });
 
@@ -114,44 +124,61 @@ fn bind_workspace_global_actions(
     });
 
     cx.on_action(move |_: &actions::NewNichePack, cx: &mut App| {
-        let _ = win_handle.update(cx, |_, window, cx| {
-            let locale = cx.global::<GlobalStore>().read(cx).locale;
-            let note = locale.pick(
-                "Custom Niche Pack Builder lands in Milestone 4. Use topbar Cmd+K to scout any custom keyword right now.",
-                "自定义赛道包可视化编辑器将在 Milestone 4 交付；当前可随时按 Cmd+K 输入任意关键词突击扫描全网。",
-            );
-            window.push_notification((NotificationType::Info, note), cx);
+        cx.defer(move |cx| {
+            let _ = win_handle.update(cx, |_, window, cx| {
+                if !window.has_active_dialog(cx) {
+                    open_pack_editor_dialog(None, window, cx);
+                }
+            });
+        });
+    });
+
+    cx.on_action(|_: &actions::ExportJson, cx: &mut App| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.export_visible_outliers(outscout_core::export::ExportFormat::Json, cx);
+        });
+    });
+
+    cx.on_action(|_: &actions::ExportCsv, cx: &mut App| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.export_visible_outliers(outscout_core::export::ExportFormat::Csv, cx);
         });
     });
 
     cx.on_action(move |_: &actions::AboutOutscout, cx: &mut App| {
-        let _ = win_handle.update(cx, |_, window, cx| {
-            let note = concat!(
-                "Outscout v",
-                env!("CARGO_PKG_VERSION"),
-                " — Native GPU-accelerated YouTube outlier scout (GPUI Kit 1.0.0)."
-            );
-            window.push_notification((NotificationType::Info, note), cx);
+        cx.defer(move |cx| {
+            let _ = win_handle.update(cx, |_, window, cx| {
+                let note = concat!(
+                    "Outscout v",
+                    env!("CARGO_PKG_VERSION"),
+                    " — Native GPU-accelerated YouTube outlier scout (GPUI Kit 1.0.0)."
+                );
+                window.push_notification((NotificationType::Info, note), cx);
+            });
         });
     });
 
     cx.on_action(move |_: &actions::OpenLogsFolder, cx: &mut App| {
-        let _ = win_handle.update(cx, |_, window, cx| {
-            let logs_dir = AppPaths::resolve().logs_dir();
-            let _ = std::fs::create_dir_all(&logs_dir);
-            window.push_notification(
-                (
-                    NotificationType::Info,
-                    format!("Logs folder: {}", logs_dir.display()),
-                ),
-                cx,
-            );
+        cx.defer(move |cx| {
+            let _ = win_handle.update(cx, |_, window, cx| {
+                let logs_dir = cx.global::<GlobalStore>().read(cx).paths.logs_dir();
+                let _ = std::fs::create_dir_all(&logs_dir);
+                window.push_notification(
+                    (
+                        NotificationType::Info,
+                        format!("Logs folder: {}", logs_dir.display()),
+                    ),
+                    cx,
+                );
+            });
         });
     });
 
     cx.on_action(move |_: &actions::CloseWindow, cx: &mut App| {
-        let _ = win_handle.update(cx, |_, window, _cx| {
-            window.remove_window();
+        cx.defer(move |cx| {
+            let _ = win_handle.update(cx, |_, window, _cx| {
+                window.remove_window();
+            });
         });
     });
 }
@@ -277,13 +304,16 @@ mod tests {
     fn headless_workspace_mounts_and_preserves_14px_theme_and_bilingual_switch(
         cx: &mut TestAppContext,
     ) {
+        let temp_dir = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
+        let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
         cx.update(|cx| {
             gpui_kit::init(cx);
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
             theme::apply_outscout_theme(ThemeMode::Dark, cx);
-            let store = cx.new(|cx| AppStore::new(AppSettings::default(), cx));
+            let store =
+                cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
         });
 
@@ -370,13 +400,16 @@ mod tests {
         use outscout_core::models::FilterSpec;
         use outscout_core::niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS};
 
+        let temp_dir = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
+        let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
         cx.update(|cx| {
             gpui_kit::init(cx);
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
             theme::apply_outscout_theme(ThemeMode::Dark, cx);
-            let store = cx.new(|cx| AppStore::new(AppSettings::default(), cx));
+            let store =
+                cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
         });
 
@@ -482,13 +515,16 @@ mod tests {
         };
         use outscout_core::niche_presets::PACK_BIZ_FINANCE;
 
+        let temp_dir = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
+        let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
         cx.update(|cx| {
             gpui_kit::init(cx);
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
             theme::apply_outscout_theme(ThemeMode::Dark, cx);
-            let store = cx.new(|cx| AppStore::new(AppSettings::default(), cx));
+            let store =
+                cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
         });
 

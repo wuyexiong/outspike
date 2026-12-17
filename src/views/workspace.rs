@@ -19,8 +19,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, WindowControlArea, div, px,
+    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowControlArea, div, px,
 };
 use outscout_core::i18n::Locale;
 
@@ -31,6 +31,7 @@ pub struct WorkspaceView {
     inspector_view: Entity<InspectorView>,
     show_sidebar: bool,
     show_inspector: bool,
+    titlebar_should_move: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -92,6 +93,7 @@ impl WorkspaceView {
                     window.push_notification((*kind, message.clone()), cx);
                 }
                 StoreEvent::QuotaUpdated(_)
+                | StoreEvent::PacksUpdated
                 | StoreEvent::OutliersUpdated
                 | StoreEvent::ScanStateChanged { .. }
                 | StoreEvent::ThemeChanged(_)
@@ -110,6 +112,7 @@ impl WorkspaceView {
             inspector_view,
             show_sidebar,
             show_inspector,
+            titlebar_should_move: false,
             _subscriptions: subscriptions,
         }
     }
@@ -122,8 +125,20 @@ impl WorkspaceView {
         self.show_inspector
     }
 
+    pub const fn sidebar_view(&self) -> &Entity<SidebarView> {
+        &self.sidebar_view
+    }
+
+    pub const fn radar_grid_view(&self) -> &Entity<RadarGridView> {
+        &self.radar_grid_view
+    }
+
     pub const fn inspector_view(&self) -> &Entity<InspectorView> {
         &self.inspector_view
+    }
+
+    pub const fn quick_search_state(&self) -> &Entity<InputState> {
+        &self.quick_search
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -150,6 +165,7 @@ impl WorkspaceView {
         &self,
         locale: Locale,
         pal: &OutscoutPalette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let mono_font = Theme::global(cx).mono_font_family.clone();
@@ -171,7 +187,7 @@ impl WorkspaceView {
         );
         let (proxy_active, proxy_label) = format_proxy_chip_label(proxy_uri.as_ref(), locale);
 
-        let left_pad = if cfg!(target_os = "macos") {
+        let left_pad = if cfg!(target_os = "macos") && !window.is_fullscreen() {
             px(78.0)
         } else {
             px(14.0)
@@ -195,6 +211,46 @@ impl WorkspaceView {
             .bg(pal.bg_sidebar)
             .border_b_1()
             .border_color(pal.border)
+            .window_control_area(WindowControlArea::Drag)
+            .on_mouse_down_out(cx.listener(|this, _, _, _| {
+                this.titlebar_should_move = false;
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, window, _cx| {
+                    if window.default_prevented() {
+                        this.titlebar_should_move = false;
+                        return;
+                    }
+                    if ev.click_count == 2 {
+                        this.titlebar_should_move = false;
+                        #[cfg(target_os = "macos")]
+                        window.titlebar_double_click();
+                        #[cfg(not(target_os = "macos"))]
+                        window.zoom_window();
+                        return;
+                    }
+                    this.titlebar_should_move = true;
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| {
+                    this.titlebar_should_move = false;
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
+                if ev.pressed_button != Some(MouseButton::Left) {
+                    this.titlebar_should_move = false;
+                    return;
+                }
+                if this.titlebar_should_move {
+                    this.titlebar_should_move = false;
+                    gpui_kit::base::TextSelection::end(window, cx);
+                    cx.stop_active_drag(window);
+                    window.start_window_move();
+                }
+            }))
             .child(
                 // Left: Geometric Brand Mark + OUTSCOUT + 120Hz Tag + Sidebar Toggle
                 h_flex()
@@ -318,8 +374,13 @@ impl WorkspaceView {
                             .text_size(px(11.5))
                             .font_semibold()
                             .text_color(pal.text_sec)
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.prevent_default();
+                            })
                             .on_click(|_, window, cx| {
-                                open_settings_dialog(window, cx);
+                                if !window.has_active_dialog(cx) {
+                                    open_settings_dialog(window, cx);
+                                }
                             })
                             .child(div().size(px(6.0)).rounded(px(99.0)).bg(if proxy_active {
                                 pal.green
@@ -357,8 +418,13 @@ impl WorkspaceView {
                             .outline()
                             .small()
                             .icon(IconName::Settings)
+                            .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                window.prevent_default();
+                            })
                             .on_click(|_, window, cx| {
-                                open_settings_dialog(window, cx);
+                                if !window.has_active_dialog(cx) {
+                                    open_settings_dialog(window, cx);
+                                }
                             }),
                     )
                     .child(
@@ -452,7 +518,7 @@ impl WorkspaceView {
 }
 
 impl Render for WorkspaceView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = OutscoutPalette::current(cx);
         let locale = cx.global::<GlobalStore>().read(cx).locale;
 
@@ -461,7 +527,7 @@ impl Render for WorkspaceView {
             .size_full()
             .bg(pal.bg_app)
             .text_color(pal.text)
-            .child(self.render_titlebar(locale, &pal, cx))
+            .child(self.render_titlebar(locale, &pal, window, cx))
             .child(
                 div().flex_1().min_h_0().w_full().child(
                     h_resizable("outscout-main-split")

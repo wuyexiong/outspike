@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.0"
+
+jobs:
+  zero-emoji-and-fmt:
+    name: Zero-Emoji & Rustfmt Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enforce Zero-Emoji policy across tracked source and docs
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess, sys
+          emoji_re = re.compile(
+              "["
+              "\U0001F300-\U0001FAFF"
+              "\U00002600-\U000027BF"
+              "\U0000FE0F"
+              "]"
+          )
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          bad = []
+          for rel in files:
+              p = pathlib.Path(rel)
+              if p.suffix.lower() in {".png", ".icns", ".ico", ".ttf", ".jpg"} or not p.is_file():
+                  continue
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              for line_no, line in enumerate(text.splitlines(), 1):
+                  if m := emoji_re.search(line):
+                      bad.append(f"{rel}:{line_no}: forbidden symbol U+{ord(m.group(0)):04X}")
+          if bad:
+              print("\n".join(bad[:50]), file=sys.stderr)
+              sys.exit(1)
+          PY
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  lint-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-latest
+          - name: linux-x86_64
+            os: ubuntu-22.04
+          - name: windows-x86_64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux X11/Wayland/Fontconfig build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libfontconfig1-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libssl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy (--deny warnings, unwrap_used=deny, unsafe_code=deny)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Workspace Unit & Headless UI Tests
+        shell: bash
+        run: |
+          OUTSCOUT_CONFIG_DIR="$(mktemp -d)" cargo test --workspace

@@ -21,14 +21,94 @@ pub const CURATED_PACK_ICONS: &[&str] = &[
     "PawPrint",
     "Gamepad2",
     "Layers",
-    "Code",
-    "ChartColumn",
     "Camera",
-    "BookOpen",
+    "Video",
+    "Music",
+    "Mic",
+    "Code",
+    "Terminal",
+    "GraduationCap",
     "Dumbbell",
+    "Utensils",
+    "Wrench",
+    "BookOpen",
+    "ChartColumn",
     "Sparkles",
     "Globe",
+    "Radar",
 ];
+
+/// Returns `true` if `text` contains any Unicode Emoji codepoints or variation selectors
+/// prohibited by Outscout's Zero-Emoji visual specification.
+pub fn contains_forbidden_emoji(text: &str) -> bool {
+    text.chars().any(|ch| {
+        matches!(
+            ch as u32,
+            0x2600..=0x27BF
+                | 0xFE0F
+                | 0x1F000..=0x1F2FF
+                | 0x1F300..=0x1FAFF
+        )
+    })
+}
+
+/// Generates a deterministic, collision-free ASCII slug ID (`user_<slug>`) for a newly created
+/// custom Niche Pack. Never starts with `"custom:"` and never collides with existing IDs.
+pub fn generate_custom_pack_id(name_en: &str, name_zh: &str, existing_ids: &[&str]) -> String {
+    let raw_slug: String = name_en
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    let mut clean_slug = String::with_capacity(raw_slug.len());
+    let mut prev_underscore = true;
+    for ch in raw_slug.chars() {
+        if ch == '_' {
+            if !prev_underscore {
+                clean_slug.push('_');
+                prev_underscore = true;
+            }
+        } else {
+            clean_slug.push(ch);
+            prev_underscore = false;
+        }
+    }
+    while clean_slug.ends_with('_') {
+        clean_slug.pop();
+    }
+
+    let base_stem = if clean_slug.is_empty() {
+        // Stable deterministic hash suffix for CJK-only names
+        let mut h: u32 = 2_166_136_261;
+        for b in name_zh.trim().as_bytes() {
+            h ^= u32::from(*b);
+            h = h.wrapping_mul(16_777_619);
+        }
+        format!("user_pack_{h:08x}")
+    } else {
+        let truncated: String = clean_slug.chars().take(28).collect();
+        format!("user_{}", truncated.trim_end_matches('_'))
+    };
+
+    if !existing_ids.iter().any(|existing| *existing == base_stem) {
+        return base_stem;
+    }
+
+    for suffix in 2_u32..10_000 {
+        let candidate = format!("{base_stem}_{suffix}");
+        if !existing_ids.iter().any(|existing| *existing == candidate) {
+            return candidate;
+        }
+    }
+    format!("{base_stem}_custom")
+}
 
 /// Returns the 9 built-in creator Niche Packs defined in PRD Section 7.
 pub fn builtin_niche_packs() -> Vec<NichePack> {
