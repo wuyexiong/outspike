@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
 ### Added
 
 - **Native 120Hz Three-Pane Desktop Workbench**: Rust (`Edition 2024`, `MSRV 1.100.0`) + `gpui-kit 1.0.0` (`gpui 0.3.0`) native desktop client rendering via Metal (macOS), Direct3D 11 (Windows), and Vulkan/X11/Wayland (Linux) with zero Electron and zero Tokio overhead.
@@ -36,4 +38,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OS Credential Vault & Local-First Isolation**: Stores the BYOK YouTube Data API v3 key exclusively inside `macOS Keychain`, `Windows Credential Manager`, or `Linux Secret Service` (with `0600` file fallback under `OUTSPIKE_CONFIG_DIR` / `OUTSPIKE_DISABLE_KEYCHAIN=1`), never persisting keys to `settings.json`, SQLite, exports, or logs.
 - **Three-Tier Pure-Rust Networking (`ureq 3` + `rustls`)**: Supports explicit HTTP/SOCKS5 proxies, automatic OS manual system proxy fallback (`scutil --proxy` / WinINET registry / environment variables), and explicit `none` direct mode with zero vendor telemetry.
 
-[Unreleased]: https://github.com/wuyexiong/outspike/commits/main
+[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/wuyexiong/outspike/releases/tag/v0.1.0
