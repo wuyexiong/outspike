@@ -17,9 +17,11 @@ pub use theme::{STATUSBAR_HEIGHT, TITLEBAR_HEIGHT};
 use dialogs::{open_pack_editor_dialog, open_settings_dialog};
 use gpui_kit::component::{WindowExt as _, notification::NotificationType};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, SharedString, TaskExt as _, TitlebarOptions,
-    WeakEntity, WindowBounds, WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, SharedString, TaskExt as _, WeakEntity,
+    WindowBounds, WindowOptions, px, size,
 };
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+use gpui_kit::{TitlebarOptions, point};
 use outspike_core::i18n::Locale;
 use outspike_storage::{paths::AppPaths, settings::load_settings};
 use states::{AppStore, GlobalStore};

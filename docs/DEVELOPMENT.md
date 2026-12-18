@@ -40,7 +40,7 @@ outspike/
   - *(Optional for installer)* Install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`choco install innosetup -y`) to build the per-user `Setup.exe`.
 - **Linux (Ubuntu/Debian)**:
   ```bash
-  sudo apt-get install -y libfontconfig1-dev libxcb-xfixes0-dev \
+  sudo apt-get install -y libdbus-1-dev libfontconfig1-dev libxcb-xfixes0-dev \
     libxkbcommon-dev libxkbcommon-x11-dev libssl-dev pkg-config
   ```
 

@@ -1716,6 +1716,38 @@ fn titlebar_responsive_geometry_empty_proxy_persistence_and_logs_button_work_bil
     assert!(zh_settings_step.is_ok());
 }
 
+/// Scrolls `scroll_id` vertically until `target_id` lies cleanly inside the scroll viewport
+/// (platform-independent across macOS where the Application Icon block is shown vs Windows/Linux).
+fn scroll_into_view(
+    window: &mut gpui_kit::Window,
+    scroll_id: &'static str,
+    target_id: &'static str,
+    cx: &mut gpui_kit::App,
+) {
+    window.render_frame(cx);
+    for _ in 0..16 {
+        let viewport = window.find(scroll_id).bounds();
+        let target = window.find(target_id).bounds();
+        if window.find(target_id).visible()
+            && target.top() >= viewport.top() + px(4.0)
+            && target.bottom() <= viewport.bottom() - px(4.0)
+        {
+            return;
+        }
+        let delta_y = if target.top() < viewport.top() + px(12.0) {
+            (viewport.top() + px(24.0) - target.top()).min(px(240.0))
+        } else {
+            (viewport.top() + px(24.0) - target.top()).max(px(-240.0))
+        };
+        window.scroll(scroll_id, ScrollDelta::Pixels(point(px(0.0), delta_y)), cx);
+        window.render_frame(cx);
+    }
+    assert!(
+        window.find(target_id).visible(),
+        "element '{target_id}' did not become visible inside '{scroll_id}' after scrolling"
+    );
+}
+
 #[gpui_kit::test]
 fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut TestAppContext) {
     let _locale_guard = GLOBAL_LOCALE_LOCK
@@ -1769,12 +1801,12 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
         window.render_frame(cx);
 
         // 1d. Scroll down to Color Theme gallery, search "catppuccin", and press Enter -> dialog MUST remain open
-        window.scroll(
+        scroll_into_view(
+            window,
             "settings-section-scroll",
-            ScrollDelta::Pixels(point(px(0.0), px(-420.0))),
+            "settings-theme-search",
             cx,
         );
-        window.render_frame(cx);
         assert!(window.find("settings-theme-search").visible());
         window.click("settings-theme-search", cx);
         window.input("catppuccin", cx);
@@ -1787,6 +1819,12 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
         );
 
         // 1e. Click Catppuccin Mocha card and assert live workbench preview
+        scroll_into_view(
+            window,
+            "settings-section-scroll",
+            "theme-card-catppuccin-mocha",
+            cx,
+        );
         window.click("theme-card-catppuccin-mocha", cx);
         window.render_frame(cx);
 
@@ -1857,12 +1895,12 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
         window.render_frame(cx);
         window.click("radius-opt-round", cx);
         window.click("scale-opt-110", cx);
-        window.scroll(
+        scroll_into_view(
+            window,
             "settings-section-scroll",
-            ScrollDelta::Pixels(point(px(0.0), px(-420.0))),
+            "theme-card-outspike-amber-ice-dark",
             cx,
         );
-        window.render_frame(cx);
         window.click("theme-card-outspike-amber-ice-dark", cx);
         window.render_frame(cx);
         assert_eq!(
@@ -1892,12 +1930,12 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
         window.render_frame(cx);
         window.click("radius-opt-sharp", cx);
         window.click("scale-opt-110", cx);
-        window.scroll(
+        scroll_into_view(
+            window,
             "settings-section-scroll",
-            ScrollDelta::Pixels(point(px(0.0), px(-420.0))),
+            "theme-card-outspike-indigo-dark",
             cx,
         );
-        window.render_frame(cx);
         window.click("theme-card-outspike-indigo-dark", cx);
         window.render_frame(cx);
         assert_eq!(
@@ -1935,12 +1973,12 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
         window.click("icon-card-obsidian", cx);
         window.click("radius-opt-round", cx);
         window.click("scale-opt-125", cx);
-        window.scroll(
+        scroll_into_view(
+            window,
             "settings-section-scroll",
-            ScrollDelta::Pixels(point(px(0.0), px(-480.0))),
+            "theme-card-outspike-amber-ice-dark",
             cx,
         );
-        window.render_frame(cx);
         window.click("theme-card-outspike-amber-ice-dark", cx);
         window.render_frame(cx);
         window.click("save-settings", cx);
