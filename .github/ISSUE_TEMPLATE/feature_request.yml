@@ -1,0 +1,24 @@
+name: Feature Request
+description: Propose a new workflow, niche pack, forensic metric, or UX improvement for Outspike.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Creator Workflow Need
+      description: What creator research or teardown bottleneck does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working in Outspike (UI, keyboard shortcut, quota impact, etc.).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Optional workarounds or related tools you have tried.

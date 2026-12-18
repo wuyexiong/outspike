@@ -285,6 +285,12 @@ To build or package from source, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
   </a>
 </p>
 
+> [!NOTE]
+> **First launch on macOS (Gatekeeper)**: Prebuilt `.dmg` releases are currently ad-hoc signed without paid Apple notarization. After dragging `Outspike.app` into `/Applications`, if macOS says the app is damaged or from an unidentified developer, clear the quarantine attribute once in Terminal:
+> ```bash
+> xattr -cr /Applications/Outspike.app
+> ```
+
 ### Windows
 
 <p>
@@ -296,6 +302,9 @@ To build or package from source, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
     <img src="docs/assets/buttons/download-windows-zip.svg" width="260" alt="Download for Windows: Portable (.zip)" />
   </a>
 </p>
+
+> [!NOTE]
+> **First launch on Windows (SmartScreen)**: Because prebuilt binaries are not signed with a commercial EV certificate, Windows Defender SmartScreen may display an unrecognized-app prompt on first run. Click **More info -> Run anyway** (or verify the `.sha256` checksum / build from source).
 
 ### Linux
 

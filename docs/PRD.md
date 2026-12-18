@@ -2,7 +2,7 @@
 
 > **定位**：开源、跨赛道、GPU 硬件加速（120Hz Metal）的原生桌面端 YouTube 黑马爆款雷达与法医拆解工作站  
 > **一句话 Slogan**：*Native GPU-accelerated outlier video scout & teardown studio, built with Rust + GPUI Kit.*  
-> **工程路径**：`outspike`  
+> **工程路径**：`<repo-root>`（`outspike` Cargo Workspace）  
 > **架构准则**：严格遵循 `docs/GPUI_ARCHITECTURE_SPEC.md`（Rust Edition 2024，`rustc 1.100.0` + `gpui-kit = "1.0.0"` 单一 `gpui = "=0.3.0"` 依赖树 + 核心业务与 UI 物理隔离 + 120Hz 主线程零阻塞）
 
 ---

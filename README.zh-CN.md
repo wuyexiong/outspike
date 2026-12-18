@@ -285,6 +285,12 @@ Outspike 开箱即提供：
   </a>
 </p>
 
+> [!NOTE]
+> **macOS 首次打开提示（Gatekeeper）**：开源预编译 `.dmg` 目前采用本地 ad-hoc 签名，尚未付费接入 Apple 公证。将 `Outspike.app` 拖入 `/Applications` 后，若系统提示「已损坏，无法打开」或「无法验证开发者」，在终端执行一次以下命令移除下载隔离标记即可：
+> ```bash
+> xattr -cr /Applications/Outspike.app
+> ```
+
 ### Windows
 
 <p>
@@ -296,6 +302,9 @@ Outspike 开箱即提供：
     <img src="docs/assets/buttons/download-windows-zip.svg" width="260" alt="下载 Windows 绿色便携版 (.zip)" />
   </a>
 </p>
+
+> [!NOTE]
+> **Windows 首次运行提示（SmartScreen）**：由于开源安装包未购买商业 EV 代码签名证书，首次运行可能弹出 Windows Defender SmartScreen 拦截提示。点击 **更多信息 -> 仍要运行** 即可（也可配合同目录 `.sha256` 校验文件核验完整性或自行从源码编译）。
 
 ### Linux
 
