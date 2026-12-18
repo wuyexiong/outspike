@@ -17,11 +17,10 @@ plutil -replace NSDownloadsFolderUsageDescription -string \
   "Outspike exports filtered YouTube outlier CSV and JSON reports directly to your Downloads folder." \
   "${APP_DIR}/Contents/Info.plist"
 
-# 2b. Bundle alternate macOS .icns and 128x128 Retina icon previews
+# 2b. Bundle alternate macOS .icns assets (128x128 previews are already embedded via RustEmbed)
 rm -rf "${APP_DIR}/Contents/Resources/Icons"
 mkdir -p "${APP_DIR}/Contents/Resources/Icons"
 cp assets/icons/*.icns "${APP_DIR}/Contents/Resources/Icons/"
-cp assets/icons/previews/*.png "${APP_DIR}/Contents/Resources/Icons/"
 
 # 2c. TI-BC-08: Strip any leftover custom Finder icon resource fork before codesign
 rm -rf "${APP_DIR}/Icon"$'\r'
@@ -47,7 +46,7 @@ else
     --sign "${SIGN_ID}" "${APP_DIR}"
 fi
 
-# 5. Package DMG (uses create-dmg when installed, falls back to built-in hdiutil)
+# 5. Package DMG using ULMO (LZMA, native on macOS 10.15+; Outspike requires macOS 12.0+)
 mkdir -p dist
 DMG_PATH="dist/${APP_NAME}-${TARGET}.dmg"
 rm -f "${DMG_PATH}"
@@ -55,6 +54,7 @@ rm -f "${DMG_PATH}"
 if command -v create-dmg >/dev/null 2>&1; then
   create-dmg \
     --volname "${APP_NAME} Installer" \
+    --format ULMO \
     --window-pos 200 120 \
     --window-size 760 400 \
     --icon-size 100 \
@@ -64,7 +64,7 @@ if command -v create-dmg >/dev/null 2>&1; then
     "${DMG_PATH}" \
     "${APP_DIR}"
 else
-  hdiutil create -volname "${APP_NAME}" -srcfolder "${APP_DIR}" -ov -format UDZO "${DMG_PATH}"
+  hdiutil create -volname "${APP_NAME}" -srcfolder "${APP_DIR}" -ov -format ULMO "${DMG_PATH}"
 fi
 
 echo "Packaged app: ${APP_DIR}"

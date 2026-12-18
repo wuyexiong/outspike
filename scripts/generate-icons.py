@@ -114,6 +114,72 @@ def resize_png(src_png: pathlib.Path, dim: int, dest_png: pathlib.Path, use_sips
     return dest_png.read_bytes()
 
 
+def optimize_png_file(png_path: pathlib.Path) -> None:
+    """Lossily optimizes a PNG in-place with full 8-bit alpha via `pngquant` when installed."""
+    if shutil.which("pngquant") is None or not png_path.is_file():
+        return
+    orig_size = png_path.stat().st_size
+    if orig_size <= 4096:
+        return
+    tmp_out = png_path.with_suffix(".pq.png")
+    try:
+        res = subprocess.run(
+            [
+                "pngquant",
+                "--quality=80-98",
+                "--speed",
+                "1",
+                "--strip",
+                "--force",
+                "-o",
+                str(tmp_out),
+                str(png_path),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if res.returncode == 0 and tmp_out.is_file() and tmp_out.stat().st_size < orig_size:
+            tmp_out.replace(png_path)
+    finally:
+        if tmp_out.exists():
+            tmp_out.unlink()
+
+
+def optimize_icns_png_chunks(icns_path: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    """Compresses embedded PNG frames inside an Apple `.icns` container when `pngquant` is present."""
+    if shutil.which("pngquant") is None or not icns_path.is_file():
+        return
+    data = icns_path.read_bytes()
+    if len(data) < 8 or data[:4] != b"icns":
+        return
+
+    pos = 8
+    chunks = bytearray()
+    chunk_ix = 0
+    while pos + 8 <= len(data):
+        tag = data[pos : pos + 4]
+        sz = struct.unpack(">I", data[pos + 4 : pos + 8])[0]
+        if sz < 8 or pos + sz > len(data):
+            return
+        payload = data[pos + 8 : pos + sz]
+        pos += sz
+
+        if payload.startswith(b"\x89PNG\r\n\x1a\n") and len(payload) > 4096:
+            src_png = tmp_path / f"icns_chunk_{chunk_ix}.png"
+            src_png.write_bytes(payload)
+            optimize_png_file(src_png)
+            payload = src_png.read_bytes()
+            chunk_ix += 1
+
+        chunks.extend(tag)
+        chunks.extend(struct.pack(">I", 8 + len(payload)))
+        chunks.extend(payload)
+
+    rebuilt = b"icns" + struct.pack(">I", 8 + len(chunks)) + bytes(chunks)
+    if len(rebuilt) < len(data):
+        icns_path.write_bytes(rebuilt)
+
+
 def build_icns(
     master_1024: pathlib.Path,
     dest_icns: pathlib.Path,
@@ -139,6 +205,7 @@ def build_icns(
         ["iconutil", "-c", "icns", str(iconset_dir), "-o", str(dest_icns)],
         check=True,
     )
+    optimize_icns_png_chunks(dest_icns, tmp_path)
     return True
 
 
@@ -159,7 +226,10 @@ def build_primary_icon_assets(
     icon_ico = assets_dir / "icon.ico"
 
     resize_png(source_png, 512, icon_png, use_sips=use_sips)
-    resize_png(source_png, PREVIEW_DIM, previews_dir / f"{DEFAULT_VARIANT}.png", use_sips=use_sips)
+    optimize_png_file(icon_png)
+    preview_path = previews_dir / f"{DEFAULT_VARIANT}.png"
+    resize_png(source_png, PREVIEW_DIM, preview_path, use_sips=use_sips)
+    optimize_png_file(preview_path)
 
     ico_frames: list[tuple[int, bytes]] = []
     for dim in ICO_SIZES:
@@ -224,12 +294,14 @@ def build_assets(repo_root: pathlib.Path, source_png: pathlib.Path | None = None
                     has_iconutil=has_iconutil,
                 )
             else:
+                preview_path = previews_dir / f"{variant}.png"
                 resize_png(
                     master_path,
                     PREVIEW_DIM,
-                    previews_dir / f"{variant}.png",
+                    preview_path,
                     use_sips=has_sips,
                 )
+                optimize_png_file(preview_path)
                 build_icns(
                     master_path,
                     icons_dir / f"{variant}.icns",
