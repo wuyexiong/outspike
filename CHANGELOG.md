@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
+### Added
+
+- **Zero-Disk `OUTSPIKE_YOUTUBE_API_KEY` Environment Override**: Supply your YouTube Data API v3 key strictly in memory via environment variable (for example with shell profiles or 1Password CLI `op run`) on macOS, Windows, and Linux without touching disk or OS credential stores. Settings Preferences detects active env injection, displays a zero-disk status badge, routes **Test Ping** through the env key, and never writes the env secret to disk on save.
+
+### Changed
+
+- **Zero-Prompt Machine-Bound AES-256-GCM Secret Vault on macOS**: Replaced legacy macOS Login Keychain (`SecKeychain`) linkage with a machine-bound `AES-256-GCM` (`HKDF-SHA256` from `IOPlatformUUID` + local user identity, fresh random 96-bit nonce per write, AAD domain binding) `0600` local vault file at `~/Library/Application Support/com.outspike.app/.youtube_api_key`. Ad-hoc signed open-source macOS builds and version upgrades now launch with zero repetitive Keychain password prompts while keeping zero plaintext API keys on disk. *(macOS users upgrading from `v0.1.0` simply paste their API key once in Preferences `Cmd+,`; Windows continues using Windows Credential Manager DPAPI and Linux continues using Secret Service with encrypted `0600` fallback.)*
+
+### Security
+
+- **AEAD Encryption for All Local Vault & Fallback Files**: Isolated (`OUTSPIKE_CONFIG_DIR`) and headless fallback `.youtube_api_key` files across all platforms now use authenticated `AES-256-GCM` encryption (`outspike-aead-v1:`) with atomic `0600` permissions set before file commit, tamper/cross-machine detection, and seamless one-time auto-upgrade for legacy plaintext isolated files.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added
@@ -38,5 +52,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OS Credential Vault & Local-First Isolation**: Stores the BYOK YouTube Data API v3 key exclusively inside `macOS Keychain`, `Windows Credential Manager`, or `Linux Secret Service` (with `0600` file fallback under `OUTSPIKE_CONFIG_DIR` / `OUTSPIKE_DISABLE_KEYCHAIN=1`), never persisting keys to `settings.json`, SQLite, exports, or logs.
 - **Three-Tier Pure-Rust Networking (`ureq 3` + `rustls`)**: Supports explicit HTTP/SOCKS5 proxies, automatic OS manual system proxy fallback (`scutil --proxy` / WinINET registry / environment variables), and explicit `none` direct mode with zero vendor telemetry.
 
-[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/wuyexiong/outspike/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/wuyexiong/outspike/releases/tag/v0.1.0
