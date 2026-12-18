@@ -17,6 +17,16 @@ plutil -replace NSDownloadsFolderUsageDescription -string \
   "Outspike exports filtered YouTube outlier CSV and JSON reports directly to your Downloads folder." \
   "${APP_DIR}/Contents/Info.plist"
 
+# 2b. Bundle alternate macOS .icns and 128x128 Retina icon previews
+rm -rf "${APP_DIR}/Contents/Resources/Icons"
+mkdir -p "${APP_DIR}/Contents/Resources/Icons"
+cp assets/icons/*.icns "${APP_DIR}/Contents/Resources/Icons/"
+cp assets/icons/previews/*.png "${APP_DIR}/Contents/Resources/Icons/"
+
+# 2c. TI-BC-08: Strip any leftover custom Finder icon resource fork before codesign
+rm -rf "${APP_DIR}/Icon"$'\r'
+xattr -cr "${APP_DIR}"
+
 # 3. Run first-frame GPU smoke check in isolated temporary config directory
 SMOKE_TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${SMOKE_TMP_DIR}"' EXIT
