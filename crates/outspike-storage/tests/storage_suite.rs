@@ -21,7 +21,9 @@ use outspike_storage::{
     },
     paths::AppPaths,
     secrets::{
-        delete_youtube_api_key_with_paths, read_youtube_api_key_with_paths,
+        SecretSource, VAULT_ENVELOPE_PREFIX, delete_youtube_api_key_with_paths,
+        read_persisted_youtube_api_key_with_paths, read_youtube_api_key_with_paths,
+        read_youtube_api_key_with_paths_and_env, read_youtube_api_key_with_source_and_env,
         write_youtube_api_key_with_paths,
     },
     settings::{
@@ -355,16 +357,21 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
     let temp = TempDir::new()?;
     let paths = AppPaths::from_isolated_root(temp.path());
 
-    // 1. Isolated secret file fallback (no macOS Keychain prompt!)
+    // 1. Isolated AES-256-GCM 0600 secret vault (zero plaintext on disk, zero macOS Keychain prompt!)
     assert!(matches!(
-        read_youtube_api_key_with_paths(&paths),
+        read_youtube_api_key_with_paths_and_env(&paths, None),
         Err(StorageError::SecretNotFound)
     ));
     write_youtube_api_key_with_paths(&paths, "  AIzaSyTestKey_1234567890  ")?;
     assert_eq!(
-        read_youtube_api_key_with_paths(&paths)?,
+        read_youtube_api_key_with_paths_and_env(&paths, None)?,
         "AIzaSyTestKey_1234567890"
     );
+
+    let raw_secret_on_disk = std::fs::read_to_string(paths.fallback_secret_file_path())?;
+    assert!(raw_secret_on_disk.starts_with(VAULT_ENVELOPE_PREFIX));
+    assert!(!raw_secret_on_disk.contains("AIzaSyTestKey_1234567890"));
+    assert!(!raw_secret_on_disk.contains("AIzaSy"));
 
     #[cfg(unix)]
     {
@@ -407,7 +414,7 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
 
     delete_youtube_api_key_with_paths(&paths)?;
     assert!(matches!(
-        read_youtube_api_key_with_paths(&paths),
+        read_youtube_api_key_with_paths_and_env(&paths, None),
         Err(StorageError::SecretNotFound)
     ));
 
@@ -635,5 +642,79 @@ fn settings_v2_backward_compat_sanitization_and_full_roundtrip() -> TestResult {
     assert!(AppIcon::AmberIce.is_default());
     assert!(!AppIcon::Obsidian.is_default());
     assert_eq!(AppIcon::Quartz.slug(), "quartz");
+    Ok(())
+}
+
+#[test]
+fn aead_vault_env_override_legacy_migration_and_tamper_guards_work() -> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+
+    // 1. Zero-disk env override wins even when nothing exists on disk
+    let (env_key, env_src) =
+        read_youtube_api_key_with_source_and_env(&paths, Some("  AIzaSyEnvZeroDisk999  "))?;
+    assert_eq!(env_key, "AIzaSyEnvZeroDisk999");
+    assert_eq!(env_src, SecretSource::Environment);
+    assert!(!paths.fallback_secret_file_path().exists());
+
+    // 2. Persisted encrypted vault is read when env override is absent or blank
+    write_youtube_api_key_with_paths(&paths, "AIzaSyPersistedVault111")?;
+    let (disk_key, disk_src) = read_youtube_api_key_with_source_and_env(&paths, Some("   "))?;
+    assert_eq!(disk_key, "AIzaSyPersistedVault111");
+    assert_eq!(disk_src, SecretSource::EncryptedLocalFile);
+
+    // Env override takes precedence over persisted vault without touching disk
+    let (override_key, override_src) =
+        read_youtube_api_key_with_source_and_env(&paths, Some("AIzaSyEnvOverride222"))?;
+    assert_eq!(override_key, "AIzaSyEnvOverride222");
+    assert_eq!(override_src, SecretSource::Environment);
+
+    // Persisted reader still returns the on-disk key so Settings never leaks env key to disk
+    let (persisted_key, persisted_src) = read_persisted_youtube_api_key_with_paths(&paths)?;
+    assert_eq!(persisted_key, "AIzaSyPersistedVault111");
+    assert_eq!(persisted_src, SecretSource::EncryptedLocalFile);
+
+    // 3. Legacy pre-v0.1.1 plaintext `.youtube_api_key` seamlessly reads & auto-upgrades to AEAD
+    let secret_file = paths.fallback_secret_file_path();
+    std::fs::write(&secret_file, "AIzaSyLegacyPlaintextKey333\n")?;
+    let migrated = read_youtube_api_key_with_paths_and_env(&paths, None)?;
+    assert_eq!(migrated, "AIzaSyLegacyPlaintextKey333");
+    let upgraded_raw = std::fs::read_to_string(&secret_file)?;
+    assert!(upgraded_raw.starts_with(VAULT_ENVELOPE_PREFIX));
+    assert!(!upgraded_raw.contains("AIzaSyLegacyPlaintextKey333"));
+
+    // 4. Corrupted AEAD envelope fails with StorageError::Crypto (never silent fallback)
+    std::fs::write(
+        &secret_file,
+        format!("{VAULT_ENVELOPE_PREFIX}AAAAcorrupted!!!"),
+    )?;
+    assert!(matches!(
+        read_youtube_api_key_with_paths_and_env(&paths, None),
+        Err(StorageError::Crypto(_))
+    ));
+
+    // 5. On macOS, even non-isolated desktop AppPaths uses the encrypted 0600 file directly (never Keychain)
+    #[cfg(target_os = "macos")]
+    {
+        let mac_temp = TempDir::new()?;
+        let non_isolated_mac_paths = AppPaths {
+            config_dir: mac_temp.path().to_path_buf(),
+            cache_dir: mac_temp.path().join("cache"),
+            is_isolated: false,
+        };
+        write_youtube_api_key_with_paths(&non_isolated_mac_paths, "AIzaSyMacZeroPrompt444")?;
+        let raw_mac = std::fs::read_to_string(non_isolated_mac_paths.fallback_secret_file_path())?;
+        assert!(raw_mac.starts_with(VAULT_ENVELOPE_PREFIX));
+        assert!(!raw_mac.contains("AIzaSyMacZeroPrompt444"));
+        let (mac_key, mac_src) =
+            read_youtube_api_key_with_source_and_env(&non_isolated_mac_paths, None)?;
+        assert_eq!(mac_key, "AIzaSyMacZeroPrompt444");
+        assert_eq!(mac_src, SecretSource::EncryptedLocalFile);
+        delete_youtube_api_key_with_paths(&non_isolated_mac_paths)?;
+        assert!(!non_isolated_mac_paths.fallback_secret_file_path().exists());
+    }
+
+    // Keep legacy wrapper exercised cleanly when env var is unset
+    let _ = read_youtube_api_key_with_paths(&paths);
     Ok(())
 }

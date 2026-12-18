@@ -13,7 +13,7 @@ outspike/
 │   │                       # 4-stage API funnel, median/streak scoring, timedtext/VTT parser,
 │   │                       # 4 bilingual prompt builders, RFC 4180 CSV & JSON exporters, i18n
 │   └── outspike-storage/   # Local persistence & security layer (zero GPUI / zero Tokio)
-│                           # Bundled SQLite (WAL), OS credential vault secrets, atomic settings,
+│                           # Bundled SQLite (WAL), encrypted secret storage, atomic settings,
 │                           # Pacific Time DST quota ledger, proxied concurrent thumbnail cache
 ├── src/                    # Native 120Hz GPU UI (GPUI Kit 1.0.0 / official gpui =0.3.0)
 │                           # Virtualized cover grid, 15-bar baseline chart, native TitleBar,
@@ -157,6 +157,9 @@ Outspike follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 | **Windows** | `%APPDATA%\outspike\outspike\config\` | `%LOCALAPPDATA%\outspike\outspike\cache\` |
 | **Linux** | `$XDG_CONFIG_HOME/outspike/` (default `~/.config/outspike/`) | `$XDG_CACHE_HOME/outspike/` (default `~/.cache/outspike/`) |
 | **Isolated Override** | `OUTSPIKE_CONFIG_DIR=/path/to/dir` | `$OUTSPIKE_CONFIG_DIR/cache/` |
+
+> [!TIP]
+> **Zero-Disk API Key Override**: Set `OUTSPIKE_YOUTUBE_API_KEY="AIzaSy..."` (for example via 1Password CLI `op run`) on any platform to supply the YouTube Data API v3 key strictly in memory without writing to disk or OS credential storage.
 
 ## Deep Technical Specs
 

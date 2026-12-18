@@ -7,10 +7,10 @@ pub const PRIMARY_MOD: &str = if cfg!(target_os = "macos") {
     "Ctrl"
 };
 
-/// Concise platform-native credential store name for user-facing UI guidance.
+/// Concise platform-appropriate encrypted credential store name for user-facing UI guidance.
 pub const fn os_credential_vault_name(locale: Locale) -> &'static str {
     if cfg!(target_os = "macos") {
-        locale.pick("macOS Keychain", "macOS 钥匙串")
+        locale.pick("Local 0600 Vault", "本地 0600 加密库")
     } else if cfg!(target_os = "windows") {
         locale.pick("Windows Credential Manager", "Windows 凭据管理器")
     } else {

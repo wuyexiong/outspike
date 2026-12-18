@@ -656,9 +656,14 @@ fn cold_start_empty_settings_button_and_global_shortcuts_open_dialogs(cx: &mut T
     assert!(after_cmd_k.is_ok());
 
     cx.run_until_parked();
-    let saved_key = outspike::storage::secrets::read_youtube_api_key_with_paths(&paths)
-        .unwrap_or_else(|e| panic!("saved key must persist: {e}"));
+    let saved_key =
+        outspike::storage::secrets::read_youtube_api_key_with_paths_and_env(&paths, None)
+            .unwrap_or_else(|e| panic!("saved key must persist: {e}"));
     assert_eq!(saved_key, "AIzaSyHeadlessRegressionKey123");
+    let raw_on_disk = std::fs::read_to_string(paths.fallback_secret_file_path())
+        .unwrap_or_else(|e| panic!("encrypted vault file must exist: {e}"));
+    assert!(raw_on_disk.starts_with(outspike::storage::secrets::VAULT_ENVELOPE_PREFIX));
+    assert!(!raw_on_disk.contains("AIzaSyHeadlessRegressionKey123"));
 }
 
 #[gpui_kit::test]

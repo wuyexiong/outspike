@@ -71,7 +71,7 @@ What Outspike gives you out of the box:
 - **Anti-noise outlier math.** Automatically drops Shorts (`<180s`) and intercepts Google Ads paid-promotion spikes (`likes / views < 0.15%`, while preserving creators who hide public like counts).
 - **End-to-end forensic teardown loop.** Audit the 15-upload baseline chart, test cover typography at real `180px` mobile feed scale, read SQLite-cached Top 20 hot comments, isolate the `00:00 - 00:45` opening hook transcript at `0` API quota, and copy ready-to-paste AI prompts in one click.
 - **Pay $0/month forever.** Bring your own free Google Cloud YouTube Data API v3 key (10,000 free units/day). Batching (`1 unit` per 50 items) + 24-hour SQLite WAL caching stretches that quota to 15+ deep scans per day.
-- **100% local-first privacy.** Zero cloud servers, zero telemetry, zero plaintext keys -- secrets stay encrypted inside your OS credential vault (`macOS Keychain` / `Windows Credential Manager` / `Linux Secret Service`).
+- **100% local-first privacy.** Zero cloud servers, zero telemetry, zero plaintext keys on disk -- API keys stay encrypted via machine-bound `AES-256-GCM` (`0600` vault on macOS, zero Keychain password prompts), `Windows Credential Manager` (DPAPI), `Linux Secret Service`, or optional zero-disk `OUTSPIKE_YOUTUBE_API_KEY` env injection.
 
 <details>
 <summary>Compare Outspike vs commercial web SaaS and ad-hoc scrapers</summary>
@@ -84,7 +84,7 @@ What Outspike gives you out of the box:
 | **Baseline Accuracy** | Often skewed by Shorts or paid ad traffic | Rarely computes true per-channel medians | **Excludes Shorts (`<180s`), rejects paid-ad spikes (`<0.15%`), computes true 15-upload long-form median** |
 | **Teardown Workflow** | Discovery grid only; copy-pasting links elsewhere | Raw JSON dumps without visual inspection | **4-Tab Forensic Inspector: 15-bar chart, `180px` mobile stage, Top 20 hot comments, `00:00-00:45` hook script, 4 AI prompt templates** |
 | **Runtime & Feel** | Heavy browser DOM lag on large cover grids | Terminal text only | **Native Metal / Direct3D 11 / Vulkan 120Hz virtualized grid** |
-| **Privacy & Data** | Searches and watchlists tracked on vendor cloud | Plaintext keys in `.env` files | **100% local SQLite (`WAL`) + OS credential vault + zero telemetry** |
+| **Privacy & Data** | Searches and watchlists tracked on vendor cloud | Plaintext keys in `.env` files | **100% local SQLite (`WAL`) + encrypted secret vault / zero-disk env + zero telemetry** |
 
 </details>
 
@@ -254,7 +254,7 @@ What Outspike gives you out of the box:
 | :--- | :--- | :--- | :--- |
 | GPU Rendering (120Hz) | Metal | Direct3D 11 | Vulkan / X11 / Wayland |
 | Native Titlebar & Window Controls | Immersive traffic lights | Win11 Snap Layouts + Min/Max/Close | Native window chrome |
-| OS Credential Vault | macOS Keychain | Windows Credential Manager | Linux Secret Service |
+| Encrypted Credential Storage | Machine-bound AES-256-GCM `0600` vault (zero prompts) | Windows Credential Manager (DPAPI) | Linux Secret Service (AES-256-GCM `0600` fallback) |
 | Automatic System Proxy Fallback | `scutil --proxy` + env | WinINET Registry + env | Environment variables |
 | High-DPI & Compact Laptops | Retina native | `PerMonitorV2` (`1120x640` min) | X11 / Wayland HiDPI |
 | Appearance &amp; Themes | 48+ themes, `NSAppearance` sync, 4 dynamic Dock/Finder icons | 48+ themes, Light/Dark/System, `90%--125%` scale | 48+ themes, Light/Dark/System, `90%--125%` scale |
@@ -328,7 +328,7 @@ Outspike requires **zero paid subscriptions** and **zero accounts**. Connect you
 2. Go to **APIs & Services -> Library**, search for **YouTube Data API v3**, and click **Enable**.
 3. Go to **APIs & Services -> Credentials**, click **Create Credentials -> API key**, and copy your key (`AIzaSy...`). *(Recommended: restrict the key to YouTube Data API v3.)*
 4. Launch **Outspike**, press `Cmd+,` (`Ctrl+,` on Windows/Linux) to open **Preferences**:
-   - Paste your API key (encrypted directly in your OS credential vault, never written to plaintext config or logs).
+   - Paste your API key (encrypted locally without plaintext config or log leakage; power users can also inject `OUTSPIKE_YOUTUBE_API_KEY` via shell or 1Password CLI `op run` for zero-disk mode).
    - Configure proxy mode if needed: enter an explicit HTTP/SOCKS5 URI (e.g. `http://127.0.0.1:7897`), **leave empty** to auto-follow your OS manual system proxy (PAC scripts unsupported), or enter `none` to force direct connection -- then click **Test Ping**.
    - Click **Scout Active Pack** or press `Cmd+K` (`Ctrl+K`) to start hunting outliers.
 
@@ -340,7 +340,7 @@ Outspike requires **zero paid subscriptions** and **zero accounts**. Connect you
 ## Privacy & Security
 
 - **Zero Telemetry, Zero Cloud Servers**: Outspike talks exclusively to `googleapis.com` and `youtube.com` / `i.ytimg.com` directly from your machine (or via your configured local proxy).
-- **OS Credential Vault Isolation**: Your API key is stored in `macOS Keychain`, `Windows Credential Manager` (`youtube_api_key.com.outspike.app`), or `Linux Secret Service` -- never in `settings.json` or logs.
+- **Encrypted Secret Storage & Zero-Disk Env Mode**: Your API key is never written to `settings.json`, SQLite, exports, or logs. On Windows it uses `Windows Credential Manager` (DPAPI); on Linux it uses `Linux Secret Service` (with automatic `AES-256-GCM` `0600` fallback on headless systems); on macOS it uses a machine-bound `AES-256-GCM` (`HKDF-SHA256` from `IOPlatformUUID` + local user) `0600` vault file (`~/Library/Application Support/com.outspike.app/.youtube_api_key`) so ad-hoc signed open-source builds never trigger repetitive Keychain login password prompts. Set `OUTSPIKE_YOUTUBE_API_KEY` (e.g. via `op run`) to inject the key strictly in memory without touching disk.
 - **Sandbox Override**: Set `OUTSPIKE_CONFIG_DIR=/path/to/dir` to run completely isolated from your personal database, cache, and credential vault.
 
 ## Changelog & Releases

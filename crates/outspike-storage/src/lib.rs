@@ -1,4 +1,4 @@
-//! Persistence, OS Keychain secret management, atomic settings, and proxied thumbnail cache for Outspike.
+//! Persistence, encrypted credential storage, atomic settings, and proxied thumbnail cache for Outspike.
 //! Strictly zero GPUI dependency.
 
 pub mod db;
@@ -26,6 +26,9 @@ pub enum StorageError {
 
     #[error("YouTube Data API Key is not configured yet")]
     SecretNotFound,
+
+    #[error("local secret vault crypto error: {0}")]
+    Crypto(String),
 
     #[error("validation error: {0}")]
     Validation(String),

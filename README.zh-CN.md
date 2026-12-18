@@ -71,7 +71,7 @@ Outspike 开箱即提供：
 - **剔除虚假爆款噪声。** 自动过滤 `<180s` Shorts 短视频，精准拦截 Google Ads 买量投流假高播（赞播比 `<0.15%`，同时智能豁免隐藏点赞的视频）。
 - **一站式法医级拆解闭环。** 内置 15 期长片基线柱状图、`180px` 手机信息流微缩验字台、SQLite 离线缓存的 Top 20 高赞热评、0 配额 `00:00 - 00:45` 开场钩子逐字稿，以及 4 套一键复制的 AI 拆解指令。
 - **BYOK 永久 $0/月。** 自带免费 Google Cloud YouTube Data API v3 Key（每天免费 10,000 点配额），配合 50 条批量合并查询（50 条详情仅耗 `1 点`）与 24 小时 SQLite 缓存，免费额度每天可深度扫描 15+ 赛道。
-- **100% 本地优先与零遥测。** 无云端服务器、无行为上报，API Key 加密托管于操作系统原生凭据库（`macOS 钥匙串` / `Windows 凭据管理器` / `Linux 密钥环`）。
+- **100% 本地优先与零遥测。** 无云端服务器、无行为上报，磁盘绝不明文保存 API Key——macOS 采用本机硬件绑定的 `AES-256-GCM` `0600` 加密文件（告别开源自签版本的钥匙串弹窗），Windows 使用 `Windows 凭据管理器`（DPAPI），Linux 使用 `Secret Service`，并支持 `OUTSPIKE_YOUTUBE_API_KEY` 环境变量零落盘注入。
 
 <details>
 <summary>查看 Outspike 与海外商业 SaaS / 爬虫脚本的详细对比</summary>
@@ -84,7 +84,7 @@ Outspike 开箱即提供：
 | **基线纯净度** | 常被 Shorts 拉偏均值，或混入买量广告视频 | 缺乏频道历史穿透与中位数基线核算 | **剔除 Shorts (`<180s`)、拦截买量假爆款（`<0.15%`）、穿透核算近 15 期真实长片中位数** |
 | **拆解闭环度** | 仅停留在看卡片，验字、热评、字幕需跨工具搬运 | 只有冰冷 JSON/CSV，无法验看封面层级 | **四合一法医拆解台：15 期对比柱状图、`180px` 手机验字、Top 20 热评、`00:00-00:45` 钩子逐字稿、4 套 AI 指令一键复制** |
 | **性能与质感** | 百张高清封面滚动掉帧、网页内存占用高 | 无图形界面 | **Rust + GPUI 原生 Metal / Direct3D 11 / Vulkan 120Hz 虚拟化网格** |
-| **数据与隐私** | 搜索词与关注列表上传第三方云端 | API Key 明文散落在 `.env` 文件 | **100% 本地 SQLite (`WAL`) + 系统原生凭据库加密 + 零遥测上报** |
+| **数据与隐私** | 搜索词与关注列表上传第三方云端 | API Key 明文散落在 `.env` 文件 | **100% 本地 SQLite (`WAL`) + 本机加密密钥库 / 环境变量零落盘 + 零遥测上报** |
 
 </details>
 
@@ -254,7 +254,7 @@ Outspike 开箱即提供：
 | :--- | :--- | :--- | :--- |
 | GPU 120Hz 渲染引擎 | Metal | Direct3D 11 | Vulkan / X11 / Wayland |
 | 原生标题栏与窗口控制 | 沉浸式交通灯标题栏 | Win11 Snap Layouts + 最小化/最大化/关闭 | 原生窗口框架 |
-| 系统凭据库加密 | macOS 钥匙串 | Windows 凭据管理器 | Linux Secret Service |
+| 加密密钥存储 | 本机绑定 AES-256-GCM `0600` 加密文件（零弹窗） | Windows 凭据管理器（DPAPI） | Linux Secret Service（无头自动回退 AES-256-GCM `0600`） |
 | 系统手动代理自动跟随 | `scutil --proxy` + 环境变量 | WinINET 注册表 + 环境变量 | 环境变量 |
 | 高分屏与小屏笔记本适配 | 原生 Retina | `PerMonitorV2`（最小 `1120x640`） | X11 / Wayland HiDPI |
 | 主题与外观定制 | 48+ 主题、原生 `NSAppearance` 同步、4 款 Dock/访达动态图标 | 48+ 主题、深浅/跟随系统、`90%--125%` 缩放 | 48+ 主题、深浅/跟随系统、`90%--125%` 缩放 |
@@ -328,7 +328,7 @@ Outspike **没有任何中转收费服务器**，只需一次性填入你免费�
 2. 进入 **APIs & Services -> Library**，搜索 **YouTube Data API v3** 并点击 **Enable**。
 3. 进入 **APIs & Services -> Credentials**，点击 **Create Credentials -> API key**，复制生成的密钥（`AIzaSy...`）。*（建议在 API restrictions 中仅限定允许 YouTube Data API v3。）*
 4. 启动 **Outspike**，按 `Cmd+,`（Windows/Linux 按 `Ctrl+,`）打开偏好设置：
-   - 粘贴 API Key（直接加密存入系统原生凭据库，绝不明文写入配置文件或日志）。
+   - 粘贴 API Key（全程加密存储，绝不明文写入配置文件或日志；极客用户亦可通过终端环境变量 `OUTSPIKE_YOUTUBE_API_KEY` 或 1Password CLI `op run` 实现纯内存零落盘注入）。
    - 按需配置代理模式：填写显式 HTTP/SOCKS5 代理（如 `http://127.0.0.1:7897`）、**留空保存**以自动跟随系统手动代理（不含 PAC 脚本），或填入 `none` 强制直连（`yt-dlp` 同步直连），点击 **Test Ping** 验证延迟。
    - 点击左下角 **一键扫描当前赛道** 或按 `Cmd+K`（`Ctrl+K`）即可开始挖掘。
 
@@ -340,7 +340,7 @@ Outspike **没有任何中转收费服务器**，只需一次性填入你免费�
 ## 隐私与安全
 
 - **零遥测、零云端**：Outspike 仅直接（或经由你配置的本地代理）连接 `googleapis.com` 与 `youtube.com` / `i.ytimg.com`，无任何第三方服务器与统计上报。
-- **系统级密钥隔离**：API Key 仅保存在 `macOS 钥匙串`、`Windows 凭据管理器`（`youtube_api_key.com.outspike.app`）或 `Linux 密钥环`，绝不写入 `settings.json` 或日志。
+- **加密密钥存储与零落盘环境变量模式**：API Key 绝不写入 `settings.json`、SQLite、导出文件或日志。Windows 使用 `Windows 凭据管理器`（DPAPI）；Linux 使用 `Secret Service`（无桌面密钥环时自动回退至 `AES-256-GCM` `0600` 加密文件）；macOS 采用绑定本机硬件 `IOPlatformUUID` 与当前用户的 `AES-256-GCM`（`HKDF-SHA256`）`0600` 加密文件（`~/Library/Application Support/com.outspike.app/.youtube_api_key`），彻底杜绝开源 ad-hoc 签名在 macOS 启动或升级时反复弹出钥匙串密码框。设置环境变量 `OUTSPIKE_YOUTUBE_API_KEY`（例如搭配 `op run`）即可纯内存注入密钥、硬盘零落盘。
 - **独立沙箱目录**：设置环境变量 `OUTSPIKE_CONFIG_DIR=/path/to/dir` 即可与个人数据库、缓存和凭据库完全隔离运行（目录明细见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)）。
 
 ## 更新日志与版本发布

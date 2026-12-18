@@ -33,7 +33,8 @@ use outspike_core::{
 use outspike_storage::{
     paths::AppPaths,
     secrets::{
-        delete_youtube_api_key_with_paths, read_youtube_api_key_with_paths,
+        ENV_YOUTUBE_API_KEY, delete_youtube_api_key_with_paths, env_youtube_api_key,
+        is_env_youtube_api_key_active, read_persisted_youtube_api_key_with_paths,
         write_youtube_api_key_with_paths,
     },
     settings::{AppIcon, AppSettings, ThemePreference, UiScale},
@@ -77,11 +78,18 @@ enum PingUiState {
     Unreachable { detail: SharedString },
 }
 
-fn api_key_placeholder(locale: Locale) -> &'static str {
-    locale.pick(
-        "Paste YouTube Data API v3 Key (AIzaSy...)",
-        "粘贴 YouTube Data API v3 密钥 (AIzaSy...)",
-    )
+fn api_key_placeholder(locale: Locale, env_key_active: bool) -> &'static str {
+    if env_key_active {
+        locale.pick(
+            "Provided via OUTSPIKE_YOUTUBE_API_KEY (in-memory only)",
+            "当前由环境变量 OUTSPIKE_YOUTUBE_API_KEY 注入（不落盘）",
+        )
+    } else {
+        locale.pick(
+            "Paste YouTube Data API v3 Key (AIzaSy...)",
+            "粘贴 YouTube Data API v3 密钥 (AIzaSy...)",
+        )
+    }
 }
 
 fn proxy_placeholder(locale: Locale) -> &'static str {
@@ -206,6 +214,7 @@ struct SettingsFormView {
     theme_search_input: Entity<InputState>,
     content_scroll_handle: ScrollHandle,
     had_stored_key: bool,
+    env_key_active: bool,
     is_isolated_key_file: bool,
     ping_state: PingUiState,
     cache_bytes: u64,
@@ -269,6 +278,7 @@ impl SettingsFormView {
             theme_search_input,
             content_scroll_handle: ScrollHandle::new(),
             had_stored_key: false,
+            env_key_active: is_env_youtube_api_key_active(),
             is_isolated_key_file,
             ping_state: PingUiState::Idle,
             cache_bytes: 0,
@@ -304,8 +314,9 @@ impl SettingsFormView {
     ) {
         self.locale = next_locale;
         self.draft.locale = next_locale;
+        let env_active = self.env_key_active;
         self.api_key_input.update(cx, |state, cx| {
-            state.set_placeholder(api_key_placeholder(next_locale), window, cx);
+            state.set_placeholder(api_key_placeholder(next_locale, env_active), window, cx);
         });
         self.proxy_input.update(cx, |state, cx| {
             state.set_placeholder(proxy_placeholder(next_locale), window, cx);
@@ -385,11 +396,18 @@ impl SettingsFormView {
     fn hydrate_secret_and_cache_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input_handle = self.api_key_input.clone();
         let paths = self.paths.clone();
+        let env_key_active = self.env_key_active;
         cx.spawn_in(window, async move |this, cx| {
             let (existing_key, measured_bytes) = cx
                 .background_executor()
                 .spawn(async move {
-                    let secret = read_youtube_api_key_with_paths(&paths).ok();
+                    let secret = if env_key_active {
+                        None
+                    } else {
+                        read_persisted_youtube_api_key_with_paths(&paths)
+                            .ok()
+                            .map(|(k, _)| k)
+                    };
                     let bytes = measure_local_cache_bytes(
                         &paths.sqlite_db_path(),
                         &paths.thumb_cache_dir(),
@@ -417,7 +435,12 @@ impl SettingsFormView {
             return;
         }
         let proxy_val = self.proxy_input.read(cx).value().to_string();
-        let key_val = self.api_key_input.read(cx).value().to_string();
+        let input_key = self.api_key_input.read(cx).value().to_string();
+        let effective_key = if input_key.trim().is_empty() {
+            env_youtube_api_key().unwrap_or_default()
+        } else {
+            input_key
+        };
         self.ping_state = PingUiState::Testing;
         cx.notify();
 
@@ -425,7 +448,8 @@ impl SettingsFormView {
             let report = cx
                 .background_executor()
                 .spawn(async move {
-                    let opt_key = (!key_val.trim().is_empty()).then_some(key_val.as_str());
+                    let opt_key =
+                        (!effective_key.trim().is_empty()).then_some(effective_key.as_str());
                     ping_youtube_proxy(&proxy_val, opt_key)
                 })
                 .await;
@@ -575,9 +599,14 @@ impl SettingsFormView {
         let r_card = card_radius(cx);
         let vault_name = os_credential_vault_name(locale);
 
-        let key_badge_text: String = if self.is_isolated_key_file {
+        let key_badge_text: String = if self.env_key_active {
+            match locale {
+                Locale::En => format!("{ENV_YOUTUBE_API_KEY} Env (Zero-Disk)"),
+                Locale::ZhCn => format!("环境变量 {ENV_YOUTUBE_API_KEY}（不落盘）"),
+            }
+        } else if self.is_isolated_key_file {
             locale
-                .pick("0600 Local Key Vault", "0600 本地隔离密钥")
+                .pick("0600 Local AES-256-GCM Vault", "0600 本地隔离加密库")
                 .to_owned()
         } else if self.had_stored_key {
             match locale {
@@ -588,6 +617,31 @@ impl SettingsFormView {
             match locale {
                 Locale::En => format!("Stored in {vault_name}"),
                 Locale::ZhCn => format!("将加密存入{vault_name}"),
+            }
+        };
+
+        let key_description: String = if self.env_key_active {
+            locale
+                .pick(
+                    "Active via OUTSPIKE_YOUTUBE_API_KEY environment variable (in-memory only; never written to disk).",
+                    "当前由环境变量 OUTSPIKE_YOUTUBE_API_KEY 注入（仅内存生效，绝不落盘）。",
+                )
+                .to_owned()
+        } else if cfg!(target_os = "macos") {
+            locale
+                .pick(
+                    "Free 10,000 daily quota units (resets Midnight PT). Machine-bound AES-256-GCM 0600 file; also supports OUTSPIKE_YOUTUBE_API_KEY.",
+                    "官方每日免费赠送 10,000 点额度（太平洋午夜重置），本机 AES-256-GCM 加密存于 0600 隔离文件（亦支持 OUTSPIKE_YOUTUBE_API_KEY）。",
+                )
+                .to_owned()
+        } else {
+            match locale {
+                Locale::En => format!(
+                    "Free 10,000 daily quota units (resets Midnight PT). Encrypted in {vault_name}; also supports {ENV_YOUTUBE_API_KEY}."
+                ),
+                Locale::ZhCn => format!(
+                    "官方每日免费赠送 10,000 点额度（太平洋午夜重置），加密托管于{vault_name}（亦支持 {ENV_YOUTUBE_API_KEY} 环境变量）。"
+                ),
             }
         };
 
@@ -631,17 +685,15 @@ impl SettingsFormView {
                     .child(
                         Field::new()
                             .label(format!("{} ({key_badge_text})", s.settings_api_key))
-                            .description(locale.pick(
-                                "Free 10,000 daily quota units (resets Midnight PT). Zero backend servers.",
-                                "官方每日免费赠送 10,000 点额度（太平洋午夜重置），密钥 100% 留存本机。",
-                            ))
+                            .description(key_description)
                             .child(
                                 div().w_full().h(ctrl_h).child(fixed_height_input(
                                     Input::new(&self.api_key_input)
                                         .id("settings-api-key")
                                         .content_type(InputContentType::Password)
+                                        .disabled(self.env_key_active)
                                         .mask_toggle()
-                                        .cleanable(true),
+                                        .cleanable(!self.env_key_active),
                                     ctrl_h,
                                 )),
                             ),
@@ -1586,10 +1638,11 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
     let is_isolated = paths.is_isolated;
 
     // 1. CRITICAL BC-07 CONTRACT: Pre-create ALL stateful entities BEFORE window.open_dialog!
+    let env_key_active = is_env_youtube_api_key_active();
     let api_key_input = cx.new(|cx| {
         InputState::new(window, cx)
             .masked(true)
-            .placeholder(api_key_placeholder(initial_locale))
+            .placeholder(api_key_placeholder(initial_locale, env_key_active))
     });
     let proxy_input = cx.new(|cx| {
         InputState::new(window, cx)
@@ -1715,13 +1768,13 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
 
                                 let raw_key = api_key_for_save.read(cx).value().trim().to_owned();
                                 let raw_proxy = proxy_for_save.read(cx).value().trim().to_owned();
-                                let (had_key, mut next_settings) = {
+                                let (had_key, env_key_active, mut next_settings) = {
                                     let form = form_for_save.read(cx);
-                                    (form.had_stored_key, form.draft.clone())
+                                    (form.had_stored_key, form.env_key_active, form.draft.clone())
                                 };
                                 // WIN-BC-06: Preserve empty string "" for OS system proxy auto-detection
                                 next_settings.proxy_url = raw_proxy;
-                                let has_key_after = !raw_key.is_empty();
+                                let has_key_after = env_key_active || !raw_key.is_empty();
                                 let icon_changed = next_settings.app_icon != initial_icon;
                                 let next_icon = next_settings.app_icon;
                                 let next_locale = next_settings.locale;
@@ -1740,18 +1793,21 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
                                     let _ = commit_app_icon(next_icon, is_isolated);
                                 }
 
-                                let paths_bg = paths_for_save.clone();
-                                cx.background_executor()
-                                    .spawn(async move {
-                                        if !raw_key.is_empty() {
-                                            let _ = write_youtube_api_key_with_paths(
-                                                &paths_bg, &raw_key,
-                                            );
-                                        } else if had_key {
-                                            let _ = delete_youtube_api_key_with_paths(&paths_bg);
-                                        }
-                                    })
-                                    .detach();
+                                if !env_key_active {
+                                    let paths_bg = paths_for_save.clone();
+                                    cx.background_executor()
+                                        .spawn(async move {
+                                            if !raw_key.is_empty() {
+                                                let _ = write_youtube_api_key_with_paths(
+                                                    &paths_bg, &raw_key,
+                                                );
+                                            } else if had_key {
+                                                let _ =
+                                                    delete_youtube_api_key_with_paths(&paths_bg);
+                                            }
+                                        })
+                                        .detach();
+                                }
 
                                 let saved_msg = next_locale.pick(
                                     "Settings saved securely.",
