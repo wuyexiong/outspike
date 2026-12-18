@@ -55,13 +55,20 @@ jobs:
         run: |
           cargo install --locked cargo-bundle@0.11.0
           brew install create-dmg
-      - name: Build, smoke-check and package DMG
-        run: ./scripts/package-macos.sh "${{ matrix.target }}"
-      - name: Upload DMG to GitHub Release
+      - name: Build and package DMG
+        run: ./scripts/package-macos.sh "${{ matrix.target }}" --skip-smoke
+      - name: Upload macOS artifacts for verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: outspike-${{ matrix.target }}
+          path: dist/Outspike-${{ matrix.target }}.dmg*
+      - name: Upload DMG and checksum to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Outspike-${{ matrix.target }}.dmg
+          files: |
+            dist/Outspike-${{ matrix.target }}.dmg
+            dist/Outspike-${{ matrix.target }}.dmg.sha256
 
   windows:
     name: Windows (x86_64)
@@ -110,23 +117,32 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libfontconfig1-dev libxcb-xfixes0-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libssl-dev dpkg-dev
+            libxkbcommon-dev libxkbcommon-x11-dev libssl-dev pkg-config dpkg-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binary and .deb package
+      - name: Build release binary, .deb, .tar.gz, and SHA-256 checksums
         run: |
           cargo install --locked cargo-deb@3.7.0
           cargo build --release
           mkdir -p dist
           cargo deb --no-build -o dist/outspike-linux-x86_64.deb
           tar -czvf dist/outspike-linux-x86_64.tar.gz -C target/release outspike
+          (cd dist && sha256sum outspike-linux-x86_64.deb > outspike-linux-x86_64.deb.sha256)
+          (cd dist && sha256sum outspike-linux-x86_64.tar.gz > outspike-linux-x86_64.tar.gz.sha256)
+      - name: Upload Linux artifacts for verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: outspike-linux-x86_64
+          path: dist/outspike-linux-x86_64*
       - name: Upload Linux packages to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/outspike-linux-x86_64.deb
+            dist/outspike-linux-x86_64.deb.sha256
             dist/outspike-linux-x86_64.tar.gz
+            dist/outspike-linux-x86_64.tar.gz.sha256
