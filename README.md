@@ -106,7 +106,7 @@ Things Outspike does out of the box:
 <table>
   <tr>
     <td width="50%"><img src="docs/assets/screenshots/card-pack-builder.png" width="400" alt="Outspike Custom Niche Pack Builder dialog with 24-icon pure Lucide vector picker, bilingual titles, seed phrases, and language defaults" /></td>
-    <td width="50%"><b>9 Built-in Verticals + Custom Pack Builder</b><ul><li>Ships with 9 ready-to-scout Niche Packs plus <code>Cmd+K</code> / <code>Ctrl+K</code> universal keyword blitz for any topic worldwide</li><li>Create, edit, or clone custom packs (<code>Cmd+N</code> / <code>Ctrl+N</code>) with a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), bilingual names, seed phrases, default language, and subscriber cap</li><li>Instant <b>EN / 简体中文</b> (<code>Cmd+L</code> / <code>Ctrl+L</code>) and <b>Obsidian Dark / Porcelain Light</b> hot-switching with zero reload</li></ul></td>
+    <td width="50%"><b>9 Built-in Verticals + Custom Pack Builder</b><ul><li>Ships with 9 ready-to-scout Niche Packs plus <code>Cmd+K</code> / <code>Ctrl+K</code> universal keyword blitz for any topic worldwide</li><li>Create, edit, or clone custom packs (<code>Cmd+N</code> / <code>Ctrl+N</code>) with a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), bilingual names, seed phrases, default language, and subscriber cap</li><li>Built-in <b>48+ themes</b> (5 official zero-green Outspike Dark/Light brand themes, OpenLogi, 21 upstream theme packs, plus user <code>themes/*.json</code>) with WCAG contrast self-healing, Light/Dark/Follow System (<code>Cmd+Shift+L</code> / <code>Ctrl+Shift+L</code>), Corner Radius (<code>0px / 6px / 12px</code>), Interface Scale (<code>90%--125%</code>), instant <b>EN / 简体中文</b> (<code>Cmd+L</code> / <code>Ctrl+L</code>), and <b>4 dynamic macOS App Icons</b></li></ul></td>
   </tr>
 </table>
 
@@ -141,10 +141,11 @@ Things Outspike does out of the box:
 | `Cmd+R` / `Ctrl+R` | Force-refresh active Niche Pack or custom search |
 | `Cmd+E` / `Ctrl+E` | Export currently filtered outlier list as Excel-ready UTF-8 BOM CSV to Downloads |
 | `Cmd+Shift+E` / `Ctrl+Shift+E` | Export currently filtered outlier list as UTF-8 JSON to Downloads |
-| `Cmd+,` / `Ctrl+,` | Open Preferences (OS Credential Vault, Proxy Ping, 24h Cache & Open Logs Folder) |
+| `Cmd+,` / `Ctrl+,` | Open Preferences (General &amp; Network + Appearance &amp; Icon with live preview and atomic Cancel rollback) |
 | `Cmd+B` / `Ctrl+B` | Toggle Left Navigation Sidebar |
 | `Cmd+I` / `Ctrl+I` | Toggle Right Forensic Teardown Inspector |
-| `Cmd+L` / `Ctrl+L` | Instant `EN / 简体中文` UI & Prompt Studio language switch |
+| `Cmd+L` / `Ctrl+L` | Instant `EN / 简体中文` UI &amp; Prompt Studio language switch |
+| `Cmd+Shift+L` / `Ctrl+Shift+L` | Toggle effective Dark / Light theme |
 
 </details>
 
@@ -157,6 +158,7 @@ Things Outspike does out of the box:
 | OS Credential Vault | macOS Keychain | Windows Credential Manager | Linux Secret Service |
 | Automatic System Proxy Fallback | `scutil --proxy` + env | WinINET Registry + env | Environment variables |
 | High-DPI & Compact Laptops | Retina native | `PerMonitorV2` (`1120x640` min) | X11 / Wayland HiDPI |
+| Appearance &amp; Themes | 48+ themes, `NSAppearance` sync, 4 dynamic Dock/Finder icons | 48+ themes, Light/Dark/System, `90%--125%` scale | 48+ themes, Light/Dark/System, `90%--125%` scale |
 | Export (UTF-8 JSON & Excel BOM CSV) | Yes | Yes | Yes |
 | Release Packages | `.dmg` (`arm64`, `x64`) | `Setup.exe`, portable `.zip` (static CRT) | `.deb`, `.tar.gz` (`x86_64`) |
 

@@ -106,7 +106,7 @@ Outspike 开箱即提供：
 <table>
   <tr>
     <td width="50%"><img src="docs/assets/screenshots/card-pack-builder.png" width="400" alt="Outspike 自定义赛道包可视化编辑器，内置 24 枚纯 Lucide 线性矢量图标选择器、中英文名称与种子词配置" /></td>
-    <td width="50%"><b>9 大内置赛道 + 自定义赛道包编辑器</b><ul><li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li><li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范），自由配置中英名称、种子句式、默认语种与订阅上限</li><li>顶栏一键瞬切 <b>EN / 简体中文</b>（<code>Cmd+L</code> / <code>Ctrl+L</code>）与<b>黑曜石深色 / 陶瓷浅色</b>双主题，零窗口重载</li></ul></td>
+    <td width="50%"><b>9 大内置赛道 + 自定义赛道包编辑器</b><ul><li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li><li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范），自由配置中英名称、种子句式、默认语种与订阅上限</li><li>内置 <b>48+ 款主题</b>（Outspike 5 套官方无绿双模品牌主题 + OpenLogi + 21 套官方主题包 + 用户目录 <code>themes/*.json</code>），支持 WCAG 对比度自愈、浅色/深色/跟随系统（<code>Cmd+Shift+L</code> / <code>Ctrl+Shift+L</code>）、圆角档位（<code>0px / 6px / 12px</code>）、界面缩放（<code>90%--125%</code>）、<b>EN / 简体中文</b>（<code>Cmd+L</code> / <code>Ctrl+L</code>）零重载瞬切及 <b>macOS 4 款应用图标动态切换</b></li></ul></td>
   </tr>
 </table>
 
@@ -141,10 +141,11 @@ Outspike 开箱即提供：
 | `Cmd+R` / `Ctrl+R` | 强制刷新并重新扫描当前赛道包或突击关键词 |
 | `Cmd+E` / `Ctrl+E` | 一键导出当前筛选结果为 Windows Excel 友好 UTF-8 BOM CSV 至下载目录 |
 | `Cmd+Shift+E` / `Ctrl+Shift+E` | 一键导出当前筛选结果为 UTF-8 JSON 至下载目录 |
-| `Cmd+,` / `Ctrl+,` | 打开偏好设置（凭据库密钥管理、代理延迟测速、清理 24h 缓存与打开日志目录） |
+| `Cmd+,` / `Ctrl+,` | 打开双页偏好设置工作台（通用与网络 + 外观与图标，支持全量实时预览与取消一键回滚） |
 | `Cmd+B` / `Ctrl+B` | 折叠 / 展开左侧导航栏 |
 | `Cmd+I` / `Ctrl+I` | 折叠 / 展开右侧法医拆解工作台 |
 | `Cmd+L` / `Ctrl+L` | `EN / 简体中文` 界面与拆解 Prompt 语言零刷新瞬切 |
+| `Cmd+Shift+L` / `Ctrl+Shift+L` | 一键反转当前生效的深色 / 浅色外观主题 |
 
 </details>
 
@@ -157,6 +158,7 @@ Outspike 开箱即提供：
 | 系统凭据库加密 | macOS 钥匙串 | Windows 凭据管理器 | Linux Secret Service |
 | 系统手动代理自动跟随 | `scutil --proxy` + 环境变量 | WinINET 注册表 + 环境变量 | 环境变量 |
 | 高分屏与小屏笔记本适配 | 原生 Retina | `PerMonitorV2`（最小 `1120x640`） | X11 / Wayland HiDPI |
+| 主题与外观定制 | 48+ 主题、原生 `NSAppearance` 同步、4 款 Dock/访达动态图标 | 48+ 主题、深浅/跟随系统、`90%--125%` 缩放 | 48+ 主题、深浅/跟随系统、`90%--125%` 缩放 |
 | UTF-8 JSON 与 Excel BOM CSV 导出 | 支持 | 支持 | 支持 |
 | 发布安装包 | `.dmg` (`arm64`, `x64`) | `Setup.exe`、绿色便携 `.zip`（静态 CRT） | `.deb`、`.tar.gz` (`x86_64`) |
 
