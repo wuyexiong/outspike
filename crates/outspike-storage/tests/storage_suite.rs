@@ -25,7 +25,8 @@ use outspike_storage::{
         write_youtube_api_key_with_paths,
     },
     settings::{
-        AppSettings, ThemePreference, WindowGeometry, load_settings_from, save_settings_to,
+        AppIcon, AppSettings, DEFAULT_DARK_THEME_NAME, DEFAULT_LIGHT_THEME_NAME, MAX_UI_RADIUS_PX,
+        ThemePreference, UiScale, WindowGeometry, load_settings_from, save_settings_to,
     },
     thumb_cache::cache_thumbnails_concurrently,
 };
@@ -391,6 +392,7 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
             height: 500.0, // Below 640 minimum -> sanitized to 640
             ..WindowGeometry::default()
         },
+        ..AppSettings::default()
     };
     save_settings_to(&settings_path, &updated)?;
     let raw_settings_json = std::fs::read_to_string(&settings_path)?;
@@ -569,5 +571,69 @@ fn csv_and_json_exporter_handles_utf8_bom_cjk_collisions_and_explicit_save_paths
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].video_id, "vid_cjk_1");
     assert_eq!(parsed[0].channel_title, "出海独立开发实验室");
+    Ok(())
+}
+
+#[test]
+fn settings_v2_backward_compat_sanitization_and_full_roundtrip() -> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+    let settings_path = paths.settings_file_path();
+
+    // 1. Legacy v1 JSON containing only `theme` deserializes cleanly with v2 defaults
+    std::fs::write(&settings_path, r#"{"theme":"light"}"#)?;
+    let legacy = load_settings_from(&settings_path)?;
+    assert_eq!(legacy.theme, ThemePreference::Light);
+    assert_eq!(legacy.theme_dark, DEFAULT_DARK_THEME_NAME);
+    assert_eq!(legacy.theme_light, DEFAULT_LIGHT_THEME_NAME);
+    assert_eq!(legacy.ui_radius, None);
+    assert_eq!(legacy.ui_scale, UiScale::Normal);
+    assert_eq!(legacy.app_icon, AppIcon::AmberIce);
+
+    // 2. toggle_from_effective truth table
+    assert_eq!(
+        ThemePreference::toggle_from_effective(true),
+        ThemePreference::Light
+    );
+    assert_eq!(
+        ThemePreference::toggle_from_effective(false),
+        ThemePreference::Dark
+    );
+
+    // 3. Blank theme name backfill and ui_radius upper-bound clamp (0..=16)
+    std::fs::write(
+        &settings_path,
+        r#"{"theme":"system","theme_dark":"   ","theme_light":"","ui_radius":99,"ui_scale":"extra_large","app_icon":"prism"}"#,
+    )?;
+    let sanitized = load_settings_from(&settings_path)?;
+    assert_eq!(sanitized.theme, ThemePreference::System);
+    assert_eq!(sanitized.theme_dark, DEFAULT_DARK_THEME_NAME);
+    assert_eq!(sanitized.theme_light, DEFAULT_LIGHT_THEME_NAME);
+    assert_eq!(sanitized.ui_radius, Some(MAX_UI_RADIUS_PX));
+    assert_eq!(sanitized.ui_scale, UiScale::ExtraLarge);
+    assert_eq!(sanitized.app_icon, AppIcon::Prism);
+
+    // 4. Full v2 field atomic save + reload round-trip
+    let custom = AppSettings {
+        proxy_url: "none".to_owned(),
+        locale: Locale::ZhCn,
+        theme: ThemePreference::System,
+        theme_dark: "Catppuccin Mocha".to_owned(),
+        theme_light: "Outspike Amber Ice Light".to_owned(),
+        ui_radius: Some(12),
+        ui_scale: UiScale::Large,
+        app_icon: AppIcon::Obsidian,
+        window: WindowGeometry::default(),
+    };
+    save_settings_to(&settings_path, &custom)?;
+    let reloaded = load_settings_from(&settings_path)?;
+    assert_eq!(reloaded, custom);
+    assert_eq!(UiScale::Small.percent(), 90);
+    assert_eq!(UiScale::Normal.percent(), 100);
+    assert_eq!(UiScale::Large.percent(), 110);
+    assert_eq!(UiScale::ExtraLarge.percent(), 125);
+    assert!(AppIcon::AmberIce.is_default());
+    assert!(!AppIcon::Obsidian.is_default());
+    assert_eq!(AppIcon::Quartz.slug(), "quartz");
     Ok(())
 }

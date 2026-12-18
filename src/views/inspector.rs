@@ -4,7 +4,8 @@ use crate::dialogs::open_settings_dialog;
 use crate::states::{CommentsLoadState, GlobalStore, StoreEvent, TranscriptLoadState};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, PANEL_HEADER_HEIGHT,
-    PRIMARY_CTA_HEIGHT, fixed_height_input, full_width_select_box,
+    PRIMARY_CTA_HEIGHT, card_radius, control_radius, fixed_height_input, full_width_select_box,
+    pill_radius, scaled_f32, scaled_px, ui_scale_factor,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -27,7 +28,7 @@ use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Corners, Div, Entity, Focusable as _, Hsla,
     InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Subscription, TestSupportExt as _, Window, div, img, point, px, relative, rgb,
+    Subscription, TestSupportExt as _, Window, div, img, point, px, relative,
 };
 use outspike_core::{
     i18n::{Locale, PRIMARY_MOD},
@@ -232,10 +233,54 @@ fn escape_markdown_literal(raw: &str) -> String {
 
 struct InspectorRenderTheme<'a> {
     locale: Locale,
-    is_dark: bool,
     has_api_key: bool,
     mono_font: SharedString,
     pal: &'a OutspikePalette,
+    scale: f32,
+    r_ctrl: Pixels,
+    r_card: Pixels,
+}
+
+impl InspectorRenderTheme<'_> {
+    fn fs(&self, base: f32) -> Pixels {
+        if (self.scale - 1.0).abs() < 0.001 {
+            px(base)
+        } else {
+            px((base * self.scale * 2.0).round() / 2.0)
+        }
+    }
+
+    fn sp(&self, base: Pixels) -> Pixels {
+        if (self.scale - 1.0).abs() < 0.001 {
+            base
+        } else {
+            px((base.as_f32() * self.scale).round())
+        }
+    }
+
+    fn r_pill(&self, base: f32) -> Pixels {
+        let ctrl = self.r_ctrl.as_f32();
+        if ctrl <= 0.01 {
+            px(0.0)
+        } else if (ctrl - 6.0).abs() < 0.01 {
+            px(base)
+        } else {
+            px((base * (ctrl / 6.0)).clamp(2.0, 99.0))
+        }
+    }
+
+    fn r_box(&self, base: f32) -> Pixels {
+        let ctrl = self.r_ctrl.as_f32();
+        if ctrl <= 0.01 {
+            px(0.0)
+        } else if (ctrl - 6.0).abs() < 0.01 {
+            px(base)
+        } else if base >= 7.0 {
+            self.r_card
+        } else {
+            self.r_ctrl
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -608,7 +653,7 @@ impl InspectorView {
         } else {
             (None, px(full_hd_h), stage_inner_w / full_hd_h.max(1.0))
         };
-        let thumb_radius = px(6.0);
+        let thumb_radius = control_radius(cx);
         let fallback_bg = pal.bg_elevated;
         let fallback_ink = pal.text_muted;
         let dur_label = video.duration_fmt.clone();
@@ -669,7 +714,7 @@ impl InspectorView {
                         .child(
                             div()
                                 .font_family(mono_font.clone())
-                                .text_size(px(10.5))
+                                .text_size(scaled_f32(10.5, cx))
                                 .text_color(fallback_ink)
                                 .child(dur_label),
                         ),
@@ -717,7 +762,7 @@ impl InspectorView {
                         h_flex()
                             .items_center()
                             .gap_1p5()
-                            .text_size(px(11.0))
+                            .text_size(scaled_f32(11.0, cx))
                             .font_semibold()
                             .text_color(pal.text_sec)
                             .child(
@@ -736,10 +781,10 @@ impl InspectorView {
                                     div()
                                         .px(px(4.5))
                                         .py(px(0.5))
-                                        .rounded(px(3.5))
+                                        .rounded(pill_radius(3.5, cx))
                                         .bg(pal.accent_soft)
                                         .font_family(mono_font.clone())
-                                        .text_size(px(9.5))
+                                        .text_size(scaled_f32(9.5, cx))
                                         .text_color(pal.text)
                                         .child("180x101"),
                                 )
@@ -748,7 +793,7 @@ impl InspectorView {
                     .child(
                         h_flex()
                             .items_center()
-                            .rounded(px(5.0))
+                            .rounded(pill_radius(5.0, cx))
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
@@ -760,7 +805,7 @@ impl InspectorView {
                                     .px(px(8.0))
                                     .py(px(3.0))
                                     .cursor_pointer()
-                                    .text_size(px(10.5))
+                                    .text_size(scaled_f32(10.5, cx))
                                     .font_bold()
                                     .when(!is_180, |el| el.bg(pal.accent).text_color(pal.accent_fg))
                                     .when(is_180, |el| {
@@ -779,7 +824,7 @@ impl InspectorView {
                                     .px(px(8.0))
                                     .py(px(3.0))
                                     .cursor_pointer()
-                                    .text_size(px(10.5))
+                                    .text_size(scaled_f32(10.5, cx))
                                     .font_bold()
                                     .when(is_180, |el| el.bg(pal.accent).text_color(pal.accent_fg))
                                     .when(!is_180, |el| {
@@ -798,7 +843,7 @@ impl InspectorView {
                 div()
                     .w_full()
                     .p_2()
-                    .rounded(px(8.0))
+                    .rounded(card_radius(cx))
                     .bg(pal.bg_app)
                     .border_1()
                     .border_color(pal.border)
@@ -814,7 +859,7 @@ impl InspectorView {
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(scaled_f32(13.5, cx))
                             .font_bold()
                             .line_height(relative(1.32))
                             .line_clamp(2)
@@ -828,7 +873,7 @@ impl InspectorView {
                             .justify_between()
                             .gap_2()
                             .font_family(mono_font)
-                            .text_size(px(11.2))
+                            .text_size(scaled_f32(11.2, cx))
                             .text_color(pal.text_sec)
                             .child(
                                 h_flex()
@@ -865,7 +910,7 @@ impl InspectorView {
                     .child(
                         Button::new("insp-open-yt")
                             .outline()
-                            .h(FILTER_CONTROL_HEIGHT)
+                            .h(scaled_px(FILTER_CONTROL_HEIGHT, cx))
                             .flex_1()
                             .icon(IconName::Play)
                             .label(s.action_open_youtube)
@@ -876,7 +921,7 @@ impl InspectorView {
                     .child(
                         Button::new("insp-toggle-save")
                             .outline()
-                            .h(FILTER_CONTROL_HEIGHT)
+                            .h(scaled_px(FILTER_CONTROL_HEIGHT, cx))
                             .flex_1()
                             .icon(if video.is_bookmarked {
                                 IconName::BookmarkCheck
@@ -897,7 +942,7 @@ impl InspectorView {
                     .child(
                         Button::new("insp-toggle-watch")
                             .outline()
-                            .h(FILTER_CONTROL_HEIGHT)
+                            .h(scaled_px(FILTER_CONTROL_HEIGHT, cx))
                             .flex_1()
                             .icon(if is_watched {
                                 IconName::UserCheck
@@ -925,10 +970,10 @@ impl InspectorView {
         label: &str,
         value: String,
         value_color: Hsla,
-        mono_font: SharedString,
         trailing: Option<gpui_kit::AnyElement>,
-        pal: &OutspikePalette,
+        rt: &InspectorRenderTheme<'_>,
     ) -> impl IntoElement {
+        let pal = rt.pal;
         h_flex()
             .w_full()
             .items_center()
@@ -936,11 +981,11 @@ impl InspectorView {
             .gap_2()
             .px(px(10.0))
             .py(px(6.5))
-            .rounded(px(6.0))
+            .rounded(rt.r_ctrl)
             .bg(pal.bg_elevated)
             .border_1()
             .border_color(pal.border)
-            .text_size(px(12.0))
+            .text_size(rt.fs(12.0))
             .child(
                 div()
                     .flex_shrink_0()
@@ -954,7 +999,7 @@ impl InspectorView {
                     .min_w_0()
                     .child(
                         div()
-                            .font_family(mono_font)
+                            .font_family(rt.mono_font.clone())
                             .font_bold()
                             .text_color(value_color)
                             .truncate()
@@ -966,21 +1011,17 @@ impl InspectorView {
 
     fn render_math_tab(video: &VideoOutlier, rt: &InspectorRenderTheme<'_>) -> impl IntoElement {
         let locale = rt.locale;
-        let is_dark = rt.is_dark;
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
         let s = locale.strings();
         let bars = build_upload_chart_bars(video, locale);
         let spike_fill = pal.hot;
-        // Neutral slate grey-blue for baseline sibling uploads (#3b4559 in Dark, #94a3b8 in Light)
-        let baseline_fill: Hsla = if is_dark {
-            rgb(0x003b_4559).into()
-        } else {
-            rgb(0x0094_a3b8).into()
-        };
+        // TI-BC-03: neutral baseline bar color sourced from active OutspikePalette
+        let baseline_fill: Hsla = pal.bar_base;
+        let bar_top_r = rt.r_pill(3.5);
         let top_rounded = Corners {
-            top_left: px(3.5),
-            top_right: px(3.5),
+            top_left: bar_top_r,
+            top_right: bar_top_r,
             bottom_right: px(0.0),
             bottom_left: px(0.0),
         };
@@ -1039,7 +1080,7 @@ impl InspectorView {
                     .w_full()
                     .gap_2()
                     .p_3()
-                    .rounded(px(8.0))
+                    .rounded(rt.r_box(8.0))
                     .bg(pal.bg_elevated)
                     .border_1()
                     .border_color(pal.border)
@@ -1051,7 +1092,7 @@ impl InspectorView {
                             .gap_2()
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(rt.fs(11.5))
                                     .font_bold()
                                     .text_color(pal.text)
                                     .child(s.chart_last_15_uploads),
@@ -1059,7 +1100,7 @@ impl InspectorView {
                             .child(
                                 div()
                                     .font_family(mono_font.clone())
-                                    .text_size(px(11.5))
+                                    .text_size(rt.fs(11.5))
                                     .font_bold()
                                     .text_color(pal.hot)
                                     .child(format!(
@@ -1074,7 +1115,7 @@ impl InspectorView {
                             .w_full()
                             .h(px(176.0))
                             .p_1p5()
-                            .rounded(px(6.0))
+                            .rounded(rt.r_box(6.0))
                             .bg(pal.bg_app)
                             .border_1()
                             .border_color(pal.border)
@@ -1110,7 +1151,7 @@ impl InspectorView {
                             .items_center()
                             .justify_between()
                             .font_family(mono_font.clone())
-                            .text_size(px(11.0))
+                            .text_size(rt.fs(11.0))
                             .text_color(pal.text_muted)
                             .child(format!(
                                 "{}: {}",
@@ -1121,7 +1162,7 @@ impl InspectorView {
                                 h_flex()
                                     .items_center()
                                     .gap_1p5()
-                                    .child(div().size(px(7.0)).rounded(px(2.0)).bg(pal.hot))
+                                    .child(div().size(px(7.0)).rounded(rt.r_pill(2.0)).bg(pal.hot))
                                     .child(format!(
                                         "{}: {}",
                                         locale.pick("This Outlier", "当前爆款"),
@@ -1144,9 +1185,8 @@ impl InspectorView {
                             locale.pick("uploads", "期样本")
                         ),
                         pal.text,
-                        mono_font.clone(),
                         None,
-                        pal,
+                        rt,
                     ))
                     .child(Self::render_kv_metric_row(
                         locale.pick("Outlier Multiplier", "中位数异常倍数"),
@@ -1157,9 +1197,8 @@ impl InspectorView {
                             format_compact_views(video.median_views)
                         ),
                         pal.hot,
-                        mono_font.clone(),
                         None,
-                        pal,
+                        rt,
                     ))
                     .child(Self::render_kv_metric_row(
                         locale.pick("Views / Subs Ratio", "播粉比 (播放/订阅)"),
@@ -1170,9 +1209,8 @@ impl InspectorView {
                             s.metric_subs
                         ),
                         pal.text,
-                        mono_font.clone(),
                         None,
-                        pal,
+                        rt,
                     ))
                     .child(Self::render_kv_metric_row(
                         locale.pick("Daily Velocity", "日均自然增速"),
@@ -1183,25 +1221,22 @@ impl InspectorView {
                             video.age_days
                         ),
                         pal.text,
-                        mono_font.clone(),
                         None,
-                        pal,
+                        rt,
                     ))
                     .child(Self::render_kv_metric_row(
                         locale.pick("Organic / Ad Check", "有机推荐健康度核验"),
                         like_status_label,
                         like_color,
-                        mono_font.clone(),
                         None,
-                        pal,
+                        rt,
                     ))
                     .child(Self::render_kv_metric_row(
                         locale.pick("Matched Seed Phrase", "命中的种子搜索词"),
                         seed_display,
                         pal.cyan,
-                        mono_font,
                         Some(copy_seed_el),
-                        pal,
+                        rt,
                     )),
             )
     }
@@ -1228,7 +1263,7 @@ impl InspectorView {
                 .child(Spinner::new())
                 .child(
                     div()
-                        .text_size(px(12.2))
+                        .text_size(rt.fs(12.2))
                         .text_color(pal.text_sec)
                         .text_center()
                         .child(locale.pick(
@@ -1247,7 +1282,7 @@ impl InspectorView {
                         .w_full()
                         .gap_2()
                         .p_4()
-                        .rounded(px(8.0))
+                        .rounded(rt.r_box(8.0))
                         .bg(pal.bg_elevated)
                         .border_1()
                         .border_color(pal.border)
@@ -1255,7 +1290,7 @@ impl InspectorView {
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .text_size(px(12.5))
+                                .text_size(rt.fs(12.5))
                                 .font_bold()
                                 .text_color(pal.text)
                                 .child(Icon::new(IconName::Info).size(px(14.0)))
@@ -1266,7 +1301,7 @@ impl InspectorView {
                         )
                         .child(
                             div()
-                                .text_size(px(11.8))
+                                .text_size(rt.fs(11.8))
                                 .text_color(pal.text_sec)
                                 .child(locale.pick(
                                     "YouTube returned commentsDisabled for this upload. You can still generate full teardown prompts from packaging + 15-upload baseline + transcript.",
@@ -1295,7 +1330,7 @@ impl InspectorView {
                             .w_full()
                             .gap_2p5()
                             .p_4()
-                            .rounded(px(8.0))
+                            .rounded(rt.r_box(8.0))
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
@@ -1303,7 +1338,7 @@ impl InspectorView {
                                 h_flex()
                                     .items_center()
                                     .gap_2()
-                                    .text_size(px(12.5))
+                                    .text_size(rt.fs(12.5))
                                     .font_bold()
                                     .text_color(pal.text)
                                     .child(Icon::new(IconName::MessageSquare).size(px(14.0)))
@@ -1314,7 +1349,7 @@ impl InspectorView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.8))
+                                    .text_size(rt.fs(11.8))
                                     .text_color(pal.text_sec)
                                     .child(if missing_key {
                                         match locale {
@@ -1338,10 +1373,10 @@ impl InspectorView {
                                 el.child(
                                     div()
                                         .p_2()
-                                        .rounded(px(5.0))
+                                        .rounded(rt.r_pill(5.0))
                                         .bg(pal.bg_app)
                                         .font_family(mono_font)
-                                        .text_size(px(11.0))
+                                        .text_size(rt.fs(11.0))
                                         .text_color(pal.hot)
                                         .child(msg),
                                 )
@@ -1421,7 +1456,7 @@ impl InspectorView {
                                     .child(
                                         div()
                                             .font_family(mono_font.clone())
-                                            .text_size(px(11.0))
+                                            .text_size(rt.fs(11.0))
                                             .font_bold()
                                             .text_color(pal.text_sec)
                                             .child(format!(
@@ -1434,12 +1469,12 @@ impl InspectorView {
                                         div()
                                             .px(px(6.0))
                                             .py(px(1.5))
-                                            .rounded(px(4.0))
+                                            .rounded(rt.r_pill(4.0))
                                             .bg(pal.bg_elevated)
                                             .border_1()
                                             .border_color(pal.border)
                                             .font_family(mono_font.clone())
-                                            .text_size(px(10.0))
+                                            .text_size(rt.fs(10.0))
                                             .text_color(pal.status_ok)
                                             .truncate()
                                             .child(cache_badge),
@@ -1485,11 +1520,11 @@ impl InspectorView {
                             div()
                                 .w_full()
                                 .p_4()
-                                .rounded(px(7.0))
+                                .rounded(rt.r_box(7.0))
                                 .bg(pal.bg_elevated)
                                 .border_1()
                                 .border_color(pal.border)
-                                .text_size(px(12.0))
+                                .text_size(rt.fs(12.0))
                                 .text_color(pal.text_muted)
                                 .text_center()
                                 .child(locale.pick(
@@ -1515,7 +1550,7 @@ impl InspectorView {
                             .w_full()
                             .gap_1p5()
                             .p_2p5()
-                            .rounded(px(7.0))
+                            .rounded(rt.r_box(7.0))
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
@@ -1533,13 +1568,13 @@ impl InspectorView {
                                             .child(
                                                 div()
                                                     .font_family(mono_font.clone())
-                                                    .text_size(px(10.5))
+                                                    .text_size(rt.fs(10.5))
                                                     .text_color(pal.text_muted)
                                                     .child(format!("#{}", ix + 1)),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(11.5))
+                                                    .text_size(rt.fs(11.5))
                                                     .font_bold()
                                                     .text_color(pal.text)
                                                     .truncate()
@@ -1556,7 +1591,7 @@ impl InspectorView {
                                                     .items_center()
                                                     .gap_1()
                                                     .font_family(mono_font.clone())
-                                                    .text_size(px(11.0))
+                                                    .text_size(rt.fs(11.0))
                                                     .font_semibold()
                                                     .text_color(pal.cyan)
                                                     .child(
@@ -1573,7 +1608,7 @@ impl InspectorView {
                             .child(
                                 div()
                                     .w_full()
-                                    .text_size(px(12.2))
+                                    .text_size(rt.fs(12.2))
                                     .text_color(pal.text)
                                     .child(TextView::markdown(tv_id, escaped).selectable(true)),
                             )
@@ -1588,13 +1623,12 @@ impl InspectorView {
     fn render_transcript_row(
         seg: &TranscriptSegment,
         row_id: SharedString,
-        locale: Locale,
-        mono_font: SharedString,
-        pal: &OutspikePalette,
+        rt: &InspectorRenderTheme<'_>,
     ) -> impl IntoElement {
+        let pal = rt.pal;
         let ts_label = seg.timestamp_label();
         let line_to_copy = format!("[{ts_label}] {}", seg.text);
-        let toast_label = match locale {
+        let toast_label = match rt.locale {
             Locale::En => format!("Copied [{ts_label}] transcript line"),
             Locale::ZhCn => format!("已复制 [{ts_label}] 字幕行"),
         };
@@ -1605,7 +1639,7 @@ impl InspectorView {
             .gap_2()
             .py(px(2.5))
             .px(px(4.0))
-            .rounded(px(4.0))
+            .rounded(rt.r_pill(4.0))
             .cursor_pointer()
             .hover(|el| el.bg(pal.bg_elevated))
             .on_click(move |_, window, cx| {
@@ -1615,8 +1649,8 @@ impl InspectorView {
             .child(
                 div()
                     .flex_shrink_0()
-                    .font_family(mono_font)
-                    .text_size(px(11.0))
+                    .font_family(rt.mono_font.clone())
+                    .text_size(rt.fs(11.0))
                     .font_semibold()
                     .text_color(pal.cyan)
                     .child(format!("[{}]", seg.timestamp_label())),
@@ -1625,7 +1659,7 @@ impl InspectorView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(12.2))
+                    .text_size(rt.fs(12.2))
                     .line_height(relative(1.45))
                     .text_color(pal.text)
                     .child(seg.text.clone()),
@@ -1655,7 +1689,7 @@ impl InspectorView {
                 .child(Spinner::new())
                 .child(
                     div()
-                        .text_size(px(12.2))
+                        .text_size(rt.fs(12.2))
                         .text_color(pal.text_sec)
                         .text_center()
                         .child(locale.pick(
@@ -1674,7 +1708,7 @@ impl InspectorView {
                         .w_full()
                         .gap_2p5()
                         .p_4()
-                        .rounded(px(8.0))
+                        .rounded(rt.r_box(8.0))
                         .bg(pal.bg_elevated)
                         .border_1()
                         .border_color(pal.border)
@@ -1682,7 +1716,7 @@ impl InspectorView {
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .text_size(px(12.5))
+                                .text_size(rt.fs(12.5))
                                 .font_bold()
                                 .text_color(pal.text)
                                 .child(Icon::new(IconName::FileText).size(px(14.0)))
@@ -1693,7 +1727,7 @@ impl InspectorView {
                         )
                         .child(
                             div()
-                                .text_size(px(11.8))
+                                .text_size(rt.fs(11.8))
                                 .text_color(pal.text_sec)
                                 .child(locale.pick(
                                     "Extracts timedtext captions directly (with yt-dlp fallback), isolates the 00:00 - 00:45 opening retention hook, and caches offline in SQLite.",
@@ -1727,7 +1761,7 @@ impl InspectorView {
                         .w_full()
                         .gap_2p5()
                         .p_4()
-                        .rounded(px(8.0))
+                        .rounded(rt.r_box(8.0))
                         .bg(pal.bg_elevated)
                         .border_1()
                         .border_color(pal.border)
@@ -1735,7 +1769,7 @@ impl InspectorView {
                             h_flex()
                                 .items_center()
                                 .gap_2()
-                                .text_size(px(12.5))
+                                .text_size(rt.fs(12.5))
                                 .font_bold()
                                 .text_color(pal.text)
                                 .child(Icon::new(IconName::Info).size(px(14.0)))
@@ -1746,7 +1780,7 @@ impl InspectorView {
                         )
                         .child(
                             div()
-                                .text_size(px(11.8))
+                                .text_size(rt.fs(11.8))
                                 .line_height(relative(1.45))
                                 .text_color(pal.text_sec)
                                 .child(locale.pick(
@@ -1758,10 +1792,10 @@ impl InspectorView {
                             el.child(
                                 div()
                                     .p_2()
-                                    .rounded(px(5.0))
+                                    .rounded(rt.r_pill(5.0))
                                     .bg(pal.bg_app)
                                     .font_family(mono_font)
-                                    .text_size(px(10.5))
+                                    .text_size(rt.fs(10.5))
                                     .text_color(pal.text_muted)
                                     .child(reason.clone()),
                             )
@@ -1831,7 +1865,7 @@ impl InspectorView {
                                         div()
                                             .id("inspector-transcript-filter-box")
                                             .flex_1()
-                                            .h(FILTER_CONTROL_HEIGHT)
+                                            .h(rt.sp(FILTER_CONTROL_HEIGHT))
                                             .on_mouse_down_out(cx.listener(
                                                 |this, _, window, cx| {
                                                     if this
@@ -1850,13 +1884,13 @@ impl InspectorView {
                                                     .prefix(
                                                         Icon::new(IconName::Search).size(px(13.5)),
                                                     ),
-                                                FILTER_CONTROL_HEIGHT,
+                                                rt.sp(FILTER_CONTROL_HEIGHT),
                                             )),
                                     )
                                     .child(
                                         Button::new("btn-copy-raw-transcript")
                                             .outline()
-                                            .h(FILTER_CONTROL_HEIGHT)
+                                            .h(rt.sp(FILTER_CONTROL_HEIGHT))
                                             .icon(IconName::Copy)
                                             .label(locale.pick("Copy Raw", "复制全文"))
                                             .on_click(move |_, window, cx| {
@@ -1882,7 +1916,7 @@ impl InspectorView {
                                     .items_center()
                                     .justify_between()
                                     .font_family(mono_font.clone())
-                                    .text_size(px(10.5))
+                                    .text_size(rt.fs(10.5))
                                     .text_color(pal.text_muted)
                                     .child(format!(
                                         "{} / {} {}",
@@ -1904,7 +1938,7 @@ impl InspectorView {
                             .w_full()
                             .gap_1p5()
                             .p_3()
-                            .rounded(px(8.0))
+                            .rounded(rt.r_box(8.0))
                             .bg(pal.accent_soft)
                             .border_1()
                             .border_color(pal.accent)
@@ -1919,7 +1953,7 @@ impl InspectorView {
                                             .items_center()
                                             .gap_1p5()
                                             .font_family(mono_font.clone())
-                                            .text_size(px(10.5))
+                                            .text_size(rt.fs(10.5))
                                             .font_bold()
                                             .text_color(pal.text)
                                             .child(
@@ -1951,7 +1985,7 @@ impl InspectorView {
                             .when(hook_segs.is_empty(), |el| {
                                 el.child(
                                     div()
-                                        .text_size(px(11.5))
+                                        .text_size(rt.fs(11.5))
                                         .text_color(pal.text_muted)
                                         .child(locale.pick(
                                             "No matching lines in 00:00 - 00:45 window.",
@@ -1966,9 +2000,7 @@ impl InspectorView {
                                         "hook-seg-{}-{ix}",
                                         video.video_id
                                     )),
-                                    locale,
-                                    mono_font.clone(),
-                                    pal,
+                                    rt,
                                 )
                             })),
                     )
@@ -1978,7 +2010,7 @@ impl InspectorView {
                             .w_full()
                             .gap_1()
                             .p_2p5()
-                            .rounded(px(8.0))
+                            .rounded(rt.r_box(8.0))
                             .bg(pal.bg_app)
                             .border_1()
                             .border_color(pal.border)
@@ -1989,7 +2021,7 @@ impl InspectorView {
                                     .border_b_1()
                                     .border_color(pal.border)
                                     .font_family(mono_font.clone())
-                                    .text_size(px(10.5))
+                                    .text_size(rt.fs(10.5))
                                     .font_bold()
                                     .text_color(pal.text_sec)
                                     .child(s.transcript_full_body),
@@ -1998,7 +2030,7 @@ impl InspectorView {
                                 el.child(
                                     div()
                                         .p_3()
-                                        .text_size(px(11.8))
+                                        .text_size(rt.fs(11.8))
                                         .text_color(pal.text_muted)
                                         .text_center()
                                         .child(locale.pick(
@@ -2014,9 +2046,7 @@ impl InspectorView {
                                         "full-seg-{}-{ix}",
                                         video.video_id
                                     )),
-                                    locale,
-                                    mono_font.clone(),
-                                    pal,
+                                    rt,
                                 )
                             })),
                     )
@@ -2058,7 +2088,7 @@ impl InspectorView {
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(11.2))
+                            .text_size(rt.fs(11.2))
                             .font_bold()
                             .text_color(pal.text_sec)
                             .child(locale.pick(
@@ -2067,11 +2097,11 @@ impl InspectorView {
                             )),
                     )
                     .child(full_width_select_box(
-                        FILTER_CONTROL_HEIGHT,
+                        rt.sp(FILTER_CONTROL_HEIGHT),
                         Select::new(&self.prompt_template_select)
                             .id("inspector-prompt-template-select")
                             .w_full()
-                            .h(FILTER_CONTROL_HEIGHT),
+                            .h(rt.sp(FILTER_CONTROL_HEIGHT)),
                     )),
             )
             .child(
@@ -2081,7 +2111,7 @@ impl InspectorView {
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(11.2))
+                            .text_size(rt.fs(11.2))
                             .font_bold()
                             .text_color(pal.text_sec)
                             .child(locale.pick(
@@ -2093,7 +2123,7 @@ impl InspectorView {
                         div()
                             .id("inspector-target-niche-box")
                             .w_full()
-                            .h(FILTER_CONTROL_HEIGHT)
+                            .h(rt.sp(FILTER_CONTROL_HEIGHT))
                             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                                 if this.target_niche_input.focus_handle(cx).is_focused(window) {
                                     window.blur(cx);
@@ -2104,7 +2134,7 @@ impl InspectorView {
                                     .id("inspector-target-niche")
                                     .cleanable(true)
                                     .prefix(Icon::new(IconName::Crosshair).size(px(13.5))),
-                                FILTER_CONTROL_HEIGHT,
+                                rt.sp(FILTER_CONTROL_HEIGHT),
                             )),
                     ),
             )
@@ -2121,12 +2151,12 @@ impl InspectorView {
                             .gap_1()
                             .px(px(7.0))
                             .py(px(2.5))
-                            .rounded(px(4.5))
+                            .rounded(rt.r_pill(4.5))
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
                             .font_family(mono_font.clone())
-                            .text_size(px(10.0))
+                            .text_size(rt.fs(10.0))
                             .text_color(pal.text_sec)
                             .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.status_ok))
                             .child(locale.pick("15-Upload Math", "15期基线数据")),
@@ -2137,12 +2167,12 @@ impl InspectorView {
                             .gap_1()
                             .px(px(7.0))
                             .py(px(2.5))
-                            .rounded(px(4.5))
+                            .rounded(rt.r_pill(4.5))
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
                             .font_family(mono_font.clone())
-                            .text_size(px(10.0))
+                            .text_size(rt.fs(10.0))
                             .text_color(pal.text_sec)
                             .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.status_ok))
                             .child(format!(
@@ -2169,12 +2199,12 @@ impl InspectorView {
                             .gap_1()
                             .px(px(7.0))
                             .py(px(2.5))
-                            .rounded(px(4.5))
+                            .rounded(rt.r_pill(4.5))
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
                             .font_family(mono_font.clone())
-                            .text_size(px(10.0))
+                            .text_size(rt.fs(10.0))
                             .text_color(pal.text_muted)
                             .child(locale.pick("Comments: Unloaded", "热评: 未加载"))
                             .into_any_element()
@@ -2185,12 +2215,12 @@ impl InspectorView {
                             .gap_1()
                             .px(px(7.0))
                             .py(px(2.5))
-                            .rounded(px(4.5))
+                            .rounded(rt.r_pill(4.5))
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
                             .font_family(mono_font.clone())
-                            .text_size(px(10.0))
+                            .text_size(rt.fs(10.0))
                             .text_color(if transcript_ready {
                                 pal.text_sec
                             } else {
@@ -2224,7 +2254,7 @@ impl InspectorView {
                 Button::new("btn-copy-forensic-prompt")
                     .primary()
                     .w_full()
-                    .h(PRIMARY_CTA_HEIGHT)
+                    .h(rt.sp(PRIMARY_CTA_HEIGHT))
                     .icon(IconName::Copy)
                     .label(s.action_copy_prompt)
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -2261,7 +2291,7 @@ impl InspectorView {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(11.2))
+                                    .text_size(rt.fs(11.2))
                                     .font_bold()
                                     .text_color(pal.text_sec)
                                     .child(locale.pick(
@@ -2272,7 +2302,7 @@ impl InspectorView {
                             .child(
                                 div()
                                     .font_family(mono_font.clone())
-                                    .text_size(px(10.2))
+                                    .text_size(rt.fs(10.2))
                                     .text_color(pal.text_muted)
                                     .child("Claude / GPT / Gemini"),
                             ),
@@ -2283,7 +2313,7 @@ impl InspectorView {
                             .readonly(true)
                             .bg(pal.bg_app)
                             .font_family(mono_font)
-                            .text_size(px(11.3)),
+                            .text_size(rt.fs(11.3)),
                     ),
             )
     }
@@ -2348,9 +2378,11 @@ impl Render for InspectorView {
 
         let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
+        let scale = ui_scale_factor(cx);
+        let r_ctrl = control_radius(cx);
+        let r_card = card_radius(cx);
         let (
             locale,
-            is_dark,
             has_api_key,
             selected,
             active_materials,
@@ -2365,7 +2397,6 @@ impl Render for InspectorView {
                 .is_some_and(|v| store.is_channel_watched(&v.channel_id));
             (
                 store.locale,
-                store.theme_mode.is_dark(),
                 store.has_api_key,
                 sel,
                 store.active_materials.clone(),
@@ -2422,10 +2453,10 @@ impl Render for InspectorView {
             .border_l_1()
             .border_color(pal.border)
             .child(
-                // Fixed 40px Inspector Header
+                // Fixed Inspector Header (scales with UiScale)
                 h_flex()
                     .w_full()
-                    .h(PANEL_HEADER_HEIGHT)
+                    .h(scaled_px(PANEL_HEADER_HEIGHT, cx))
                     .flex_shrink_0()
                     .items_center()
                     .justify_between()
@@ -2436,7 +2467,7 @@ impl Render for InspectorView {
                         h_flex()
                             .items_center()
                             .gap_2()
-                            .text_size(px(11.0))
+                            .text_size(scaled_f32(11.0, cx))
                             .font_bold()
                             .text_color(pal.text_sec)
                             .child(Icon::new(IconName::ChartColumn).size(px(13.5)))
@@ -2445,7 +2476,7 @@ impl Render for InspectorView {
                     .child(
                         Button::new("btn-close-inspector")
                             .ghost()
-                            .size(FILTER_CONTROL_HEIGHT)
+                            .size(scaled_px(FILTER_CONTROL_HEIGHT, cx))
                             .icon(IconName::PanelRight)
                             .tooltip(format!(
                                 "{} ({PRIMARY_MOD}+I)",
@@ -2472,7 +2503,7 @@ impl Render for InspectorView {
                         )
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(scaled_f32(12.5, cx))
                                 .text_color(pal.text_muted)
                                 .text_center()
                                 .child(locale.pick(
@@ -2487,10 +2518,12 @@ impl Render for InspectorView {
                         .filter(|m| m.video_id == video.video_id);
                     let rt = InspectorRenderTheme {
                         locale,
-                        is_dark,
                         has_api_key,
                         mono_font: mono_font.clone(),
                         pal: &pal,
+                        scale,
+                        r_ctrl,
+                        r_card,
                     };
 
                     let active_tab_body = match self.active_tab {

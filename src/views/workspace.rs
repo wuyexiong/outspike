@@ -1,9 +1,10 @@
 use crate::dialogs::open_settings_dialog;
 use crate::states::{GlobalStore, StoreEvent};
 use crate::theme::{
-    CONTROL_RADIUS, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH,
-    STATUSBAR_HEIGHT, TITLEBAR_HEIGHT, TOPBAR_CONTROL_HEIGHT, fixed_height_input,
-    format_proxy_chip_label, format_reset_countdown, format_with_commas,
+    INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH, STATUSBAR_HEIGHT,
+    TITLEBAR_HEIGHT, TOPBAR_CONTROL_HEIGHT, control_radius, fixed_height_input,
+    format_proxy_chip_label, format_reset_countdown, format_with_commas, pill_radius, scaled_f32,
+    scaled_px,
 };
 use crate::views::{inspector::InspectorView, radar_grid::RadarGridView, sidebar::SidebarView};
 use gpui_kit::assets::IconName;
@@ -58,7 +59,15 @@ impl WorkspaceView {
         let radar_grid_view = cx.new(|cx| RadarGridView::new(window, cx));
         let inspector_view = cx.new(|cx| InspectorView::new(window, cx));
 
-        let mut subscriptions = Vec::with_capacity(2);
+        let mut subscriptions = Vec::with_capacity(3);
+
+        // TI-BC-05: Follow OS Dark/Light appearance changes live when ThemePreference::System is active
+        subscriptions.push(window.observe_window_appearance(|window, cx| {
+            window.defer(cx, |window, cx| {
+                GlobalStore::get(cx)
+                    .update(cx, |store, cx| store.on_os_appearance_changed(window, cx));
+            });
+        }));
 
         subscriptions.push(cx.subscribe_in(
             &quick_search,
@@ -249,9 +258,14 @@ impl WorkspaceView {
             px(8.0)
         };
         let shortcut_hint = format!("{PRIMARY_MOD}+K");
+        let tb_h = scaled_px(TITLEBAR_HEIGHT, cx);
+        let ctrl_h = scaled_px(TOPBAR_CONTROL_HEIGHT, cx);
+        let r_ctrl = control_radius(cx);
+        let r_badge = pill_radius(4.0, cx);
+        let r_logo = pill_radius(5.0, cx);
 
         TitleBar::new()
-            .h(TITLEBAR_HEIGHT)
+            .h(tb_h)
             .pl(left_pad)
             .pr(px(0.0))
             .bg(pal.bg_sidebar)
@@ -275,8 +289,8 @@ impl WorkspaceView {
                             .gap_2()
                             .child(
                                 div()
-                                    .size(px(20.0))
-                                    .rounded(px(5.0))
+                                    .size(scaled_px(px(20.0), cx))
+                                    .rounded(r_logo)
                                     .bg(pal.accent)
                                     .flex()
                                     .items_center()
@@ -289,7 +303,7 @@ impl WorkspaceView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(scaled_f32(13.0, cx))
                                     .font_bold()
                                     .text_color(pal.text)
                                     .child(s.app_name),
@@ -298,12 +312,12 @@ impl WorkspaceView {
                                 div()
                                     .px(px(5.0))
                                     .py(px(1.0))
-                                    .rounded(px(4.0))
+                                    .rounded(r_badge)
                                     .bg(pal.bg_elevated)
                                     .border_1()
                                     .border_color(pal.border)
                                     .font_family(mono_font.clone())
-                                    .text_size(px(10.0))
+                                    .text_size(scaled_f32(10.0, cx))
                                     .text_color(pal.text_muted)
                                     .child("GPUI 120Hz"),
                             )
@@ -311,7 +325,7 @@ impl WorkspaceView {
                                 div().occlude().child(
                                     Button::new("btn-toggle-sidebar")
                                         .outline()
-                                        .size(TOPBAR_CONTROL_HEIGHT)
+                                        .size(ctrl_h)
                                         .selected(self.show_sidebar)
                                         .icon(IconName::PanelLeft)
                                         .tooltip(format!(
@@ -343,7 +357,7 @@ impl WorkspaceView {
                                     .w_full()
                                     .max_w(px(396.0))
                                     .min_w(px(180.0))
-                                    .h(TOPBAR_CONTROL_HEIGHT)
+                                    .h(ctrl_h)
                                     .occlude()
                                     .on_mouse_down(MouseButton::Left, |_, window, _| {
                                         window.prevent_default();
@@ -359,7 +373,7 @@ impl WorkspaceView {
                                             .cleanable(true)
                                             .prefix(Icon::new(IconName::Search).size(px(14.0)))
                                             .suffix(Kbd::label(shortcut_hint).outline()),
-                                        TOPBAR_CONTROL_HEIGHT,
+                                        ctrl_h,
                                     )),
                             ),
                     )
@@ -374,16 +388,16 @@ impl WorkspaceView {
                             .child(
                                 h_flex()
                                     .id("chip-quota-status")
-                                    .h(TOPBAR_CONTROL_HEIGHT)
+                                    .h(ctrl_h)
                                     .items_center()
                                     .gap_1p5()
                                     .px(px(10.0))
-                                    .rounded(CONTROL_RADIUS)
+                                    .rounded(r_ctrl)
                                     .bg(pal.bg_panel)
                                     .border_1()
                                     .border_color(pal.border)
                                     .font_family(mono_font.clone())
-                                    .text_size(px(11.5))
+                                    .text_size(scaled_f32(11.5, cx))
                                     .font_semibold()
                                     .text_color(pal.text_sec)
                                     .child(
@@ -396,18 +410,18 @@ impl WorkspaceView {
                             .child(
                                 h_flex()
                                     .id("chip-proxy-status")
-                                    .h(TOPBAR_CONTROL_HEIGHT)
+                                    .h(ctrl_h)
                                     .items_center()
                                     .gap_1p5()
                                     .px(px(10.0))
-                                    .rounded(CONTROL_RADIUS)
+                                    .rounded(r_ctrl)
                                     .bg(pal.bg_panel)
                                     .border_1()
                                     .border_color(pal.border)
                                     .cursor_pointer()
                                     .hover(|el| el.border_color(pal.text_sec))
                                     .font_family(mono_font)
-                                    .text_size(px(11.5))
+                                    .text_size(scaled_f32(11.5, cx))
                                     .font_semibold()
                                     .text_color(pal.text_sec)
                                     .on_mouse_down(MouseButton::Left, |_, window, _| {
@@ -430,7 +444,7 @@ impl WorkspaceView {
                             .child(
                                 Button::new("btn-toggle-locale")
                                     .outline()
-                                    .h(TOPBAR_CONTROL_HEIGHT)
+                                    .h(ctrl_h)
                                     .px(px(10.0))
                                     .label(locale.badge_label())
                                     .tooltip(format!(
@@ -448,18 +462,19 @@ impl WorkspaceView {
                             .child(
                                 Button::new("btn-toggle-theme")
                                     .outline()
-                                    .size(TOPBAR_CONTROL_HEIGHT)
+                                    .size(ctrl_h)
                                     .icon(if is_dark {
                                         IconName::Moon
                                     } else {
                                         IconName::Sun
                                     })
-                                    .tooltip(
+                                    .tooltip(format!(
+                                        "{} ({PRIMARY_MOD}+Shift+L)",
                                         locale.pick(
                                             "Toggle Dark / Light Theme",
                                             "切换深色 / 浅色主题",
-                                        ),
-                                    )
+                                        )
+                                    ))
                                     .on_mouse_down(MouseButton::Left, |_, window, _| {
                                         window.prevent_default();
                                     })
@@ -471,7 +486,7 @@ impl WorkspaceView {
                             .child(
                                 Button::new("btn-open-settings")
                                     .outline()
-                                    .size(TOPBAR_CONTROL_HEIGHT)
+                                    .size(ctrl_h)
                                     .icon(IconName::Settings)
                                     .tooltip(format!(
                                         "{} ({PRIMARY_MOD}+,)",
@@ -489,7 +504,7 @@ impl WorkspaceView {
                             .child(
                                 Button::new("btn-toggle-inspector")
                                     .outline()
-                                    .size(TOPBAR_CONTROL_HEIGHT)
+                                    .size(ctrl_h)
                                     .selected(self.show_inspector)
                                     .icon(IconName::PanelRight)
                                     .tooltip(format!(
@@ -562,7 +577,7 @@ impl WorkspaceView {
         h_flex()
             .id("outspike-statusbar")
             .w_full()
-            .h(STATUSBAR_HEIGHT)
+            .h(scaled_px(STATUSBAR_HEIGHT, cx))
             .flex_shrink_0()
             .items_center()
             .justify_between()
@@ -571,7 +586,7 @@ impl WorkspaceView {
             .border_t_1()
             .border_color(pal.border)
             .font_family(mono_font)
-            .text_size(px(11.0))
+            .text_size(scaled_f32(11.0, cx))
             .text_color(pal.text_muted)
             .child(
                 h_flex()

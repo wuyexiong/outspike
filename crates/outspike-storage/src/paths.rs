@@ -72,6 +72,10 @@ impl AppPaths {
         self.config_dir.join("settings.json")
     }
 
+    pub fn themes_dir(&self) -> PathBuf {
+        self.config_dir.join("themes")
+    }
+
     pub fn fallback_secret_file_path(&self) -> PathBuf {
         self.config_dir.join(".youtube_api_key")
     }

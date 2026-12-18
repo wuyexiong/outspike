@@ -1,6 +1,6 @@
 use crate::components::MetricPill;
 use crate::states::GlobalStore;
-use crate::theme::OutspikePalette;
+use crate::theme::{OutspikePalette, control_radius, pill_radius};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, Theme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -54,8 +54,18 @@ impl Default for CardLayoutMetrics {
 
 impl CardLayoutMetrics {
     /// Computes exact 16:9 proportional cover dimensions and adaptive card typography/spacing
-    /// for any rendered card width (`card_w`).
+    /// for any rendered card width (`card_w`) at default 100% scale and 10px card radius.
     pub fn from_card_width(card_w: f32) -> Self {
+        Self::from_card_width_and_scale(card_w, 1.0, px(10.0))
+    }
+
+    /// Computes proportional 16:9 cover dimensions and adaptive card typography/spacing
+    /// coupled to the live global `ui_scale` (`0.90..=1.25`) and `card_radius` (`0px / 10px / 14px`).
+    pub fn from_card_width_and_scale(
+        card_w: f32,
+        ui_scale: f32,
+        active_card_radius: Pixels,
+    ) -> Self {
         let clamped_w = card_w.max(220.0);
         // Subtract 2px (left + right 1px card border) so the inner cover stage is exact 16:9.
         let inner_w = (clamped_w - 2.0).max(160.0);
@@ -63,11 +73,40 @@ impl CardLayoutMetrics {
         let thumb_aspect_ratio = inner_w / thumb_h.max(1.0);
 
         let scale = (clamped_w / 300.0).clamp(0.86, 1.18);
-        let card_r = (10.0 * scale).round().clamp(8.0, 12.0);
-        let top_r = (card_r - 1.0).max(7.0);
-        let title_fs = (13.0 * scale).clamp(11.8, 14.5);
+        let factor = ui_scale.clamp(0.90, 1.25);
+        let is_default_scale = (factor - 1.0).abs() < 0.001;
+        let is_default_radius = (active_card_radius.as_f32() - 10.0).abs() < 0.01;
+
+        let card_r = if active_card_radius.as_f32() <= 0.01 {
+            0.0
+        } else if is_default_radius {
+            (10.0 * scale).round().clamp(8.0, 12.0)
+        } else {
+            active_card_radius.as_f32().clamp(0.0, 16.0)
+        };
+        let top_r = if card_r <= 0.01 {
+            0.0
+        } else {
+            (card_r - 1.0).max(1.0)
+        };
+
+        let title_fs_base = (13.0 * scale).clamp(11.8, 14.5);
+        let title_fs = if is_default_scale {
+            title_fs_base
+        } else {
+            (title_fs_base * factor).clamp(11.0, 18.0)
+        };
         let title_box_h = (title_fs * 1.35 * 2.0).ceil();
-        let body_h = (136.0 * scale).round().clamp(118.0, 162.0);
+        let body_h_base = (136.0 * scale).round().clamp(118.0, 162.0);
+        let body_h = if is_default_scale {
+            body_h_base
+        } else {
+            (body_h_base * factor).round().clamp(112.0, 210.0)
+        };
+
+        let meta_fs_base = (11.2 * scale).clamp(10.2, 12.4);
+        let val_fs_base = (11.5 * scale).clamp(10.2, 12.8);
+        let lbl_fs_base = (9.5 * scale).clamp(8.5, 10.5);
 
         Self {
             card_width: px(clamped_w),
@@ -86,11 +125,23 @@ impl CardLayoutMetrics {
             body_gap: px((6.0 * scale).round().clamp(4.5, 8.0)),
             title_font_size: px(title_fs),
             title_box_height: px(title_box_h),
-            meta_font_size: px((11.2 * scale).clamp(10.2, 12.4)),
+            meta_font_size: px(if is_default_scale {
+                meta_fs_base
+            } else {
+                (meta_fs_base * factor).clamp(9.5, 15.5)
+            }),
             metrics_px: px((8.0 * scale).round().clamp(6.0, 11.0)),
             metrics_py: px((5.5 * scale).clamp(4.5, 7.2)),
-            metric_val_size: px((11.5 * scale).clamp(10.2, 12.8)),
-            metric_lbl_size: px((9.5 * scale).clamp(8.5, 10.5)),
+            metric_val_size: px(if is_default_scale {
+                val_fs_base
+            } else {
+                (val_fs_base * factor).clamp(9.5, 16.0)
+            }),
+            metric_lbl_size: px(if is_default_scale {
+                lbl_fs_base
+            } else {
+                (lbl_fs_base * factor).clamp(8.5, 13.5)
+            }),
         }
     }
 }
@@ -189,6 +240,9 @@ impl RenderOnce for OutlierCard {
         let card_id = ElementId::Name(format!("outlier-card-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
         let channel_link_id = ElementId::Name(format!("outlier-channel-{}", item.video_id).into());
+
+        let bookmark_radius = pill_radius(4.0, cx);
+        let metrics_radius = control_radius(cx);
 
         let border_col = if selected { pal.accent } else { pal.border };
         let placeholder_surface = pal.bg_elevated;
@@ -358,7 +412,7 @@ impl RenderOnce for OutlierCard {
                             .bottom(inset)
                             .left(inset)
                             .p(layout.bookmark_pad)
-                            .rounded(px(4.0))
+                            .rounded(bookmark_radius)
                             .bg(if is_bookmarked {
                                 pal.spike_badge_bg
                             } else {
@@ -476,7 +530,7 @@ impl RenderOnce for OutlierCard {
                             .gap_1()
                             .px(layout.metrics_px)
                             .py(layout.metrics_py)
-                            .rounded(px(6.0))
+                            .rounded(metrics_radius)
                             .bg(pal.bg_elevated)
                             .child(render_metric_cell(
                                 views_str,

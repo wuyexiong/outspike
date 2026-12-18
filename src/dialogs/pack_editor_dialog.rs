@@ -1,7 +1,8 @@
 use crate::assets::parse_pack_icon;
 use crate::states::GlobalStore;
 use crate::theme::{
-    FORM_CONTROL_HEIGHT, OutspikePalette, fixed_height_input, full_width_select_box,
+    FORM_CONTROL_HEIGHT, OutspikePalette, card_radius, control_radius, fixed_height_input,
+    full_width_select_box, pill_radius, scaled_f32, scaled_px,
 };
 use crate::views::radar_grid::FilterOption;
 use gpui_kit::assets::IconName;
@@ -230,6 +231,11 @@ impl PackEditorFormView {
         let active_key = self.selected_icon.as_ref();
         let row_count = CURATED_PACK_ICONS.len().div_ceil(ICON_GRID_COLS);
 
+        let r_ctrl = control_radius(cx);
+        let r_pill = pill_radius(5.0, cx);
+        let fs_hdr = scaled_f32(12.2, cx);
+        let fs_badge = scaled_f32(10.8, cx);
+
         v_flex()
             .w_full()
             .gap_2()
@@ -240,7 +246,7 @@ impl PackEditorFormView {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(12.2))
+                            .text_size(fs_hdr)
                             .font_semibold()
                             .text_color(pal.text)
                             .child(locale.pick(
@@ -254,12 +260,12 @@ impl PackEditorFormView {
                             .gap_1p5()
                             .px(px(8.0))
                             .py(px(2.0))
-                            .rounded(px(5.0))
+                            .rounded(r_pill)
                             .bg(pal.accent_soft)
                             .border_1()
                             .border_color(pal.accent)
                             .font_family(mono_font)
-                            .text_size(px(10.8))
+                            .text_size(fs_badge)
                             .font_semibold()
                             .text_color(pal.text)
                             .child(Icon::new(parse_pack_icon(active_key)).size(px(12.5)))
@@ -271,7 +277,7 @@ impl PackEditorFormView {
                     .w_full()
                     .gap_1p5()
                     .p_2()
-                    .rounded(px(8.0))
+                    .rounded(r_ctrl)
                     .bg(pal.bg_elevated)
                     .border_1()
                     .border_color(pal.border)
@@ -319,6 +325,11 @@ impl Render for PackEditorFormView {
             Locale::ZhCn => format!("种子搜索句式（当前 {query_count} 条有效 · 每行一条）"),
         };
 
+        let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
+        let r_card = card_radius(cx);
+        let fs_query = scaled_f32(12.0, cx);
+        let fs_err = scaled_f32(11.8, cx);
+
         v_flex()
             .w_full()
             .gap_3p5()
@@ -330,11 +341,11 @@ impl Render for PackEditorFormView {
                         Field::new()
                             .label(locale.pick("English Name", "英文赛道名称"))
                             .child(
-                                div().w_full().h(FORM_CONTROL_HEIGHT).child(fixed_height_input(
+                                div().w_full().h(ctrl_h).child(fixed_height_input(
                                     Input::new(&self.name_en_input)
                                         .id("pack-editor-name-en")
                                         .cleanable(true),
-                                    FORM_CONTROL_HEIGHT,
+                                    ctrl_h,
                                 )),
                             ),
                     )
@@ -342,11 +353,11 @@ impl Render for PackEditorFormView {
                         Field::new()
                             .label(locale.pick("Chinese Name", "中文赛道名称"))
                             .child(
-                                div().w_full().h(FORM_CONTROL_HEIGHT).child(fixed_height_input(
+                                div().w_full().h(ctrl_h).child(fixed_height_input(
                                     Input::new(&self.name_zh_input)
                                         .id("pack-editor-name-zh")
                                         .cleanable(true),
-                                    FORM_CONTROL_HEIGHT,
+                                    ctrl_h,
                                 )),
                             ),
                     ),
@@ -366,7 +377,7 @@ impl Render for PackEditorFormView {
                                     .h(px(116.0))
                                     .bg(pal.bg_app)
                                     .font_family(mono_font)
-                                    .text_size(px(12.0)),
+                                    .text_size(fs_query),
                             ),
                         ),
                 ),
@@ -378,22 +389,22 @@ impl Render for PackEditorFormView {
                         Field::new()
                             .label(locale.pick("Default Language", "默认检索语种"))
                             .child(full_width_select_box(
-                                FORM_CONTROL_HEIGHT,
+                                ctrl_h,
                                 Select::new(&self.lang_select)
                                     .id("pack-editor-lang-select")
                                     .w_full()
-                                    .h(FORM_CONTROL_HEIGHT),
+                                    .h(ctrl_h),
                             )),
                     )
                     .child(
                         Field::new()
                             .label(locale.pick("Default Max Subscribers", "默认频道订阅上限"))
                             .child(full_width_select_box(
-                                FORM_CONTROL_HEIGHT,
+                                ctrl_h,
                                 Select::new(&self.max_subs_select)
                                     .id("pack-editor-max-subs-select")
                                     .w_full()
-                                    .h(FORM_CONTROL_HEIGHT),
+                                    .h(ctrl_h),
                             )),
                     ),
             )
@@ -405,11 +416,11 @@ impl Render for PackEditorFormView {
                         .gap_2()
                         .px_3()
                         .py_2()
-                        .rounded(px(7.0))
+                        .rounded(r_card)
                         .bg(pal.bg_elevated)
                         .border_1()
                         .border_color(pal.hot)
-                        .text_size(px(11.8))
+                        .text_size(fs_err)
                         .text_color(pal.hot)
                         .child(Icon::new(IconName::TriangleAlert).size(px(14.0)))
                         .child(div().flex_1().child(err_msg)),
@@ -556,10 +567,11 @@ pub fn open_pack_editor_dialog_with_handle(
         let existing_for_save = editing_existing_id.clone();
         let existing_for_delete = editing_existing_id.clone();
 
+        let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
         let left_action = if let Some(del_id) = existing_for_delete {
             Button::new("btn-delete-custom-pack")
                 .outline()
-                .h(FORM_CONTROL_HEIGHT)
+                .h(ctrl_h)
                 .icon(IconName::Trash)
                 .label(s.action_delete_pack)
                 .on_click(move |_, window, cx| {
@@ -576,7 +588,7 @@ pub fn open_pack_editor_dialog_with_handle(
         } else {
             Button::new("btn-reset-builtin-packs")
                 .ghost()
-                .h(FORM_CONTROL_HEIGHT)
+                .h(ctrl_h)
                 .icon(IconName::RotateCw)
                 .label(locale.pick("Reset Built-ins", "重置内置包"))
                 .on_click(move |_, _window, cx| {
@@ -606,7 +618,7 @@ pub fn open_pack_editor_dialog_with_handle(
                                 .child(
                                     Button::new("cancel-pack-editor")
                                         .outline()
-                                        .h(FORM_CONTROL_HEIGHT)
+                                        .h(ctrl_h)
                                         .label(s.action_cancel)
                                         .on_click(|_, window, cx| {
                                             window.close_dialog(cx);
@@ -615,7 +627,7 @@ pub fn open_pack_editor_dialog_with_handle(
                                 .child(
                                     Button::new("save-pack-editor")
                                         .primary()
-                                        .h(FORM_CONTROL_HEIGHT)
+                                        .h(ctrl_h)
                                         .icon(IconName::Check)
                                         .label(locale.pick("Save Niche Pack", "保存赛道包"))
                                         .on_click(move |_, window, cx| {

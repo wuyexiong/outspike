@@ -7,6 +7,7 @@ use std::borrow::Cow;
 #[derive(RustEmbed)]
 #[folder = "assets"]
 #[include = "fonts/*.ttf"]
+#[include = "icons/previews/*.png"]
 pub struct EmbeddedFiles;
 
 // Statically borrow only the extra Lucide SVGs used by Outspike UI & Niche Pack catalog.
@@ -73,6 +74,7 @@ icon_assets!(
         UserPlus,
         UserCheck,
         Settings,
+        Palette,
         Sun,
         Moon,
         Search,

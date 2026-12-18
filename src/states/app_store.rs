@@ -1,7 +1,7 @@
-use crate::theme::{apply_outspike_theme, pref_from_theme_mode, theme_mode_from_pref};
+use crate::theme::{apply_from_settings, theme_mode_from_pref};
 use chrono::{Local, Utc};
 use gpui_kit::component::{ThemeMode, notification::NotificationType};
-use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString};
+use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString, Window};
 use imbl::Vector;
 use outspike_core::{
     CoreError,
@@ -35,7 +35,7 @@ use outspike_storage::{
     exporter::{write_outlier_export_file, write_outlier_export_to_path},
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
-    settings::{AppSettings, save_settings_to},
+    settings::{AppSettings, ThemePreference, save_settings_to},
     thumb_cache::{
         clear_thumbnail_cache_dir, fetch_or_cache_thumbnail, hydrate_existing_local_thumbnails,
         populate_outlier_thumbnails,
@@ -1649,17 +1649,87 @@ impl AppStore {
         cx.refresh_windows();
     }
 
-    /// Hot-switches Dark <-> Porcelain Light theme while restoring `14px` base font (`BC-10`).
+    /// Hot-switches Dark <-> Light theme by inverting the currently rendered effective appearance
+    /// (`TI-BC-05`) while restoring `14px * scale` typography & corner radius (`BC-10` / `TI-BC-02`).
     pub fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.theme_mode = match self.theme_mode {
-            ThemeMode::Dark => ThemeMode::Light,
-            ThemeMode::Light => ThemeMode::Dark,
-        };
-        self.settings.theme = pref_from_theme_mode(self.theme_mode);
-        apply_outspike_theme(self.theme_mode, cx);
+        self.settings.theme = ThemePreference::toggle_from_effective(self.theme_mode.is_dark());
+        self.theme_mode = apply_from_settings(&self.settings, self.paths.is_isolated, None, cx);
         self.persist_preferences_async(cx);
         cx.emit(StoreEvent::ThemeChanged(self.theme_mode));
         cx.notify();
+    }
+
+    /// Re-evaluates the effective theme when macOS/Windows/Linux switches system appearance while
+    /// Outspike is configured to `ThemePreference::System` (`TI-BC-05`).
+    pub fn on_os_appearance_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.theme != ThemePreference::System {
+            return;
+        }
+        let next_mode =
+            apply_from_settings(&self.settings, self.paths.is_isolated, Some(window), cx);
+        self.theme_mode = next_mode;
+        cx.emit(StoreEvent::ThemeChanged(self.theme_mode));
+        cx.notify();
+    }
+
+    /// Applies an in-memory live preview of `draft` (appearance, scale, radius, icon slot, locale)
+    /// without writing `settings.json` or touching disk (`SettingsDialog` live preview & rollback).
+    pub fn preview_settings_in_memory(
+        &mut self,
+        draft: AppSettings,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let locale_changed = self.locale != draft.locale;
+        self.settings.locale = draft.locale;
+        self.settings.theme = draft.theme;
+        self.settings.theme_dark = draft.theme_dark;
+        self.settings.theme_light = draft.theme_light;
+        self.settings.ui_radius = draft.ui_radius;
+        self.settings.ui_scale = draft.ui_scale;
+        self.settings.app_icon = draft.app_icon;
+        self.locale = draft.locale;
+
+        gpui_kit::component::set_locale(self.locale.gpui_code());
+        self.theme_mode = apply_from_settings(&self.settings, self.paths.is_isolated, window, cx);
+
+        if locale_changed {
+            cx.emit(StoreEvent::LocaleChanged(self.locale));
+        }
+        cx.emit(StoreEvent::ThemeChanged(self.theme_mode));
+        cx.notify();
+        cx.refresh_windows();
+    }
+
+    /// Atomically commits all SettingsDialog preferences (proxy, API key presence, locale,
+    /// appearance mode/theme, radius, scale, app icon) and persists `settings.json`.
+    pub fn commit_all_settings(
+        &mut self,
+        mut next_settings: AppSettings,
+        has_api_key: bool,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        next_settings.window = self.settings.window.clone();
+        let clean = next_settings.sanitized();
+        let locale_changed = self.locale != clean.locale;
+
+        self.proxy_uri = clean.proxy_url.clone().into();
+        self.locale = clean.locale;
+        self.has_api_key = has_api_key;
+        self.settings = clean;
+
+        gpui_kit::component::set_locale(self.locale.gpui_code());
+        self.theme_mode = apply_from_settings(&self.settings, self.paths.is_isolated, window, cx);
+        self.persist_preferences_async(cx);
+
+        if locale_changed {
+            cx.emit(StoreEvent::LocaleChanged(self.locale));
+        }
+        cx.emit(StoreEvent::ThemeChanged(self.theme_mode));
+        cx.emit(StoreEvent::SettingsUpdated);
+        cx.notify();
+        cx.refresh_windows();
     }
 
     /// Updates proxy URI & API key presence after `SettingsDialog` save.

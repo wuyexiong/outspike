@@ -1,7 +1,10 @@
 use crate::assets::parse_pack_icon;
 use crate::dialogs::open_pack_editor_dialog;
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
-use crate::theme::{OutspikePalette, PRIMARY_CTA_HEIGHT, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT};
+use crate::theme::{
+    OutspikePalette, PRIMARY_CTA_HEIGHT, SIDEBAR_ITEM_GAP, SIDEBAR_ITEM_HEIGHT, control_radius,
+    pill_radius, scaled_f32, scaled_px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Sizable as _, StyledExt as _, Theme, WindowExt as _,
@@ -54,12 +57,12 @@ fn render_count_badge(count: usize, cx: &App) -> gpui_kit::AnyElement {
     div()
         .px(px(6.5))
         .py(px(1.5))
-        .rounded(px(9.0))
+        .rounded(pill_radius(9.0, cx))
         .bg(pal.bg_elevated)
         .border_1()
         .border_color(pal.border)
         .font_family(mono_font)
-        .text_size(px(10.5))
+        .text_size(scaled_f32(10.5, cx))
         .text_color(if count > 0 {
             pal.text_sec
         } else {
@@ -69,8 +72,8 @@ fn render_count_badge(count: usize, cx: &App) -> gpui_kit::AnyElement {
         .into_any_element()
 }
 
-fn style_sidebar_item(item: SidebarMenuItem) -> SidebarMenuItem {
-    item.min_h(SIDEBAR_ITEM_HEIGHT)
+fn style_sidebar_item(item: SidebarMenuItem, cx: &App) -> SidebarMenuItem {
+    item.min_h(scaled_px(SIDEBAR_ITEM_HEIGHT, cx))
         .px(px(10.0))
         .py(px(6.0))
         .cursor_pointer()
@@ -126,6 +129,7 @@ impl Render for SidebarView {
                         .id(SharedString::from(format!("sidebar-pack-{}", pack.id)))
                         .icon(icon)
                         .active(is_active),
+                    cx,
                 )
                 .suffix(move |_, cx| {
                     if is_builtin {
@@ -292,6 +296,7 @@ impl Render for SidebarView {
                                                         ))
                                                         .icon(IconName::Radar)
                                                         .active(is_all_active),
+                                                        cx,
                                                     )
                                                     .suffix(move |_, cx| {
                                                         render_count_badge(all_count, cx)
@@ -316,6 +321,7 @@ impl Render for SidebarView {
                                                         ))
                                                         .icon(IconName::Bookmark)
                                                         .active(is_saved_active),
+                                                        cx,
                                                     )
                                                     .suffix(move |_, cx| {
                                                         render_count_badge(saved_count, cx)
@@ -340,6 +346,7 @@ impl Render for SidebarView {
                                                         ))
                                                         .icon(IconName::Eye)
                                                         .active(is_watch_active),
+                                                        cx,
                                                     )
                                                     .suffix(move |_, cx| {
                                                         render_count_badge(watch_count, cx)
@@ -360,11 +367,11 @@ impl Render for SidebarView {
                                     )
                                     .child(
                                         SidebarGroup::new(s.nav_niche_packs)
-                                            .suffix(move |_, _| {
+                                            .suffix(move |_, cx| {
                                                 Button::new("btn-sidebar-new-pack")
                                                     .outline()
                                                     .xsmall()
-                                                    .h(px(22.0))
+                                                    .h(scaled_px(px(22.0), cx))
                                                     .px(px(7.0))
                                                     .icon(IconName::Plus)
                                                     .label(locale.pick("New", "新建"))
@@ -397,16 +404,16 @@ impl Render for SidebarView {
                     .child(if scanning {
                         h_flex()
                             .w_full()
-                            .h(PRIMARY_CTA_HEIGHT)
+                            .h(scaled_px(PRIMARY_CTA_HEIGHT, cx))
                             .items_center()
                             .justify_center()
                             .gap_2()
                             .px_3()
-                            .rounded(px(7.0))
+                            .rounded(control_radius(cx))
                             .bg(pal.accent_soft)
                             .border_1()
                             .border_color(pal.accent)
-                            .text_size(px(12.0))
+                            .text_size(scaled_f32(12.0, cx))
                             .font_bold()
                             .text_color(pal.text)
                             .child(Spinner::new().small())
@@ -416,7 +423,7 @@ impl Render for SidebarView {
                         Button::new("btn-scout-active-pack")
                             .primary()
                             .w_full()
-                            .h(PRIMARY_CTA_HEIGHT)
+                            .h(scaled_px(PRIMARY_CTA_HEIGHT, cx))
                             .icon(IconName::Radar)
                             .label(cta_label)
                             .on_click(|_, _, cx| {

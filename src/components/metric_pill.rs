@@ -1,4 +1,4 @@
-use crate::theme::OutspikePalette;
+use crate::theme::{OutspikePalette, pill_radius, scaled_f32};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, Theme, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -127,20 +127,24 @@ impl RenderOnce for MetricPill {
             ),
         };
 
+        let radius = pill_radius((4.0 * s).max(3.5), cx);
+        let text_sz = scaled_f32(10.5 * s, cx);
+        let icon_sz = scaled_f32(11.0 * s, cx);
+
         h_flex()
             .items_center()
             .gap(px((3.5 * s).round()))
             .px(px((6.5 * s).round()))
             .py(px((2.0 * s).max(1.5)))
-            .rounded(px((4.0 * s).max(3.5)))
+            .rounded(radius)
             .bg(bg)
             .text_color(fg)
             .font_family(mono_font)
-            .text_size(px(10.5 * s))
+            .text_size(text_sz)
             .font_bold()
             .when_some(border, |el, b_col| el.border_1().border_color(b_col))
             .when_some(self.icon, |el, ic| {
-                el.child(Icon::new(ic).size(px(11.0 * s)).text_color(fg))
+                el.child(Icon::new(ic).size(icon_sz).text_color(fg))
             })
             .child(self.label)
     }

@@ -7,6 +7,7 @@ pub mod actions;
 pub mod assets;
 pub mod components;
 pub mod dialogs;
+pub mod platform;
 pub mod states;
 pub mod theme;
 pub mod views;
@@ -115,12 +116,26 @@ pub fn bind_workspace_global_actions(
         });
     }
 
-    cx.on_action(|_: &actions::ToggleLocale, cx: &mut App| {
-        GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+    cx.on_action(move |_: &actions::ToggleLocale, cx: &mut App| {
+        cx.defer(move |cx| {
+            let blocked_by_dialog = win_handle
+                .update(cx, |_, window, cx| window.has_active_dialog(cx))
+                .unwrap_or(false);
+            if !blocked_by_dialog {
+                GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+            }
+        });
     });
 
-    cx.on_action(|_: &actions::ToggleTheme, cx: &mut App| {
-        GlobalStore::get(cx).update(cx, AppStore::toggle_theme);
+    cx.on_action(move |_: &actions::ToggleTheme, cx: &mut App| {
+        cx.defer(move |cx| {
+            let blocked_by_dialog = win_handle
+                .update(cx, |_, window, cx| window.has_active_dialog(cx))
+                .unwrap_or(false);
+            if !blocked_by_dialog {
+                GlobalStore::get(cx).update(cx, AppStore::toggle_theme);
+            }
+        });
     });
 
     cx.on_action(move |_: &actions::NewNichePack, cx: &mut App| {
@@ -204,6 +219,7 @@ pub fn bind_workspace_global_actions(
 /// Launches the Outspike native desktop application (`GPUI Kit 1.0.0` / `gpui 0.3.0`).
 pub fn run() {
     let _log_guard = init_logging();
+    let paths = AppPaths::resolve();
     let settings = load_settings().unwrap_or_default();
 
     gpui_kit::application()
@@ -212,14 +228,18 @@ pub fn run() {
             // 1. MUST initialize gpui-kit layers before touching Theme, Input, or Windows
             gpui_kit::init(cx);
 
-            // 2. Apply initial locale + Outspike dual-theme tokens & pin 14px desktop rem base (BC-10)
+            // 2. Phase A (TI-BC-02): Register built-in + user themes and sync early OS appearance & Dock icon.
+            //    Final `theme::apply_from_settings` runs inside `open_window` after `flush_effects()` drains
+            //    gpui-component's internal `observe_global::<ThemeRegistry>`.
+            theme::register_builtin_themes(&paths, cx);
+            platform::os::set_app_appearance(settings.theme, paths.is_isolated, cx);
+            let _ = platform::app_icon::restore_on_startup(settings.app_icon, paths.is_isolated);
             gpui_kit::component::set_locale(settings.locale.gpui_code());
-            let initial_mode = theme::theme_mode_from_pref(settings.theme);
-            theme::apply_outspike_theme(initial_mode, cx);
 
             // 3. Initialize single-source-of-truth GlobalStore (spawns non-blocking SQLite/thumb hydration)
             let initial_win_geom = settings.window.clone().sanitized();
-            let store_entity = cx.new(|cx| AppStore::new(settings.clone(), cx));
+            let store_entity =
+                cx.new(|cx| AppStore::new_with_paths(settings.clone(), paths.clone(), cx));
             cx.set_global(GlobalStore::new(store_entity));
 
             // 4. Register global shortcuts, macOS native menus (including Edit -> Paste), and app lifecycle actions
@@ -261,12 +281,25 @@ pub fn run() {
             cx.activate(true);
 
             // 6. CRITICAL BC-03 CONTRACT: open_window returns Task<Result<...>>; MUST detach_and_log_err(cx).
+            let settings_for_win = settings.clone();
+            let is_isolated_for_win = paths.is_isolated;
             gpui_kit::open_window(options, cx, move |window, cx| {
+                // Phase B (TI-BC-02): Apply full two-track theme, font scale, and radius with real Window
+                let resolved_mode = theme::apply_from_settings(
+                    &settings_for_win,
+                    is_isolated_for_win,
+                    Some(window),
+                    cx,
+                );
+                GlobalStore::get(cx).update(cx, |store, _| {
+                    store.theme_mode = resolved_mode;
+                });
+
                 #[cfg(target_os = "macos")]
                 window.on_next_frame(|window, _cx| window.activate_window());
 
                 // Smoke check gate: cleanly quit run loop once first GPU frame paints
-                if std::env::var("OUTSPIKE_SMOKE_TEST").is_ok_and(|v| v == "1") {
+                if platform::os::is_smoke_test() {
                     window.on_next_frame(|_window, cx| {
                         tracing::info!("OUTSPIKE_SMOKE_OK");
                         println!("OUTSPIKE_SMOKE_OK");
@@ -344,16 +377,17 @@ mod tests {
         let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
         cx.update(|cx| {
             gpui_kit::init(cx);
+            theme::register_builtin_themes(&isolated_paths, cx);
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
-            theme::apply_outspike_theme(ThemeMode::Dark, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
         });
 
         let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let _ = theme::apply_from_settings(&AppSettings::default(), true, Some(window), cx);
             let ws = cx.new(|cx| WorkspaceView::new(window, cx));
             Root::new(ws, window, cx)
         });
@@ -444,16 +478,17 @@ mod tests {
         let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
         cx.update(|cx| {
             gpui_kit::init(cx);
+            theme::register_builtin_themes(&isolated_paths, cx);
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
-            theme::apply_outspike_theme(ThemeMode::Dark, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
         });
 
         let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let _ = theme::apply_from_settings(&AppSettings::default(), true, Some(window), cx);
             let ws = cx.new(|cx| WorkspaceView::new(window, cx));
             Root::new(ws, window, cx)
         });
@@ -563,10 +598,10 @@ mod tests {
         let isolated_paths = AppPaths::from_isolated_root(temp_dir.path());
         cx.update(|cx| {
             gpui_kit::init(cx);
+            theme::register_builtin_themes(&isolated_paths, cx);
             actions::register_keybindings(cx);
             let _menus = actions::build_app_menus();
             gpui_kit::component::set_locale("en");
-            theme::apply_outspike_theme(ThemeMode::Dark, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
@@ -574,6 +609,7 @@ mod tests {
 
         let mut ws_entity_slot: Option<gpui_kit::Entity<WorkspaceView>> = None;
         let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
+            let _ = theme::apply_from_settings(&AppSettings::default(), true, Some(window), cx);
             let ws = cx.new(|cx| WorkspaceView::new(window, cx));
             bind_workspace_global_actions(window.window_handle(), ws.downgrade(), cx);
             ws_entity_slot = Some(ws.clone());

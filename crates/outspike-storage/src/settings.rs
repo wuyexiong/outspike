@@ -4,20 +4,92 @@ use outspike_core::{i18n::Locale, youtube_api::DEFAULT_LOCAL_PROXY};
 use serde::{Deserialize, Serialize};
 use std::{io::Write as _, path::Path};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub const DEFAULT_DARK_THEME_NAME: &str = "Outspike Cobalt Dark";
+pub const DEFAULT_LIGHT_THEME_NAME: &str = "Outspike Cobalt Light";
+pub const MAX_UI_RADIUS_PX: u8 = 16;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemePreference {
     #[default]
     Dark,
     Light,
+    System,
 }
 
 impl ThemePreference {
+    pub const ALL: [Self; 3] = [Self::Light, Self::Dark, Self::System];
+
+    /// Inverts the currently rendered effective appearance (`TI-BC-05`).
     #[must_use]
-    pub const fn toggle(self) -> Self {
+    pub const fn toggle_from_effective(is_currently_dark: bool) -> Self {
+        if is_currently_dark {
+            Self::Light
+        } else {
+            Self::Dark
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiScale {
+    Small,
+    #[default]
+    Normal,
+    Large,
+    ExtraLarge,
+}
+
+impl UiScale {
+    pub const ALL: [Self; 4] = [Self::Small, Self::Normal, Self::Large, Self::ExtraLarge];
+
+    #[must_use]
+    pub const fn percent(self) -> u16 {
         match self {
-            Self::Dark => Self::Light,
-            Self::Light => Self::Dark,
+            Self::Small => 90,
+            Self::Normal => 100,
+            Self::Large => 110,
+            Self::ExtraLarge => 125,
+        }
+    }
+
+    #[must_use]
+    pub const fn factor(self) -> f32 {
+        match self {
+            Self::Small => 0.90,
+            Self::Normal => 1.00,
+            Self::Large => 1.10,
+            Self::ExtraLarge => 1.25,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppIcon {
+    #[default]
+    AmberIce,
+    Obsidian,
+    Quartz,
+    Prism,
+}
+
+impl AppIcon {
+    pub const ALL: [Self; 4] = [Self::AmberIce, Self::Obsidian, Self::Quartz, Self::Prism];
+
+    #[must_use]
+    pub const fn is_default(self) -> bool {
+        matches!(self, Self::AmberIce)
+    }
+
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::AmberIce => "amber_ice",
+            Self::Obsidian => "obsidian",
+            Self::Quartz => "quartz",
+            Self::Prism => "prism",
         }
     }
 }
@@ -71,6 +143,11 @@ pub struct AppSettings {
     pub proxy_url: String,
     pub locale: Locale,
     pub theme: ThemePreference,
+    pub theme_dark: String,
+    pub theme_light: String,
+    pub ui_radius: Option<u8>,
+    pub ui_scale: UiScale,
+    pub app_icon: AppIcon,
     pub window: WindowGeometry,
 }
 
@@ -80,8 +157,35 @@ impl Default for AppSettings {
             proxy_url: DEFAULT_LOCAL_PROXY.to_owned(),
             locale: Locale::En,
             theme: ThemePreference::Dark,
+            theme_dark: DEFAULT_DARK_THEME_NAME.to_owned(),
+            theme_light: DEFAULT_LIGHT_THEME_NAME.to_owned(),
+            ui_radius: None,
+            ui_scale: UiScale::Normal,
+            app_icon: AppIcon::AmberIce,
             window: WindowGeometry::default(),
         }
+    }
+}
+
+impl AppSettings {
+    /// Sanitizes window geometry, blank theme names, and corner radius bounds (`0..=16`).
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.window = self.window.sanitized();
+        let trimmed_dark = self.theme_dark.trim();
+        if trimmed_dark.is_empty() {
+            DEFAULT_DARK_THEME_NAME.clone_into(&mut self.theme_dark);
+        } else if trimmed_dark.len() != self.theme_dark.len() {
+            self.theme_dark = trimmed_dark.to_owned();
+        }
+        let trimmed_light = self.theme_light.trim();
+        if trimmed_light.is_empty() {
+            DEFAULT_LIGHT_THEME_NAME.clone_into(&mut self.theme_light);
+        } else if trimmed_light.len() != self.theme_light.len() {
+            self.theme_light = trimmed_light.to_owned();
+        }
+        self.ui_radius = self.ui_radius.map(|r| r.min(MAX_UI_RADIUS_PX));
+        self
     }
 }
 
@@ -91,9 +195,8 @@ pub fn load_settings_from(path: &Path) -> StorageResult<AppSettings> {
         return Ok(AppSettings::default());
     }
     let raw = std::fs::read_to_string(path)?;
-    let mut parsed: AppSettings = serde_json::from_str(&raw)?;
-    parsed.window = parsed.window.sanitized();
-    Ok(parsed)
+    let parsed: AppSettings = serde_json::from_str(&raw)?;
+    Ok(parsed.sanitized())
 }
 
 /// Atomically writes `AppSettings` to `path` via temporary file + rename (`AtomicWriteFile`).
@@ -104,8 +207,7 @@ pub fn save_settings_to(path: &Path, settings: &AppSettings) -> StorageResult<()
         std::fs::create_dir_all(parent)?;
     }
 
-    let mut clean = settings.clone();
-    clean.window = clean.window.sanitized();
+    let clean = settings.clone().sanitized();
     let mut payload = serde_json::to_vec_pretty(&clean)?;
     payload.push(b'\n');
 

@@ -1,7 +1,7 @@
 extern crate gpui_kit as gpui;
 
 use gpui_kit::base::Root;
-use gpui_kit::component::{Theme, ThemeMode, WindowExt as _};
+use gpui_kit::component::{Theme, WindowExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AppContext as _, Entity, Focusable as _, Hsla, ScrollDelta, TestAppContext, WindowHandle,
@@ -24,11 +24,14 @@ use outspike::{
     storage::{
         db::{get_niche_pack, list_niche_packs, open_db},
         paths::AppPaths,
-        settings::AppSettings,
+        settings::{
+            AppIcon, AppSettings, DEFAULT_DARK_THEME_NAME, ThemePreference, UiScale,
+            load_settings_from,
+        },
     },
     theme::{
-        self, DESKTOP_BASE_FONT_SIZE, FILTER_CONTROL_HEIGHT, FORM_CONTROL_HEIGHT, OutspikePalette,
-        SIDEBAR_ITEM_HEIGHT, TOPBAR_CONTROL_HEIGHT,
+        self, CONTROL_RADIUS, DESKTOP_BASE_FONT_SIZE, FILTER_CONTROL_HEIGHT, FORM_CONTROL_HEIGHT,
+        OutspikePalette, SIDEBAR_ITEM_HEIGHT, TOPBAR_CONTROL_HEIGHT,
     },
     views::{InspectorTab, WorkspaceView},
 };
@@ -49,10 +52,10 @@ fn mount_isolated_workspace_with_size(
 
     cx.update(|cx| {
         gpui_kit::init(cx);
+        theme::register_builtin_themes(&paths_for_store, cx);
         actions::register_keybindings(cx);
         let _menus = actions::build_app_menus();
         gpui_kit::component::set_locale("en");
-        theme::apply_outspike_theme(ThemeMode::Dark, cx);
         let store = cx.new(|cx| {
             let mut s = AppStore::new_with_paths(AppSettings::default(), paths_for_store, cx);
             s.set_auto_network_fetch(false);
@@ -63,6 +66,7 @@ fn mount_isolated_workspace_with_size(
 
     let mut ws_slot: Option<Entity<WorkspaceView>> = None;
     let window = cx.open_window(win_size, |window, cx| {
+        let _ = theme::apply_from_settings(&AppSettings::default(), true, Some(window), cx);
         let ws = cx.new(|cx| WorkspaceView::new(window, cx));
         bind_workspace_global_actions(window.window_handle(), ws.downgrade(), cx);
         ws_slot = Some(ws.clone());
@@ -1710,4 +1714,285 @@ fn titlebar_responsive_geometry_empty_proxy_persistence_and_logs_button_work_bil
         window.render_frame(cx);
     });
     assert!(zh_settings_step.is_ok());
+}
+
+#[gpui_kit::test]
+fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut TestAppContext) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, paths, window, _ws) =
+        mount_isolated_workspace_with_size(cx, size(px(1120.0), px(640.0)));
+
+    // Persist a known baseline settings.json on disk so we can assert zero premature disk writes
+    let baseline = AppSettings::default();
+    outspike::storage::settings::save_settings_to(&paths.settings_file_path(), &baseline)
+        .unwrap_or_else(|e| panic!("seed baseline settings.json: {e}"));
+
+    // Enable reduce motion so imperative window.close_dialog settles synchronously and fires observe_release
+    cx.update(|cx| cx.set_reduce_motion(true));
+
+    // 1. Open Settings at minimum 1120x640 viewport: check bounds, live bilingual refresh,
+    //    Enter anti-accidental-close, global shortcut isolation, and Cancel rollback
+    let cancel_flow = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        open_settings_dialog(window, cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+
+        // 1a. Both Cancel & Save buttons stay fully inside 1120x640 viewport at 100%
+        let cancel_b = window.find("cancel-settings").bounds();
+        let save_b = window.find("save-settings").bounds();
+        assert!(cancel_b.top() >= px(0.0) && cancel_b.bottom() <= px(640.0));
+        assert!(save_b.top() >= px(0.0) && save_b.bottom() <= px(640.0));
+
+        // 1b. Switch language inside Settings dialog -> updates placeholder & buttons same frame
+        window.click("settings-locale-zh", cx);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::ZhCn);
+        assert_eq!(window.find("save-settings").label(), Some("保存设置"));
+        assert!(
+            window
+                .find("settings-api-key")
+                .placeholder()
+                .is_some_and(|p| p.contains("粘贴"))
+        );
+
+        // 1c. Switch to Appearance & Icon tab: Mode, Icon, Radius, and Scale are right at the top
+        window.click("settings-nav-appearance", cx);
+        window.render_frame(cx);
+        assert!(window.find("mode-card-dark").visible());
+        #[cfg(target_os = "macos")]
+        window.click("icon-card-obsidian", cx);
+        window.click("radius-opt-round", cx);
+        window.click("scale-opt-125", cx);
+        window.render_frame(cx);
+
+        // 1d. Scroll down to Color Theme gallery, search "catppuccin", and press Enter -> dialog MUST remain open
+        window.scroll(
+            "settings-section-scroll",
+            ScrollDelta::Pixels(point(px(0.0), px(-420.0))),
+            cx,
+        );
+        window.render_frame(cx);
+        assert!(window.find("settings-theme-search").visible());
+        window.click("settings-theme-search", cx);
+        window.input("catppuccin", cx);
+        window.render_frame(cx);
+        window.press("enter", cx);
+        window.render_frame(cx);
+        assert!(
+            window.has_active_dialog(cx),
+            "pressing Enter inside SettingsDialog must NOT silently close the modal"
+        );
+
+        // 1e. Click Catppuccin Mocha card and assert live workbench preview
+        window.click("theme-card-catppuccin-mocha", cx);
+        window.render_frame(cx);
+
+        assert_eq!(Theme::global(cx).theme_name().as_ref(), "Catppuccin Mocha");
+        assert_eq!(Theme::global(cx).radius, px(12.0));
+        assert_eq!(Theme::global(cx).font_size, px(14.0 * 1.25));
+
+        // Verify 125% scale + ZhCn still keeps Cancel/Save inside 1120x640 viewport with zero clip!
+        let cancel_125 = window.find("cancel-settings").bounds();
+        let save_125 = window.find("save-settings").bounds();
+        assert!(
+            cancel_125.bottom() <= px(640.0) && save_125.bottom() <= px(640.0),
+            "Cancel/Save clipped at 1120x640 + 125% scale: cancel={cancel_125:?} save={save_125:?}"
+        );
+
+        // Verify global ToggleTheme / ToggleLocale shortcuts are blocked while modal is active
+        window.dispatch_action(Box::new(actions::ToggleTheme), cx);
+        window.dispatch_action(Box::new(actions::ToggleLocale), cx);
+    });
+    assert!(cancel_flow.is_ok());
+
+    cx.run_until_parked();
+
+    // Shortcuts dispatched while dialog was open must NOT have mutated theme/locale or written settings.json,
+    // and now clicking Cancel rolls everything back to baseline
+    let after_blocked_shortcuts_and_cancel = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::ZhCn);
+        assert_eq!(Theme::global(cx).theme_name().as_ref(), "Catppuccin Mocha");
+
+        // Click Cancel -> full atomic rollback to initial_snapshot
+        window.click("cancel-settings", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+    });
+    assert!(after_blocked_shortcuts_and_cancel.is_ok());
+
+    cx.run_until_parked();
+
+    // Assert complete state & disk rollback after Cancel (including 12px -> 6px radius reset!)
+    let after_cancel = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let store = cx.global::<GlobalStore>().read(cx);
+        assert_eq!(store.locale, Locale::En);
+        assert_eq!(store.settings.theme_dark, DEFAULT_DARK_THEME_NAME);
+        assert_eq!(store.settings.ui_radius, None);
+        assert_eq!(store.settings.ui_scale, UiScale::Normal);
+        assert_eq!(store.settings.app_icon, AppIcon::AmberIce);
+        assert_eq!(
+            Theme::global(cx).theme_name().as_ref(),
+            DEFAULT_DARK_THEME_NAME
+        );
+        assert_eq!(Theme::global(cx).radius, CONTROL_RADIUS);
+        assert_eq!(Theme::global(cx).font_size, DESKTOP_BASE_FONT_SIZE);
+    });
+    assert!(after_cancel.is_ok());
+
+    let disk_after_cancel = load_settings_from(&paths.settings_file_path())
+        .unwrap_or_else(|e| panic!("load settings after cancel: {e}"));
+    assert_eq!(disk_after_cancel, baseline);
+
+    // 2. Test Escape key rollback path
+    let esc_flow = cx.update_window(window.into(), |_, window, cx| {
+        open_settings_dialog(window, cx);
+        window.render_frame(cx);
+        window.click("settings-nav-appearance", cx);
+        window.render_frame(cx);
+        window.click("radius-opt-round", cx);
+        window.click("scale-opt-110", cx);
+        window.scroll(
+            "settings-section-scroll",
+            ScrollDelta::Pixels(point(px(0.0), px(-420.0))),
+            cx,
+        );
+        window.render_frame(cx);
+        window.click("theme-card-outspike-amber-ice-dark", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            Theme::global(cx).theme_name().as_ref(),
+            "Outspike Amber Ice Dark"
+        );
+        assert_eq!(Theme::global(cx).radius, px(12.0));
+        assert_eq!(Theme::global(cx).font_size, px(14.0 * 1.10));
+
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+        assert_eq!(
+            Theme::global(cx).theme_name().as_ref(),
+            DEFAULT_DARK_THEME_NAME
+        );
+        assert_eq!(Theme::global(cx).radius, CONTROL_RADIUS);
+        assert_eq!(Theme::global(cx).font_size, DESKTOP_BASE_FONT_SIZE);
+    });
+    assert!(esc_flow.is_ok());
+
+    // 3. Test imperative `window.close_dialog(cx)` rollback path (`observe_release` fallback)
+    let imperative_close_flow = cx.update_window(window.into(), |_, window, cx| {
+        open_settings_dialog(window, cx);
+        window.render_frame(cx);
+        window.click("settings-nav-appearance", cx);
+        window.render_frame(cx);
+        window.click("radius-opt-sharp", cx);
+        window.click("scale-opt-110", cx);
+        window.scroll(
+            "settings-section-scroll",
+            ScrollDelta::Pixels(point(px(0.0), px(-420.0))),
+            cx,
+        );
+        window.render_frame(cx);
+        window.click("theme-card-outspike-indigo-dark", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            Theme::global(cx).theme_name().as_ref(),
+            "Outspike Indigo Dark"
+        );
+        assert_eq!(Theme::global(cx).radius, px(0.0));
+
+        window.close_dialog(cx);
+        window.render_frame(cx);
+    });
+    assert!(imperative_close_flow.is_ok());
+    cx.run_until_parked();
+
+    let after_imperative_close = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            Theme::global(cx).theme_name().as_ref(),
+            DEFAULT_DARK_THEME_NAME
+        );
+        assert_eq!(Theme::global(cx).radius, CONTROL_RADIUS);
+        assert_eq!(Theme::global(cx).font_size, DESKTOP_BASE_FONT_SIZE);
+    });
+    assert!(after_imperative_close.is_ok());
+
+    // 4. Commit path: save Amber Ice Dark + Round (12px) + 125% scale + ZhCn + Obsidian icon
+    //    and verify TitleBar/FilterBar stay non-overlapping at 1120x640 + 125% + ZhCn
+    let commit_flow = cx.update_window(window.into(), |_, window, cx| {
+        open_settings_dialog(window, cx);
+        window.render_frame(cx);
+        window.click("settings-locale-zh", cx);
+        window.click("settings-nav-appearance", cx);
+        window.render_frame(cx);
+        #[cfg(target_os = "macos")]
+        window.click("icon-card-obsidian", cx);
+        window.click("radius-opt-round", cx);
+        window.click("scale-opt-125", cx);
+        window.scroll(
+            "settings-section-scroll",
+            ScrollDelta::Pixels(point(px(0.0), px(-480.0))),
+            cx,
+        );
+        window.render_frame(cx);
+        window.click("theme-card-outspike-amber-ice-dark", cx);
+        window.render_frame(cx);
+        window.click("save-settings", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+
+        // Verify committed state survives dialog close
+        assert_eq!(
+            Theme::global(cx).theme_name().as_ref(),
+            "Outspike Amber Ice Dark"
+        );
+        assert_eq!(Theme::global(cx).radius, px(12.0));
+        assert_eq!(Theme::global(cx).font_size, px(14.0 * 1.25));
+
+        // Verify 1120x640 + 125% + ZhCn TitleBar & FilterBar have zero overlap/clipping
+        let tb = window.find("title-bar").bounds();
+        let search_b = window.find("topbar-quick-search").bounds();
+        let locale_b = window.find("btn-toggle-locale").bounds();
+        let insp_b = window.find("btn-toggle-inspector").bounds();
+        assert!(search_b.right() <= locale_b.left());
+        assert!(insp_b.right() <= tb.right() + px(1.0));
+        assert!(search_b.bottom() <= tb.bottom() + px(1.0));
+
+        let f_subs = window.find("filter-select-max-subs").bounds();
+        let f_mult = window.find("filter-select-min-mult").bounds();
+        assert!(f_subs.size.height > FILTER_CONTROL_HEIGHT);
+        assert!(f_mult.left() >= f_subs.right() || f_mult.top() >= f_subs.bottom());
+
+        // 5. After dialog closes, global ToggleTheme (`Cmd/Ctrl+Shift+L`) flips Dark -> Light cleanly
+        window.dispatch_action(Box::new(actions::ToggleTheme), cx);
+    });
+    assert!(commit_flow.is_ok());
+
+    cx.run_until_parked();
+
+    let after_toggle_theme = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(!Theme::global(cx).mode.is_dark());
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).settings.theme,
+            ThemePreference::Light
+        );
+    });
+    assert!(after_toggle_theme.is_ok());
+
+    cx.run_until_parked();
+    let persisted = load_settings_from(&paths.settings_file_path())
+        .unwrap_or_else(|e| panic!("load committed settings.json: {e}"));
+    assert_eq!(persisted.locale, Locale::ZhCn);
+    assert_eq!(persisted.theme_dark, "Outspike Amber Ice Dark");
+    assert_eq!(persisted.ui_radius, Some(12));
+    assert_eq!(persisted.ui_scale, UiScale::ExtraLarge);
+    #[cfg(target_os = "macos")]
+    assert_eq!(persisted.app_icon, AppIcon::Obsidian);
 }

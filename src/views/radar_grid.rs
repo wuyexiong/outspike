@@ -5,7 +5,7 @@ use crate::dialogs::open_settings_dialog;
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH,
-    fixed_select_box,
+    card_radius, control_radius, fixed_select_box, scaled_f32, scaled_px, ui_scale_factor,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -194,7 +194,7 @@ fn build_sort_options(locale: Locale) -> Vec<FilterOption<SortBy>> {
 pub struct RadarGridView {
     scroll_handle: VirtualListScrollHandle,
     measured_viewport_width: Option<Pixels>,
-    cached_shape: (usize, usize, i32),
+    cached_shape: (usize, usize, i32, i32, i32),
     cached_card_layout: CardLayoutMetrics,
     row_sizes: Rc<Vec<Size<Pixels>>>,
     max_subs_select: Entity<SelectState<Vec<FilterOption<u64>>>>,
@@ -384,7 +384,7 @@ impl RadarGridView {
         Self {
             scroll_handle: VirtualListScrollHandle::new(),
             measured_viewport_width: None,
-            cached_shape: (0, 1, 0),
+            cached_shape: (0, 1, 0, 100, 10),
             cached_card_layout: CardLayoutMetrics::default(),
             row_sizes: Rc::new(Vec::new()),
             max_subs_select,
@@ -481,6 +481,8 @@ impl RadarGridView {
         &mut self,
         total_items: usize,
         fallback_width: Pixels,
+        ui_scale: f32,
+        active_card_radius: Pixels,
     ) -> (usize, CardLayoutMetrics) {
         let scroll_w = self.scroll_handle.bounds().size.width;
         let viewport_w = self
@@ -497,12 +499,15 @@ impl RadarGridView {
             .max(1.0) as usize;
         let total_gaps = GRID_GAP.as_f32() * (cols.saturating_sub(1) as f32);
         let card_w = (usable - total_gaps) / (cols as f32);
-        let card_layout = CardLayoutMetrics::from_card_width(card_w);
+        let card_layout =
+            CardLayoutMetrics::from_card_width_and_scale(card_w, ui_scale, active_card_radius);
         let rows = total_items.div_ceil(cols);
         let width_bucket = viewport_w.as_f32().round() as i32;
+        let scale_bucket = (ui_scale * 100.0).round() as i32;
+        let radius_bucket = active_card_radius.as_f32().round() as i32;
 
-        if self.cached_shape != (rows, cols, width_bucket) {
-            self.cached_shape = (rows, cols, width_bucket);
+        if self.cached_shape != (rows, cols, width_bucket, scale_bucket, radius_bucket) {
+            self.cached_shape = (rows, cols, width_bucket, scale_bucket, radius_bucket);
             self.cached_card_layout = card_layout;
             self.row_sizes = Rc::new(vec![size(viewport_w, card_layout.row_height); rows]);
         }
@@ -528,24 +533,26 @@ impl RadarGridView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let s = locale.strings();
+        let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
+        let sw = |w: f32| scaled_px(px(w), cx);
         let (subs_w, mult_w, lang_w, win_w, cap_w, style_w, sort_w) = match locale {
             Locale::En => (
-                px(124.0),
-                px(124.0),
-                px(108.0),
-                px(122.0),
-                px(134.0),
-                px(158.0),
-                px(184.0),
+                sw(124.0),
+                sw(124.0),
+                sw(108.0),
+                sw(122.0),
+                sw(134.0),
+                sw(158.0),
+                sw(184.0),
             ),
             Locale::ZhCn => (
-                px(140.0),
-                px(140.0),
-                px(128.0),
-                px(132.0),
-                px(150.0),
-                px(172.0),
-                px(192.0),
+                sw(140.0),
+                sw(140.0),
+                sw(128.0),
+                sw(132.0),
+                sw(150.0),
+                sw(172.0),
+                sw(192.0),
             ),
         };
 
@@ -563,62 +570,62 @@ impl RadarGridView {
             .border_color(pal.border)
             .child(fixed_select_box(
                 subs_w,
-                FILTER_CONTROL_HEIGHT,
+                ctrl_h,
                 Select::new(&self.max_subs_select)
                     .id("filter-select-max-subs")
                     .w_full()
-                    .h(FILTER_CONTROL_HEIGHT)
-                    .menu_width(px(144.0))
+                    .h(ctrl_h)
+                    .menu_width(sw(144.0))
                     .title_prefix(format!("{}: ", s.filter_max_subs)),
             ))
             .child(fixed_select_box(
                 mult_w,
-                FILTER_CONTROL_HEIGHT,
+                ctrl_h,
                 Select::new(&self.min_mult_select)
                     .id("filter-select-min-mult")
                     .w_full()
-                    .h(FILTER_CONTROL_HEIGHT)
-                    .menu_width(px(144.0))
+                    .h(ctrl_h)
+                    .menu_width(sw(144.0))
                     .title_prefix(format!("{}: ", s.filter_min_multiplier)),
             ))
             .child(fixed_select_box(
                 lang_w,
-                FILTER_CONTROL_HEIGHT,
+                ctrl_h,
                 Select::new(&self.lang_select)
                     .id("filter-select-lang")
                     .w_full()
-                    .h(FILTER_CONTROL_HEIGHT)
-                    .menu_width(px(132.0))
+                    .h(ctrl_h)
+                    .menu_width(sw(132.0))
                     .title_prefix(format!("{}: ", s.filter_language)),
             ))
             .child(fixed_select_box(
                 win_w,
-                FILTER_CONTROL_HEIGHT,
+                ctrl_h,
                 Select::new(&self.window_select)
                     .id("filter-select-window")
                     .w_full()
-                    .h(FILTER_CONTROL_HEIGHT)
-                    .menu_width(px(136.0))
+                    .h(ctrl_h)
+                    .menu_width(sw(136.0))
                     .title_prefix(format!("{}: ", s.filter_time_window)),
             ))
             .child(fixed_select_box(
                 cap_w,
-                FILTER_CONTROL_HEIGHT,
+                ctrl_h,
                 Select::new(&self.per_channel_select)
                     .id("filter-select-per-channel")
                     .w_full()
-                    .h(FILTER_CONTROL_HEIGHT)
-                    .menu_width(px(152.0))
+                    .h(ctrl_h)
+                    .menu_width(sw(152.0))
                     .title_prefix(format!("{}: ", s.filter_per_channel_cap)),
             ))
             .child(fixed_select_box(
                 style_w,
-                FILTER_CONTROL_HEIGHT,
+                ctrl_h,
                 Select::new(&self.style_select)
                     .id("filter-select-style")
                     .w_full()
-                    .h(FILTER_CONTROL_HEIGHT)
-                    .menu_width(px(176.0))
+                    .h(ctrl_h)
+                    .menu_width(sw(176.0))
                     .title_prefix(format!("{}: ", s.filter_style)),
             ))
             .child(
@@ -631,7 +638,7 @@ impl RadarGridView {
                         el.child(
                             Button::new("filter-bar-reset")
                                 .ghost()
-                                .h(FILTER_CONTROL_HEIGHT)
+                                .h(ctrl_h)
                                 .icon(IconName::RotateCw)
                                 .label(locale.pick("Reset", "重置"))
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -641,18 +648,18 @@ impl RadarGridView {
                     })
                     .child(fixed_select_box(
                         sort_w,
-                        FILTER_CONTROL_HEIGHT,
+                        ctrl_h,
                         Select::new(&self.sort_select)
                             .id("filter-select-sort")
                             .w_full()
-                            .h(FILTER_CONTROL_HEIGHT)
-                            .menu_width(px(210.0))
+                            .h(ctrl_h)
+                            .menu_width(sw(210.0))
                             .title_prefix(format!("{}: ", s.filter_sort_by)),
                     ))
                     .child(
                         Button::new("btn-export-outliers")
                             .outline()
-                            .h(FILTER_CONTROL_HEIGHT)
+                            .h(ctrl_h)
                             .icon(IconName::Download)
                             .label(locale.pick("Export", "导出"))
                             .dropdown_menu_with_anchor(
@@ -704,6 +711,10 @@ impl RadarGridView {
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let r_ctrl = control_radius(cx);
+        let fs_hdr = scaled_f32(11.5, cx);
+        let fs_title = scaled_f32(12.0, cx);
+        let fs_sub = scaled_f32(10.5, cx);
         v_flex()
             .w_full()
             .flex_shrink_0()
@@ -717,7 +728,7 @@ impl RadarGridView {
                 h_flex()
                     .items_center()
                     .gap_2()
-                    .text_size(px(11.5))
+                    .text_size(fs_hdr)
                     .font_bold()
                     .text_color(pal.text_sec)
                     .child(Icon::new(IconName::Eye).size(px(13.0)))
@@ -743,7 +754,7 @@ impl RadarGridView {
                             .gap_2()
                             .px(px(9.0))
                             .py(px(5.0))
-                            .rounded(px(6.0))
+                            .rounded(r_ctrl)
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
@@ -751,13 +762,13 @@ impl RadarGridView {
                                 v_flex()
                                     .child(
                                         div()
-                                            .text_size(px(12.0))
+                                            .text_size(fs_title)
                                             .font_bold()
                                             .text_color(pal.text)
                                             .child(ch.channel_title.clone()),
                                     )
                                     .child(
-                                        div().text_size(px(10.5)).text_color(pal.text_muted).child(
+                                        div().text_size(fs_sub).text_color(pal.text_muted).child(
                                             format!(
                                                 "{} {} · {} {}",
                                                 format_compact_views(ch.subs),
@@ -960,6 +971,12 @@ impl RadarGridView {
                 NavTarget::SavedBookmarks | NavTarget::ChannelWatchlist
             );
 
+        let r_card = card_radius(cx);
+        let r_ctrl = control_radius(cx);
+        let cta_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
+        let fs_headline = scaled_f32(14.5, cx);
+        let fs_sub = scaled_f32(12.2, cx);
+
         v_flex()
             .flex_1()
             .size_full()
@@ -972,14 +989,14 @@ impl RadarGridView {
                     .items_center()
                     .gap_3()
                     .p_6()
-                    .rounded(px(12.0))
+                    .rounded(r_card)
                     .bg(pal.bg_panel)
                     .border_1()
                     .border_color(pal.border)
                     .child(
                         div()
                             .size(px(42.0))
-                            .rounded(px(10.0))
+                            .rounded(r_ctrl)
                             .bg(pal.accent_soft)
                             .flex()
                             .items_center()
@@ -988,14 +1005,14 @@ impl RadarGridView {
                     )
                     .child(
                         div()
-                            .text_size(px(14.5))
+                            .text_size(fs_headline)
                             .font_bold()
                             .text_color(pal.text)
                             .child(headline),
                     )
                     .child(
                         div()
-                            .text_size(px(12.2))
+                            .text_size(fs_sub)
                             .text_color(pal.text_sec)
                             .text_center()
                             .child(subtitle),
@@ -1008,7 +1025,7 @@ impl RadarGridView {
                                 el.child(
                                     Button::new("empty-open-settings")
                                         .primary()
-                                        .h(FILTER_CONTROL_HEIGHT)
+                                        .h(cta_h)
                                         .icon(IconName::Settings)
                                         .label(format!(
                                             "{} ({PRIMARY_MOD}+,)",
@@ -1025,7 +1042,7 @@ impl RadarGridView {
                                 el.child(
                                     Button::new("empty-scout-active")
                                         .primary()
-                                        .h(FILTER_CONTROL_HEIGHT)
+                                        .h(cta_h)
                                         .icon(IconName::Radar)
                                         .label(locale.pick("Scout Active Pack", "一键扫描当前赛道"))
                                         .on_click(|_, _, cx| {
@@ -1039,7 +1056,7 @@ impl RadarGridView {
                                 el.child(
                                     Button::new("empty-reset-filters")
                                         .outline()
-                                        .h(FILTER_CONTROL_HEIGHT)
+                                        .h(cta_h)
                                         .icon(IconName::RotateCw)
                                         .label(locale.pick("Reset Filters", "重置筛选条件"))
                                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1097,7 +1114,12 @@ impl Render for RadarGridView {
             matches!(active_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
 
         let fallback_w = (window.viewport_size().width - sidebar_w - inspector_w).max(px(320.0));
-        let (cols, card_layout) = self.sync_row_geometry(outliers.len(), fallback_w);
+        let (cols, card_layout) = self.sync_row_geometry(
+            outliers.len(),
+            fallback_w,
+            ui_scale_factor(cx),
+            card_radius(cx),
+        );
         let row_height = card_layout.row_height;
 
         // Live zero-height layout width sensor: detects window resizes, splitter drags, and panel toggles
@@ -1150,7 +1172,7 @@ impl Render for RadarGridView {
                         .bg(pal.accent_soft)
                         .border_b_1()
                         .border_color(pal.border)
-                        .text_size(px(11.5))
+                        .text_size(scaled_f32(11.5, cx))
                         .child(
                             h_flex()
                                 .items_center()

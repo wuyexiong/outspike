@@ -47,6 +47,7 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new(platform_shortcut!("b"), ToggleSidebar, None),
         KeyBinding::new(platform_shortcut!("i"), ToggleInspector, None),
         KeyBinding::new(platform_shortcut!("l"), ToggleLocale, None),
+        KeyBinding::new(platform_shortcut!("shift-l"), ToggleTheme, None),
         KeyBinding::new(platform_shortcut!("w"), CloseWindow, None),
         KeyBinding::new(platform_shortcut!("q"), Quit, None),
         #[cfg(target_os = "macos")]
