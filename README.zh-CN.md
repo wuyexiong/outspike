@@ -1,23 +1,26 @@
 > [!NOTE]
-> **Outspike 仍在积极演进中**，功能与默认配置仍可能持续优化。欢迎点个 **Star** 并 **Watch** 本仓库，在新版本发布时第一时间收到通知。
+> **Outspike 仍在积极演进中**，功能与默认配置仍可能持续优化。欢迎点个 **Star**、**Watch** 发布动态，或关注 [CHANGELOG.md](CHANGELOG.md) 第一时间掌握更新内容。
 
 <p align="center">
-  <img src="assets/icon.png" width="132" alt="Outspike" />
+  <img src="assets/icon.png" width="128" alt="Outspike" />
 </p>
 
 <h1 align="center">Outspike</h1>
-<p align="center"><strong>原生 GPU 硬件加速的 YouTube 低粉黑马爆款雷达与法医级拆解工作站，使用 Rust 构建。<br />Metal / Direct3D 11 / Vulkan 120Hz 流畅渲染 · BYOK 永久零月费 · 100% 本地隐私优先</strong></p>
+<p align="center">
+  <strong>原生 120Hz GPU 加速的 YouTube 低粉黑马雷达与法医级拆解工作站，使用 Rust 构建。</strong><br />
+  锁定 <code>5x--500x</code> 低粉爆款黑马 &middot; BYOK 永久零月费 &middot; 100% 本地隐私优先
+</p>
 
 <div align="center">
   <a href="https://github.com/hahaxiong/outspike/releases/latest">
-    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/hahaxiong/outspike?style=flat&amp;label=release" />
+    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/hahaxiong/outspike?style=flat&amp;label=release&amp;color=2563EB" />
   </a>
   <a href="https://github.com/hahaxiong/outspike/actions/workflows/ci.yml">
     <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hahaxiong/outspike/ci.yml?style=flat&amp;label=CI" />
   </a>
   <img alt="Rust 1.100" src="https://img.shields.io/badge/Rust-1.100-0D1117?style=flat&amp;logo=rust" />
   <img alt="GPUI Kit 1.0" src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz)-06B6D4?style=flat" />
-  <img alt="BYOK 零月费" src="https://img.shields.io/badge/pricing-BYOK_%E9%9B%B6%E6%9C%88%E8%B4%B9-10B981?style=flat" />
+  <img alt="BYOK 零月费" src="https://img.shields.io/badge/pricing-BYOK_%E9%9B%B6%E6%9C%88%E8%B4%B9-D97706?style=flat" />
   <a href="#开源许可">
     <img alt="License MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%2FApache--2.0-3B82F6?style=flat" />
   </a>
@@ -32,15 +35,33 @@
   </a>
 </div>
 
-<br />
+<p align="center">
+  <a href="#为什么选择-outspike">为什么选择</a> &middot;
+  <a href="#核心特性">核心特性</a> &middot;
+  <a href="#主题缩放与动态应用图标">主题与图标</a> &middot;
+  <a href="#下载与安装">下载安装</a> &middot;
+  <a href="#1-分钟免费配置-byokyoutube-data-api-v3">1 分钟配置</a> &middot;
+  <a href="CHANGELOG.md">更新日志</a> &middot;
+  <a href="docs/DEVELOPMENT.md">参与开发</a>
+</p>
 
-> **厌倦了每月花 $29--$79 订阅卡顿的网页版爆款工具？试试原生开源的 Outspike。**
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.png" />
+    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike 三栏式 120Hz 原生桌面工作台，包含左侧赛道包导航、中栏黑马爆款雷达封面墙与右侧四合一法医拆解台" />
+  </picture>
+</p>
 
-原生支持 macOS、Windows 与 Linux。
+<p align="center">
+  <sub>原生支持 macOS (Metal)、Windows (Direct3D 11) 与 Linux (Vulkan) 120Hz 渲染 &mdash; 随 GitHub 深色 / 浅色外观自动切换预览图。</sub>
+</p>
 
 ---
 
 ## 为什么选择 Outspike
+
+> **厌倦了每月花 $29--$79 订阅卡顿的网页版爆款工具？Outspike 用纯原生 Rust 工作站把“找黑马 -> 验封面 -> 扒钩子 -> 生成 AI 拆解”全部装进本地，永久 $0/月。**
 
 在 YouTube 推荐机制下，盲目模仿百万粉大号存在严重的**粉丝滤镜偏差（Subscriber Bias）**——头部大 V 即使选题平庸、包装随意，靠粉丝基数也能拿到数十万播放。真正用数据跑通了**高需求选题 + 高点击封面标题好奇缺口 + 前 45 秒留存钩子**的，是**低粉小号（500--30,000 订）中，单条长视频播放量飙升至该频道近 15 期中位数 5x--500x 的异常黑马（Outliers）**。
 
@@ -48,8 +69,8 @@ Outspike 开箱即提供：
 
 - **原生 120Hz 丝滑质感。** 基于 Rust + GPUI（`Metal` / `Direct3D 11` / `Vulkan`），零 Electron、零 Tokio 冗余，Windows 静态链接 CRT 免装 VC++ 运行库。
 - **剔除虚假爆款噪声。** 自动过滤 `<180s` Shorts 短视频，精准拦截 Google Ads 买量投流假高播（赞播比 `<0.15%`，同时智能豁免隐藏点赞的视频）。
-- **一站式法医级拆解闭环。** 内置 15 期长片基线柱状图、`180px` 手机信息流微缩验字台、Top 20 高赞热评、0 配额 `00:00 - 00:45` 开场钩子逐字稿，以及 4 套一键复制的 AI 拆解指令。
-- **BYOK 永久 $0/月。** 自带免费 Google Cloud YouTube Data API v3 Key（每天免费 10,000 点配额），配合 50 条批量合并查询与 24 小时 SQLite 缓存，免费额度每天可深度扫描 15+ 赛道。
+- **一站式法医级拆解闭环。** 内置 15 期长片基线柱状图、`180px` 手机信息流微缩验字台、SQLite 离线缓存的 Top 20 高赞热评、0 配额 `00:00 - 00:45` 开场钩子逐字稿，以及 4 套一键复制的 AI 拆解指令。
+- **BYOK 永久 $0/月。** 自带免费 Google Cloud YouTube Data API v3 Key（每天免费 10,000 点配额），配合 50 条批量合并查询（50 条详情仅耗 `1 点`）与 24 小时 SQLite 缓存，免费额度每天可深度扫描 15+ 赛道。
 - **100% 本地优先与零遥测。** 无云端服务器、无行为上报，API Key 加密托管于操作系统原生凭据库（`macOS 钥匙串` / `Windows 凭据管理器` / `Linux 密钥环`）。
 
 <details>
@@ -71,20 +92,20 @@ Outspike 开箱即提供：
 
 ## 核心特性
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.png" />
-    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike 三栏式 120Hz 原生桌面工作台，包含左侧赛道包导航、中栏黑马爆款雷达封面墙与右侧四合一法医拆解台" />
-  </picture>
-</p>
-
 ### 黑马雷达与双轨评分漏斗
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/card-radar-grid.png" width="400" alt="Outspike 黑马雷达封面墙，展示筛选栏、高倍异常标签、STREAK 连爆标签与一键 CSV/JSON 导出" /></td>
-    <td width="50%"><b>四步省配额黑马漏斗</b><ul><li><b>双轨捕获引擎</b>：同时锁定单条飙升 <code>3.5x--500x+</code> 的单点王炸，以及刚起号连续 4 期以上高播粉比的 <b>STREAK</b> 连爆新号</li><li><b>0 额外搜索配额顺藤摸瓜</b>：在核验频道近 15 期作品时，顺带收割该频道同期隐藏爆款</li><li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，0 配额消耗</li><li><b>一键干净导出</b>：按 <code>Cmd+E</code> / <code>Ctrl+E</code> 直出下载目录，支持 UTF-8 JSON 与 Windows Excel 直开零乱码的 UTF-8 BOM CSV</li></ul></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-radar-grid.png" width="440" alt="Outspike 黑马雷达封面墙，展示筛选栏、高倍异常标签、MINED 顺藤摸瓜标签与一键 CSV/JSON 导出" /></td>
+    <td width="48%">
+      <b>四步省配额黑马漏斗</b>
+      <ul>
+        <li><b>双轨捕获引擎</b>：同时锁定单条飙升 <code>3.5x--500x+</code> 的单点王炸，以及刚起号连续 4 期以上高播粉比的 <b>STREAK</b> 连爆新号</li>
+        <li><b>0 额外搜索配额顺藤摸瓜（<code>MINED</code>）</b>：在核验频道近 15 期长片作品时，顺带收割该频道同期隐藏爆款</li>
+        <li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，<code>0</code> 配额消耗</li>
+        <li><b>一键干净导出</b>：按 <code>Cmd+E</code> / <code>Ctrl+E</code> 直出 Windows Excel 零乱码 UTF-8 BOM CSV，或 <code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code> 导出 UTF-8 JSON</li>
+      </ul>
+    </td>
   </tr>
 </table>
 
@@ -92,21 +113,99 @@ Outspike 开箱即提供：
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/card-math-180px.png" width="400" alt="Outspike 法医拆解台：180px 手机信息流封面微缩验字舞台与频道近 15 期播放量对比柱状图" /></td>
-    <td width="50%"><b>异常图谱与 180px 手机微缩验字台</b><ul><li><code>gpui-kit</code> 原生绘制频道近 15 期长视频播放量对比柱状图，直观对比当前爆款与真实中位数基线</li><li>一键切换 <b>高清原图 / 180px Feed</b>，真实还原手机信息流微缩尺寸，一眼校验封面大字层级与对比度</li><li>按需仅耗 <code>1 点</code> 配额拉取 <b>Top 20 高赞热评</b>并离线缓存，定位观众情绪引爆点与未满足痛点</li></ul></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-math-180px.png" width="440" alt="Outspike 法医拆解台：180px 手机信息流封面微缩验字舞台、频道近 15 期播放量对比柱状图与 SQLite 离线缓存 Top 20 高赞观众热评" /></td>
+    <td width="48%">
+      <b>Tab 1 &amp; 2 &mdash; 异常图谱、180px 验字台与高赞热评</b>
+      <ul>
+        <li><b>180px 手机微缩验字台</b>：一键在 <code>Full HD</code> 与真实 <code>180x101</code> 手机信息流尺寸间切换，瞬间校验封面大字层级与对比度</li>
+        <li><b>15 期长片基线柱状图</b>：<code>gpui-kit</code> 原生绘制频道近 15 期播放量对比，直观隔离黑马峰值与真实中位数基线，并实时标注有机推荐健康度</li>
+        <li><b>Top 20 高赞热评</b>：按需仅耗 <code>1 点</code> 配额拉取并离线缓存于 SQLite（二次查看 <code>0</code> 配额），精准定位观众痛点、争议点与情绪引爆点</li>
+      </ul>
+    </td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="400" alt="Outspike 法医拆解台：SQLite 离线缓存的 Top 20 高赞观众热评与四套 AI 法医拆解指令工作台" /></td>
-    <td width="50%"><b>高赞热评、0 配额钩子逐字稿与 AI 指令工作台</b><ul><li>按需仅耗 <code>1 点</code> 配额拉取 <b>Top 20 高赞热评</b>并离线缓存，定位观众情绪引爆点与未满足痛点</li><li><b>0 API 配额</b>提取时间轴字幕（支持本地 <code>yt-dlp</code> 静默兜底），自动高亮切分 <b><code>00:00 - 00:45</code> 黄金开场留存钩子区</b></li><li>自动打包硬指标、基线、高赞热评与钩子逐字稿，内置 <b>4 套双语 Markdown 指令</b>（全维解剖、封面标题 CTR 缺口、前 45 秒逐句逆向、跨赛道改编蓝图），一键复制粘贴至 Claude / ChatGPT / Gemini / Cursor / Antigravity</li></ul></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="440" alt="Outspike 法医拆解台：0 配额 00:00-00:45 黄金开场留存钩子逐字稿与四套 AI 法医拆解指令工作台" /></td>
+    <td width="48%">
+      <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 钩子逐字稿与 AI 指令工作台</b>
+      <ul>
+        <li><b>0 配额黄金开场钩子区</b>：零 API 配额提取时间轴字幕（支持本地 <code>yt-dlp</code> 静默兜底），自动高亮切分 <code>00:00 - 00:45</code> 开场留存黄金窗，支持全时间轴关键词检索</li>
+        <li><b>4 套双语 AI 拆解指令模板</b>：自动打包 15 期硬指标、Top 20 热评与钩子逐字稿（全维法医解剖、封面标题 CTR 缺口、前 45 秒逐句逆向、跨赛道改编蓝图）</li>
+        <li>一键复制 Markdown 档案，直接粘贴至 <b>Claude / ChatGPT / Gemini / Cursor / Antigravity</b> 开箱深拆</li>
+      </ul>
+    </td>
   </tr>
 </table>
+
+### 主题、缩放与动态应用图标
+
+<table>
+  <tr>
+    <td width="52%"><img src="docs/assets/screenshots/card-appearance-studio.png" width="440" alt="Outspike 双页偏好设置外观与图标工作台，展示浅色深色跟随系统微缩预览、4 款 macOS 3D 应用图标、圆角档位与界面缩放" /></td>
+    <td width="48%">
+      <b>双页外观工作台与 4 款 macOS 动态图标</b>
+      <ul>
+        <li><b>实时预览与取消一键回滚</b>：支持浅色 / 深色 / 跟随系统（macOS 同步原生 <code>NSAppearance</code> 标题栏材质），点击预览即刻生效，取消或按 <code>Esc</code> 原子级无损回滚</li>
+        <li><b>圆角档位与全局界面缩放</b>：自由切换 <code>Sharp (0px) / Default (6px) / Round (12px)</code> 圆角，支持 <code>90%--125%</code> 四档全局字号与控件密度缩放</li>
+        <li><b>4 款 3D macOS 应用图标</b>：点击 1 帧实时预览 Dock 图标，点击保存后自动持久化同步至访达（Finder）、启动台与聚焦搜索</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="52%"><img src="docs/assets/screenshots/card-theme-picker.png" width="440" alt="Outspike 偏好设置中支持实时搜索与分类筛选的 48 款内置主题 4 列色卡网格" /></td>
+    <td width="48%">
+      <b>48 款内置主题 + 用户目录 <code>themes/*.json</code></b>
+      <ul>
+        <li>内置 <b>5 套 Outspike 官方无绿双模品牌主题</b>（Cobalt / Amber Ice / Indigo / Flame / Monochrome）、<b>OpenLogi 明暗双模</b>及 <b>21 套上游主题包</b>（Catppuccin、Tokyo Night、Gruvbox、Flexoki、Ayu、Everforest、Solarized、macOS Classic 等）</li>
+        <li><b>WCAG 对比度自愈引擎</b>自动校准第三方主题，保证徽章、柱状图与封面深色叠层在明暗模式下始终锐利易读</li>
+        <li>将自定义主题 JSON 放入 <code>&lt;ConfigDir&gt;/themes/</code> 即可在启动时自动加载</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="25%">
+        <img src="assets/icons/previews/amber_ice.png" width="68" alt="琥珀冰晶应用图标" /><br />
+        <sub><b>Amber Ice 琥珀冰晶</b>（默认）</sub>
+      </td>
+      <td align="center" width="25%">
+        <img src="assets/icons/previews/obsidian.png" width="68" alt="暗黑曜石应用图标" /><br />
+        <sub><b>Obsidian 暗黑曜石</b></sub>
+      </td>
+      <td align="center" width="25%">
+        <img src="assets/icons/previews/quartz.png" width="68" alt="银白石英应用图标" /><br />
+        <sub><b>Quartz 银白石英</b></sub>
+      </td>
+      <td align="center" width="25%">
+        <img src="assets/icons/previews/prism.png" width="68" alt="赛博棱镜应用图标" /><br />
+        <sub><b>Cyber Prism 赛博棱镜</b></sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
+<p align="center">
+  <img src="docs/assets/screenshots/theme-gallery.png" width="860" alt="Outspike 多主题实机工作台 2x2 展示：Outspike Amber Ice Dark、Flexoki Light、Gruvbox Dark 与 Tokyo Night" />
+</p>
+<p align="center">
+  <sub>2x2 多主题实机工作台：<b>Outspike Amber Ice Dark</b> &middot; <b>Flexoki Light</b> &middot; <b>Gruvbox Dark</b> &middot; <b>Tokyo Night</b></sub>
+</p>
 
 ### 全品类赛道包与可视化定制
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/card-pack-builder.png" width="400" alt="Outspike 自定义赛道包可视化编辑器，内置 24 枚纯 Lucide 线性矢量图标选择器、中英文名称与种子词配置" /></td>
-    <td width="50%"><b>9 大内置赛道 + 自定义赛道包编辑器</b><ul><li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li><li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范），自由配置中英名称、种子句式、默认语种与订阅上限</li><li>内置 <b>48+ 款主题</b>（Outspike 5 套官方无绿双模品牌主题 + OpenLogi + 21 套官方主题包 + 用户目录 <code>themes/*.json</code>），支持 WCAG 对比度自愈、浅色/深色/跟随系统（<code>Cmd+Shift+L</code> / <code>Ctrl+Shift+L</code>）、圆角档位（<code>0px / 6px / 12px</code>）、界面缩放（<code>90%--125%</code>）、<b>EN / 简体中文</b>（<code>Cmd+L</code> / <code>Ctrl+L</code>）零重载瞬切及 <b>macOS 4 款应用图标动态切换</b></li></ul></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-pack-builder.png" width="440" alt="Outspike 自定义赛道包可视化编辑器，内置 24 枚纯 Lucide 线性矢量图标选择器、中英文名称与种子词配置" /></td>
+    <td width="48%">
+      <b>9 大内置赛道 + 自定义赛道包编辑器</b>
+      <ul>
+        <li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li>
+        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范），自由配置中英名称、种子句式、默认语种与订阅上限</li>
+        <li>内置 <b>EN / 简体中文</b> 界面与 AI 拆解指令零刷新瞬切（<code>Cmd+L</code> / <code>Ctrl+L</code>）</li>
+      </ul>
+    </td>
   </tr>
 </table>
 
@@ -235,14 +334,18 @@ Outspike **没有任何中转收费服务器**，只需一次性填入你免费�
 - **系统级密钥隔离**：API Key 仅保存在 `macOS 钥匙串`、`Windows 凭据管理器`（`youtube_api_key.com.outspike.app`）或 `Linux 密钥环`，绝不写入 `settings.json` 或日志。
 - **独立沙箱目录**：设置环境变量 `OUTSPIKE_CONFIG_DIR=/path/to/dir` 即可与个人数据库、缓存和凭据库完全隔离运行（目录明细见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)）。
 
+## 更新日志与版本发布
+
+所有面向用户的版本演进均遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/) 规范记录于 [CHANGELOG.md](CHANGELOG.md)，各平台预编译安装包发布于 [GitHub Releases](https://github.com/hahaxiong/outspike/releases)。
+
 ## 参与开发
 
-环境准备、三端本地构建、无头测试与打包脚本请查阅 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)；项目架构边界与 AI 协作契约请查阅 [AGENTS.md](AGENTS.md)。
+环境准备、三端本地构建、无头测试、发版与打包流程请查阅 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)；项目架构边界与 AI 协作契约请查阅 [AGENTS.md](AGENTS.md)。
 
 ## 致谢
 
 - [gpui-kit](https://github.com/longbridge/gpui-kit) 与 [GPUI](https://www.gpui.rs/) 提供高性能 Rust 原生 120Hz GPU 渲染内核与桌面组件体系。
-- [Zedis](https://github.com/vicanso/zedis) 与 [OpenLogi](https://github.com/AprilNEA/OpenLogi) 在 Rust + GPUI 桌面架构、工作区防闪退 Lint 护栏与打包发布方面带来的开源启发。
+- [Zedis](https://github.com/vicanso/zedis) 与 [OpenLogi](https://github.com/AprilNEA/OpenLogi) 在 Rust + GPUI 桌面架构、工作区防闪退 Lint 护栏、主题工作台设计与打包发布方面带来的开源启发。
 - [Lucide](https://lucide.dev/) 提供支撑 Outspike Zero-Emoji 极简界面的纯线性矢量图标集。
 
 ## 开源许可

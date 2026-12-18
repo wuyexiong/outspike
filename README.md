@@ -1,23 +1,26 @@
 > [!NOTE]
-> **Outspike is under active development** and shipping fast -- features and defaults may continue to evolve. Give the repo a **Star** and **Watch** releases to stay notified as new builds land.
+> **Outspike is under active development** and shipping fast -- features and defaults may continue to evolve. Give the repo a **Star**, **Watch** releases, or follow [CHANGELOG.md](CHANGELOG.md) to stay notified as new builds land.
 
 <p align="center">
-  <img src="assets/icon.png" width="132" alt="Outspike" />
+  <img src="assets/icon.png" width="128" alt="Outspike" />
 </p>
 
 <h1 align="center">Outspike</h1>
-<p align="center"><strong>A native, GPU-accelerated YouTube outlier scout and forensic teardown studio, written in Rust.<br />Hunt breakout low-subscriber hits at 120Hz with zero subscriptions (BYOK) and 100% local-first privacy.</strong></p>
+<p align="center">
+  <strong>Native 120Hz YouTube outlier scout &amp; forensic teardown studio, written in Rust.</strong><br />
+  Hunt low-subscriber breakouts (<code>5x--500x</code>) with zero subscriptions (BYOK) and 100% local-first privacy.
+</p>
 
 <div align="center">
   <a href="https://github.com/hahaxiong/outspike/releases/latest">
-    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/hahaxiong/outspike?style=flat&amp;label=release" />
+    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/hahaxiong/outspike?style=flat&amp;label=release&amp;color=2563EB" />
   </a>
   <a href="https://github.com/hahaxiong/outspike/actions/workflows/ci.yml">
     <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hahaxiong/outspike/ci.yml?style=flat&amp;label=CI" />
   </a>
   <img alt="Rust 1.100" src="https://img.shields.io/badge/Rust-1.100-0D1117?style=flat&amp;logo=rust" />
   <img alt="GPUI Kit 1.0" src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz)-06B6D4?style=flat" />
-  <img alt="Pricing BYOK $0/mo" src="https://img.shields.io/badge/pricing-BYOK_$0%2Fmo-10B981?style=flat" />
+  <img alt="Pricing BYOK $0/mo" src="https://img.shields.io/badge/pricing-BYOK_$0%2Fmo-D97706?style=flat" />
   <a href="#license">
     <img alt="License MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%2FApache--2.0-3B82F6?style=flat" />
   </a>
@@ -32,25 +35,43 @@
   </a>
 </div>
 
-<br />
+<p align="center">
+  <a href="#why-outspike">Why Outspike</a> &middot;
+  <a href="#features">Features</a> &middot;
+  <a href="#themes-scaling--dynamic-app-icons">Themes &amp; Icons</a> &middot;
+  <a href="#install">Install</a> &middot;
+  <a href="#1-minute-free-byok-setup-youtube-data-api-v3">1-Min Setup</a> &middot;
+  <a href="CHANGELOG.md">Changelog</a> &middot;
+  <a href="docs/DEVELOPMENT.md">Developing</a>
+</p>
 
-> **Tired of paying $29--$79/month for sluggish web tools just to find YouTube outliers? Try Outspike.**
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.png" />
+    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike three-pane 120Hz native desktop workbench showing sidebar niche packs, outlier radar grid, and forensic teardown inspector" />
+  </picture>
+</p>
 
-Runs natively on macOS, Windows, and Linux.
+<p align="center">
+  <sub>Native 120Hz GPU rendering on macOS (Metal), Windows (Direct3D 11), and Linux (Vulkan) &mdash; automatically adapts to GitHub Dark / Light mode.</sub>
+</p>
 
 ---
 
 ## Why Outspike
 
-Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- huge creators get 200K views from routine uploads regardless of topic or packaging. The real proof of **validated topic + high-CTR cover/title gap + first-45s retention hook** lives on **low-subscriber channels (500 to 30,000 subs)** whose single long-form upload surges **5x to 500x above their own 15-upload median**.
+> **Tired of paying $29--$79/month for sluggish web tools just to spot YouTube outliers? Outspike brings the entire discovery-to-teardown loop into a native Rust workstation for $0/month.**
 
-Things Outspike does out of the box:
+Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- giant creators get 200K views from routine uploads regardless of topic or packaging. The real proof of **validated topic + high-CTR cover/title curiosity gap + opening 45s retention hook** lives on **low-subscriber channels (500 to 30,000 subs)** whose single long-form upload surges **5x to 500x above their own 15-upload median**.
 
-- **Stay native and 120Hz.** Built with Rust + GPUI (`Metal` / `Direct3D 11` / `Vulkan`), zero Electron, zero Tokio bloat, and static-CRT Windows builds with no VC++ Redistributable required.
-- **Filter out fake spikes.** Drops Shorts (`<180s`) and intercepts Google Ads paid-promotion spikes (`likes / views < 0.15%`, while preserving creators who hide public like counts).
-- **Close the teardown loop.** Inspect the 15-upload baseline chart, test thumbnail legibility at real `180px` mobile feed scale, read Top 20 hot comments, isolate the `00:00 - 00:45` hook transcript at zero API quota, and copy ready-made AI teardown prompts in one click.
-- **Pay $0/month forever.** Bring your own free Google Cloud YouTube Data API v3 key (10,000 free units/day). Batching + 24h SQLite WAL caching stretches that quota to 15+ deep scans per day.
-- **Stay 100% local-first.** No vendor cloud, no telemetry, no plaintext keys -- credentials live in your OS vault (`macOS Keychain` / `Windows Credential Manager` / `Linux Secret Service`).
+What Outspike gives you out of the box:
+
+- **Native 120Hz desktop speed.** Built with Rust + GPUI (`Metal` / `Direct3D 11` / `Vulkan`), zero Electron, zero Tokio bloat, and static-CRT Windows builds with no VC++ Redistributable required.
+- **Anti-noise outlier math.** Automatically drops Shorts (`<180s`) and intercepts Google Ads paid-promotion spikes (`likes / views < 0.15%`, while preserving creators who hide public like counts).
+- **End-to-end forensic teardown loop.** Audit the 15-upload baseline chart, test cover typography at real `180px` mobile feed scale, read SQLite-cached Top 20 hot comments, isolate the `00:00 - 00:45` opening hook transcript at `0` API quota, and copy ready-to-paste AI prompts in one click.
+- **Pay $0/month forever.** Bring your own free Google Cloud YouTube Data API v3 key (10,000 free units/day). Batching (`1 unit` per 50 items) + 24-hour SQLite WAL caching stretches that quota to 15+ deep scans per day.
+- **100% local-first privacy.** Zero cloud servers, zero telemetry, zero plaintext keys -- secrets stay encrypted inside your OS credential vault (`macOS Keychain` / `Windows Credential Manager` / `Linux Secret Service`).
 
 <details>
 <summary>Compare Outspike vs commercial web SaaS and ad-hoc scrapers</summary>
@@ -71,42 +92,120 @@ Things Outspike does out of the box:
 
 ## Features
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.png" />
-    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike three-pane 120Hz native desktop workbench showing sidebar niche packs, outlier radar grid, and forensic teardown inspector" />
-  </picture>
-</p>
-
 ### Outlier Radar & Dual-Track Funnel
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/card-radar-grid.png" width="400" alt="Outspike outlier radar grid with filter bar, mega-spike badges, streak badges, and 1-click CSV/JSON export" /></td>
-    <td width="50%"><b>Four-stage low-quota outlier funnel</b><ul><li><b>Dual-track scoring</b> catches both single-video <code>3.5x--500x+</code> outlier spikes and young <b>STREAK</b> winners with surging views-to-subs ratios across 4+ uploads</li><li><b>Zero-extra-quota deep-mining</b> surfaces sibling hits found while auditing a channel's last 15 uploads</li><li><b>24-hour SQLite WAL cache</b> re-filters by subs, multiplier, window, language, per-channel cap, style, or sort in <code>&lt;1 ms</code> at 0 quota</li><li><b>1-click clean export</b> to Downloads as UTF-8 JSON or Excel-ready UTF-8 BOM CSV (<code>Cmd+E</code> / <code>Ctrl+E</code>)</li></ul></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-radar-grid.png" width="440" alt="Outspike outlier radar grid with filter bar, mega-spike badges, MINED sibling badges, and 1-click CSV/JSON export" /></td>
+    <td width="48%">
+      <b>Four-stage low-quota outlier funnel</b>
+      <ul>
+        <li><b>Dual-track scoring</b> catches both single-video <code>3.5x--500x+</code> mega-spikes and young <b>STREAK</b> winners maintaining surging views-to-subs ratios across 4+ uploads</li>
+        <li><b>Zero-extra-quota deep-mining (<code>MINED</code>)</b> surfaces hidden sibling hits while auditing each channel's last 15 long-form uploads</li>
+        <li><b>24-hour SQLite WAL cache</b> re-filters by subs, multiplier, window, language, per-channel cap, style, or sort in <code>&lt;1 ms</code> at <code>0</code> quota</li>
+        <li><b>1-click clean export</b> to Downloads as UTF-8 JSON (<code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code>) or Excel-ready UTF-8 BOM CSV (<code>Cmd+E</code> / <code>Ctrl+E</code>)</li>
+      </ul>
+    </td>
   </tr>
 </table>
 
-### Forensic Teardown Inspector
+### Four-Tab Forensic Teardown Inspector
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/card-math-180px.png" width="400" alt="Outspike Forensic Inspector showing the 180px mobile feed thumbnail legibility preview alongside the 15-upload channel baseline bar chart" /></td>
-    <td width="50%"><b>Outlier Math &amp; 180px Mobile Feed Stage</b><ul><li>Native <code>gpui-kit</code> 15-upload chronological bar chart isolating the outlier against its true long-form baseline median</li><li>1-click <b>Full HD / 180px Feed</b> thumbnail preview to audit mobile cover typography contrast and readability</li><li>On-demand <b>Top 20 hot comments</b> (1 quota unit, cached in SQLite) to spot viewer emotional triggers and unmet questions</li></ul></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-math-180px.png" width="440" alt="Outspike Forensic Inspector showing the 180px mobile feed legibility stage, 15-upload channel baseline chart, and SQLite-cached Top 20 hot comments" /></td>
+    <td width="48%">
+      <b>Tab 1 &amp; 2 &mdash; Outlier Math, 180px Stage &amp; Hot Comments</b>
+      <ul>
+        <li><b>180px Mobile Feed Stage</b>: 1-click toggle between <code>Full HD</code> and real <code>180x101</code> mobile feed scale to stress-test cover typography and focal clarity</li>
+        <li><b>15-Upload Chronological Chart</b>: native <code>gpui-kit</code> bar chart isolating the breakout against its true long-form median plus live Paid-Ad organic verification</li>
+        <li><b>Top 20 Hot Comments</b>: fetched on demand for <code>1</code> quota unit and cached offline in SQLite (<code>0</code> repeat quota) to pinpoint audience pain points and debate hooks</li>
+      </ul>
+    </td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="400" alt="Outspike Forensic Inspector showing SQLite-cached Top 20 hot viewer comments alongside the 4-template Forensic AI Prompt Studio" /></td>
-    <td width="50%"><b>Hot Comments, Hook Script &amp; AI Prompt Studio</b><ul><li>On-demand <b>Top 20 hot comments</b> (1 quota unit, cached in SQLite) to spot exact viewer emotional triggers and unmet questions</li><li>Extracts timed captions at <b>0 API quota</b> (with silent local <code>yt-dlp</code> fallback) and isolates the <b><code>00:00 - 00:45</code> Opening Hook Zone</b></li><li>Packages verified math, baseline, hot comments, and hook transcript into <b>4 bilingual Markdown prompts</b> ready to paste into Claude, ChatGPT, Gemini, Cursor, or Antigravity</li></ul></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="440" alt="Outspike Forensic Inspector showing the 00:00 to 00:45 Opening Hook Zone transcript alongside the 4-template Forensic AI Prompt Studio" /></td>
+    <td width="48%">
+      <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 Hook Script &amp; AI Prompt Studio</b>
+      <ul>
+        <li><b>Zero-Quota Opening Hook Zone</b>: extracts timed captions at <code>0</code> API quota (with silent local <code>yt-dlp</code> fallback), highlights the critical <code>00:00 - 00:45</code> retention window, and supports instant keyword search</li>
+        <li><b>4 Bilingual AI Prompt Templates</b>: automatically packages 15-upload math, Top 20 hot comments, and hook transcript into copy-ready Markdown dossiers (Full Teardown, CTR Gap, 45s Hook Reverse, Cross-Niche Adaptation)</li>
+        <li>Paste directly into <b>Claude, ChatGPT, Gemini, Cursor, or Antigravity</b> with zero manual data wrangling</li>
+      </ul>
+    </td>
   </tr>
 </table>
 
-### Niche Packs & Customization
+### Themes, Scaling & Dynamic App Icons
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/screenshots/card-pack-builder.png" width="400" alt="Outspike Custom Niche Pack Builder dialog with 24-icon pure Lucide vector picker, bilingual titles, seed phrases, and language defaults" /></td>
-    <td width="50%"><b>9 Built-in Verticals + Custom Pack Builder</b><ul><li>Ships with 9 ready-to-scout Niche Packs plus <code>Cmd+K</code> / <code>Ctrl+K</code> universal keyword blitz for any topic worldwide</li><li>Create, edit, or clone custom packs (<code>Cmd+N</code> / <code>Ctrl+N</code>) with a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), bilingual names, seed phrases, default language, and subscriber cap</li><li>Built-in <b>48+ themes</b> (5 official zero-green Outspike Dark/Light brand themes, OpenLogi, 21 upstream theme packs, plus user <code>themes/*.json</code>) with WCAG contrast self-healing, Light/Dark/Follow System (<code>Cmd+Shift+L</code> / <code>Ctrl+Shift+L</code>), Corner Radius (<code>0px / 6px / 12px</code>), Interface Scale (<code>90%--125%</code>), instant <b>EN / 简体中文</b> (<code>Cmd+L</code> / <code>Ctrl+L</code>), and <b>4 dynamic macOS App Icons</b></li></ul></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-appearance-studio.png" width="440" alt="Outspike Preferences Appearance and Icon workbench showing Light, Dark, and Follow System previews, 4 dynamic macOS app icons, corner radius, and interface scale" /></td>
+    <td width="48%">
+      <b>Dual-Page Appearance Workbench &amp; Dynamic Icons</b>
+      <ul>
+        <li><b>Live Preview + Atomic Rollback</b>: switch Light, Dark, or Follow System (native macOS <code>NSAppearance</code> sync) with instant live preview and guaranteed rollback on Cancel / Esc</li>
+        <li><b>Corner Radius &amp; Interface Scale</b>: tune geometry between <code>Sharp (0px) / Default (6px) / Round (12px)</code> and scale typography from <code>90%</code> to <code>125%</code></li>
+        <li><b>4 Dynamic macOS App Icons</b>: preview Dock icons in 1 frame on click and persist your pick to Finder, Launchpad, and Spotlight on save</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="52%"><img src="docs/assets/screenshots/card-theme-picker.png" width="440" alt="Outspike 48-theme searchable 4-column color theme swatch grid in Preferences" /></td>
+    <td width="48%">
+      <b>48 Built-in Themes + Custom <code>themes/*.json</code></b>
+      <ul>
+        <li>Ships with <b>5 official Zero-Green Outspike brand pairs</b> (Cobalt, Amber Ice, Indigo, Flame, Monochrome), <b>OpenLogi Dark/Light</b>, and <b>21 upstream packs</b> (Catppuccin, Tokyo Night, Gruvbox, Flexoki, Ayu, Everforest, Solarized, macOS Classic, and more)</li>
+        <li><b>WCAG Contrast Self-Healing</b> automatically normalizes third-party palettes so badges, charts, and dark photo overlays stay crisp in both light and dark modes</li>
+        <li>Drop custom theme JSON files into <code>&lt;ConfigDir&gt;/themes/</code> to load your own palettes automatically</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="25%">
+        <img src="assets/icons/previews/amber_ice.png" width="68" alt="Amber Ice App Icon" /><br />
+        <sub><b>Amber Ice</b> (Default)</sub>
+      </td>
+      <td align="center" width="25%">
+        <img src="assets/icons/previews/obsidian.png" width="68" alt="Obsidian App Icon" /><br />
+        <sub><b>Obsidian</b></sub>
+      </td>
+      <td align="center" width="25%">
+        <img src="assets/icons/previews/quartz.png" width="68" alt="Quartz App Icon" /><br />
+        <sub><b>Quartz</b></sub>
+      </td>
+      <td align="center" width="25%">
+        <img src="assets/icons/previews/prism.png" width="68" alt="Cyber Prism App Icon" /><br />
+        <sub><b>Cyber Prism</b></sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
+<p align="center">
+  <img src="docs/assets/screenshots/theme-gallery.png" width="860" alt="Outspike live multi-theme workbench gallery showing Outspike Amber Ice Dark, Flexoki Light, Gruvbox Dark, and Tokyo Night" />
+</p>
+<p align="center">
+  <sub>Live 2x2 workbench gallery: <b>Outspike Amber Ice Dark</b> &middot; <b>Flexoki Light</b> &middot; <b>Gruvbox Dark</b> &middot; <b>Tokyo Night</b></sub>
+</p>
+
+### Niche Packs & Visual Pack Builder
+
+<table>
+  <tr>
+    <td width="52%"><img src="docs/assets/screenshots/card-pack-builder.png" width="440" alt="Outspike Custom Niche Pack Builder dialog with 24-icon pure Lucide vector picker, bilingual titles, seed phrases, and language defaults" /></td>
+    <td width="48%">
+      <b>9 Built-in Verticals + Custom Pack Builder</b>
+      <ul>
+        <li>Ships with 9 ready-to-scout creator verticals plus <code>Cmd+K</code> / <code>Ctrl+K</code> universal keyword blitz for any topic worldwide</li>
+        <li>Create, edit, or clone custom packs (<code>Cmd+N</code> / <code>Ctrl+N</code>) with a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), bilingual names, seed phrases, default language, and subscriber cap</li>
+        <li>Instant zero-reload <b>EN / 简体中文</b> UI &amp; Prompt Studio language switching (<code>Cmd+L</code> / <code>Ctrl+L</code>)</li>
+      </ul>
+    </td>
   </tr>
 </table>
 
@@ -235,6 +334,10 @@ Outspike requires **zero paid subscriptions** and **zero accounts**. Connect you
 - **OS Credential Vault Isolation**: Your API key is stored in `macOS Keychain`, `Windows Credential Manager` (`youtube_api_key.com.outspike.app`), or `Linux Secret Service` -- never in `settings.json` or logs.
 - **Sandbox Override**: Set `OUTSPIKE_CONFIG_DIR=/path/to/dir` to run completely isolated from your personal database, cache, and credential vault.
 
+## Changelog & Releases
+
+All notable changes are documented in [CHANGELOG.md](CHANGELOG.md) following [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/). Prebuilt installers and portable archives are published on [GitHub Releases](https://github.com/hahaxiong/outspike/releases).
+
 ## Developing
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for build prerequisites, local testing, and macOS/Windows/Linux packaging, and [AGENTS.md](AGENTS.md) for architecture boundaries and contributor/agent guardrails.
@@ -242,7 +345,7 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for build prerequisites, local te
 ## Acknowledgments
 
 - [gpui-kit](https://github.com/longbridge/gpui-kit) & [GPUI](https://www.gpui.rs/) for powering native 120Hz GPU rendering and desktop UI primitives in Rust.
-- [Zedis](https://github.com/vicanso/zedis) and [OpenLogi](https://github.com/AprilNEA/OpenLogi) for open-source Rust + GPUI desktop architecture, workspace lint guardrails, and packaging inspiration.
+- [Zedis](https://github.com/vicanso/zedis) and [OpenLogi](https://github.com/AprilNEA/OpenLogi) for open-source Rust + GPUI desktop architecture, workspace lint guardrails, theme workbench design, and packaging inspiration.
 - [Lucide](https://lucide.dev/) for the clean vector icon set behind Outspike's Zero-Emoji UI.
 
 ## License
