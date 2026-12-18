@@ -132,7 +132,19 @@ tar -czvf dist/outspike-linux-x86_64.tar.gz -C target/release outspike
 - **CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))**:
   1. `zero-emoji-and-fmt`: Runs `python3 scripts/check-static-gates.py` to enforce the repository-wide Zero-Emoji policy (`U+1F000..U+1FAFF`, `U+2600..U+27BF`, `U+FE0F`) and validate the 6-frame PNG-in-ICO header of `assets/icon.ico`, then checks `cargo fmt --all -- --check`.
   2. `lint-and-test`: Runs `cargo clippy --workspace --all-targets -- -D warnings` and isolated `cargo test --workspace` on `macos-latest`, `ubuntu-22.04`, and `windows-latest`.
-- **Release ([`.github/workflows/release.yml`](../.github/workflows/release.yml))**: Triggered on `v*` tags (or manual dispatch) to build and upload macOS (`arm64`, `x64`), Windows (`Setup.exe`, portable `.zip`, `.sha256`), and Linux (`.deb`, `.tar.gz`) release artifacts.
+- **Release ([`.github/workflows/release.yml`](../.github/workflows/release.yml))**: Triggered on `v*` tags (or manual dispatch) to extract matching release notes from [`CHANGELOG.md`](../CHANGELOG.md) via `scripts/extract-changelog.py`, create/update the GitHub Release, and build/upload macOS (`arm64`, `x64`), Windows (`Setup.exe`, portable `.zip`, `.sha256`), and Linux (`.deb`, `.tar.gz`) artifacts.
+
+### Cutting a Release & Maintaining `CHANGELOG.md`
+
+Outspike follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning 2.0.0](https://semver.org/), with an optional [`cliff.toml`](../cliff.toml) config for [`git-cliff`](https://git-cliff.org/):
+
+1. Add user-facing entries under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) as features or fixes land (or preview Conventional Commits with `git cliff --unreleased`).
+2. When ready to cut `vX.Y.Z`:
+   - Optionally generate a draft with `git cliff --tag vX.Y.Z -o CHANGELOG.md`, then curate entries into user-focused `Added` / `Changed` / `Fixed` / `Security` bullets (strictly Zero-Emoji) and keep an empty `## [Unreleased]` section on top.
+   - Update `[workspace.package] version` and workspace dependency versions in root [`Cargo.toml`](../Cargo.toml), then run `cargo check --workspace` to refresh `Cargo.lock`.
+   - Preview the exact GitHub Release body locally: `python3 scripts/extract-changelog.py vX.Y.Z`.
+   - Run all local gates (`python3 scripts/check-static-gates.py`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `OUTSPIKE_CONFIG_DIR="$(mktemp -d)" cargo test --workspace`).
+   - Commit `chore(release): prepare vX.Y.Z`, create an annotated tag `git tag -a vX.Y.Z -m "Release vX.Y.Z"`, and push both `main` and the tag.
 
 ## Local Storage Paths
 

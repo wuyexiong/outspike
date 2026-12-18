@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to Outspike will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- **Native 120Hz Three-Pane Desktop Workbench**: Rust (`Edition 2024`, `MSRV 1.100.0`) + `gpui-kit 1.0.0` (`gpui 0.3.0`) native desktop client rendering via Metal (macOS), Direct3D 11 (Windows), and Vulkan/X11/Wayland (Linux) with zero Electron and zero Tokio overhead.
+- **Four-Stage Low-Quota YouTube Outlier Funnel**:
+  - Dual-track outlier scoring detecting both single-video `3.5x--500x+` breakouts above a channel's 15-upload long-form median and consistent multi-hit **STREAK** winners on young channels.
+  - Zero-extra-quota sibling deep-mining (`MINED`) surfacing additional breakouts while auditing a channel's recent uploads.
+  - Built-in Shorts filter (`<180s`) and Paid-Ad promotion guard (`likes / views < 0.15%`, while preserving videos with hidden public like counts).
+  - 24-hour bundled SQLite (`WAL`) cache enabling `<1 ms` zero-quota re-filtering by subscriber cap, multiplier, language, publish window, per-channel cap, content style, and sort order.
+- **Four-Tab Forensic Teardown Inspector**:
+  - **Outlier Math & 180px Mobile Feed Stage**: 15-upload chronological bar chart, organic paid-ad verification, and 1-click `Full HD` / `180x101` mobile thumbnail legibility preview.
+  - **Hot Comments (Top 20)**: On-demand audience comment fetching (`1` quota unit) cached offline in SQLite for zero repeat quota.
+  - **Zero-Quota Opening Hook Transcript**: Timed caption extraction (native timedtext + silent local `yt-dlp` fallback) with automatic `00:00 - 00:45` Golden Opening Hook isolation and timeline keyword filter.
+  - **Forensic AI Prompt Studio**: 4 bilingual Markdown prompt templates (Full Forensic Teardown, Title/Cover CTR Gap, Opening 45s Reverse-Engineering, and Cross-Niche Adaptation) with 1-click clipboard export.
+- **9 Built-in Creator Niche Packs & Visual Pack Builder**: Curated starter verticals plus universal keyword blitz (`Cmd+K` / `Ctrl+K`) and custom pack creation/editing (`Cmd+N` / `Ctrl+N`) with a 24-icon pure Lucide vector picker (strict Zero-Emoji UI).
+- **48+ Themes, Scaling, Dual-Page Preferences & Dynamic macOS App Icons**:
+  - 5 official Zero-Green Outspike brand theme pairs, OpenLogi Dark/Light, 21 curated upstream theme packs (Catppuccin, Tokyo Night, Gruvbox, Flexoki, Ayu, Everforest, Solarized, macOS Classic, and more), plus automatic loading of user `themes/*.json` files with WCAG contrast self-healing.
+  - Light / Dark / Follow System (`NSAppearance` sync on macOS), Corner Radius (`Sharp 0px` / `Default 6px` / `Round 12px`), and Interface Scale (`90%` / `100%` / `110%` / `125%`) with live preview and atomic 6-exit rollback on cancel.
+  - 4 dynamic 3D macOS app icons (`Amber Ice`, `Obsidian`, `Quartz`, `Cyber Prism`) with instant Dock preview and Finder/Launchpad persistence on save.
+- **Cross-Platform Desktop Integration & Exports**:
+  - Native Windows 10/11 adaptation with static CRT (zero VC++ Redistributable dependency), Win11 Snap Layouts titlebar, `PerMonitorV2` HiDPI (`1120x640` minimum viewport), 6-frame PNG-in-ICO icon resource, WinINET registry proxy fallback, and Inno Setup `Setup.exe` + portable `.zip` packaging.
+  - macOS Apple Silicon & Intel `.dmg` and Linux `.deb` & `.tar.gz` release packaging.
+  - 1-click UTF-8 JSON (`Cmd+Shift+E` / `Ctrl+Shift+E`) and Excel-compatible UTF-8 BOM CSV (`Cmd+E` / `Ctrl+E`) exports to Downloads.
+  - Instant zero-reload `EN / 简体中文` UI and Prompt Studio localization (`Cmd+L` / `Ctrl+L`), plus Pacific Time (`America/Los_Angeles`) DST-aware daily 10,000-unit quota tracking.
+
+### Security
+
+- **OS Credential Vault & Local-First Isolation**: Stores the BYOK YouTube Data API v3 key exclusively inside `macOS Keychain`, `Windows Credential Manager`, or `Linux Secret Service` (with `0600` file fallback under `OUTSPIKE_CONFIG_DIR` / `OUTSPIKE_DISABLE_KEYCHAIN=1`), never persisting keys to `settings.json`, SQLite, exports, or logs.
+- **Three-Tier Pure-Rust Networking (`ureq 3` + `rustls`)**: Supports explicit HTTP/SOCKS5 proxies, automatic OS manual system proxy fallback (`scutil --proxy` / WinINET registry / environment variables), and explicit `none` direct mode with zero vendor telemetry.
+
+[Unreleased]: https://github.com/hahaxiong/outspike/commits/main

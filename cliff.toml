@@ -1,0 +1,77 @@
+# git-cliff configuration for Outspike
+# Generates Keep a Changelog 1.1.0 entries from Conventional Commits with strict Zero-Emoji output.
+# Usage:
+#   git cliff --unreleased               # Preview unreleased changes
+#   git cliff --bump -o CHANGELOG.md     # Draft the next release section into CHANGELOG.md
+
+[changelog]
+header = """
+# Changelog
+
+All notable changes to Outspike will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+"""
+body = """
+{% if version %}\
+    ## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+    ## [Unreleased]
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+    ### {{ group | striptags | trim | upper_first }}
+    {% for commit in commits %}
+        - {% if commit.scope %}**{{ commit.scope }}**: {% endif %}\
+            {% if commit.breaking %}**BREAKING**: {% endif %}\
+            {{ commit.message | upper_first }}\
+            ([`{{ commit.id | truncate(length=7, end="") }}`](https://github.com/hahaxiong/outspike/commit/{{ commit.id }}))\
+    {% endfor %}
+{% endfor %}\n
+"""
+footer = """
+{%- if version -%}
+    {%- if previous.version -%}
+        [{{ version | trim_start_matches(pat="v") }}]: https://github.com/hahaxiong/outspike/compare/{{ previous.version }}...{{ version }}
+    {%- else -%}
+        [{{ version | trim_start_matches(pat="v") }}]: https://github.com/hahaxiong/outspike/releases/tag/{{ version }}
+    {%- endif -%}
+{%- else -%}
+    {%- if previous.version -%}
+        [Unreleased]: https://github.com/hahaxiong/outspike/compare/{{ previous.version }}...HEAD
+    {%- else -%}
+        [Unreleased]: https://github.com/hahaxiong/outspike/commits/main
+    {%- endif -%}
+{%- endif -%}
+"""
+trim = true
+postprocessors = []
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+commit_preprocessors = [
+  { pattern = '\((\w+\s)?#([0-9]+)\)', replace = "([#${2}](https://github.com/hahaxiong/outspike/issues/${2}))" },
+]
+commit_parsers = [
+  { message = "^feat", group = "Added" },
+  { message = "^fix", group = "Fixed" },
+  { message = "^perf", group = "Changed" },
+  { message = "^security", group = "Security" },
+  { message = "^revert", group = "Removed" },
+  { message = "^deprecate", group = "Deprecated" },
+  { message = "^refactor", skip = true },
+  { message = "^doc", skip = true },
+  { message = "^style", skip = true },
+  { message = "^test", skip = true },
+  { message = "^chore\\(release\\)", skip = true },
+  { message = "^chore", skip = true },
+  { message = "^ci", skip = true },
+  { message = "^build", skip = true },
+]
+protect_breaking_commits = true
+filter_commits = true
+topo_order = false
+sort_commits = "newest"
+tag_pattern = "v[0-9].*"

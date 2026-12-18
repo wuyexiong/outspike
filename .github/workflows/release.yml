@@ -13,8 +13,28 @@ permissions:
   contents: write
 
 jobs:
+  prepare-release:
+    name: Prepare Release Notes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/checkout@v4
+      - name: Extract release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          python3 scripts/extract-changelog.py "${GITHUB_REF_NAME}" \
+            --fallback-unreleased \
+            -o release_notes.md
+      - name: Create or update GitHub Release with changelog notes
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: release_notes.md
+
   macos:
     name: macOS (${{ matrix.target }})
+    needs: [prepare-release]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -45,6 +65,7 @@ jobs:
 
   windows:
     name: Windows (x86_64)
+    needs: [prepare-release]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +101,7 @@ jobs:
 
   linux:
     name: Linux (x86_64)
+    needs: [prepare-release]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
