@@ -18,7 +18,7 @@ jobs:
     name: Zero-Emoji & Rustfmt Gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Enforce Zero-Emoji policy and Windows icon.ico 6-frame PNG-in-ICO header
         run: python3 scripts/check-static-gates.py
       - uses: dtolnay/rust-toolchain@stable
@@ -41,7 +41,7 @@ jobs:
           - name: windows-x86_64
             os: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Install Linux X11/Wayland/Fontconfig build dependencies
         if: runner.os == 'Linux'
         run: |
