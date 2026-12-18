@@ -36,4 +36,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OS Credential Vault & Local-First Isolation**: Stores the BYOK YouTube Data API v3 key exclusively inside `macOS Keychain`, `Windows Credential Manager`, or `Linux Secret Service` (with `0600` file fallback under `OUTSPIKE_CONFIG_DIR` / `OUTSPIKE_DISABLE_KEYCHAIN=1`), never persisting keys to `settings.json`, SQLite, exports, or logs.
 - **Three-Tier Pure-Rust Networking (`ureq 3` + `rustls`)**: Supports explicit HTTP/SOCKS5 proxies, automatic OS manual system proxy fallback (`scutil --proxy` / WinINET registry / environment variables), and explicit `none` direct mode with zero vendor telemetry.
 
-[Unreleased]: https://github.com/hahaxiong/outspike/commits/main
+[Unreleased]: https://github.com/wuyexiong/outspike/commits/main

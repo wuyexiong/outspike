@@ -50,7 +50,7 @@ Always isolate local tests with `OUTSPIKE_CONFIG_DIR` so test runs never touch y
 
 ```bash
 # Clone the repository
-git clone https://github.com/hahaxiong/outspike.git
+git clone https://github.com/wuyexiong/outspike.git
 cd outspike
 
 # Launch optimized release binary
@@ -94,10 +94,13 @@ python3 scripts/generate-icons.py assets/icon.png
 ./scripts/package-macos.sh
 # Outputs:
 #   target/aarch64-apple-darwin/release/bundle/osx/Outspike.app
-#   dist/Outspike-aarch64-apple-darwin.dmg
+#   dist/Outspike-aarch64-apple-darwin.dmg (+ .sha256)
+
+# Skip the first-frame Metal GPU smoke check on headless CI runners
+./scripts/package-macos.sh aarch64-apple-darwin --skip-smoke
 ```
 
-Pass an explicit target triple (such as `x86_64-apple-darwin`) as the first argument to package an Intel build. Set `MACOS_CERT_NAME` to sign with a Developer ID certificate; otherwise the script ad-hoc signs locally.
+Pass an explicit target triple (such as `x86_64-apple-darwin`) as the first argument to package an Intel build, and optional `--skip-smoke` (or `OUTSPIKE_SKIP_SMOKE=1`) on headless CI runners. Set `MACOS_CERT_NAME` to sign with a Developer ID certificate; otherwise the script ad-hoc signs locally.
 
 ### Windows (Portable `.zip` & Per-User `Setup.exe`)
 
@@ -132,7 +135,7 @@ tar -czvf dist/outspike-linux-x86_64.tar.gz -C target/release outspike
 - **CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))**:
   1. `zero-emoji-and-fmt`: Runs `python3 scripts/check-static-gates.py` to enforce the repository-wide Zero-Emoji policy (`U+1F000..U+1FAFF`, `U+2600..U+27BF`, `U+FE0F`) and validate the 6-frame PNG-in-ICO header of `assets/icon.ico`, then checks `cargo fmt --all -- --check`.
   2. `lint-and-test`: Runs `cargo clippy --workspace --all-targets -- -D warnings` and isolated `cargo test --workspace` on `macos-latest`, `ubuntu-22.04`, and `windows-latest`.
-- **Release ([`.github/workflows/release.yml`](../.github/workflows/release.yml))**: Triggered on `v*` tags (or manual dispatch) to extract matching release notes from [`CHANGELOG.md`](../CHANGELOG.md) via `scripts/extract-changelog.py`, create/update the GitHub Release, and build/upload macOS (`arm64`, `x64`), Windows (`Setup.exe`, portable `.zip`, `.sha256`), and Linux (`.deb`, `.tar.gz`) artifacts.
+- **Release ([`.github/workflows/release.yml`](../.github/workflows/release.yml))**: Triggered on `v*` tags (or manual dispatch) to extract matching release notes from [`CHANGELOG.md`](../CHANGELOG.md) via `scripts/extract-changelog.py`, create/update the GitHub Release, and build/upload macOS (`arm64`, `x64`), Windows (`Setup.exe`, portable `.zip`), and Linux (`.deb`, `.tar.gz`) artifacts alongside `.sha256` checksums.
 
 ### Cutting a Release & Maintaining `CHANGELOG.md`
 

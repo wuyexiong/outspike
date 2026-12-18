@@ -12,11 +12,11 @@
 </p>
 
 <div align="center">
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
-    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/hahaxiong/outspike?style=flat&amp;label=release&amp;color=2563EB" />
+  <a href="https://github.com/wuyexiong/outspike/releases/latest">
+    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/wuyexiong/outspike?style=flat&amp;label=release&amp;color=2563EB" />
   </a>
-  <a href="https://github.com/hahaxiong/outspike/actions/workflows/ci.yml">
-    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hahaxiong/outspike/ci.yml?style=flat&amp;label=CI" />
+  <a href="https://github.com/wuyexiong/outspike/actions/workflows/ci.yml">
+    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/wuyexiong/outspike/ci.yml?style=flat&amp;label=CI" />
   </a>
   <img alt="Rust 1.100" src="https://img.shields.io/badge/Rust-1.100-0D1117?style=flat&amp;logo=rust" />
   <img alt="GPUI Kit 1.0" src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz)-06B6D4?style=flat" />
@@ -271,16 +271,16 @@ Outspike 开箱即提供：
 | Windows | Windows 10 (1903+) / Windows 11 | `x86_64`（静态 CRT，免装 VC++ 运行库） |
 | Linux | Ubuntu 22.04+ / Debian 系发行版 | `x86_64` |
 
-如需从源码编译或本地打包，请参阅开发者文档 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+所有平台预编译安装包及 `.sha256` 校验文件均发布于 [GitHub Releases](https://github.com/wuyexiong/outspike/releases/latest)。如需从源码编译或本地打包，请参阅开发者文档 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
 ### macOS
 
 <p>
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/Outspike-aarch64-apple-darwin.dmg">
     <img src="docs/assets/buttons/download-macos-arm64.svg" width="260" alt="下载 macOS Apple Silicon (.dmg)" />
   </a>
   &nbsp;
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/Outspike-x86_64-apple-darwin.dmg">
     <img src="docs/assets/buttons/download-macos-x64.svg" width="260" alt="下载 macOS Intel x86_64 (.dmg)" />
   </a>
 </p>
@@ -294,11 +294,11 @@ Outspike 开箱即提供：
 ### Windows
 
 <p>
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/Outspike-x86_64-pc-windows-msvc-Setup.exe">
     <img src="docs/assets/buttons/download-windows-setup.svg" width="260" alt="下载 Windows 安装版 (Setup.exe)" />
   </a>
   &nbsp;
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/Outspike-x86_64-pc-windows-msvc.zip">
     <img src="docs/assets/buttons/download-windows-zip.svg" width="260" alt="下载 Windows 绿色便携版 (.zip)" />
   </a>
 </p>
@@ -309,11 +309,11 @@ Outspike 开箱即提供：
 ### Linux
 
 <p>
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/outspike-linux-x86_64.deb">
     <img src="docs/assets/buttons/download-linux-deb.svg" width="260" alt="下载 Linux Debian/Ubuntu (.deb)" />
   </a>
   &nbsp;
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/outspike-linux-x86_64.tar.gz">
     <img src="docs/assets/buttons/download-linux-tar.svg" width="260" alt="下载 Linux 便携归档 (.tar.gz)" />
   </a>
 </p>
@@ -345,7 +345,7 @@ Outspike **没有任何中转收费服务器**，只需一次性填入你免费�
 
 ## 更新日志与版本发布
 
-所有面向用户的版本演进均遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/) 规范记录于 [CHANGELOG.md](CHANGELOG.md)，各平台预编译安装包发布于 [GitHub Releases](https://github.com/hahaxiong/outspike/releases)。
+所有面向用户的版本演进均遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/) 规范记录于 [CHANGELOG.md](CHANGELOG.md)，各平台预编译安装包发布于 [GitHub Releases](https://github.com/wuyexiong/outspike/releases)。
 
 ## 参与开发
 

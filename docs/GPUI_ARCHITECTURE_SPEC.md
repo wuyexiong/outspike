@@ -100,7 +100,7 @@ edition = "2024"
 # gpui-pre-macros =0.3.16 uses str::trim_prefix (stabilized in Rust 1.100.0)
 rust-version = "1.100.0"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/hahaxiong/outspike"
+repository = "https://github.com/wuyexiong/outspike"
 authors = ["Outspike Contributors"]
 
 [workspace.dependencies]

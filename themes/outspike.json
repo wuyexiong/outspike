@@ -2,7 +2,7 @@
   "$schema": "https://github.com/longbridge/gpui-kit/raw/refs/heads/main/.theme-schema.json",
   "name": "Outspike",
   "author": "Outspike",
-  "url": "https://github.com/hahaxiong/outspike",
+  "url": "https://github.com/wuyexiong/outspike",
   "themes": [
     {
       "is_default": true,

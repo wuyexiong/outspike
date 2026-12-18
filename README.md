@@ -12,11 +12,11 @@
 </p>
 
 <div align="center">
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
-    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/hahaxiong/outspike?style=flat&amp;label=release&amp;color=2563EB" />
+  <a href="https://github.com/wuyexiong/outspike/releases/latest">
+    <img alt="GitHub Release" src="https://img.shields.io/github/v/release/wuyexiong/outspike?style=flat&amp;label=release&amp;color=2563EB" />
   </a>
-  <a href="https://github.com/hahaxiong/outspike/actions/workflows/ci.yml">
-    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hahaxiong/outspike/ci.yml?style=flat&amp;label=CI" />
+  <a href="https://github.com/wuyexiong/outspike/actions/workflows/ci.yml">
+    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/wuyexiong/outspike/ci.yml?style=flat&amp;label=CI" />
   </a>
   <img alt="Rust 1.100" src="https://img.shields.io/badge/Rust-1.100-0D1117?style=flat&amp;logo=rust" />
   <img alt="GPUI Kit 1.0" src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz)-06B6D4?style=flat" />
@@ -271,16 +271,16 @@ What Outspike gives you out of the box:
 | Windows | Windows 10 (1903+) / Windows 11 | `x86_64` (no VC++ Redistributable needed) |
 | Linux | Ubuntu 22.04+ / Debian-compatible | `x86_64` |
 
-To build or package from source, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+All release archives and `.sha256` checksums are published on [GitHub Releases](https://github.com/wuyexiong/outspike/releases/latest). To build or package from source, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ### macOS
 
 <p>
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/Outspike-aarch64-apple-darwin.dmg">
     <img src="docs/assets/buttons/download-macos-arm64.svg" width="260" alt="Download for macOS: Apple Silicon (.dmg)" />
   </a>
   &nbsp;
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/Outspike-x86_64-apple-darwin.dmg">
     <img src="docs/assets/buttons/download-macos-x64.svg" width="260" alt="Download for macOS: Intel x86_64 (.dmg)" />
   </a>
 </p>
@@ -294,11 +294,11 @@ To build or package from source, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 ### Windows
 
 <p>
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/Outspike-x86_64-pc-windows-msvc-Setup.exe">
     <img src="docs/assets/buttons/download-windows-setup.svg" width="260" alt="Download for Windows: Installer (Setup.exe)" />
   </a>
   &nbsp;
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/Outspike-x86_64-pc-windows-msvc.zip">
     <img src="docs/assets/buttons/download-windows-zip.svg" width="260" alt="Download for Windows: Portable (.zip)" />
   </a>
 </p>
@@ -309,11 +309,11 @@ To build or package from source, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 ### Linux
 
 <p>
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/outspike-linux-x86_64.deb">
     <img src="docs/assets/buttons/download-linux-deb.svg" width="260" alt="Download for Linux: Debian / Ubuntu (.deb)" />
   </a>
   &nbsp;
-  <a href="https://github.com/hahaxiong/outspike/releases/latest">
+  <a href="https://github.com/wuyexiong/outspike/releases/latest/download/outspike-linux-x86_64.tar.gz">
     <img src="docs/assets/buttons/download-linux-tar.svg" width="260" alt="Download for Linux: Portable (.tar.gz)" />
   </a>
 </p>
@@ -345,7 +345,7 @@ Outspike requires **zero paid subscriptions** and **zero accounts**. Connect you
 
 ## Changelog & Releases
 
-All notable changes are documented in [CHANGELOG.md](CHANGELOG.md) following [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/). Prebuilt installers and portable archives are published on [GitHub Releases](https://github.com/hahaxiong/outspike/releases).
+All notable changes are documented in [CHANGELOG.md](CHANGELOG.md) following [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/). Prebuilt installers and portable archives are published on [GitHub Releases](https://github.com/wuyexiong/outspike/releases).
 
 ## Developing
 
