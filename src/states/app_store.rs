@@ -2363,6 +2363,38 @@ impl AppStore {
             .any(|item| item.video_id == sel.video_id)
     }
 
+    fn filter_curated_pool_without_discovery_caps(
+        pool: &[Arc<VideoOutlier>],
+        spec: &FilterSpec,
+        study_notes: &HashMap<String, VideoStudyNote>,
+    ) -> Vec<Arc<VideoOutlier>> {
+        let kw = spec.keyword.trim().to_ascii_lowercase();
+        let mut items: Vec<Arc<VideoOutlier>> = pool
+            .iter()
+            .filter(|item| {
+                if let Some(req_style) = spec.style
+                    && item.content_style != req_style
+                {
+                    return false;
+                }
+                if !kw.is_empty() {
+                    let title_match = item.title.to_ascii_lowercase().contains(&kw);
+                    let ch_match = item.channel_title.to_ascii_lowercase().contains(&kw);
+                    let note_match = study_notes
+                        .get(&item.video_id)
+                        .is_some_and(|n| n.takeaway_note.to_ascii_lowercase().contains(&kw));
+                    if !(title_match || ch_match || note_match) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .cloned()
+            .collect();
+        sort_outliers(&mut items, spec.sort_by);
+        items
+    }
+
     fn recompute_visible_snapshot(&mut self) {
         let mut effective_spec = self.filters.clone();
         effective_spec.pack_id = None;
@@ -2371,32 +2403,39 @@ impl AppStore {
         // max_age_days, per_channel cap) so creators can study any benchmark video or channel freely.
         if matches!(self.active_nav, NavTarget::AllOutliers) && self.active_direct_banner.is_some()
         {
-            let kw = effective_spec.keyword.trim().to_ascii_lowercase();
-            let mut direct_items: Vec<Arc<VideoOutlier>> = self
-                .current_pack_outliers
-                .iter()
-                .filter(|item| {
-                    if let Some(req_style) = effective_spec.style
-                        && item.content_style != req_style
-                    {
-                        return false;
-                    }
-                    if !kw.is_empty() {
-                        let title_match = item.title.to_ascii_lowercase().contains(&kw);
-                        let ch_match = item.channel_title.to_ascii_lowercase().contains(&kw);
-                        if !(title_match || ch_match) {
-                            return false;
-                        }
-                    }
-                    true
-                })
-                .cloned()
-                .collect();
-            sort_outliers(&mut direct_items, effective_spec.sort_by);
+            let direct_items = Self::filter_curated_pool_without_discovery_caps(
+                &self.current_pack_outliers,
+                &effective_spec,
+                &self.study_notes,
+            );
             let unique_channels: HashSet<&str> =
                 direct_items.iter().map(|v| v.channel_id.as_str()).collect();
             self.visible_channel_count = unique_channels.len();
             self.visible_outliers = Vector::from(direct_items);
+            return;
+        }
+
+        // Saved Bookmarks are explicitly curated by the user (including high-sub benchmark videos
+        // inspected via Cmd+K URLs), so they must never be silently hidden by discovery thresholds.
+        if matches!(self.active_nav, NavTarget::SavedBookmarks) {
+            let status_scoped: Vec<Arc<VideoOutlier>> = match self.saved_status_filter {
+                Some(req_status) => self
+                    .bookmarked_outliers
+                    .iter()
+                    .filter(|v| self.workflow_status_for(&v.video_id) == req_status)
+                    .cloned()
+                    .collect(),
+                None => self.bookmarked_outliers.clone(),
+            };
+            let saved_items = Self::filter_curated_pool_without_discovery_caps(
+                &status_scoped,
+                &effective_spec,
+                &self.study_notes,
+            );
+            let unique_channels: HashSet<&str> =
+                saved_items.iter().map(|v| v.channel_id.as_str()).collect();
+            self.visible_channel_count = unique_channels.len();
+            self.visible_outliers = Vector::from(saved_items);
             return;
         }
 
@@ -2408,15 +2447,7 @@ impl AppStore {
                     self.all_cached_outliers.clone()
                 }
             }
-            NavTarget::SavedBookmarks => match self.saved_status_filter {
-                Some(req_status) => self
-                    .bookmarked_outliers
-                    .iter()
-                    .filter(|v| self.workflow_status_for(&v.video_id) == req_status)
-                    .cloned()
-                    .collect(),
-                None => self.bookmarked_outliers.clone(),
-            },
+            NavTarget::SavedBookmarks => unreachable!("handled above without discovery caps"),
             NavTarget::ChannelWatchlist => {
                 let watched_ids: HashSet<&str> = self
                     .watched_channels

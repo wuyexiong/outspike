@@ -2463,8 +2463,10 @@ fn direct_url_inspect_bypasses_filters_reopens_inspector_and_channel_banner_watc
             ));
         }
 
-        // 5. Clicking Back to All Cached clears direct banner cleanly
+        // 5. Bookmark the 250K-sub 1.4x direct video, leave direct view, and confirm Saved Bookmarks
+        // keeps it visible without being hidden by default 50K-sub / 3.5x discovery thresholds!
         GlobalStore::get(cx).update(cx, |store, cx| {
+            store.toggle_bookmark(&big_video, cx);
             store.select_discover_nav(NavTarget::AllOutliers, cx);
         });
         window.render_frame(cx);
@@ -2474,6 +2476,17 @@ fn direct_url_inspect_bypasses_filters_reopens_inspector_and_channel_banner_watc
                 .active_direct_banner
                 .is_none()
         );
+
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.select_discover_nav(NavTarget::SavedBookmarks, cx);
+        });
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.visible_outliers.len(), 1);
+            assert_eq!(store.visible_outliers[0].video_id, "dQw4w9WgXcQ");
+            assert_eq!(store.visible_outliers[0].subs, 250_000);
+        }
     });
     assert!(res_after_direct.is_ok());
 }
