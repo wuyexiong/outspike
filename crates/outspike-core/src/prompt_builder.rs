@@ -4,7 +4,10 @@ use crate::{
         parse_description_chapters,
     },
     i18n::Locale,
-    models::{HotComment, PromptTemplateKind, TeardownMaterials, TranscriptSegment, VideoOutlier},
+    models::{
+        HotComment, PromptTemplateKind, TeardownMaterials, TranscriptSegment, VideoOutlier,
+        VideoStudyNote,
+    },
     scoring::{format_compact_views, format_duration},
     transcript::partition_golden_hook,
 };
@@ -39,6 +42,7 @@ pub struct PromptContext<'a> {
     pub outlier: &'a VideoOutlier,
     pub materials: Option<&'a TeardownMaterials>,
     pub target_niche: Option<&'a str>,
+    pub study_note: Option<&'a VideoStudyNote>,
     pub locale: Locale,
     pub transcript_budget: TranscriptBudget,
 }
@@ -49,6 +53,7 @@ impl<'a> PromptContext<'a> {
             outlier,
             materials: None,
             target_niche: None,
+            study_note: None,
             locale,
             transcript_budget: TranscriptBudget::Full,
         }
@@ -63,6 +68,12 @@ impl<'a> PromptContext<'a> {
     #[must_use]
     pub const fn with_target_niche(mut self, target_niche: &'a str) -> Self {
         self.target_niche = Some(target_niche);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_study_note(mut self, note: &'a VideoStudyNote) -> Self {
+        self.study_note = Some(note);
         self
     }
 
@@ -422,6 +433,18 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
             "- {}: {}",
             loc.pick("Description Excerpt", "简介摘要"),
             one_line
+        );
+    }
+
+    if let Some(note) = ctx.study_note
+        && !note.takeaway_note.trim().is_empty()
+    {
+        let _ = writeln!(
+            buf,
+            "- {}: [{}] {}",
+            loc.pick("Creator Study Note", "我的拉片笔记"),
+            note.workflow_status.label(loc),
+            note.takeaway_note.trim()
         );
     }
 

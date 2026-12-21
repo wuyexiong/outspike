@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     i18n::Locale,
-    models::{SourceMode, VideoOutlier},
+    models::{SourceMode, StudyWorkflowStatus, VideoOutlier},
     scoring::format_compact_views,
 };
 use std::sync::Arc;
@@ -173,6 +173,7 @@ pub struct OutlierCard {
     locale: Locale,
     layout: CardLayoutMetrics,
     image_cache: Option<Entity<BoundedImageCache>>,
+    study_badge: Option<(StudyWorkflowStatus, bool)>,
 }
 
 impl OutlierCard {
@@ -183,6 +184,7 @@ impl OutlierCard {
             locale,
             layout: CardLayoutMetrics::default(),
             image_cache: None,
+            study_badge: None,
         }
     }
 
@@ -195,6 +197,12 @@ impl OutlierCard {
     #[must_use]
     pub fn with_image_cache(mut self, cache: Entity<BoundedImageCache>) -> Self {
         self.image_cache = Some(cache);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_study_badge(mut self, badge: Option<(StudyWorkflowStatus, bool)>) -> Self {
+        self.study_badge = badge;
         self
     }
 }
@@ -246,6 +254,7 @@ impl RenderOnce for OutlierCard {
         let selected = self.selected;
         let layout = self.layout;
         let image_cache = self.image_cache;
+        let study_badge = self.study_badge;
 
         let card_id = ElementId::Name(format!("outlier-card-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
@@ -418,40 +427,84 @@ impl RenderOnce for OutlierCard {
                             ),
                     )
                     .child(
-                        // Bottom-left: Quick Bookmark button (stops propagation so card selection isn't hijacked)
-                        div()
-                            .id(bookmark_id)
+                        // Bottom-left: Quick Bookmark button + optional Study Workflow badge
+                        h_flex()
                             .absolute()
                             .bottom(inset)
                             .left(inset)
-                            .p(layout.bookmark_pad)
-                            .rounded(bookmark_radius)
-                            .bg(if is_bookmarked {
-                                pal.spike_badge_bg
-                            } else {
-                                rgba(0x0a0c_10cc).into()
-                            })
-                            .text_color(if is_bookmarked {
-                                pal.spike_badge_fg
-                            } else {
-                                rgb(0x00ff_ffff).into()
-                            })
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .on_click(move |_, _window, cx| {
-                                cx.stop_propagation();
-                                let target = Arc::clone(&item_for_bookmark);
-                                GlobalStore::get(cx)
-                                    .update(cx, |store, cx| store.toggle_bookmark(&target, cx));
-                            })
+                            .items_center()
+                            .gap_1()
                             .child(
-                                Icon::new(if is_bookmarked {
-                                    IconName::BookmarkCheck
-                                } else {
-                                    IconName::Bookmark
-                                })
-                                .size(layout.bookmark_icon_size),
+                                div()
+                                    .id(bookmark_id)
+                                    .p(layout.bookmark_pad)
+                                    .rounded(bookmark_radius)
+                                    .bg(if is_bookmarked {
+                                        pal.spike_badge_bg
+                                    } else {
+                                        rgba(0x0a0c_10cc).into()
+                                    })
+                                    .text_color(if is_bookmarked {
+                                        pal.spike_badge_fg
+                                    } else {
+                                        rgb(0x00ff_ffff).into()
+                                    })
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(move |_, _window, cx| {
+                                        cx.stop_propagation();
+                                        let target = Arc::clone(&item_for_bookmark);
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.toggle_bookmark(&target, cx);
+                                        });
+                                    })
+                                    .child(
+                                        Icon::new(if is_bookmarked {
+                                            IconName::BookmarkCheck
+                                        } else {
+                                            IconName::Bookmark
+                                        })
+                                        .size(layout.bookmark_icon_size),
+                                    ),
+                            )
+                            .when_some(
+                                study_badge.filter(|&(st, has_note)| {
+                                    st != StudyWorkflowStatus::ToStudy || has_note
+                                }),
+                                |el, (st, _has_note)| {
+                                    let (pill_fill, pill_ink, pill_label) = match st {
+                                        StudyWorkflowStatus::Adaptable => {
+                                            (pal.accent, pal.accent_fg, st.label(self.locale))
+                                        }
+                                        StudyWorkflowStatus::Produced => {
+                                            (pal.cyan, pal.spike_badge_fg, st.label(self.locale))
+                                        }
+                                        StudyWorkflowStatus::ToStudy => (
+                                            rgba(0x0a0c_10cc).into(),
+                                            rgb(0x00ff_ffff).into(),
+                                            self.locale.pick("Note", "笔记"),
+                                        ),
+                                    };
+                                    el.child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap(px(3.0))
+                                            .px(px(5.5))
+                                            .py(px(2.0))
+                                            .rounded(bookmark_radius)
+                                            .bg(pill_fill)
+                                            .text_color(pill_ink)
+                                            .text_size(px(
+                                                (10.0 * layout.pill_scale).clamp(8.5, 11.0)
+                                            ))
+                                            .font_bold()
+                                            .child(Icon::new(IconName::Pencil).size(px(
+                                                (9.5 * layout.pill_scale).clamp(8.0, 10.5),
+                                            )))
+                                            .child(pill_label),
+                                    )
+                                },
                             ),
                     )
                     .child(

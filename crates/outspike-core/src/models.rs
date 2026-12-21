@@ -425,6 +425,55 @@ impl PromptTemplateKind {
     }
 }
 
+/// Creator production workflow status attached to a studied/bookmarked outlier video (Step 1.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StudyWorkflowStatus {
+    #[default]
+    ToStudy,
+    Adaptable,
+    Produced,
+}
+
+impl StudyWorkflowStatus {
+    pub const ALL: [Self; 3] = [Self::ToStudy, Self::Adaptable, Self::Produced];
+
+    pub const fn as_code(self) -> &'static str {
+        match self {
+            Self::ToStudy => "to_study",
+            Self::Adaptable => "adaptable",
+            Self::Produced => "produced",
+        }
+    }
+
+    pub fn from_code(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "adaptable" => Self::Adaptable,
+            "produced" => Self::Produced,
+            _ => Self::ToStudy,
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::ToStudy => locale.pick("To Study", "待拆解"),
+            Self::Adaptable => locale.pick("Adaptable", "可改编"),
+            Self::Produced => locale.pick("Produced", "已制作"),
+        }
+    }
+}
+
+/// Personal one-line takeaway note and topic workflow status persisted in `video_study_notes`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VideoStudyNote {
+    pub video_id: String,
+    pub workflow_status: StudyWorkflowStatus,
+    pub takeaway_note: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub updated_at_unix: i64,
+}
+
 /// Proxy connectivity diagnostic report returned by `ping_youtube_api`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProxyPingReport {

@@ -8,8 +8,8 @@ use outspike_core::{
     export::{ExportFormat, build_export_filename},
     i18n::{Locale, PRIMARY_MOD},
     models::{
-        FilterSpec, HotComment, NichePack, QuotaStatus, ScanParams, TeardownMaterials,
-        TranscriptSegment, VideoOutlier, WatchedChannel,
+        FilterSpec, HotComment, NichePack, QuotaStatus, ScanParams, StudyWorkflowStatus,
+        TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote, WatchedChannel,
     },
     niche_presets::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
@@ -27,11 +27,12 @@ use outspike_storage::{
     db::{
         CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, SqliteApiCache, clear_transient_scan_cache,
         commit_scan_results, delete_custom_niche_pack, list_all_cached_outliers,
-        list_bookmarked_outliers, list_niche_packs, list_watched_channels,
-        load_cached_pack_outliers, load_cached_teardown_record, open_db, purge_expired_api_cache,
-        read_today_pt_quota, record_quota_spend_at, remove_watched_channel,
-        reset_builtin_niche_packs, save_hot_comments, save_transcript, set_outlier_bookmarked,
-        upsert_custom_niche_pack, upsert_watched_channel,
+        list_all_video_study_notes, list_bookmarked_outliers, list_niche_packs,
+        list_watched_channels, load_cached_pack_outliers, load_cached_teardown_record, open_db,
+        purge_expired_api_cache, read_today_pt_quota, record_quota_spend_at,
+        remove_watched_channel, reset_builtin_niche_packs, save_hot_comments, save_transcript,
+        set_outlier_bookmarked, upsert_custom_niche_pack, upsert_video_study_note,
+        upsert_watched_channel,
     },
     exporter::{write_outlier_export_file, write_outlier_export_to_path},
     paths::AppPaths,
@@ -74,6 +75,9 @@ pub enum StoreEvent {
     MaterialsLoaded {
         video_id: SharedString,
     },
+    StudyNoteUpdated {
+        video_id: SharedString,
+    },
     QuotaUpdated(QuotaStatus),
     LocaleChanged(Locale),
     ThemeChanged(ThemeMode),
@@ -97,6 +101,7 @@ struct ColdStartPayload {
     all_outliers: Vec<Arc<VideoOutlier>>,
     bookmarked: Vec<Arc<VideoOutlier>>,
     watchlist: Vec<WatchedChannel>,
+    study_notes: HashMap<String, VideoStudyNote>,
 }
 
 enum ScanOutcome {
@@ -169,6 +174,9 @@ pub struct AppStore {
     current_pack_outliers: Vec<Arc<VideoOutlier>>,
     pub bookmarked_outliers: Vec<Arc<VideoOutlier>>,
     pub watched_channels: Vec<WatchedChannel>,
+    pub study_notes: HashMap<String, VideoStudyNote>,
+    pub saved_status_filter: Option<StudyWorkflowStatus>,
+    pub study_notes_revision: u64,
     pub pack_hit_counts: HashMap<String, usize>,
     /// Filtered & sorted O(1)-cloneable snapshot read directly by 120Hz `RadarGridView::render()`.
     pub visible_outliers: Vector<Arc<VideoOutlier>>,
@@ -256,6 +264,9 @@ impl AppStore {
             current_pack_outliers: Vec::new(),
             bookmarked_outliers: Vec::new(),
             watched_channels: Vec::new(),
+            study_notes: HashMap::new(),
+            saved_status_filter: None,
+            study_notes_revision: 0,
             pack_hit_counts: HashMap::new(),
             visible_outliers: Vector::new(),
             visible_channel_count: 0,
@@ -293,6 +304,36 @@ impl AppStore {
 
     pub fn watchlist_count(&self) -> usize {
         self.watched_channels.len()
+    }
+
+    pub fn study_note_for(&self, video_id: &str) -> Option<&VideoStudyNote> {
+        self.study_notes.get(video_id)
+    }
+
+    pub fn workflow_status_for(&self, video_id: &str) -> StudyWorkflowStatus {
+        self.study_notes
+            .get(video_id)
+            .map_or(StudyWorkflowStatus::ToStudy, |n| n.workflow_status)
+    }
+
+    /// Returns `(total, to_study, adaptable, produced)` counts across all bookmarked videos.
+    pub fn saved_status_counts(&self) -> (usize, usize, usize, usize) {
+        let mut to_study = 0usize;
+        let mut adaptable = 0usize;
+        let mut produced = 0usize;
+        for v in &self.bookmarked_outliers {
+            match self.workflow_status_for(&v.video_id) {
+                StudyWorkflowStatus::ToStudy => to_study += 1,
+                StudyWorkflowStatus::Adaptable => adaptable += 1,
+                StudyWorkflowStatus::Produced => produced += 1,
+            }
+        }
+        (
+            self.bookmarked_outliers.len(),
+            to_study,
+            adaptable,
+            produced,
+        )
     }
 
     pub fn pack_hit_count(&self, pack_id: &str) -> usize {
@@ -386,6 +427,21 @@ impl AppStore {
                     }
                     if store.watched_channels.is_empty() {
                         store.watched_channels = payload.watchlist;
+                    }
+                    let mut hydrated_notes = false;
+                    for (vid, note) in payload.study_notes {
+                        store.study_notes.entry(vid).or_insert_with(|| {
+                            hydrated_notes = true;
+                            note
+                        });
+                    }
+                    if hydrated_notes {
+                        store.study_notes_revision = store.study_notes_revision.wrapping_add(1);
+                        if let Some(ref sel) = store.selected_video {
+                            cx.emit(StoreEvent::StudyNoteUpdated {
+                                video_id: sel.video_id.clone().into(),
+                            });
+                        }
                     }
                     store.last_source_was_cache = !store.all_cached_outliers.is_empty();
                     store.recompute_pack_counts();
@@ -1146,6 +1202,7 @@ impl AppStore {
     /// Resets all local filter thresholds AND clears the topbar keyword filter (`StoreEvent::FiltersReset`).
     pub fn reset_all_filters(&mut self, cx: &mut Context<Self>) {
         self.filters = FilterSpec::default();
+        self.saved_status_filter = None;
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
             let first = self.visible_outliers.front().cloned();
@@ -1505,6 +1562,150 @@ impl AppStore {
         .detach();
     }
 
+    /// Switches the Saved Bookmarks workflow status filter (`None` = All).
+    pub fn set_saved_status_filter(
+        &mut self,
+        status: Option<StudyWorkflowStatus>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.saved_status_filter == status {
+            return;
+        }
+        self.saved_status_filter = status;
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Saves a creator's one-line takeaway note and workflow status for `video` with 0ms optimistic
+    /// UI update and background SQLite persistence. Automatically bookmarks the video if a non-empty
+    /// note or non-default workflow status (`Adaptable` / `Produced`) is set so the study note never
+    /// disappears when transient scan cache expires.
+    pub fn save_study_note(
+        &mut self,
+        video: &VideoOutlier,
+        status: StudyWorkflowStatus,
+        takeaway_note: &str,
+        notify_toast: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let clean_note = takeaway_note.trim().to_owned();
+        let existing_status = self.workflow_status_for(&video.video_id);
+        let existing_note = self
+            .study_notes
+            .get(&video.video_id)
+            .map_or("", |n| n.takeaway_note.as_str());
+        let existing_tags = self
+            .study_notes
+            .get(&video.video_id)
+            .map_or_default(|n| n.tags.clone());
+
+        if existing_status == status && existing_note == clean_note {
+            return;
+        }
+
+        let note_record = VideoStudyNote {
+            video_id: video.video_id.clone(),
+            workflow_status: status,
+            takeaway_note: clean_note.clone(),
+            tags: existing_tags,
+            updated_at_unix: Utc::now().timestamp(),
+        };
+
+        if note_record.workflow_status == StudyWorkflowStatus::ToStudy
+            && note_record.takeaway_note.is_empty()
+            && note_record.tags.is_empty()
+        {
+            self.study_notes.remove(&video.video_id);
+        } else {
+            self.study_notes
+                .insert(video.video_id.clone(), note_record.clone());
+        }
+
+        let auto_bookmarked = !video.is_bookmarked
+            && (!clean_note.is_empty() || status != StudyWorkflowStatus::ToStudy);
+        let mut updated_outlier_opt: Option<VideoOutlier> = None;
+
+        if auto_bookmarked {
+            let mut updated_record = video.clone();
+            updated_record.is_bookmarked = true;
+            let updated_arc = Arc::new(updated_record.clone());
+            for slot in &mut self.all_cached_outliers {
+                if slot.video_id == video.video_id {
+                    *slot = Arc::clone(&updated_arc);
+                }
+            }
+            for slot in &mut self.current_pack_outliers {
+                if slot.video_id == video.video_id {
+                    *slot = Arc::clone(&updated_arc);
+                }
+            }
+            self.bookmarked_outliers
+                .retain(|v| v.video_id != video.video_id);
+            self.bookmarked_outliers.insert(0, Arc::clone(&updated_arc));
+            if self
+                .selected_video
+                .as_ref()
+                .is_some_and(|sel| sel.video_id == video.video_id)
+            {
+                self.selected_video = Some(updated_arc);
+            }
+            updated_outlier_opt = Some(updated_record);
+        }
+
+        self.study_notes_revision = self.study_notes_revision.wrapping_add(1);
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() && matches!(self.active_nav, NavTarget::SavedBookmarks) {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+
+        cx.emit(StoreEvent::StudyNoteUpdated {
+            video_id: video.video_id.clone().into(),
+        });
+        cx.emit(StoreEvent::OutliersUpdated);
+        if notify_toast {
+            let msg = if auto_bookmarked {
+                match self.locale {
+                    Locale::En => format!(
+                        "Saved study note ({}) & added to Bookmarks.",
+                        status.label(self.locale)
+                    ),
+                    Locale::ZhCn => format!(
+                        "已保存复盘笔记（{}）并自动加入收藏。",
+                        status.label(self.locale)
+                    ),
+                }
+            } else {
+                match self.locale {
+                    Locale::En => format!("Updated study note ({}).", status.label(self.locale)),
+                    Locale::ZhCn => format!("已更新复盘笔记（{}）。", status.label(self.locale)),
+                }
+            };
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Success,
+                message: msg.into(),
+            });
+        }
+        cx.notify();
+
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    if let Some(ref bm) = updated_outlier_opt {
+                        let _ = set_outlier_bookmarked(&conn, bm, true);
+                    }
+                    let _ = upsert_video_study_note(&conn, &note_record);
+                }
+            })
+            .detach();
+    }
+
     /// Toggles bookmark state on an outlier card (`Saved Bookmarks`) with 0ms optimistic UI update + async SQLite write.
     pub fn toggle_bookmark(&mut self, target: &VideoOutlier, cx: &mut Context<Self>) {
         let next_bookmarked = !target.is_bookmarked;
@@ -1814,7 +2015,15 @@ impl AppStore {
                     self.all_cached_outliers.clone()
                 }
             }
-            NavTarget::SavedBookmarks => self.bookmarked_outliers.clone(),
+            NavTarget::SavedBookmarks => match self.saved_status_filter {
+                Some(req_status) => self
+                    .bookmarked_outliers
+                    .iter()
+                    .filter(|v| self.workflow_status_for(&v.video_id) == req_status)
+                    .cloned()
+                    .collect(),
+                None => self.bookmarked_outliers.clone(),
+            },
             NavTarget::ChannelWatchlist => {
                 let watched_ids: HashSet<&str> = self
                     .watched_channels
@@ -1876,6 +2085,7 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
     hydrate_existing_local_thumbnails(&thumb_dir, &mut bookmarked);
 
     let watchlist = list_watched_channels(&conn)?;
+    let study_notes = list_all_video_study_notes(&conn)?;
 
     Ok(ColdStartPayload {
         has_api_key,
@@ -1884,6 +2094,7 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
         all_outliers,
         bookmarked,
         watchlist,
+        study_notes,
     })
 }
 

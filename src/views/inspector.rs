@@ -38,8 +38,8 @@ use outspike_core::{
     },
     i18n::{Locale, PRIMARY_MOD},
     models::{
-        ChannelRecentUpload, HotComment, PromptTemplateKind, SourceMode, TeardownMaterials,
-        TranscriptSegment, VideoOutlier,
+        ChannelRecentUpload, HotComment, PromptTemplateKind, SourceMode, StudyWorkflowStatus,
+        TeardownMaterials, TranscriptSegment, VideoOutlier,
     },
     prompt_builder::{PromptContext, TranscriptBudget, build_forensic_prompt},
     scoring::{format_compact_views, format_duration},
@@ -302,6 +302,7 @@ impl InspectorRenderTheme<'_> {
 struct PromptSyncSignature {
     video_id: String,
     materials_revision: u64,
+    study_notes_revision: u64,
     kind: PromptTemplateKind,
     transcript_budget: TranscriptBudget,
     target_niche: String,
@@ -317,6 +318,8 @@ pub struct InspectorView {
     feed_180px_mode: bool,
     prompt_kind: PromptTemplateKind,
     transcript_budget: TranscriptBudget,
+    study_note_input: Entity<InputState>,
+    study_note_video_id: Option<String>,
     transcript_filter_input: Entity<InputState>,
     prompt_template_select: Entity<SelectState<Vec<TemplateSelectOption>>>,
     target_niche_input: Entity<InputState>,
@@ -330,6 +333,12 @@ impl InspectorView {
         let store_entity = cx.global::<GlobalStore>().entity();
         let initial_locale = store_entity.read(cx).locale;
         let thumb_cache = BoundedImageCache::new(BoundedImageCacheConfig::inspector_preview(), cx);
+
+        let study_note_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(Self::study_note_placeholder(initial_locale))
+                .clean_on_escape()
+        });
 
         let transcript_filter_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -354,7 +363,7 @@ impl InspectorView {
 
         let prompt_preview_state = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 2_000));
 
-        let mut subscriptions = Vec::with_capacity(4);
+        let mut subscriptions = Vec::with_capacity(5);
 
         subscriptions.push(cx.subscribe_in(
             &store_entity,
@@ -362,6 +371,7 @@ impl InspectorView {
             |this, _store, event: &StoreEvent, window, cx| match event {
                 StoreEvent::VideoSelected(_) => {
                     this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+                    this.sync_study_note_input(true, window, cx);
                     this.sync_prompt_preview(window, cx);
                     if this.active_tab == InspectorTab::HotComments {
                         Self::maybe_auto_fetch_comments_async(cx);
@@ -371,6 +381,11 @@ impl InspectorView {
                 StoreEvent::CachesCleared => {
                     this.thumb_cache
                         .update(cx, |cache, cx| cache.clear(window, cx));
+                    cx.notify();
+                }
+                StoreEvent::StudyNoteUpdated { .. } => {
+                    this.sync_study_note_input(false, window, cx);
+                    this.sync_prompt_preview(window, cx);
                     cx.notify();
                 }
                 StoreEvent::MaterialsLoaded { .. }
@@ -385,6 +400,20 @@ impl InspectorView {
                     this.refresh_localized_controls(*locale, window, cx);
                     this.sync_prompt_preview(window, cx);
                     cx.notify();
+                }
+                _ => {}
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &study_note_input,
+            window,
+            |this, _state, event: &InputEvent, _window, cx| match event {
+                InputEvent::PressEnter { .. } => {
+                    this.commit_study_note(None, true, cx);
+                }
+                InputEvent::Blur => {
+                    this.commit_study_note(None, false, cx);
                 }
                 _ => {}
             },
@@ -431,6 +460,8 @@ impl InspectorView {
             feed_180px_mode: false,
             prompt_kind: PromptTemplateKind::FullForensicTeardown,
             transcript_budget: TranscriptBudget::Full,
+            study_note_input,
+            study_note_video_id: None,
             transcript_filter_input,
             prompt_template_select,
             target_niche_input,
@@ -438,8 +469,13 @@ impl InspectorView {
             last_prompt_sig: None,
             _subscriptions: subscriptions,
         };
+        view.sync_study_note_input(true, window, cx);
         view.sync_prompt_preview(window, cx);
         view
+    }
+
+    pub const fn study_note_input_state(&self) -> &Entity<InputState> {
+        &self.study_note_input
     }
 
     pub const fn scroll_handle(&self) -> &ScrollHandle {
@@ -486,6 +522,58 @@ impl InspectorView {
         self.transcript_budget = budget;
         self.sync_prompt_preview(window, cx);
         cx.notify();
+    }
+
+    pub fn commit_study_note(
+        &mut self,
+        status_override: Option<StudyWorkflowStatus>,
+        notify_toast: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let note_text = self.study_note_input.read(cx).value().to_string();
+        let (selected, current_status) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            let sel = store.selected_video.clone();
+            let st = sel.as_ref().map_or(StudyWorkflowStatus::ToStudy, |v| {
+                store.workflow_status_for(&v.video_id)
+            });
+            (sel, st)
+        };
+        let Some(video) = selected else {
+            return;
+        };
+        let next_status = status_override.unwrap_or(current_status);
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.save_study_note(&video, next_status, &note_text, notify_toast, cx);
+        });
+    }
+
+    fn sync_study_note_input(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (next_vid, persisted_note) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            match &store.selected_video {
+                Some(v) => (
+                    Some(v.video_id.clone()),
+                    store
+                        .study_note_for(&v.video_id)
+                        .map_or_else(String::new, |n| n.takeaway_note.clone()),
+                ),
+                None => (None, String::new()),
+            }
+        };
+
+        let switched_video = self.study_note_video_id != next_vid;
+        let is_focused = self.study_note_input.focus_handle(cx).is_focused(window);
+        if !force && !switched_video && is_focused {
+            return;
+        }
+        self.study_note_video_id = next_vid;
+        let current_val = self.study_note_input.read(cx).value();
+        if current_val.as_ref() != persisted_note.as_str() {
+            self.study_note_input.update(cx, |s, cx| {
+                s.set_value(SharedString::from(persisted_note), window, cx);
+            });
+        }
     }
 
     fn jump_to_script_timestamp(
@@ -594,6 +682,9 @@ impl InspectorView {
         {
             prompt_ctx = prompt_ctx.with_materials(mats.as_ref());
         }
+        if let Some(note) = store.study_note_for(&video.video_id) {
+            prompt_ctx = prompt_ctx.with_study_note(note);
+        }
         if !target_niche.trim().is_empty() {
             prompt_ctx = prompt_ctx.with_target_niche(target_niche.as_ref());
         }
@@ -622,6 +713,13 @@ impl InspectorView {
         .detach();
     }
 
+    const fn study_note_placeholder(locale: Locale) -> &'static str {
+        locale.pick(
+            "One-line takeaway (e.g. steal the 02:15 twist)...",
+            "一句话复盘（如：学它 02:15 的证据反转结构）...",
+        )
+    }
+
     const fn transcript_filter_placeholder(locale: Locale) -> &'static str {
         locale.pick(
             "Filter transcript keywords or [MM:SS]...",
@@ -635,6 +733,9 @@ impl InspectorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.study_note_input.update(cx, |state, cx| {
+            state.set_placeholder(Self::study_note_placeholder(locale), window, cx);
+        });
         self.transcript_filter_input.update(cx, |state, cx| {
             state.set_placeholder(Self::transcript_filter_placeholder(locale), window, cx);
         });
@@ -649,11 +750,12 @@ impl InspectorView {
     }
 
     fn sync_prompt_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (opt_vid, materials_revision, locale) = {
+        let (opt_vid, materials_revision, study_notes_revision, locale) = {
             let store = cx.global::<GlobalStore>().read(cx);
             (
                 store.selected_video.as_ref().map(|v| v.video_id.clone()),
                 store.materials_revision,
+                store.study_notes_revision,
                 store.locale,
             )
         };
@@ -671,6 +773,7 @@ impl InspectorView {
         let next_sig = PromptSyncSignature {
             video_id,
             materials_revision,
+            study_notes_revision,
             kind: self.prompt_kind,
             transcript_budget: self.transcript_budget,
             target_niche,
@@ -694,11 +797,13 @@ impl InspectorView {
         &self,
         video: &Arc<VideoOutlier>,
         is_watched: bool,
-        locale: Locale,
-        mono_font: SharedString,
-        pal: &OutspikePalette,
+        study_status: StudyWorkflowStatus,
+        rt: &InspectorRenderTheme<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let locale = rt.locale;
+        let mono_font = rt.mono_font.clone();
+        let pal = rt.pal;
         let s = locale.strings();
         let is_180 = self.feed_180px_mode;
         let local_path: Option<PathBuf> = video.local_thumb_path.clone();
@@ -1027,6 +1132,116 @@ impl InspectorView {
                                     store.toggle_watch_channel_from_video(&target, cx);
                                 });
                             }),
+                    ),
+            )
+            .child(
+                // Compact One-Line Study Note & Production Workflow Status Strip (Step 1.2)
+                v_flex()
+                    .id("inspector-study-note-strip")
+                    .w_full()
+                    .gap_1p5()
+                    .p_2()
+                    .rounded(rt.r_box(7.0))
+                    .bg(pal.bg_app)
+                    .border_1()
+                    .border_color(pal.border)
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .text_size(rt.fs(10.5))
+                                    .font_bold()
+                                    .text_color(pal.text_sec)
+                                    .child(Icon::new(IconName::Pencil).size(px(11.0)))
+                                    .child(locale.pick("Study Note", "复盘笔记")),
+                            )
+                            .child(h_flex().items_center().gap_1().children(
+                                StudyWorkflowStatus::ALL.into_iter().map(|st| {
+                                    let is_active = study_status == st;
+                                    let pill_id = match st {
+                                        StudyWorkflowStatus::ToStudy => "insp-status-to-study",
+                                        StudyWorkflowStatus::Adaptable => "insp-status-adaptable",
+                                        StudyWorkflowStatus::Produced => "insp-status-produced",
+                                    };
+                                    let (bg_col, fg_col, border_col) = if is_active {
+                                        match st {
+                                            StudyWorkflowStatus::ToStudy => {
+                                                (pal.bg_elevated, pal.text, pal.text_muted)
+                                            }
+                                            StudyWorkflowStatus::Adaptable => {
+                                                (pal.accent, pal.accent_fg, pal.accent)
+                                            }
+                                            StudyWorkflowStatus::Produced => {
+                                                (pal.cyan, pal.spike_badge_fg, pal.cyan)
+                                            }
+                                        }
+                                    } else {
+                                        (pal.bg_panel, pal.text_muted, pal.border)
+                                    };
+                                    div()
+                                        .id(pill_id)
+                                        .test_support()
+                                        .px(px(6.5))
+                                        .py(px(1.5))
+                                        .rounded(rt.r_pill(4.5))
+                                        .bg(bg_col)
+                                        .border_1()
+                                        .border_color(border_col)
+                                        .cursor_pointer()
+                                        .text_size(rt.fs(10.0))
+                                        .font_bold()
+                                        .text_color(fg_col)
+                                        .on_click(cx.listener(move |this, _, _window, cx| {
+                                            this.commit_study_note(Some(st), true, cx);
+                                        }))
+                                        .child(st.label(locale))
+                                }),
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .id("inspector-study-note-box")
+                                    .flex_1()
+                                    .h(rt.sp(FILTER_CONTROL_HEIGHT))
+                                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                        if this.study_note_input.focus_handle(cx).is_focused(window)
+                                        {
+                                            this.commit_study_note(None, false, cx);
+                                            window.blur(cx);
+                                        }
+                                    }))
+                                    .child(fixed_height_input(
+                                        Input::new(&self.study_note_input)
+                                            .id("inspector-study-note-input")
+                                            .cleanable(true),
+                                        rt.sp(FILTER_CONTROL_HEIGHT),
+                                    )),
+                            )
+                            .child(
+                                Button::new("btn-save-study-note")
+                                    .outline()
+                                    .size(rt.sp(FILTER_CONTROL_HEIGHT))
+                                    .icon(IconName::Check)
+                                    .tooltip(locale.pick("Save study note", "保存复盘笔记"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.commit_study_note(None, true, cx);
+                                        if this.study_note_input.focus_handle(cx).is_focused(window)
+                                        {
+                                            window.blur(cx);
+                                        }
+                                    })),
+                            ),
                     ),
             )
     }
@@ -2937,12 +3152,16 @@ impl Render for InspectorView {
             comments_state,
             transcript_state,
             is_watched,
+            study_status,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let sel = store.selected_video.clone();
             let watched = sel
                 .as_ref()
                 .is_some_and(|v| store.is_channel_watched(&v.channel_id));
+            let st = sel.as_ref().map_or(StudyWorkflowStatus::ToStudy, |v| {
+                store.workflow_status_for(&v.video_id)
+            });
             (
                 store.locale,
                 store.has_api_key,
@@ -2951,6 +3170,7 @@ impl Render for InspectorView {
                 store.comments_state.clone(),
                 store.transcript_state.clone(),
                 watched,
+                st,
             )
         };
         let s = locale.strings();
@@ -3132,9 +3352,8 @@ impl Render for InspectorView {
                                     .child(self.render_thumbnail_legibility_stage(
                                         &video,
                                         is_watched,
-                                        locale,
-                                        mono_font,
-                                        &pal,
+                                        study_status,
+                                        &rt,
                                         cx,
                                     ))
                                     .child(self.render_tab_strip(

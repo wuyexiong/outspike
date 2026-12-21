@@ -121,6 +121,7 @@ fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
         "quota_ledger",
         "saved_outliers",
         "teardown_materials",
+        "video_study_notes",
         "watched_channels",
     ];
     for table in expected_tables {
@@ -716,5 +717,68 @@ fn aead_vault_env_override_legacy_migration_and_tamper_guards_work() -> TestResu
 
     // Keep legacy wrapper exercised cleanly when env var is unset
     let _ = read_youtube_api_key_with_paths(&paths);
+    Ok(())
+}
+
+#[test]
+fn video_study_notes_crud_cleanup_and_cache_clear_preservation_work() -> TestResult {
+    use outspike_core::models::{StudyWorkflowStatus, VideoStudyNote};
+    use outspike_storage::db::{
+        clear_transient_scan_cache, delete_video_study_note, get_video_study_note,
+        list_all_video_study_notes, open_in_memory_db, upsert_video_study_note,
+    };
+
+    let conn = open_in_memory_db()?;
+
+    // 1. Insert note with Adaptable status + tags
+    let note_a = VideoStudyNote {
+        video_id: "vid_study_a".to_owned(),
+        workflow_status: StudyWorkflowStatus::Adaptable,
+        takeaway_note: "Steal the 02:15 unit-economics twist".to_owned(),
+        tags: vec!["hook".to_owned(), "pricing".to_owned()],
+        updated_at_unix: 1_765_100_000,
+    };
+    upsert_video_study_note(&conn, &note_a)?;
+
+    let loaded = get_video_study_note(&conn, "vid_study_a")?.ok_or("expected saved study note")?;
+    assert_eq!(loaded.workflow_status, StudyWorkflowStatus::Adaptable);
+    assert_eq!(loaded.takeaway_note, "Steal the 02:15 unit-economics twist");
+    assert_eq!(loaded.tags, vec!["hook".to_owned(), "pricing".to_owned()]);
+
+    // 2. Update to Produced and verify list_all_video_study_notes
+    let note_a_v2 = VideoStudyNote {
+        workflow_status: StudyWorkflowStatus::Produced,
+        takeaway_note: "Published our Rust desktop spin-off".to_owned(),
+        ..note_a
+    };
+    upsert_video_study_note(&conn, &note_a_v2)?;
+    let all = list_all_video_study_notes(&conn)?;
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        all.get("vid_study_a").map(|n| n.workflow_status),
+        Some(StudyWorkflowStatus::Produced)
+    );
+
+    // 3. Clearing transient scan cache must NEVER erase user study notes
+    let _ = clear_transient_scan_cache(&conn)?;
+    assert!(get_video_study_note(&conn, "vid_study_a")?.is_some());
+
+    // 4. Resetting to default ToStudy + empty note + empty tags cleans up row automatically
+    upsert_video_study_note(
+        &conn,
+        &VideoStudyNote {
+            video_id: "vid_study_a".to_owned(),
+            workflow_status: StudyWorkflowStatus::ToStudy,
+            takeaway_note: "   ".to_owned(),
+            tags: Vec::new(),
+            updated_at_unix: 1_765_100_100,
+        },
+    )?;
+    assert!(get_video_study_note(&conn, "vid_study_a")?.is_none());
+
+    // 5. Explicit delete works idempotently
+    upsert_video_study_note(&conn, &note_a_v2)?;
+    assert!(delete_video_study_note(&conn, "vid_study_a")?);
+    assert!(!delete_video_study_note(&conn, "vid_study_a")?);
     Ok(())
 }

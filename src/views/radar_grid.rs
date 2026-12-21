@@ -26,9 +26,10 @@ use gpui_kit::{
 use outspike_core::{
     export::ExportFormat,
     i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
-    models::{ContentStyle, FilterSpec, SortBy, WatchedChannel},
+    models::{ContentStyle, FilterSpec, SortBy, StudyWorkflowStatus, WatchedChannel},
     scoring::format_compact_views,
 };
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -825,6 +826,91 @@ impl RadarGridView {
             )
     }
 
+    fn render_saved_workflow_banner(
+        active_filter: Option<StudyWorkflowStatus>,
+        counts: (usize, usize, usize, usize),
+        locale: Locale,
+        pal: &OutspikePalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let (total, to_study, adaptable, produced) = counts;
+        let fs_hdr = scaled_f32(11.2, cx);
+        let options: [(Option<StudyWorkflowStatus>, &'static str, String); 4] = [
+            (
+                None,
+                "saved-status-filter-all",
+                format!("{} ({total})", locale.pick("All", "全部")),
+            ),
+            (
+                Some(StudyWorkflowStatus::ToStudy),
+                "saved-status-filter-to-study",
+                format!(
+                    "{} ({to_study})",
+                    StudyWorkflowStatus::ToStudy.label(locale)
+                ),
+            ),
+            (
+                Some(StudyWorkflowStatus::Adaptable),
+                "saved-status-filter-adaptable",
+                format!(
+                    "{} ({adaptable})",
+                    StudyWorkflowStatus::Adaptable.label(locale)
+                ),
+            ),
+            (
+                Some(StudyWorkflowStatus::Produced),
+                "saved-status-filter-produced",
+                format!(
+                    "{} ({produced})",
+                    StudyWorkflowStatus::Produced.label(locale)
+                ),
+            ),
+        ];
+
+        h_flex()
+            .id("saved-workflow-filter-banner")
+            .w_full()
+            .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py(px(7.0))
+            .bg(pal.bg_panel)
+            .border_b_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .text_size(fs_hdr)
+                    .font_bold()
+                    .text_color(pal.text_sec)
+                    .child(Icon::new(IconName::BookmarkCheck).size(px(13.0)))
+                    .child(locale.pick("STUDY PIPELINE STATUS", "选题复盘推进状态")),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .children(options.into_iter().map(|(status_opt, btn_id, label)| {
+                        let is_active = active_filter == status_opt;
+                        Button::new(btn_id)
+                            .xsmall()
+                            .when(is_active, Button::primary)
+                            .when(!is_active, Button::outline)
+                            .label(label)
+                            .on_click(move |_, _, cx| {
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.set_saved_status_filter(status_opt, cx);
+                                });
+                            })
+                    })),
+            )
+    }
+
     fn render_empty_state(pal: &OutspikePalette, cx: &mut Context<Self>) -> impl IntoElement {
         let (
             locale,
@@ -835,6 +921,8 @@ impl RadarGridView {
             active_pack_cached,
             scanning,
             progress_label,
+            saved_status_filter,
+            saved_total,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let (pack_info, pack_cached) = match &store.active_nav {
@@ -853,6 +941,8 @@ impl RadarGridView {
                 pack_cached,
                 store.scanning,
                 store.scan_progress_label.clone(),
+                store.saved_status_filter,
+                store.saved_bookmarks_count(),
             )
         };
 
@@ -876,6 +966,25 @@ impl RadarGridView {
                 } else {
                     progress_label.to_string()
                 },
+            )
+        } else if matches!(active_nav, NavTarget::SavedBookmarks)
+            && saved_status_filter.is_some()
+            && saved_total > 0
+        {
+            (
+                IconName::BookmarkCheck,
+                locale
+                    .pick(
+                        "No Saved Videos in This Workflow Status",
+                        "当前选题推进状态下暂无收藏视频",
+                    )
+                    .to_owned(),
+                locale
+                    .pick(
+                        "Switch back to All Saved or update any video's study status in the right Teardown Inspector.",
+                        "可切回「全部」查看全部收藏，或在右侧拆解工作台切换任意视频的复盘推进状态。",
+                    )
+                    .to_owned(),
             )
         } else if matches!(active_nav, NavTarget::SavedBookmarks) {
             (
@@ -974,6 +1083,10 @@ impl RadarGridView {
             )
         };
 
+        let show_saved_all_cta = !scanning
+            && matches!(active_nav, NavTarget::SavedBookmarks)
+            && saved_status_filter.is_some()
+            && saved_total > 0;
         let show_settings_cta = !scanning && !has_api_key && scoped_cached_count == 0;
         let show_scout_cta =
             !scanning && has_api_key && !matches!(active_nav, NavTarget::SavedBookmarks);
@@ -1034,6 +1147,20 @@ impl RadarGridView {
                         h_flex()
                             .gap_2()
                             .mt_1()
+                            .when(show_saved_all_cta, |el| {
+                                el.child(
+                                    Button::new("empty-saved-show-all")
+                                        .primary()
+                                        .h(cta_h)
+                                        .icon(IconName::BookmarkCheck)
+                                        .label(locale.pick("Show All Saved", "查看全部收藏"))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                store.set_saved_status_filter(None, cx);
+                                            });
+                                        }),
+                                )
+                            })
                             .when(show_settings_cta, |el| {
                                 el.child(
                                     Button::new("empty-open-settings")
@@ -1093,6 +1220,9 @@ impl Render for RadarGridView {
             watched_channels,
             active_custom_query,
             has_filter_overrides,
+            saved_status_filter,
+            saved_status_counts,
+            study_badges,
             sidebar_w,
             inspector_w,
         ) = {
@@ -1107,6 +1237,16 @@ impl Render for RadarGridView {
             } else {
                 px(0.0)
             };
+            let badges: HashMap<String, (StudyWorkflowStatus, bool)> = store
+                .study_notes
+                .iter()
+                .map(|(vid, note)| {
+                    (
+                        vid.clone(),
+                        (note.workflow_status, !note.takeaway_note.trim().is_empty()),
+                    )
+                })
+                .collect();
             (
                 store.locale,
                 store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
@@ -1118,6 +1258,9 @@ impl Render for RadarGridView {
                 store.watched_channels.clone(),
                 store.active_custom_query.clone(),
                 Self::has_non_default_filters(&store.filters),
+                store.saved_status_filter,
+                store.saved_status_counts(),
+                Arc::new(badges),
                 sb_w,
                 insp_w,
             )
@@ -1125,6 +1268,8 @@ impl Render for RadarGridView {
 
         let show_watchlist_banner =
             matches!(active_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
+        let show_saved_banner =
+            matches!(active_nav, NavTarget::SavedBookmarks) && saved_status_counts.0 > 0;
 
         let fallback_w = (window.viewport_size().width - sidebar_w - inspector_w).max(px(320.0));
         let (cols, card_layout) = self.sync_row_geometry(
@@ -1222,6 +1367,15 @@ impl Render for RadarGridView {
                     cx,
                 ))
             })
+            .when(show_saved_banner, |el| {
+                el.child(Self::render_saved_workflow_banner(
+                    saved_status_filter,
+                    saved_status_counts,
+                    locale,
+                    &pal,
+                    cx,
+                ))
+            })
             .child(if outliers.is_empty() {
                 Self::render_empty_state(&pal, cx).into_any_element()
             } else {
@@ -1246,6 +1400,8 @@ impl Render for RadarGridView {
                                                 if let Some(item) = outliers.get(start + col_ix) {
                                                     let is_sel = selected_id.as_deref()
                                                         == Some(item.video_id.as_str());
+                                                    let badge =
+                                                        study_badges.get(&item.video_id).copied();
                                                     OutlierCard::new(
                                                         Arc::clone(item),
                                                         is_sel,
@@ -1253,6 +1409,7 @@ impl Render for RadarGridView {
                                                     )
                                                     .with_layout(card_layout)
                                                     .with_image_cache(grid_thumb_cache.clone())
+                                                    .with_study_badge(badge)
                                                     .into_any_element()
                                                 } else {
                                                     // Empty flex_1 slot keeps last partial row aligned to columns

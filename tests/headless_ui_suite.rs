@@ -2230,3 +2230,139 @@ fn cold_start_hydration_prunes_expired_sqlite_api_cache(cx: &mut TestAppContext)
     );
     assert_eq!(fresh_row.as_deref(), Some("{\"fresh\":true}"));
 }
+
+#[gpui_kit::test]
+fn study_notes_workflow_status_persists_filters_saved_view_and_injects_into_prompt(
+    cx: &mut TestAppContext,
+) {
+    use outspike_core::models::StudyWorkflowStatus;
+    use outspike_storage::db::get_video_study_note;
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, paths, window, ws) = mount_isolated_workspace(cx);
+
+    let vid_a = make_fixture_outlier(
+        "vid_note_a",
+        "How One Indie Dev Hit 80K MRR",
+        "UC_NOTE_A",
+        "indie_saas",
+        8_400,
+        620_000,
+        74.0,
+    );
+    let vid_b = make_fixture_outlier(
+        "vid_note_b",
+        "Why Everyone Switched to Local SQLite",
+        "UC_NOTE_B",
+        "tech_ai",
+        11_200,
+        410_000,
+        52.0,
+    );
+
+    let step_result = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&[Arc::clone(&vid_a), Arc::clone(&vid_b)], cx);
+            // Bookmark vid_b as default ToStudy; leave vid_a unbookmarked initially
+            store.toggle_bookmark(&vid_b, cx);
+            store.select_video(Some(Arc::clone(&vid_a)), cx);
+        });
+        window.render_frame(cx);
+
+        let insp = ws.read(cx).inspector_view().clone();
+
+        // 1. Focus study note input, type takeaway, and click Adaptable pill ->
+        // auto-bookmarks vid_a, updates status, and injects note into forensic prompt!
+        let note_input = insp.read(cx).study_note_input_state().clone();
+        note_input.update(cx, |s, cx| {
+            s.set_value("Steal the 02:15 unit economics twist", window, cx);
+        });
+        window.render_frame(cx);
+        window.click("insp-status-adaptable", cx);
+        window.render_frame(cx);
+
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.saved_bookmarks_count(), 2);
+            assert_eq!(store.saved_status_counts(), (2, 1, 1, 0));
+            assert_eq!(
+                store.workflow_status_for("vid_note_a"),
+                StudyWorkflowStatus::Adaptable
+            );
+            assert_eq!(
+                store
+                    .study_note_for("vid_note_a")
+                    .map(|n| n.takeaway_note.as_str()),
+                Some("Steal the 02:15 unit economics twist")
+            );
+        }
+
+        let prompt = insp.read(cx).build_current_forensic_prompt(cx);
+        assert!(prompt.contains("Creator Study Note"));
+        assert!(prompt.contains("[Adaptable] Steal the 02:15 unit economics twist"));
+
+        // 2. Switch to Saved Bookmarks and verify status filter pills narrow the grid accurately
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.select_discover_nav(NavTarget::SavedBookmarks, cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            2
+        );
+
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_saved_status_filter(Some(StudyWorkflowStatus::Adaptable), cx);
+        });
+        window.render_frame(cx);
+        {
+            let vis = &cx.global::<GlobalStore>().read(cx).visible_outliers;
+            assert_eq!(vis.len(), 1);
+            assert_eq!(vis[0].video_id, "vid_note_a");
+        }
+
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_saved_status_filter(Some(StudyWorkflowStatus::ToStudy), cx);
+        });
+        window.render_frame(cx);
+        {
+            let vis = &cx.global::<GlobalStore>().read(cx).visible_outliers;
+            assert_eq!(vis.len(), 1);
+            assert_eq!(vis[0].video_id, "vid_note_b");
+        }
+
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_saved_status_filter(Some(StudyWorkflowStatus::Produced), cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            0
+        );
+
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_saved_status_filter(None, cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            2
+        );
+    });
+    assert!(step_result.is_ok());
+
+    cx.run_until_parked();
+
+    // 3. Verify background SQLite persistence wrote cleanly to `video_study_notes`
+    let conn = open_db(&paths.sqlite_db_path()).unwrap_or_else(|e| panic!("open db: {e}"));
+    let persisted = get_video_study_note(&conn, "vid_note_a")
+        .unwrap_or_else(|e| panic!("query study note: {e}"))
+        .unwrap_or_else(|| panic!("expected persisted study note for vid_note_a"));
+    assert_eq!(persisted.workflow_status, StudyWorkflowStatus::Adaptable);
+    assert_eq!(
+        persisted.takeaway_note,
+        "Steal the 02:15 unit economics twist"
+    );
+}

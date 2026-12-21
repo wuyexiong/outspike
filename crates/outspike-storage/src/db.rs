@@ -3,14 +3,14 @@ use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::America::Los_Angeles;
 use outspike_core::{
     models::{
-        HotComment, NichePack, QuotaSpendEntry, QuotaStatus, TeardownMaterials, TranscriptSegment,
-        VideoOutlier, WatchedChannel,
+        HotComment, NichePack, QuotaSpendEntry, QuotaStatus, StudyWorkflowStatus,
+        TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote, WatchedChannel,
     },
     niche_presets::{builtin_niche_packs, contains_forbidden_emoji},
     youtube_api::ApiCacheStore,
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use std::{path::Path, sync::Arc};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 pub const DEFAULT_CACHE_TTL_SECS: i64 = 86_400; // 24 hours
 const PACK_RESULT_CACHE_PREFIX: &str = "pack_outliers:";
@@ -69,6 +69,15 @@ CREATE TABLE IF NOT EXISTS teardown_materials (
     transcript_json  TEXT,
     fetched_at_unix  INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS video_study_notes (
+    video_id         TEXT PRIMARY KEY,
+    workflow_status  TEXT NOT NULL DEFAULT 'to_study',
+    takeaway_note    TEXT NOT NULL DEFAULT '',
+    tags_json        TEXT NOT NULL DEFAULT '[]',
+    updated_at_unix  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_study_notes_status ON video_study_notes(workflow_status, updated_at_unix DESC);
 ";
 
 /// Opens an on-disk SQLite connection with `WAL` concurrency pragmas, creates all 6 PRD tables,
@@ -889,4 +898,133 @@ pub fn load_teardown_materials(
     video_id: &str,
 ) -> StorageResult<Option<TeardownMaterials>> {
     Ok(load_cached_teardown_record(conn, video_id)?.map(CachedTeardownRecord::into_materials))
+}
+
+// ── Video Study Notes & Workflow Status (`video_study_notes`) CRUD ──
+
+/// Persists or updates a creator's one-line study note and workflow status for a video.
+/// If status is default `ToStudy`, note is empty, and tags are empty, removes any stale row cleanly.
+pub fn upsert_video_study_note(conn: &Connection, note: &VideoStudyNote) -> StorageResult<()> {
+    let vid = note.video_id.trim();
+    if vid.is_empty() {
+        return Err(StorageError::Validation(
+            "Study note video_id must not be empty".to_owned(),
+        ));
+    }
+
+    let clean_note = note.takeaway_note.trim();
+    let clean_tags: Vec<String> = note
+        .tags
+        .iter()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    if note.workflow_status == StudyWorkflowStatus::ToStudy
+        && clean_note.is_empty()
+        && clean_tags.is_empty()
+    {
+        conn.execute(
+            "DELETE FROM video_study_notes WHERE video_id = ?1",
+            params![vid],
+        )?;
+        return Ok(());
+    }
+
+    let tags_json = serde_json::to_string(&clean_tags)?;
+    let updated_at = if note.updated_at_unix > 0 {
+        note.updated_at_unix
+    } else {
+        Utc::now().timestamp()
+    };
+
+    conn.execute(
+        "INSERT INTO video_study_notes (
+            video_id, workflow_status, takeaway_note, tags_json, updated_at_unix
+         ) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(video_id) DO UPDATE SET
+            workflow_status = excluded.workflow_status,
+            takeaway_note = excluded.takeaway_note,
+            tags_json = excluded.tags_json,
+            updated_at_unix = excluded.updated_at_unix",
+        params![
+            vid,
+            note.workflow_status.as_code(),
+            clean_note,
+            tags_json,
+            updated_at,
+        ],
+    )?;
+    Ok(())
+}
+
+pub fn delete_video_study_note(conn: &Connection, video_id: &str) -> StorageResult<bool> {
+    let removed = conn.execute(
+        "DELETE FROM video_study_notes WHERE video_id = ?1",
+        params![video_id],
+    )?;
+    Ok(removed > 0)
+}
+
+pub fn get_video_study_note(
+    conn: &Connection,
+    video_id: &str,
+) -> StorageResult<Option<VideoStudyNote>> {
+    let row: Option<(String, String, String, i64)> = conn
+        .query_row(
+            "SELECT workflow_status, takeaway_note, tags_json, updated_at_unix
+             FROM video_study_notes
+             WHERE video_id = ?1",
+            params![video_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+
+    let Some((status_raw, takeaway_note, tags_raw, updated_at_unix)) = row else {
+        return Ok(None);
+    };
+    let tags: Vec<String> = serde_json::from_str(&tags_raw)?;
+    Ok(Some(VideoStudyNote {
+        video_id: video_id.to_owned(),
+        workflow_status: StudyWorkflowStatus::from_code(&status_raw),
+        takeaway_note,
+        tags,
+        updated_at_unix,
+    }))
+}
+
+/// Loads all persisted study notes keyed by `video_id` for O(1) cold-start hydration.
+pub fn list_all_video_study_notes(
+    conn: &Connection,
+) -> StorageResult<HashMap<String, VideoStudyNote>> {
+    let mut stmt = conn.prepare(
+        "SELECT video_id, workflow_status, takeaway_note, tags_json, updated_at_unix
+         FROM video_study_notes",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, i64>(4)?,
+        ))
+    })?;
+
+    let mut map = HashMap::new();
+    for row in rows {
+        let (video_id, status_raw, takeaway_note, tags_raw, updated_at_unix) = row?;
+        let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+        map.insert(
+            video_id.clone(),
+            VideoStudyNote {
+                video_id,
+                workflow_status: StudyWorkflowStatus::from_code(&status_raw),
+                takeaway_note,
+                tags,
+                updated_at_unix,
+            },
+        );
+    }
+    Ok(map)
 }
