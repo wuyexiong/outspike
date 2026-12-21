@@ -25,12 +25,13 @@ use outspike_core::{
 use outspike_storage::{
     StorageError,
     db::{
-        CachedTeardownRecord, SqliteApiCache, clear_transient_scan_cache, commit_scan_results,
-        delete_custom_niche_pack, list_all_cached_outliers, list_bookmarked_outliers,
-        list_niche_packs, list_watched_channels, load_cached_pack_outliers,
-        load_cached_teardown_record, open_db, read_today_pt_quota, record_quota_spend_at,
-        remove_watched_channel, reset_builtin_niche_packs, save_hot_comments, save_transcript,
-        set_outlier_bookmarked, upsert_custom_niche_pack, upsert_watched_channel,
+        CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, SqliteApiCache, clear_transient_scan_cache,
+        commit_scan_results, delete_custom_niche_pack, list_all_cached_outliers,
+        list_bookmarked_outliers, list_niche_packs, list_watched_channels,
+        load_cached_pack_outliers, load_cached_teardown_record, open_db, purge_expired_api_cache,
+        read_today_pt_quota, record_quota_spend_at, remove_watched_channel,
+        reset_builtin_niche_packs, save_hot_comments, save_transcript, set_outlier_bookmarked,
+        upsert_custom_niche_pack, upsert_watched_channel,
     },
     exporter::{write_outlier_export_file, write_outlier_export_to_path},
     paths::AppPaths,
@@ -77,6 +78,7 @@ pub enum StoreEvent {
     LocaleChanged(Locale),
     ThemeChanged(ThemeMode),
     SettingsUpdated,
+    CachesCleared,
     ExportCompleted {
         path: std::path::PathBuf,
         count: usize,
@@ -1136,6 +1138,7 @@ impl AppStore {
             let first = self.visible_outliers.front().cloned();
             self.apply_selected_video(first, cx);
         }
+        cx.emit(StoreEvent::CachesCleared);
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
     }
@@ -1764,6 +1767,7 @@ impl AppStore {
             let first = self.visible_outliers.front().cloned();
             self.apply_selected_video(first, cx);
         }
+        cx.emit(StoreEvent::CachesCleared);
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
     }
@@ -1856,6 +1860,13 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
     let thumb_dir = paths.thumb_cache_dir();
 
     let conn = open_db(&db_path)?;
+    // Prune stale >24h API response blobs on startup so SQLite does not grow without bound.
+    if let Ok(purged) =
+        purge_expired_api_cache(&conn, Utc::now().timestamp(), DEFAULT_CACHE_TTL_SECS)
+        && purged > 0
+    {
+        tracing::info!(purged, "Purged expired api_cache entries on cold start");
+    }
     let packs = list_niche_packs(&conn)?;
     let quota = read_today_pt_quota(&conn)?;
     let mut all_outliers = list_all_cached_outliers(&conn)?;
@@ -2010,7 +2021,7 @@ pub fn clear_all_local_caches_blocking(paths: &AppPaths) -> anyhow::Result<u64> 
     if db_path.exists() {
         let conn = open_db(&db_path)?;
         let _ = clear_transient_scan_cache(&conn)?;
-        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        let _ = conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
     }
     let _ = clear_thumbnail_cache_dir(&thumb_dir)?;
     Ok(outspike_storage::thumb_cache::measure_local_cache_bytes(

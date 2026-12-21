@@ -7,6 +7,7 @@ pub mod actions;
 pub mod assets;
 pub mod components;
 pub mod dialogs;
+pub mod image_cache;
 pub mod platform;
 pub mod states;
 pub mod theme;

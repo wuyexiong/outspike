@@ -1,6 +1,7 @@
 use crate::actions::ToggleInspector;
 use crate::components::resolve_youtube_channel_url;
 use crate::dialogs::open_settings_dialog;
+use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
 use crate::states::{CommentsLoadState, GlobalStore, StoreEvent, TranscriptLoadState};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, PANEL_HEADER_HEIGHT,
@@ -295,6 +296,7 @@ struct PromptSyncSignature {
 /// Milestone 3 Right-Pane Forensic `Teardown Inspector` Workbench.
 pub struct InspectorView {
     scroll_handle: ScrollHandle,
+    thumb_cache: Entity<BoundedImageCache>,
     measured_width: Option<Pixels>,
     active_tab: InspectorTab,
     feed_180px_mode: bool,
@@ -311,6 +313,7 @@ impl InspectorView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store_entity = cx.global::<GlobalStore>().entity();
         let initial_locale = store_entity.read(cx).locale;
+        let thumb_cache = BoundedImageCache::new(BoundedImageCacheConfig::inspector_preview(), cx);
 
         let transcript_filter_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -347,6 +350,11 @@ impl InspectorView {
                     if this.active_tab == InspectorTab::HotComments {
                         Self::maybe_auto_fetch_comments_async(cx);
                     }
+                    cx.notify();
+                }
+                StoreEvent::CachesCleared => {
+                    this.thumb_cache
+                        .update(cx, |cache, cx| cache.clear(window, cx));
                     cx.notify();
                 }
                 StoreEvent::MaterialsLoaded { .. }
@@ -401,6 +409,7 @@ impl InspectorView {
 
         let mut view = Self {
             scroll_handle: ScrollHandle::new(),
+            thumb_cache,
             measured_width: None,
             active_tab: InspectorTab::Math,
             feed_180px_mode: false,
@@ -418,6 +427,10 @@ impl InspectorView {
 
     pub const fn scroll_handle(&self) -> &ScrollHandle {
         &self.scroll_handle
+    }
+
+    pub const fn thumb_cache(&self) -> &Entity<BoundedImageCache> {
+        &self.thumb_cache
     }
 
     pub const fn transcript_filter_state(&self) -> &Entity<InputState> {
@@ -654,6 +667,7 @@ impl InspectorView {
             (None, px(full_hd_h), stage_inner_w / full_hd_h.max(1.0))
         };
         let thumb_radius = control_radius(cx);
+        let thumb_cache = self.thumb_cache.clone();
         let fallback_bg = pal.bg_elevated;
         let fallback_ink = pal.text_muted;
         let dur_label = video.duration_fmt.clone();
@@ -673,7 +687,10 @@ impl InspectorView {
                 Some(path) => slot.child(
                     // CRITICAL BC-09 + explicit 16:9 aspect_ratio lock so 4:3 hqdefault & 16:9 covers
                     // span 100% left-to-right of the stage without Taffy intrinsic-ratio shrinkage.
+                    // Bound to InspectorView's tiny 4-entry LRU cache so selected HD previews never
+                    // accumulate in GPUI's unbounded global App::loading_assets map.
                     img(path)
+                        .image_cache(&thumb_cache)
                         .id("inspector-thumb-img")
                         .absolute()
                         .inset_0()

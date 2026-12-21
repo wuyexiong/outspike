@@ -4,8 +4,8 @@ use gpui_kit::base::Root;
 use gpui_kit::component::{Theme, WindowExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AppContext as _, Entity, Focusable as _, Hsla, ScrollDelta, TestAppContext, WindowHandle,
-    point, px, rgb, size,
+    AppContext as _, Entity, Focusable as _, Hsla, ImageSource, Resource, ScrollDelta,
+    TestAppContext, WindowHandle, point, px, rgb, size,
 };
 use outspike::{
     actions, bind_workspace_global_actions,
@@ -20,9 +20,10 @@ use outspike::{
         niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_PETS_ANIMALS},
     },
     dialogs::{open_pack_editor_dialog_with_handle, open_settings_dialog},
+    image_cache::{INSPECTOR_THUMB_MAX_BYTES, INSPECTOR_THUMB_MAX_ENTRIES},
     states::{AppStore, GlobalStore, NavTarget},
     storage::{
-        db::{get_niche_pack, list_niche_packs, open_db},
+        db::{get_api_cache_at, get_niche_pack, list_niche_packs, open_db, put_api_cache_at},
         paths::AppPaths,
         settings::{
             AppIcon, AppSettings, DEFAULT_DARK_THEME_NAME, ThemePreference, UiScale,
@@ -2038,4 +2039,194 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
     assert_eq!(persisted.ui_scale, UiScale::ExtraLarge);
     #[cfg(target_os = "macos")]
     assert_eq!(persisted.app_icon, AppIcon::Obsidian);
+}
+
+#[gpui_kit::test]
+fn workspace_thumbnail_caches_prevent_global_asset_leak_evict_lru_and_flush_on_clear(
+    cx: &mut TestAppContext,
+) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, paths, window, ws) = mount_isolated_workspace(cx);
+
+    // Write 6 real 1280x720 PNG thumbnails to isolated cache dir
+    let thumb_dir = paths.thumb_cache_dir();
+    std::fs::create_dir_all(&thumb_dir).unwrap_or_else(|e| panic!("mkdir thumbs: {e}"));
+    let mut outliers = Vec::with_capacity(6);
+    let mut thumb_paths = Vec::with_capacity(6);
+    for i in 0..6_u32 {
+        let vid = format!("vid_mem_{i}");
+        let p = thumb_dir.join(format!("{vid}.png"));
+        let img =
+            image::RgbImage::from_pixel(1280, 720, image::Rgb([30 + (i as u8) * 35, 90, 200]));
+        img.save_with_format(&p, image::ImageFormat::Png)
+            .unwrap_or_else(|e| panic!("write fixture thumb {vid}: {e}"));
+        let mut rec = (*make_fixture_outlier(
+            &vid,
+            &format!("Memory Audit Video #{i}"),
+            &format!("ch_mem_{i}"),
+            PACK_INDIE_SAAS,
+            4_000,
+            240_000,
+            30.0 - f64::from(i),
+        ))
+        .clone();
+        rec.local_thumb_path = Some(p.clone());
+        thumb_paths.push(p);
+        outliers.push(Arc::new(rec));
+    }
+
+    // Seed all 6 cards into the Workspace and render through virtualized RadarGridView + InspectorView
+    let seed_step = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&outliers, cx);
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+    });
+    assert!(seed_step.is_ok());
+    cx.run_until_parked();
+
+    let after_grid_decode = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let grid_cache = ws.read(cx).radar_grid_view().read(cx).thumb_cache().clone();
+        let grid_state = grid_cache.read(cx);
+        assert!(
+            grid_state.loaded_image_count() >= 4,
+            "visible grid cards must decode via RadarGridView's bounded cache"
+        );
+        // Every visible 1280x720 card must be downscaled to 640x360 (921,600 bytes vs 3,686,400 bytes)
+        let first_res = Resource::from(thumb_paths[0].clone());
+        let grid_img = grid_state
+            .get_loaded(&first_res)
+            .unwrap_or_else(|| panic!("first grid thumbnail must be cached"));
+        assert_eq!(grid_img.size(0).width.0, 640);
+        assert_eq!(grid_img.size(0).height.0, 360);
+
+        // Inspector keeps full 1280x720 legibility for the active selected video
+        let insp_cache = ws.read(cx).inspector_view().read(cx).thumb_cache().clone();
+        let insp_img = insp_cache
+            .read(cx)
+            .get_loaded(&first_res)
+            .unwrap_or_else(|| panic!("selected inspector thumbnail must be cached"));
+        assert_eq!(insp_img.size(0).width.0, 1280);
+        assert_eq!(insp_img.size(0).height.0, 720);
+    });
+    assert!(after_grid_decode.is_ok());
+
+    // Select all 6 videos sequentially so Inspector cycles past its 4-entry LRU cap
+    for outlier in &outliers {
+        let pick = Arc::clone(outlier);
+        let _ = cx.update_window(window.into(), |_, window, cx| {
+            GlobalStore::get(cx).update(cx, |store, cx| store.select_video(Some(pick), cx));
+            window.render_frame(cx);
+        });
+        cx.run_until_parked();
+        let _ = cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+        });
+    }
+
+    let verify_bounds_and_flush = cx.update_window(window.into(), |_, _window, cx| {
+        let insp_cache = ws.read(cx).inspector_view().read(cx).thumb_cache().clone();
+        let insp_state = insp_cache.read(cx);
+        assert!(
+            insp_state.len() <= INSPECTOR_THUMB_MAX_ENTRIES,
+            "inspector cache len ({}) must never exceed cap ({})",
+            insp_state.len(),
+            INSPECTOR_THUMB_MAX_ENTRIES
+        );
+        assert!(
+            insp_state.total_decoded_bytes() <= INSPECTOR_THUMB_MAX_BYTES,
+            "inspector decoded bytes ({}) must stay <= budget ({})",
+            insp_state.total_decoded_bytes(),
+            INSPECTOR_THUMB_MAX_BYTES
+        );
+        // Oldest two videos must have been evicted from the 4-entry inspector LRU
+        assert!(!insp_state.contains(&Resource::from(thumb_paths[0].clone())));
+        assert!(!insp_state.contains(&Resource::from(thumb_paths[1].clone())));
+        assert!(insp_state.contains(&Resource::from(thumb_paths[5].clone())));
+
+        // Critical invariant: ZERO thumbnails may leak into GPUI's unbounded App::loading_assets
+        for path in &thumb_paths {
+            assert!(
+                !ImageSource::from(path.clone()).is_asset_cached(cx),
+                "thumbnail {} leaked into global App::loading_assets",
+                path.display()
+            );
+        }
+
+        // Clearing local caches emits StoreEvent::CachesCleared
+        GlobalStore::get(cx).update(cx, AppStore::clear_local_caches_adopted);
+    });
+    assert!(verify_bounds_and_flush.is_ok());
+
+    // After GPUI flushes StoreEvent subscribers, BOTH grid and inspector image caches must be empty
+    cx.run_until_parked();
+    let verify_flushed = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let grid_cache = ws.read(cx).radar_grid_view().read(cx).thumb_cache().clone();
+        let insp_cache = ws.read(cx).inspector_view().read(cx).thumb_cache().clone();
+        assert!(grid_cache.read(cx).is_empty());
+        assert_eq!(grid_cache.read(cx).total_decoded_bytes(), 0);
+        assert!(insp_cache.read(cx).is_empty());
+        assert_eq!(insp_cache.read(cx).total_decoded_bytes(), 0);
+    });
+    assert!(verify_flushed.is_ok());
+}
+
+#[gpui_kit::test]
+fn cold_start_hydration_prunes_expired_sqlite_api_cache(cx: &mut TestAppContext) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let temp_dir = TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
+    let paths = AppPaths::from_isolated_root(temp_dir.path());
+    let db_path = paths.sqlite_db_path();
+
+    // Pre-seed one expired (>24h old) and one fresh api_cache row before AppStore boots
+    let now_unix = chrono::Utc::now().timestamp();
+    let conn = open_db(&db_path).unwrap_or_else(|e| panic!("open db: {e}"));
+    put_api_cache_at(
+        &conn,
+        "stale_key",
+        "videos",
+        "{\"stale\":true}",
+        now_unix - 100_000,
+    )
+    .unwrap_or_else(|e| panic!("insert stale cache: {e}"));
+    put_api_cache_at(
+        &conn,
+        "fresh_key",
+        "videos",
+        "{\"fresh\":true}",
+        now_unix - 60,
+    )
+    .unwrap_or_else(|e| panic!("insert fresh cache: {e}"));
+    drop(conn);
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        let paths_for_store = paths.clone();
+        let store = cx.new(|cx| {
+            let mut s = AppStore::new_with_paths(AppSettings::default(), paths_for_store, cx);
+            s.set_auto_network_fetch(false);
+            s
+        });
+        cx.set_global(GlobalStore::new(store));
+    });
+    cx.run_until_parked();
+
+    let verify_conn = open_db(&db_path).unwrap_or_else(|e| panic!("reopen db: {e}"));
+    // Query with an unlimited TTL (i64::MAX) to prove the expired row was physically deleted
+    let stale_row = get_api_cache_at(&verify_conn, "stale_key", now_unix, i64::MAX)
+        .unwrap_or_else(|e| panic!("query stale: {e}"));
+    let fresh_row = get_api_cache_at(&verify_conn, "fresh_key", now_unix, i64::MAX)
+        .unwrap_or_else(|e| panic!("query fresh: {e}"));
+    assert!(
+        stale_row.is_none(),
+        "expired api_cache entries must be deleted during cold-start hydration"
+    );
+    assert_eq!(fresh_row.as_deref(), Some("{\"fresh\":true}"));
 }

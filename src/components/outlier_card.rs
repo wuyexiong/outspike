@@ -1,11 +1,12 @@
 use crate::components::MetricPill;
+use crate::image_cache::BoundedImageCache;
 use crate::states::GlobalStore;
 use crate::theme::{OutspikePalette, control_radius, pill_radius};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, Theme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
+    App, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
     ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledImage as _, TestSupportExt as _, Window, div, img, px, relative, rgb, rgba,
 };
@@ -171,6 +172,7 @@ pub struct OutlierCard {
     selected: bool,
     locale: Locale,
     layout: CardLayoutMetrics,
+    image_cache: Option<Entity<BoundedImageCache>>,
 }
 
 impl OutlierCard {
@@ -180,12 +182,19 @@ impl OutlierCard {
             selected,
             locale,
             layout: CardLayoutMetrics::default(),
+            image_cache: None,
         }
     }
 
     #[must_use]
     pub const fn with_layout(mut self, layout: CardLayoutMetrics) -> Self {
         self.layout = layout;
+        self
+    }
+
+    #[must_use]
+    pub fn with_image_cache(mut self, cache: Entity<BoundedImageCache>) -> Self {
+        self.image_cache = Some(cache);
         self
     }
 }
@@ -236,6 +245,7 @@ impl RenderOnce for OutlierCard {
         let item = self.item;
         let selected = self.selected;
         let layout = self.layout;
+        let image_cache = self.image_cache;
 
         let card_id = ElementId::Name(format!("outlier-card-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
@@ -257,6 +267,9 @@ impl RenderOnce for OutlierCard {
 
         let thumb_layer = match item.local_thumb_path.clone() {
             Some(local_path) => img(local_path)
+                // Bind to RadarGridView's bounded LRU ImageCache so thumbnails never leak into
+                // GPUI's unbounded global App::loading_assets map.
+                .when_some(image_cache, |el, cache| el.image_cache(&cache))
                 // BC-09 + Full-Width Proportional 16:9 Stage Guard:
                 // `gpui::img` injects intrinsic image aspect_ratio (e.g. 4:3 on `hqdefault.jpg`) ONLY when
                 // `style.aspect_ratio.is_none()`. Explicitly pinning `.aspect_ratio(layout.thumb_aspect_ratio)`

@@ -2,6 +2,7 @@ use crate::actions::{ExportCsv, ExportJson};
 use crate::assets::parse_pack_icon;
 use crate::components::{CardLayoutMetrics, OutlierCard};
 use crate::dialogs::open_settings_dialog;
+use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
 use crate::states::{GlobalStore, NavTarget, StoreEvent};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH,
@@ -193,6 +194,7 @@ fn build_sort_options(locale: Locale) -> Vec<FilterOption<SortBy>> {
 
 pub struct RadarGridView {
     scroll_handle: VirtualListScrollHandle,
+    thumb_cache: Entity<BoundedImageCache>,
     measured_viewport_width: Option<Pixels>,
     cached_shape: (usize, usize, i32, i32, i32),
     cached_card_layout: CardLayoutMetrics,
@@ -211,6 +213,7 @@ impl RadarGridView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store_entity = cx.global::<GlobalStore>().entity();
         let initial_locale = store_entity.read(cx).locale;
+        let thumb_cache = BoundedImageCache::new(BoundedImageCacheConfig::grid_thumbnails(), cx);
 
         let max_subs_select = cx.new(|cx| {
             SelectState::new(
@@ -294,6 +297,11 @@ impl RadarGridView {
                 }
                 StoreEvent::NavChanged(_) => {
                     this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+                    cx.notify();
+                }
+                StoreEvent::CachesCleared => {
+                    this.thumb_cache
+                        .update(cx, |cache, cx| cache.clear(window, cx));
                     cx.notify();
                 }
                 StoreEvent::OutliersUpdated
@@ -383,6 +391,7 @@ impl RadarGridView {
 
         Self {
             scroll_handle: VirtualListScrollHandle::new(),
+            thumb_cache,
             measured_viewport_width: None,
             cached_shape: (0, 1, 0, 100, 10),
             cached_card_layout: CardLayoutMetrics::default(),
@@ -404,6 +413,10 @@ impl RadarGridView {
 
     pub const fn active_card_layout(&self) -> CardLayoutMetrics {
         self.cached_card_layout
+    }
+
+    pub const fn thumb_cache(&self) -> &Entity<BoundedImageCache> {
+        &self.thumb_cache
     }
 
     fn mutate_filter_spec(cx: &mut Context<Self>, edit: impl FnOnce(&mut FilterSpec)) {
@@ -1212,7 +1225,9 @@ impl Render for RadarGridView {
             .child(if outliers.is_empty() {
                 Self::render_empty_state(&pal, cx).into_any_element()
             } else {
+                let grid_thumb_cache = self.thumb_cache.clone();
                 div()
+                    .image_cache(self.thumb_cache.clone())
                     .relative()
                     .flex_1()
                     .min_h_0()
@@ -1237,6 +1252,7 @@ impl Render for RadarGridView {
                                                         locale,
                                                     )
                                                     .with_layout(card_layout)
+                                                    .with_image_cache(grid_thumb_cache.clone())
                                                     .into_any_element()
                                                 } else {
                                                     // Empty flex_1 slot keeps last partial row aligned to columns
