@@ -119,7 +119,8 @@ What Outspike gives you out of the box:
       <ul>
         <li><b>180px Mobile Feed Stage</b>: 1-click toggle between <code>Full HD</code> and real <code>180x101</code> mobile feed scale to stress-test cover typography and focal clarity</li>
         <li><b>15-Upload Chronological Chart</b>: native <code>gpui-kit</code> bar chart isolating the breakout against its true long-form median plus live Paid-Ad organic verification</li>
-        <li><b>Top 20 Hot Comments</b>: fetched on demand for <code>1</code> quota unit and cached offline in SQLite (<code>0</code> repeat quota) to pinpoint audience pain points and debate hooks</li>
+        <li><b>Top 20 Hot Comments &amp; Signal Mine</b>: fetched on demand for <code>1</code> quota unit and cached offline in SQLite (<code>0</code> repeat quota), automatically clustering 10-second timestamp hotspots (click to jump into script) and mining audience questions, gaps, and follow-up requests</li>
+        <li><b>One-Line Study Notes &amp; Pipeline Status</b>: tag studied videos as <code>To Study / Adaptable / Produced</code> with takeaway notes persisted in SQLite, filterable in Saved Bookmarks, and injected into AI prompts</li>
       </ul>
     </td>
   </tr>
@@ -128,8 +129,8 @@ What Outspike gives you out of the box:
     <td width="48%">
       <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 Hook Script &amp; AI Prompt Studio</b>
       <ul>
-        <li><b>Zero-Quota Opening Hook Zone</b>: extracts timed captions at <code>0</code> API quota (with silent local <code>yt-dlp</code> fallback), highlights the critical <code>00:00 - 00:45</code> retention window, and supports instant keyword search</li>
-        <li><b>4 Bilingual AI Prompt Templates</b>: automatically packages 15-upload math, Top 20 hot comments, and hook transcript into copy-ready Markdown dossiers (Full Teardown, CTR Gap, 45s Hook Reverse, Cross-Niche Adaptation)</li>
+        <li><b>Official Chapters &amp; Zero-Quota Transcript</b>: parses YouTube description chapters at <code>0</code> quota, extracts timed captions (with silent local <code>yt-dlp</code> fallback), highlights <code>00:00 - 00:45</code>, and supports keyword or <code>+-15s</code> timestamp filtering</li>
+        <li><b>4 Full-Context Bilingual AI Prompt Templates</b>: automatically packages 15-upload math, official chapters, comment signal mines, study notes, and the complete chapter-segmented transcript (switchable between <code>Full Script</code> and <code>Compact 12K</code>)</li>
         <li>Paste directly into <b>Claude, ChatGPT, Gemini, Cursor, or Antigravity</b> with zero manual data wrangling</li>
       </ul>
     </td>
@@ -235,7 +236,7 @@ What Outspike gives you out of the box:
 
 | Shortcut (macOS / Win & Linux) | Action |
 | :--- | :--- |
-| `Cmd+K` / `Ctrl+K` | Focus Topbar Quick Search (type to filter locally, `Enter` for universal keyword blitz) |
+| `Cmd+K` / `Ctrl+K` | Focus Topbar Quick Search (type to filter locally; `Enter` for keyword blitz, or paste any YouTube video URL/ID or `@handle` for direct teardown/channel scout) |
 | `Cmd+N` / `Ctrl+N` | Open Custom Niche Pack Builder |
 | `Cmd+R` / `Ctrl+R` | Force-refresh active Niche Pack or custom search |
 | `Cmd+E` / `Ctrl+E` | Export currently filtered outlier list as Excel-ready UTF-8 BOM CSV to Downloads |
