@@ -200,6 +200,17 @@ CREATE TABLE IF NOT EXISTS swipe_atoms (
     created_at_unix     INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_swipe_atoms_kind ON swipe_atoms(atom_kind, created_at_unix DESC);
+
+-- 11. Cmd+K 最近直拆与搜索历史（Stage 2.1，解决未收藏视频/频道/关键词“一次性消失”问题）
+CREATE TABLE IF NOT EXISTS recent_lookups (
+    lookup_key          TEXT PRIMARY KEY,   -- 'video:<id>' | 'channel:<cid>' | 'keyword:<norm>'
+    lookup_kind         TEXT NOT NULL,      -- 'video' | 'channel' | 'keyword'
+    target_value        TEXT NOT NULL,      -- video_id / channel_id or @handle / raw keyword
+    display_label       TEXT NOT NULL,      -- video title / channel title (@handle) / keyword
+    meta_subtitle       TEXT NOT NULL DEFAULT '',
+    last_used_unix      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_unix DESC);
 ```
 
 ---
@@ -208,25 +219,27 @@ CREATE INDEX IF NOT EXISTS idx_swipe_atoms_kind ON swipe_atoms(atom_kind, create
 
 每个子步骤都保证**独立可编译、独立有测试、独立可用**，按“最快反哺真实自媒体创作”顺序推进：
 
-### Stage 1：打通日常直拆入口与完整叙事上下文（最高频刚需，立竿见影）
+### Stage 1：打通日常直拆入口与完整叙事上下文（已完成 `[DONE]`）
 
-- **Step 1.1 -- 全量章节上下文与评论需求矿脉（`outspike-core`）**
-  - 新增简介官方 Chapters 解析器（0 网络请求）；
-  - 解除 `prompt_builder.rs` `4,200` 字符正片截断，支持按章节分段输出完整逐字稿；
-  - 新增评论双轨本地提取：`CommentTimeAnchor`（时间戳聚类）+ `AudienceDemandSignal`（追问/痛点/遗漏吐槽），同步注入 4 套双语 AI 拆解 Prompt；
-  - 补齐 `outspike-core` 单元测试。
-- **Step 1.2 -- 一句话学习笔记与选题推进状态（`outspike-storage` + `src/`）**
-  - 落地 `video_study_notes` 表与 CRUD；
-  - 在右侧拆解台增加轻量化的一句话笔记保存区与 `待拆解 / 可改编 / 已制作` 状态胶囊；
-  - 在收藏视图支持按状态过滤与展示复盘摘要，补齐无头 UI 回归测试。
-- **Step 1.3 -- `Cmd+K` 三合一万能直达入口（`outspike-core` + `src/`）**
-  - 实现输入识别器（普通关键词 / 视频 URL & 短链 & 11 位 ID / 频道 URL & `@handle`）；
-  - 实现单视频按需精检 API 管线（`1--3 点` 配额拉取视频详情 + 所属频道近 15 期长片基线，不受默认赛道过滤拦杀，直接推入右侧拆解台并支持一键收藏/关注频道）；
-  - 粘贴 `@handle` 先直接拉取该频道近期长片展示在中栏网格（为 Step 2.1 Creator Lab 平滑衔接）。
+- **[DONE] Step 1.1 -- 全量章节上下文与评论需求矿脉（`outspike-core` + `src/`）**
+  - 已落地简介官方 Chapters 解析器（0 网络请求，同时将 API 拉取的简介保留上限由 `320` 扩至 `5,000` 字符）；
+  - 已解除 `prompt_builder.rs` `4,200` 字符正片截断，支持 `Full Script / Compact 12K` 切换并按章节分段输出完整逐字稿；
+  - 已落地评论双轨本地提取（10 秒时间戳热点 + 观众追问/遗漏争议/催更选题），同步注入拆解台卡片与 4 套双语 AI Prompt。
+- **[DONE] Step 1.2 -- 一句话学习笔记与选题推进状态（`outspike-storage` + `src/`）**
+  - 已落地 `video_study_notes` 表与 CRUD；
+  - 已在右侧拆解台落地一句话笔记条与 `待拆解 / 可改编 / 已制作` 三态胶囊（写笔记/改状态自动收藏防丢，并自动注入 AI Prompt）；
+  - 已在「已收藏视频」视图落地状态筛选条、卡片状态徽章，并**豁免 `50K 订 / 3.5x 倍数` 发现期过滤阈值**（收藏的大号标杆视频永不被默认筛选隐藏，且支持搜索个人复盘笔记）。
+- **[DONE] Step 1.3 -- `Cmd+K` 三合一万能直达入口（`outspike-core` + `src/`）**
+  - 已实现视频链接/短链/11 位 ID、频道链接/`@handle`/`UC...` 与普通关键词三合一解析器（规避 11 字母普通英文词误判）；
+  - 已落地单视频 2--4 点配额直拆（自动补全近 15 期基线、豁免赛道筛选上限并自动展开拆解台）及 `@handle` 频道近期长片直扫。
 
-### Stage 2：补齐“学优秀作者”、真实留存曲线与下游生产闭环
+### Stage 2：补齐“学优秀作者”、`Cmd+K` 归宿闭环、真实留存曲线与下游生产闭环
 
-- **Step 2.1 -- Creator Lab、Watchlist 主动拉新与 `My Channel` 对标**
+- **Step 2.1 -- Creator Lab、Watchlist 主动拉新、`Cmd+K` 归宿闭环与 `My Channel` 对标**
+  - **补齐 `Cmd+K` 三类探索的“后续在哪看”信息架构闭环（Stage 1 实机验收反馈）**：
+    - 落地 `recent_lookups` 表（保留最近 20 条未收藏视频 / 频道 / 关键词直查记录），在顶栏或侧边栏提供轻量 **「最近直拆 / 搜索历史」** 入口，24h 缓存内 0 配额一键回看，彻底告别一次性体验；
+    - 升级 **Watchlist 频道卡片为可点击入口**：点击任意关注作者直接进入其 **Creator Lab 专属频道页**（豁免 50K 发现上限），让通过 `@handle` 发现的好作者拥有永久常驻页面；
+    - 在关键词突击扫描横幅右侧新增 **「+ 存为赛道包」** 一键转正按钮，直接把跑出好结果的临时关键词固化为左侧自定义赛道包。
   - 落地 `channel_dna_profiles` 表与单作者近 50 期长片清洗管线；
   - 实现 `Top 20% vs Bottom 20%` 控制变量对照、固定栏目/标题模板聚类、新锐频道当代破圈拐点计算；
   - 升级 Watchlist 支持一键主动刷新关注作者近期新作周报（按流速/倍数排序）；
