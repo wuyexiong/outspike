@@ -3,7 +3,7 @@ use crate::assets::parse_pack_icon;
 use crate::components::{CardLayoutMetrics, OutlierCard};
 use crate::dialogs::open_settings_dialog;
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
-use crate::states::{GlobalStore, NavTarget, StoreEvent};
+use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, StoreEvent};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH,
     card_radius, control_radius, fixed_select_box, scaled_f32, scaled_px, ui_scale_factor,
@@ -1219,6 +1219,8 @@ impl Render for RadarGridView {
             active_nav,
             watched_channels,
             active_custom_query,
+            active_direct_banner,
+            direct_channel_watched,
             has_filter_overrides,
             saved_status_filter,
             saved_status_counts,
@@ -1236,6 +1238,12 @@ impl Render for RadarGridView {
                 INSPECTOR_DEFAULT_WIDTH
             } else {
                 px(0.0)
+            };
+            let direct_watched = match &store.active_direct_banner {
+                Some(DirectInspectBanner::Channel { channel_id, .. }) => {
+                    store.is_channel_watched(channel_id.as_ref())
+                }
+                _ => false,
             };
             let badges: HashMap<String, (StudyWorkflowStatus, bool)> = store
                 .study_notes
@@ -1257,6 +1265,8 @@ impl Render for RadarGridView {
                 store.active_nav.clone(),
                 store.watched_channels.clone(),
                 store.active_custom_query.clone(),
+                store.active_direct_banner.clone(),
+                direct_watched,
                 Self::has_non_default_filters(&store.filters),
                 store.saved_status_filter,
                 store.saved_status_counts(),
@@ -1319,6 +1329,159 @@ impl Render for RadarGridView {
             .bg(pal.bg_app)
             .child(width_sensor)
             .child(self.render_filter_bar(locale, has_filter_overrides, &pal, cx))
+            .when_some(active_direct_banner, |el, banner| {
+                let s = locale.strings();
+                match banner {
+                    DirectInspectBanner::Video { title, .. } => el.child(
+                        h_flex()
+                            .id("direct-video-banner")
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_4()
+                            .py(px(6.0))
+                            .bg(pal.accent_soft)
+                            .border_b_1()
+                            .border_color(pal.border)
+                            .text_size(scaled_f32(11.5, cx))
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(Icon::new(IconName::Play).size(px(13.0)))
+                                    .child(div().min_w_0().truncate().child(format!(
+                                        "{}: \"{}\" ({})",
+                                        locale.pick("Direct Video Inspect", "链接直达拆解"),
+                                        title,
+                                        locale.pick(
+                                            "15-upload baseline ready · Discovery caps bypassed",
+                                            "已核算近15期基线 · 豁免赛道筛选上限"
+                                        )
+                                    ))),
+                            )
+                            .child(
+                                Button::new("clear-direct-inspect")
+                                    .ghost()
+                                    .xsmall()
+                                    .label(locale.pick("Back to All Cached", "返回全部缓存"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.select_discover_nav(NavTarget::AllOutliers, cx);
+                                        });
+                                    }),
+                            ),
+                    ),
+                    DirectInspectBanner::Channel {
+                        channel_id,
+                        channel_title,
+                        channel_handle,
+                        channel_url,
+                        subs,
+                        median_views,
+                        upload_count,
+                    } => {
+                        let watch_entry = WatchedChannel {
+                            channel_id: channel_id.to_string(),
+                            channel_title: channel_title.to_string(),
+                            channel_handle: channel_handle.to_string(),
+                            subs,
+                            median_views,
+                            added_at_unix: chrono::Utc::now().timestamp(),
+                        };
+                        let open_url = channel_url.to_string();
+                        el.child(
+                            h_flex()
+                                .id("direct-channel-banner")
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .px_4()
+                                .py(px(6.0))
+                                .bg(pal.accent_soft)
+                                .border_b_1()
+                                .border_color(pal.border)
+                                .text_size(scaled_f32(11.5, cx))
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .child(Icon::new(IconName::Radar).size(px(13.0)))
+                                        .child(div().min_w_0().truncate().child(format!(
+                                            "{}: {} ({}) · {} {} · {} {} · {} {}",
+                                            locale.pick("Channel Scout", "频道直达扫描"),
+                                            channel_title,
+                                            channel_handle,
+                                            format_compact_views(subs),
+                                            s.metric_subs,
+                                            s.metric_channel_median,
+                                            format_compact_views(median_views),
+                                            upload_count,
+                                            locale.pick("uploads", "期长片")
+                                        ))),
+                                )
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .flex_shrink_0()
+                                        .child(
+                                            Button::new("open-direct-channel-yt")
+                                                .ghost()
+                                                .xsmall()
+                                                .icon(IconName::ExternalLink)
+                                                .on_click(move |_, _, cx| {
+                                                    cx.open_url(&open_url);
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new("toggle-watch-direct-channel")
+                                                .outline()
+                                                .xsmall()
+                                                .icon(if direct_channel_watched {
+                                                    IconName::UserCheck
+                                                } else {
+                                                    IconName::UserPlus
+                                                })
+                                                .label(if direct_channel_watched {
+                                                    s.action_watching_channel
+                                                } else {
+                                                    s.action_watch_channel
+                                                })
+                                                .on_click(move |_, _, cx| {
+                                                    let entry = watch_entry.clone();
+                                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                                        store.toggle_watch_channel_entry(entry, cx);
+                                                    });
+                                                }),
+                                        )
+                                        .child(
+                                            Button::new("clear-direct-inspect")
+                                                .ghost()
+                                                .xsmall()
+                                                .label(
+                                                    locale
+                                                        .pick("Back to All Cached", "返回全部缓存"),
+                                                )
+                                                .on_click(|_, _, cx| {
+                                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                                        store.select_discover_nav(
+                                                            NavTarget::AllOutliers,
+                                                            cx,
+                                                        );
+                                                    });
+                                                }),
+                                        ),
+                                ),
+                        )
+                    }
+                }
+            })
             .when_some(active_custom_query, |el, kw| {
                 el.child(
                     h_flex()

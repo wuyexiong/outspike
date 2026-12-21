@@ -2366,3 +2366,114 @@ fn study_notes_workflow_status_persists_filters_saved_view_and_injects_into_prom
         "Steal the 02:15 unit economics twist"
     );
 }
+
+#[gpui_kit::test]
+fn direct_url_inspect_bypasses_filters_reopens_inspector_and_channel_banner_watches(
+    cx: &mut TestAppContext,
+) {
+    use outspike::states::DirectInspectBanner;
+    use outspike_core::youtube_api::ChannelScoutResult;
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, _paths, window, ws) = mount_isolated_workspace(cx);
+
+    let big_video = make_fixture_outlier(
+        "dQw4w9WgXcQ",
+        "250K Creator Reference Breakdown",
+        "UC_BIG_CREATOR",
+        "direct_inspect",
+        250_000,
+        320_000,
+        1.4,
+    );
+    let sibling_video = make_fixture_outlier(
+        "sib_big_002",
+        "250K Creator Normal Upload",
+        "UC_BIG_CREATOR",
+        "channel:UC_BIG_CREATOR",
+        250_000,
+        110_000,
+        0.9,
+    );
+
+    let res = cx.update_window(window.into(), |_, window, cx| {
+        // 1. Collapse right inspector first so we can verify direct inspect auto-reopens it
+        ws.update(cx, WorkspaceView::toggle_inspector);
+        window.render_frame(cx);
+        assert!(!ws.read(cx).is_inspector_open());
+
+        // 2. Pasting a YouTube URL into quick_search must NOT pollute local filters.keyword on Change
+        let qs = ws.read(cx).quick_search_state().clone();
+        qs.update(cx, |s, cx| {
+            s.set_value("https://youtu.be/dQw4w9WgXcQ", window, cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).filters.keyword, "");
+
+        // 3. Apply direct video result (250K subs, 1.4x multiplier — exceeds default 50K / 3.5x caps)
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.apply_direct_video_result(Arc::clone(&big_video), cx);
+        });
+    });
+    assert!(res.is_ok());
+
+    // Flush GPUI's StoreEvent subscriber queue so WorkspaceView receives OpenInspectorRequested
+    cx.run_until_parked();
+
+    let res_after_direct = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            ws.read(cx).is_inspector_open(),
+            "direct video inspect must reopen collapsed right inspector automatically"
+        );
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.visible_outliers.len(), 1);
+            assert_eq!(store.visible_outliers[0].video_id, "dQw4w9WgXcQ");
+            assert!(matches!(
+                store.active_direct_banner,
+                Some(DirectInspectBanner::Video { .. })
+            ));
+        }
+
+        // 4. Apply direct @handle channel scout result -> both high-sub uploads stay visible & watchable
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.apply_direct_channel_result(
+                ChannelScoutResult {
+                    channel_id: "UC_BIG_CREATOR".to_owned(),
+                    channel_title: "Big Creator".to_owned(),
+                    channel_handle: "@bigcreator".to_owned(),
+                    channel_url: "https://www.youtube.com/@bigcreator".to_owned(),
+                    subs: 250_000,
+                    median_views: 110_000,
+                    outliers: vec![Arc::clone(&big_video), Arc::clone(&sibling_video)],
+                },
+                cx,
+            );
+        });
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.visible_outliers.len(), 2);
+            assert!(matches!(
+                store.active_direct_banner,
+                Some(DirectInspectBanner::Channel { .. })
+            ));
+        }
+
+        // 5. Clicking Back to All Cached clears direct banner cleanly
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.select_discover_nav(NavTarget::AllOutliers, cx);
+        });
+        window.render_frame(cx);
+        assert!(
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .active_direct_banner
+                .is_none()
+        );
+    });
+    assert!(res_after_direct.is_ok());
+}

@@ -1317,3 +1317,162 @@ Full teardown dossier.
     assert!(compact_prompt.contains("12K compact budget"));
     assert!(!compact_prompt.contains("FINAL_PAYOFF_MARKER"));
 }
+
+#[test]
+fn parse_quick_search_target_classifies_urls_handles_ids_and_preserves_dictionary_words() {
+    use outspike_core::youtube_api::{QuickSearchTarget, parse_quick_search_target};
+
+    assert_eq!(parse_quick_search_target("   "), None);
+
+    // Video URLs and bare 11-char IDs
+    assert_eq!(
+        parse_quick_search_target("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"),
+        Some(QuickSearchTarget::VideoId("dQw4w9WgXcQ".to_owned()))
+    );
+    assert_eq!(
+        parse_quick_search_target("https://youtu.be/9bZkp7q19f0?si=abc123"),
+        Some(QuickSearchTarget::VideoId("9bZkp7q19f0".to_owned()))
+    );
+    assert_eq!(
+        parse_quick_search_target("https://m.youtube.com/shorts/jNQXAC9IVRw"),
+        Some(QuickSearchTarget::VideoId("jNQXAC9IVRw".to_owned()))
+    );
+    assert_eq!(
+        parse_quick_search_target("youtube.com/live/AbCdEf_12-3"),
+        Some(QuickSearchTarget::VideoId("AbCdEf_12-3".to_owned()))
+    );
+    assert_eq!(
+        parse_quick_search_target("dQw4w9WgXcQ"),
+        Some(QuickSearchTarget::VideoId("dQw4w9WgXcQ".to_owned()))
+    );
+
+    // 11-letter dictionary words must remain normal keyword searches
+    for word in ["programming", "Documentary", "DOCUMENTARY", "filmmaking!"] {
+        assert_eq!(
+            parse_quick_search_target(word),
+            Some(QuickSearchTarget::Keyword(word.to_owned())),
+            "dictionary word '{word}' must not be misclassified as a video ID"
+        );
+    }
+
+    // Channel handles and UC... IDs
+    assert_eq!(
+        parse_quick_search_target("https://www.youtube.com/@roughcutpete/videos"),
+        Some(QuickSearchTarget::ChannelHandle("@roughcutpete".to_owned()))
+    );
+    assert_eq!(
+        parse_quick_search_target("@IndieDev_01"),
+        Some(QuickSearchTarget::ChannelHandle("@IndieDev_01".to_owned()))
+    );
+    assert_eq!(
+        parse_quick_search_target("https://www.youtube.com/channel/UC1234567890abcdefghijkl"),
+        Some(QuickSearchTarget::ChannelId(
+            "UC1234567890abcdefghijkl".to_owned()
+        ))
+    );
+    assert_eq!(
+        parse_quick_search_target("UC1234567890abcdefghijkl"),
+        Some(QuickSearchTarget::ChannelId(
+            "UC1234567890abcdefghijkl".to_owned()
+        ))
+    );
+
+    // Normal keyword phrases
+    assert_eq!(
+        parse_quick_search_target("boring app makes month"),
+        Some(QuickSearchTarget::Keyword(
+            "boring app makes month".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn direct_single_video_inspect_and_channel_handle_scout_work_over_http() -> TestResult {
+    use outspike_core::forensics::parse_description_chapters;
+    use outspike_core::youtube_api::{
+        ChannelLookupRef, inspect_single_video_with_client, scout_channel_uploads_with_client,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    // Build a >400-char intro followed by official chapters to verify the 5,000-char description fix.
+    let long_intro = "Detailed creator teardown intro text. ".repeat(14);
+    let rich_desc =
+        format!("{long_intro}\\n0:00 Hook & Context\\n02:10 Core Breakdown\\n07:30 Closing Lesson");
+
+    let server = std::thread::spawn(move || {
+        // 4 calls for inspect_single_video + 3 calls for scout_channel_uploads = 7 HTTP calls
+        for _ in 0..7 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+
+                let body = if first_line.contains("/videos?")
+                    && first_line.contains("id=dQw4w9WgXcQ")
+                    && !first_line.contains("sib_big_001")
+                {
+                    format!(
+                        r#"{{"items":[{{"id":"dQw4w9WgXcQ","snippet":{{"publishedAt":"2026-12-01T10:00:00Z","channelId":"UC_BIG_001","title":"Big Creator Deep Dive","description":"{rich_desc}","channelTitle":"Big Creator"}},"contentDetails":{{"duration":"PT14M10S"}},"statistics":{{"viewCount":"420000","likeCount":"21000","commentCount":"890"}}}}]}}"#
+                    )
+                } else if first_line.contains("/channels?") {
+                    r#"{"items":[{"id":"UC_BIG_001","snippet":{"title":"Big Creator","customUrl":"@bigcreator"},"statistics":{"subscriberCount":"250000","hiddenSubscriberCount":false,"videoCount":"120"},"contentDetails":{"relatedPlaylists":{"uploads":"UU_BIG_001"}}}]}"#.to_owned()
+                } else if first_line.contains("/playlistItems?") {
+                    r#"{"items":[{"contentDetails":{"videoId":"dQw4w9WgXcQ"}},{"contentDetails":{"videoId":"sib_big_001"}},{"contentDetails":{"videoId":"sib_big_002"}}]}"#.to_owned()
+                } else if first_line.contains("/videos?") {
+                    r#"{"items":[{"id":"dQw4w9WgXcQ","snippet":{"publishedAt":"2026-12-01T10:00:00Z","channelId":"UC_BIG_001","title":"Big Creator Deep Dive","description":"0:00 Hook\n03:00 Payoff","channelTitle":"Big Creator"},"contentDetails":{"duration":"PT14M10S"},"statistics":{"viewCount":"420000","likeCount":"21000","commentCount":"890"}},{"id":"sib_big_001","snippet":{"publishedAt":"2026-11-20T10:00:00Z","channelId":"UC_BIG_001","title":"Normal Upload One","description":"","channelTitle":"Big Creator"},"contentDetails":{"duration":"PT11M00S"},"statistics":{"viewCount":"100000","likeCount":"4500","commentCount":"210"}},{"id":"sib_big_002","snippet":{"publishedAt":"2026-11-10T10:00:00Z","channelId":"UC_BIG_001","title":"Normal Upload Two","description":"","channelTitle":"Big Creator"},"contentDetails":{"duration":"PT12M30S"},"statistics":{"viewCount":"120000","likeCount":"5000","commentCount":"240"}}]}"#.to_owned()
+                } else {
+                    r#"{"items":[]}"#.to_owned()
+                };
+
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(body.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let base_url = format!("http://{addr}/youtube/v3");
+    let client = YouTubeApiClient::new(&agent, "TEST_KEY")?.with_base_url(&base_url);
+    let now_utc = chrono::DateTime::parse_from_rfc3339("2026-12-20T12:00:00Z")?.with_timezone(&Utc);
+    let mut cache = MemoryApiCache::default();
+
+    // 1. Direct inspect on a 250K-sub channel video succeeds without max_subs drop and preserves chapters!
+    let (inspected, v_spends) =
+        inspect_single_video_with_client(&client, "dQw4w9WgXcQ", now_utc, &mut cache)?;
+    assert_eq!(inspected.video_id, "dQw4w9WgXcQ");
+    assert_eq!(inspected.subs, 250_000);
+    assert_eq!(inspected.median_views, 110_000);
+    assert!((inspected.outlier_multiplier - 3.82).abs() < 0.05);
+    assert_eq!(inspected.recent_uploads.len(), 3);
+    assert_eq!(v_spends.iter().map(|s| s.units).sum::<u32>(), 4);
+    let chapters = parse_description_chapters(&inspected.description, Some(inspected.duration_sec));
+    assert_eq!(chapters.len(), 3);
+    assert_eq!(chapters[1].title, "Core Breakdown");
+
+    // 2. Direct @handle channel scout returns all 3 long-form uploads ranked by multiplier descending
+    let mut fresh_cache = MemoryApiCache::default();
+    let (ch_res, ch_spends) = scout_channel_uploads_with_client(
+        &client,
+        &ChannelLookupRef::Handle("@bigcreator".to_owned()),
+        20,
+        now_utc,
+        &mut fresh_cache,
+    )?;
+    let _ = server.join();
+
+    assert_eq!(ch_res.channel_id, "UC_BIG_001");
+    assert_eq!(ch_res.channel_handle, "@bigcreator");
+    assert_eq!(ch_res.subs, 250_000);
+    assert_eq!(ch_res.outliers.len(), 3);
+    assert_eq!(ch_res.outliers[0].video_id, "dQw4w9WgXcQ");
+    assert_eq!(ch_spends.iter().map(|s| s.units).sum::<u32>(), 3);
+    Ok(())
+}

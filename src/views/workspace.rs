@@ -25,7 +25,10 @@ use gpui_kit::{
     MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, px,
 };
-use outspike_core::i18n::{Locale, PRIMARY_MOD};
+use outspike_core::{
+    i18n::{Locale, PRIMARY_MOD},
+    youtube_api::{QuickSearchTarget, parse_quick_search_target},
+};
 
 pub struct WorkspaceView {
     quick_search: Entity<InputState>,
@@ -75,9 +78,19 @@ impl WorkspaceView {
             |_this, state, event: &InputEvent, _window, cx| match event {
                 InputEvent::Change => {
                     let text = state.read(cx).value();
-                    GlobalStore::get(cx).update(cx, |store, cx| {
-                        store.set_local_keyword_filter(text.as_ref(), cx);
-                    });
+                    let is_direct_target = matches!(
+                        parse_quick_search_target(text.as_ref()),
+                        Some(
+                            QuickSearchTarget::VideoId(_)
+                                | QuickSearchTarget::ChannelHandle(_)
+                                | QuickSearchTarget::ChannelId(_)
+                        )
+                    );
+                    if !is_direct_target {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.set_local_keyword_filter(text.as_ref(), cx);
+                        });
+                    }
                 }
                 InputEvent::PressEnter { .. } => {
                     let keyword = state.read(cx).value();
@@ -147,6 +160,13 @@ impl WorkspaceView {
                             cx.reveal_path(&reveal_target);
                         });
                     window.push_notification(note, cx);
+                }
+                StoreEvent::OpenInspectorRequested => {
+                    if !this.show_inspector {
+                        this.show_inspector = true;
+                        this.radar_grid_view.update(cx, |_, cx| cx.notify());
+                        cx.notify();
+                    }
                 }
                 StoreEvent::Notify { kind, message } => {
                     window.push_notification((*kind, message.clone()), cx);

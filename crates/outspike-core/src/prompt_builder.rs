@@ -423,11 +423,18 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
     }
 
     if !v.description.trim().is_empty() {
-        let one_line = v
+        let collapsed = v
             .description
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
+        let mut chars = collapsed.chars();
+        let excerpt: String = chars.by_ref().take(320).collect();
+        let one_line = if chars.next().is_some() {
+            format!("{}...", excerpt.trim_end())
+        } else {
+            excerpt
+        };
         let _ = writeln!(
             buf,
             "- {}: {}",

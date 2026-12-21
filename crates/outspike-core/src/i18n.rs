@@ -168,9 +168,9 @@ pub struct UiStrings {
 pub const EN_STRINGS: UiStrings = UiStrings {
     app_name: "OUTSPIKE",
     search_placeholder: if cfg!(target_os = "macos") {
-        "Quick scout any keyword... (Cmd+K)"
+        "Search keyword, paste YouTube URL or @handle... (Cmd+K)"
     } else {
-        "Quick scout any keyword... (Ctrl+K)"
+        "Search keyword, paste YouTube URL or @handle... (Ctrl+K)"
     },
     quota_prefix: "Quota",
     quota_resets_in: "Quota resets in",
@@ -254,9 +254,9 @@ pub const EN_STRINGS: UiStrings = UiStrings {
 pub const ZH_CN_STRINGS: UiStrings = UiStrings {
     app_name: "OUTSPIKE",
     search_placeholder: if cfg!(target_os = "macos") {
-        "输入任意关键词突击扫描... (Cmd+K)"
+        "搜关键词，或粘贴 YouTube 链接 / @handle 秒拆... (Cmd+K)"
     } else {
-        "输入任意关键词突击扫描... (Ctrl+K)"
+        "搜关键词，或粘贴 YouTube 链接 / @handle 秒拆... (Ctrl+K)"
     },
     quota_prefix: "今日配额",
     quota_resets_in: "距离配额重置",
