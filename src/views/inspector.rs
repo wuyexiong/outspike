@@ -32,13 +32,17 @@ use gpui_kit::{
     Subscription, TestSupportExt as _, Window, div, img, point, px, relative,
 };
 use outspike_core::{
+    forensics::{
+        CommentInsights, DemandSignalKind, VideoChapter, extract_comment_insights,
+        parse_description_chapters, parse_timestamp_token,
+    },
     i18n::{Locale, PRIMARY_MOD},
     models::{
         ChannelRecentUpload, HotComment, PromptTemplateKind, SourceMode, TeardownMaterials,
         TranscriptSegment, VideoOutlier,
     },
-    prompt_builder::{PromptContext, build_forensic_prompt},
-    scoring::format_compact_views,
+    prompt_builder::{PromptContext, TranscriptBudget, build_forensic_prompt},
+    scoring::{format_compact_views, format_duration},
 };
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -189,16 +193,26 @@ pub fn format_raw_transcript(segments: &[TranscriptSegment]) -> String {
 }
 
 /// Filters transcript segments by case-insensitive keyword (matching spoken text or `[MM:SS]`),
+/// or by a `+-15s` timeline window when the filter parses as a timestamp token (e.g. `02:15`),
 /// returning `(golden_hook_0_to_45s, full_timeline_segments)`.
 pub fn filter_transcript_segments<'a>(
     segments: &'a [TranscriptSegment],
     keyword: &str,
 ) -> (Vec<&'a TranscriptSegment>, Vec<&'a TranscriptSegment>) {
     let needle = keyword.trim().to_lowercase();
+    let ts_window_target = parse_timestamp_token(needle.trim_matches(['[', ']']));
     let matches_kw = |seg: &&TranscriptSegment| {
-        needle.is_empty()
-            || seg.text.to_lowercase().contains(&needle)
-            || seg.timestamp_label().contains(&needle)
+        if needle.is_empty() {
+            return true;
+        }
+        if let Some(target_sec) = ts_window_target {
+            let target = f64::from(target_sec);
+            let seg_end = seg.start_sec + seg.duration_sec.max(2.0);
+            if seg_end >= (target - 15.0).max(0.0) && seg.start_sec <= target + 15.0 {
+                return true;
+            }
+        }
+        seg.text.to_lowercase().contains(&needle) || seg.timestamp_label().contains(&needle)
     };
 
     let hook = segments
@@ -289,6 +303,7 @@ struct PromptSyncSignature {
     video_id: String,
     materials_revision: u64,
     kind: PromptTemplateKind,
+    transcript_budget: TranscriptBudget,
     target_niche: String,
     locale: Locale,
 }
@@ -301,6 +316,7 @@ pub struct InspectorView {
     active_tab: InspectorTab,
     feed_180px_mode: bool,
     prompt_kind: PromptTemplateKind,
+    transcript_budget: TranscriptBudget,
     transcript_filter_input: Entity<InputState>,
     prompt_template_select: Entity<SelectState<Vec<TemplateSelectOption>>>,
     target_niche_input: Entity<InputState>,
@@ -414,6 +430,7 @@ impl InspectorView {
             active_tab: InspectorTab::Math,
             feed_180px_mode: false,
             prompt_kind: PromptTemplateKind::FullForensicTeardown,
+            transcript_budget: TranscriptBudget::Full,
             transcript_filter_input,
             prompt_template_select,
             target_niche_input,
@@ -451,6 +468,37 @@ impl InspectorView {
 
     pub const fn prompt_kind(&self) -> PromptTemplateKind {
         self.prompt_kind
+    }
+
+    pub const fn transcript_budget(&self) -> TranscriptBudget {
+        self.transcript_budget
+    }
+
+    pub fn set_transcript_budget(
+        &mut self,
+        budget: TranscriptBudget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.transcript_budget == budget {
+            return;
+        }
+        self.transcript_budget = budget;
+        self.sync_prompt_preview(window, cx);
+        cx.notify();
+    }
+
+    fn jump_to_script_timestamp(
+        &mut self,
+        ts_label: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let val: SharedString = ts_label.to_owned().into();
+        self.transcript_filter_input.update(cx, |s, cx| {
+            s.set_value(val, window, cx);
+        });
+        self.switch_tab(InspectorTab::Script, window, cx);
     }
 
     /// When the unified inspector scroll container has scrolled upward past the top thumbnail
@@ -539,7 +587,8 @@ impl InspectorView {
             return String::new();
         };
         let target_niche = self.target_niche_input.read(cx).value();
-        let mut prompt_ctx = PromptContext::new(video, store.locale);
+        let mut prompt_ctx =
+            PromptContext::new(video, store.locale).with_transcript_budget(self.transcript_budget);
         if let Some(ref mats) = store.active_materials
             && mats.video_id == video.video_id
         {
@@ -623,6 +672,7 @@ impl InspectorView {
             video_id,
             materials_revision,
             kind: self.prompt_kind,
+            transcript_budget: self.transcript_budget,
             target_niche,
             locale,
         };
@@ -1258,13 +1308,218 @@ impl InspectorView {
             )
     }
 
-    // ── Tab 2 · Hot (20) (Audience High-Signal Comments + SQLite Offline Cache) ──
+    // ── Tab 2 · Hot (20) (Audience High-Signal Comments + Dual-Track Signal Mine) ──
+
+    fn render_comment_insights_card(
+        video_id: &str,
+        insights: &CommentInsights,
+        rt: &InspectorRenderTheme<'_>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let locale = rt.locale;
+        let mono_font = rt.mono_font.clone();
+        let pal = rt.pal;
+
+        v_flex()
+            .id("inspector-comment-insights-card")
+            .w_full()
+            .gap_2()
+            .p_3()
+            .rounded(rt.r_box(8.0))
+            .bg(pal.bg_elevated)
+            .border_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .font_family(mono_font.clone())
+                            .text_size(rt.fs(10.5))
+                            .font_bold()
+                            .text_color(pal.text)
+                            .child(
+                                Icon::new(IconName::Sparkles)
+                                    .size(px(12.5))
+                                    .text_color(pal.cyan),
+                            )
+                            .child(locale.pick("COMMENT SIGNAL MINE", "评论区信号矿脉")),
+                    )
+                    .child(
+                        div()
+                            .font_family(mono_font.clone())
+                            .text_size(rt.fs(10.0))
+                            .text_color(pal.text_muted)
+                            .child(locale.pick("0 Extra Quota", "0 额外配额")),
+                    ),
+            )
+            .when(!insights.timestamp_anchors.is_empty(), |el| {
+                el.child(
+                    v_flex()
+                        .w_full()
+                        .gap_1p5()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .text_size(rt.fs(10.5))
+                                .font_semibold()
+                                .text_color(pal.text_sec)
+                                .child(Icon::new(IconName::Clock).size(px(11.5)))
+                                .child(locale.pick(
+                                    "Timestamp Hotspots (click to inspect script)",
+                                    "时间戳共鸣热点（点击跳转字幕窗口）",
+                                )),
+                        )
+                        .child(h_flex().w_full().flex_wrap().gap_1p5().children(
+                            insights.timestamp_anchors.iter().take(6).enumerate().map(
+                                |(ix, anchor)| {
+                                    let ts_label = anchor.timestamp_label();
+                                    let jump_ts = ts_label.clone();
+                                    let pill_id = SharedString::from(format!(
+                                        "comment-anchor-pill-{video_id}-{ix}"
+                                    ));
+                                    let chip_text = format!(
+                                        "[{}] x{} · {}",
+                                        ts_label,
+                                        anchor.mention_count,
+                                        format_compact_views(anchor.total_likes)
+                                    );
+                                    div()
+                                        .id(pill_id)
+                                        .px(px(7.0))
+                                        .py(px(2.5))
+                                        .rounded(rt.r_pill(5.0))
+                                        .bg(pal.bg_app)
+                                        .border_1()
+                                        .border_color(pal.border)
+                                        .cursor_pointer()
+                                        .hover(|s| s.border_color(pal.cyan))
+                                        .font_family(mono_font.clone())
+                                        .text_size(rt.fs(10.5))
+                                        .font_semibold()
+                                        .text_color(pal.cyan)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.jump_to_script_timestamp(&jump_ts, window, cx);
+                                        }))
+                                        .child(chip_text)
+                                },
+                            ),
+                        )),
+                )
+            })
+            .when(!insights.demand_signals.is_empty(), |el| {
+                el.child(
+                    v_flex()
+                        .w_full()
+                        .gap_1p5()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .text_size(rt.fs(10.5))
+                                .font_semibold()
+                                .text_color(pal.text_sec)
+                                .child(Icon::new(IconName::MessageSquare).size(px(11.5)))
+                                .child(locale.pick(
+                                    "Audience Questions, Gaps & Follow-Up Ideas",
+                                    "观众追问、遗漏争议与下期选题弹药",
+                                )),
+                        )
+                        .children(insights.demand_signals.iter().take(4).enumerate().map(
+                            |(ix, sig)| {
+                                let kind_color = match sig.kind {
+                                    DemandSignalKind::FollowUpRequest => pal.accent,
+                                    DemandSignalKind::OmissionOrDebate => pal.hot,
+                                    DemandSignalKind::UnansweredQuestion => pal.cyan,
+                                };
+                                let copy_id = SharedString::from(format!(
+                                    "copy-demand-signal-{video_id}-{ix}"
+                                ));
+                                let copy_val = format!(
+                                    "[{}] @{}: {}",
+                                    sig.kind.label(locale),
+                                    sig.author,
+                                    sig.excerpt
+                                );
+
+                                v_flex()
+                                    .w_full()
+                                    .gap_1()
+                                    .p_2()
+                                    .rounded(rt.r_box(6.0))
+                                    .bg(pal.bg_app)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_1p5()
+                                            .child(
+                                                h_flex()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .min_w_0()
+                                                    .child(
+                                                        div()
+                                                            .px(px(5.5))
+                                                            .py(px(1.0))
+                                                            .rounded(rt.r_pill(4.0))
+                                                            .bg(pal.bg_elevated)
+                                                            .border_1()
+                                                            .border_color(kind_color)
+                                                            .font_family(mono_font.clone())
+                                                            .text_size(rt.fs(9.8))
+                                                            .font_bold()
+                                                            .text_color(kind_color)
+                                                            .child(sig.kind.label(locale)),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .font_family(mono_font.clone())
+                                                            .text_size(rt.fs(10.0))
+                                                            .text_color(pal.text_muted)
+                                                            .truncate()
+                                                            .child(format!(
+                                                                "{} {} · {} {}",
+                                                                format_compact_views(
+                                                                    sig.like_count
+                                                                ),
+                                                                locale.pick("likes", "赞"),
+                                                                sig.reply_count,
+                                                                locale.pick("replies", "回复")
+                                                            )),
+                                                    ),
+                                            )
+                                            .child(Clipboard::new(copy_id).value(copy_val)),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .text_size(rt.fs(11.4))
+                                            .line_height(relative(1.4))
+                                            .text_color(pal.text)
+                                            .child(sig.excerpt.clone()),
+                                    )
+                            },
+                        )),
+                )
+            })
+    }
 
     fn render_hot_comments_tab(
         video: &VideoOutlier,
         comments_state: &CommentsLoadState,
         materials: Option<&TeardownMaterials>,
         rt: &InspectorRenderTheme<'_>,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let has_api_key = rt.has_api_key;
         let locale = rt.locale;
@@ -1433,6 +1688,7 @@ impl InspectorView {
 
             CommentsLoadState::Loaded { from_cache } => {
                 let comments: &[HotComment] = materials.map_or(&[], |m| m.comments.as_slice());
+                let comment_insights = extract_comment_insights(comments, Some(video.duration_sec));
                 let cache_badge = if *from_cache {
                     locale.pick("SQLite Cached · 0 Quota", "SQLite 离线秒读 · 0 配额")
                 } else {
@@ -1532,6 +1788,14 @@ impl InspectorView {
                                     ),
                             ),
                     )
+                    .when(!comment_insights.is_empty(), |el| {
+                        el.child(Self::render_comment_insights_card(
+                            &video.video_id,
+                            &comment_insights,
+                            rt,
+                            cx,
+                        ))
+                    })
                     .when(comments.is_empty(), |el| {
                         el.child(
                             div()
@@ -1683,6 +1947,144 @@ impl InspectorView {
             )
     }
 
+    fn render_chapters_card(
+        video_id: &str,
+        chapters: &[VideoChapter],
+        transcript_loaded: bool,
+        rt: &InspectorRenderTheme<'_>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let locale = rt.locale;
+        let mono_font = rt.mono_font.clone();
+        let pal = rt.pal;
+
+        let chapters_dump: String = chapters
+            .iter()
+            .map(|ch| format!("[{}] {}", ch.timestamp_label(), ch.title))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        v_flex()
+            .id("inspector-chapters-card")
+            .w_full()
+            .gap_1p5()
+            .p_3()
+            .rounded(rt.r_box(8.0))
+            .bg(pal.bg_elevated)
+            .border_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .font_family(mono_font.clone())
+                            .text_size(rt.fs(10.5))
+                            .font_bold()
+                            .text_color(pal.text)
+                            .child(
+                                Icon::new(IconName::BookOpen)
+                                    .size(px(12.5))
+                                    .text_color(pal.cyan),
+                            )
+                            .child(format!(
+                                "{} ({})",
+                                locale.pick("OFFICIAL CHAPTERS", "官方章节骨架"),
+                                chapters.len()
+                            )),
+                    )
+                    .child(
+                        Clipboard::new(SharedString::from(format!("copy-chapters-{video_id}")))
+                            .value(chapters_dump)
+                            .on_copied(move |_, window, cx| {
+                                window.push_notification(
+                                    (
+                                        NotificationType::Success,
+                                        locale.pick(
+                                            "Official chapters outline copied",
+                                            "已复制官方章节大纲",
+                                        ),
+                                    ),
+                                    cx,
+                                );
+                            }),
+                    ),
+            )
+            .children(chapters.iter().enumerate().map(|(ix, ch)| {
+                let ts_label = ch.timestamp_label();
+                let dur_text = ch.duration_sec().map(format_duration);
+                let row_id = SharedString::from(format!("chapter-row-{video_id}-{ix}"));
+                let click_ts = ts_label.clone();
+                let copy_line = format!("[{ts_label}] {}", ch.title);
+
+                h_flex()
+                    .id(row_id)
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px(px(5.0))
+                    .py(px(2.5))
+                    .rounded(rt.r_pill(4.5))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(pal.bg_app))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if transcript_loaded {
+                            this.jump_to_script_timestamp(&click_ts, window, cx);
+                        } else {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy_line.clone()));
+                            window.push_notification(
+                                (
+                                    NotificationType::Success,
+                                    locale.pick("Chapter timestamp copied", "已复制章节时间点"),
+                                ),
+                                cx,
+                            );
+                        }
+                    }))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .flex_1()
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .font_family(mono_font.clone())
+                                    .text_size(rt.fs(10.8))
+                                    .font_semibold()
+                                    .text_color(pal.cyan)
+                                    .child(format!("[{ts_label}]")),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(rt.fs(11.6))
+                                    .text_color(pal.text)
+                                    .truncate()
+                                    .child(ch.title.clone()),
+                            ),
+                    )
+                    .when_some(dur_text, |el, dur| {
+                        el.child(
+                            div()
+                                .flex_shrink_0()
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(10.0))
+                                .text_color(pal.text_muted)
+                                .child(dur),
+                        )
+                    })
+            }))
+    }
+
     fn render_script_tab(
         &self,
         video: &VideoOutlier,
@@ -1695,6 +2097,7 @@ impl InspectorView {
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
         let s = locale.strings();
+        let chapters = parse_description_chapters(&video.description, Some(video.duration_sec));
 
         match transcript_state {
             TranscriptLoadState::Extracting => v_flex()
@@ -1720,6 +2123,15 @@ impl InspectorView {
                 .w_full()
                 .gap_3()
                 .p_3p5()
+                .when(!chapters.is_empty(), |el| {
+                    el.child(Self::render_chapters_card(
+                        &video.video_id,
+                        &chapters,
+                        false,
+                        rt,
+                        cx,
+                    ))
+                })
                 .child(
                     v_flex()
                         .w_full()
@@ -1773,6 +2185,15 @@ impl InspectorView {
                 .w_full()
                 .gap_3()
                 .p_3p5()
+                .when(!chapters.is_empty(), |el| {
+                    el.child(Self::render_chapters_card(
+                        &video.video_id,
+                        &chapters,
+                        false,
+                        rt,
+                        cx,
+                    ))
+                })
                 .child(
                     v_flex()
                         .w_full()
@@ -1948,6 +2369,15 @@ impl InspectorView {
                                     }),
                             ),
                     )
+                    .when(!chapters.is_empty(), |el| {
+                        el.child(Self::render_chapters_card(
+                            &video.video_id,
+                            &chapters,
+                            true,
+                            rt,
+                            cx,
+                        ))
+                    })
                     .child(
                         // Isolated Highlight Box: 00:00 - 00:45 OPENING HOOK ZONE
                         v_flex()
@@ -2076,6 +2506,7 @@ impl InspectorView {
 
     fn render_prompt_tab(
         &self,
+        video: &VideoOutlier,
         comments_state: &CommentsLoadState,
         transcript_state: &TranscriptLoadState,
         materials: Option<&TeardownMaterials>,
@@ -2093,6 +2524,15 @@ impl InspectorView {
         let comments_loading = matches!(comments_state, CommentsLoadState::Loading);
         let transcript_ready =
             matches!(transcript_state, TranscriptLoadState::Loaded { .. }) && transcript_cnt > 0;
+        let chapters_cnt =
+            parse_description_chapters(&video.description, Some(video.duration_sec)).len();
+        let comment_insights = extract_comment_insights(
+            materials.map_or(&[], |m| m.comments.as_slice()),
+            Some(video.duration_sec),
+        );
+        let signal_cnt =
+            comment_insights.timestamp_anchors.len() + comment_insights.demand_signals.len();
+        let budget = self.transcript_budget;
 
         v_flex()
             .w_full()
@@ -2263,6 +2703,97 @@ impl InspectorView {
                                     .pick("No Captions (Degraded)", "无字幕 (已平滑降级)")
                                     .to_owned()
                             }),
+                    )
+                    .when(chapters_cnt > 0, |el| {
+                        el.child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .px(px(7.0))
+                                .py(px(2.5))
+                                .rounded(rt.r_pill(4.5))
+                                .bg(pal.bg_elevated)
+                                .border_1()
+                                .border_color(pal.border)
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(10.0))
+                                .text_color(pal.text_sec)
+                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.cyan))
+                                .child(format!(
+                                    "{} ({chapters_cnt})",
+                                    locale.pick("Chapters", "官方章节")
+                                )),
+                        )
+                    })
+                    .when(signal_cnt > 0, |el| {
+                        el.child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .px(px(7.0))
+                                .py(px(2.5))
+                                .rounded(rt.r_pill(4.5))
+                                .bg(pal.bg_elevated)
+                                .border_1()
+                                .border_color(pal.border)
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(10.0))
+                                .text_color(pal.text_sec)
+                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.hot))
+                                .child(format!(
+                                    "{} ({signal_cnt})",
+                                    locale.pick("Comment Signals", "评论矿脉")
+                                )),
+                        )
+                    }),
+            )
+            .child(
+                // 3b. Transcript Context Budget Toggle (Full Script vs Compact 12K)
+                h_flex()
+                    .id("inspector-transcript-budget-row")
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(rt.fs(11.0))
+                            .font_semibold()
+                            .text_color(pal.text_sec)
+                            .child(locale.pick("Transcript Context", "逐字稿注入长度")),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                Button::new("btn-prompt-budget-full")
+                                    .xsmall()
+                                    .when(budget == TranscriptBudget::Full, Button::primary)
+                                    .when(budget != TranscriptBudget::Full, Button::outline)
+                                    .label(TranscriptBudget::Full.label(locale))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.set_transcript_budget(
+                                            TranscriptBudget::Full,
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                Button::new("btn-prompt-budget-compact")
+                                    .xsmall()
+                                    .when(budget == TranscriptBudget::Compact12k, Button::primary)
+                                    .when(budget != TranscriptBudget::Compact12k, Button::outline)
+                                    .label(TranscriptBudget::Compact12k.label(locale))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.set_transcript_budget(
+                                            TranscriptBudget::Compact12k,
+                                            window,
+                                            cx,
+                                        );
+                                    })),
+                            ),
                     ),
             )
             .child(
@@ -2552,6 +3083,7 @@ impl Render for InspectorView {
                             &comments_state,
                             mats_for_vid,
                             &rt,
+                            cx,
                         )
                         .into_any_element(),
                         InspectorTab::Script => self
@@ -2565,6 +3097,7 @@ impl Render for InspectorView {
                             .into_any_element(),
                         InspectorTab::Prompt => self
                             .render_prompt_tab(
+                                &video,
                                 &comments_state,
                                 &transcript_state,
                                 mats_for_vid,
@@ -2743,6 +3276,12 @@ mod tests {
         assert_eq!(hook_ftc.len(), 0);
         assert_eq!(full_ftc.len(), 1);
         assert_eq!(full_ftc[0].timestamp_label(), "01:08");
+
+        // Timestamp filter matches a +-15s neighborhood even when caption starts 3s later
+        let (hook_ts, full_ts) = filter_transcript_segments(&segs, "01:05");
+        assert_eq!(hook_ts.len(), 0);
+        assert_eq!(full_ts.len(), 1);
+        assert_eq!(full_ts[0].timestamp_label(), "01:08");
 
         let raw = format_raw_transcript(&segs);
         assert!(raw.contains("[00:00] When Mark clicked Cancel Plan"));

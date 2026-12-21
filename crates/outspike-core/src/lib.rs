@@ -1,6 +1,7 @@
 //! Core headless library for Outspike (strictly zero GPUI dependency).
 
 pub mod export;
+pub mod forensics;
 pub mod i18n;
 pub mod models;
 pub mod niche_presets;

@@ -1057,3 +1057,263 @@ fn export_serializers_and_custom_pack_helpers_enforce_zero_emoji_and_rfc4180() -
     );
     Ok(())
 }
+
+#[test]
+fn parse_description_chapters_supports_leading_trailing_ranges_and_ignores_noise() {
+    use outspike_core::forensics::parse_description_chapters;
+
+    // 1. Mixed real-world description with stray URL, clock time, range chapter, and H:MM:SS
+    let messy_desc = "\
+Check out the repo: https://example.com:8080/demo
+Live Q&A every Friday at 9:30 AM!
+
+Chapters:
+0:00 - 01:30 The $290 Cancellation Trap
+[01:30] - How Lock-In Pricing Scales
+3. 05:10 | FTC Complaint Evidence
+1:02:05 Why Solo Indie Tools Win
+1:59:00 Out of duration stray line
+";
+    let chapters = parse_description_chapters(messy_desc, Some(4_200));
+    assert_eq!(chapters.len(), 4);
+    assert_eq!(chapters[0].start_sec, 0);
+    assert_eq!(chapters[0].end_sec, Some(90));
+    assert_eq!(chapters[0].duration_sec(), Some(90));
+    assert_eq!(chapters[0].title, "The $290 Cancellation Trap");
+    assert_eq!(chapters[1].start_sec, 90);
+    assert_eq!(chapters[1].end_sec, Some(310));
+    assert_eq!(chapters[1].title, "How Lock-In Pricing Scales");
+    assert_eq!(chapters[2].start_sec, 310);
+    assert_eq!(chapters[2].title, "FTC Complaint Evidence");
+    assert_eq!(chapters[3].start_sec, 3_725);
+    assert_eq!(chapters[3].end_sec, Some(4_200));
+    assert_eq!(chapters[3].timestamp_label(), "1:02:05");
+
+    // 2. Trailing timestamp format + Chinese titles
+    let trailing_zh = "\
+开场痛点 (00:00)
+核心数据拆解 - 01:45
+结尾复盘 [06:20]
+";
+    let zh_chapters = parse_description_chapters(trailing_zh, Some(600));
+    assert_eq!(zh_chapters.len(), 3);
+    assert_eq!(zh_chapters[0].title, "开场痛点");
+    assert_eq!(zh_chapters[1].start_sec, 105);
+    assert_eq!(zh_chapters[2].start_sec, 380);
+    assert_eq!(zh_chapters[2].end_sec, Some(600));
+
+    // 3. Prose with no real chapter list (only one 0:00 or non-zero stray times) -> empty
+    let no_chapters = "We filmed at 10:30 AM and fixed bug 12:30.5 today.\n0:00 single stray line";
+    assert_eq!(parse_description_chapters(no_chapters, Some(900)).len(), 0);
+}
+
+#[test]
+fn extract_comment_insights_clusters_timestamp_anchors_and_mines_unmet_demands() {
+    use outspike_core::forensics::{
+        DemandSignalKind, extract_comment_insights, find_transcript_excerpt_at,
+    };
+
+    let comments = vec![
+        HotComment {
+            comment_id: "c_ts_1".to_owned(),
+            author: "BuilderJane".to_owned(),
+            text: "The cancellation fee breakdown at 02:15. Totally blew my mind (also 02:18)!"
+                .to_owned(),
+            like_count: 1_420,
+            reply_count: 12,
+            published_at: "2026-12-08".to_owned(),
+        },
+        HotComment {
+            comment_id: "c_ts_2".to_owned(),
+            author: "IndieDevSam".to_owned(),
+            text: "Rewatched 02:12 three times, that unit math is wild.".to_owned(),
+            like_count: 380,
+            reply_count: 2,
+            published_at: "2026-12-09".to_owned(),
+        },
+        HotComment {
+            comment_id: "c_req".to_owned(),
+            author: "FounderAlex".to_owned(),
+            text: "Can you make a video comparing Figma vs Penpot unit economics next?".to_owned(),
+            like_count: 640,
+            reply_count: 19,
+            published_at: "2026-12-09".to_owned(),
+        },
+        HotComment {
+            comment_id: "c_omit".to_owned(),
+            author: "TaxNerd".to_owned(),
+            text: "You didn't mention EU consumer refund laws which totally change the churn math."
+                .to_owned(),
+            like_count: 520,
+            reply_count: 24,
+            published_at: "2026-12-10".to_owned(),
+        },
+        HotComment {
+            comment_id: "c_zh_q".to_owned(),
+            author: "CreatorLin".to_owned(),
+            text: "请问这种对比图表是用什么软件做的？能求出一期教程吗？".to_owned(),
+            like_count: 310,
+            reply_count: 8,
+            published_at: "2026-12-10".to_owned(),
+        },
+        HotComment {
+            comment_id: "c_spam".to_owned(),
+            author: "SpamBot".to_owned(),
+            text: "Who's watching in 2026? I woke up at 9:30 AM, check https://x.io:8080/12:30.5"
+                .to_owned(),
+            like_count: 999,
+            reply_count: 0,
+            published_at: "2026-12-11".to_owned(),
+        },
+    ];
+
+    let insights = extract_comment_insights(&comments, Some(969));
+
+    // Track 1: 02:15 (135s) and 02:12 (132s) merge into the 130s 10-second bucket;
+    // duplicate 02:18 in c_ts_1 does NOT double count; 9:30 AM & URL port ignored.
+    assert_eq!(insights.timestamp_anchors.len(), 1);
+    let anchor = &insights.timestamp_anchors[0];
+    assert_eq!(anchor.bucket_start_sec, 130);
+    assert_eq!(anchor.anchor_sec, 135);
+    assert_eq!(anchor.mention_count, 2);
+    assert_eq!(anchor.total_likes, 1_800);
+    assert_eq!(anchor.timestamp_label(), "02:15");
+    assert_eq!(anchor.sample_quotes.len(), 2);
+
+    // Track 2: Demand signals capture FollowUpRequest, OmissionOrDebate, and filter out spam.
+    assert!(insights.demand_signals.len() >= 3);
+    assert!(
+        !insights
+            .demand_signals
+            .iter()
+            .any(|s| s.comment_id == "c_spam")
+    );
+    assert!(
+        insights
+            .demand_signals
+            .iter()
+            .any(|s| s.comment_id == "c_req" && s.kind == DemandSignalKind::FollowUpRequest)
+    );
+    assert!(
+        insights
+            .demand_signals
+            .iter()
+            .any(|s| s.comment_id == "c_omit" && s.kind == DemandSignalKind::OmissionOrDebate)
+    );
+    assert!(
+        insights
+            .demand_signals
+            .iter()
+            .any(|s| s.comment_id == "c_zh_q" && s.kind == DemandSignalKind::FollowUpRequest)
+    );
+
+    // Transcript timestamp cross-reference
+    let transcript = vec![
+        TranscriptSegment::new(0.0, 5.0, "Opening hook."),
+        TranscriptSegment::new(
+            132.0,
+            7.0,
+            "Here is the exact $294.80 cancellation fee popup.",
+        ),
+        TranscriptSegment::new(300.0, 6.0, "Final conclusion."),
+    ];
+    let matched = find_transcript_excerpt_at(&transcript, anchor.anchor_sec)
+        .unwrap_or_else(|| panic!("expected spoken excerpt around 02:15"));
+    assert!(matched.contains("$294.80 cancellation fee popup"));
+}
+
+#[test]
+fn prompt_builder_embeds_full_chaptered_transcript_and_comment_insights_without_4200_truncation() {
+    use outspike_core::prompt_builder::TranscriptBudget;
+
+    let mut outlier = (*sample_outlier(
+        "vid_long_1",
+        "UC_LONG",
+        820_000,
+        14_200,
+        78.5,
+        57.7,
+        ContentStyle::Teardown,
+    ))
+    .clone();
+    outlier.duration_sec = 1_200;
+    outlier.duration_fmt = "20:00".to_owned();
+    outlier.description = "\
+Full teardown dossier.
+0:00 Hook & The Pricing Shock
+02:00 Chapter Two Deep Math
+08:00 Chapter Three Payoff & Outro
+"
+    .to_owned();
+
+    // Build a realistic long transcript (> 15,000 chars) that previously would have been cut at 4,200 chars.
+    let mut transcript = vec![TranscriptSegment::new(
+        0.0,
+        6.0,
+        "First five seconds validate the click immediately.",
+    )];
+    for i in 0..160_u32 {
+        let sec = f64::from(50 + i * 5);
+        transcript.push(TranscriptSegment::new(
+            sec,
+            4.5,
+            format!(
+                "Segment #{i:03}: detailed forensic evidence explaining unit margins, retention mechanics, and conversion funnel math."
+            ),
+        ));
+    }
+    transcript.push(TranscriptSegment::new(
+        960.0,
+        6.0,
+        "FINAL_PAYOFF_MARKER: This closing loop ties back to the very first question.",
+    ));
+
+    let materials = TeardownMaterials {
+        video_id: "vid_long_1".to_owned(),
+        comments: vec![
+            HotComment {
+                comment_id: "cm_hot_1".to_owned(),
+                author: "ViewerPro".to_owned(),
+                text: "At 02:00 when the chart dropped, everything clicked.".to_owned(),
+                like_count: 950,
+                reply_count: 9,
+                published_at: "2026-12-10".to_owned(),
+            },
+            HotComment {
+                comment_id: "cm_hot_2".to_owned(),
+                author: "BuilderKai".to_owned(),
+                text: "Can you make a video breaking down annual vs monthly churn next?".to_owned(),
+                like_count: 420,
+                reply_count: 14,
+                published_at: "2026-12-11".to_owned(),
+            },
+        ],
+        transcript,
+        fetched_at_unix: 1_765_000_000,
+    };
+
+    // 1. Default Full budget: ZERO 4,200-char truncation, official chapters injected, comment signals embedded
+    for locale in [Locale::En, Locale::ZhCn] {
+        let full_ctx = PromptContext::new(&outlier, locale).with_materials(&materials);
+        let full_prompt =
+            build_forensic_prompt(PromptTemplateKind::FullForensicTeardown, &full_ctx);
+
+        assert!(full_prompt.contains("FINAL_PAYOFF_MARKER"));
+        assert!(full_prompt.contains("#### [02:00] Chapter Two Deep Math"));
+        assert!(full_prompt.contains("#### [08:00] Chapter Three Payoff & Outro"));
+        assert!(full_prompt.contains("[02:00]"));
+        assert!(full_prompt.contains("BuilderKai"));
+        assert!(full_prompt.contains("Segment #014"));
+        assert!(!full_prompt.contains("12K"));
+    }
+
+    // 2. Compact 12K budget: keeps Golden Hook intact, caps body around 12K with clean notice
+    let compact_ctx = PromptContext::new(&outlier, Locale::En)
+        .with_materials(&materials)
+        .with_transcript_budget(TranscriptBudget::Compact12k);
+    let compact_prompt =
+        build_forensic_prompt(PromptTemplateKind::FullForensicTeardown, &compact_ctx);
+    assert!(compact_prompt.contains("First five seconds validate the click immediately."));
+    assert!(compact_prompt.contains("12K compact budget"));
+    assert!(!compact_prompt.contains("FINAL_PAYOFF_MARKER"));
+}

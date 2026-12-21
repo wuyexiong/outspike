@@ -632,6 +632,9 @@ mod tests {
             false,
         ))
         .clone();
+        outlier_record.description =
+            "Breakdown of Adobe cancellation traps.\n0:00 The $294 Trap\n01:00 FTC Complaint Page 41\n04:20 Why Indie Tools Win"
+                .to_owned();
         outlier_record.recent_uploads = (1..=14)
             .map(|i| ChannelRecentUpload {
                 video_id: format!("sib_{i}"),
@@ -648,14 +651,25 @@ mod tests {
                 store.seed_test_outliers(std::slice::from_ref(&seeded_outlier), cx);
                 store.seed_test_materials(
                     "vid_adobe_1",
-                    Some(vec![HotComment {
-                        comment_id: "c1".to_owned(),
-                        author: "@design_refugee".to_owned(),
-                        text: "Showing the FTC filing at 02:14 hooked me instantly.".to_owned(),
-                        like_count: 14_200,
-                        reply_count: 31,
-                        published_at: "2026-12-03".to_owned(),
-                    }]),
+                    Some(vec![
+                        HotComment {
+                            comment_id: "c1".to_owned(),
+                            author: "@design_refugee".to_owned(),
+                            text: "Showing the FTC filing at 02:14 hooked me instantly.".to_owned(),
+                            like_count: 14_200,
+                            reply_count: 31,
+                            published_at: "2026-12-03".to_owned(),
+                        },
+                        HotComment {
+                            comment_id: "c2".to_owned(),
+                            author: "@indie_builder".to_owned(),
+                            text: "Can you make a video comparing Affinity vs Adobe pricing next?"
+                                .to_owned(),
+                            like_count: 980,
+                            reply_count: 14,
+                            published_at: "2026-12-04".to_owned(),
+                        },
+                    ]),
                     Some(vec![
                         TranscriptSegment::new(
                             0.0,
@@ -716,7 +730,37 @@ mod tests {
             assert!(en_prompt.contains("246.7x"));
             assert!(en_prompt.contains("Showing the FTC filing at 02:14"));
             assert!(en_prompt.contains("[00:00] When Mark clicked Cancel Plan"));
+            assert!(en_prompt.contains("Official Video Chapters"));
+            assert!(en_prompt.contains("#### [01:00] FTC Complaint Page 41"));
+            assert!(en_prompt.contains("Audience Timestamp Hotspots"));
+            assert!(en_prompt.contains("Follow-Up Request"));
             assert!(en_prompt.contains("Indie Rust Desktop Tools"));
+
+            // Verify Full Script <-> Compact 12K budget toggle updates inspector state cleanly
+            assert_eq!(
+                inspector.read(cx).transcript_budget(),
+                outspike_core::prompt_builder::TranscriptBudget::Full
+            );
+            inspector.update(cx, |insp, cx| {
+                insp.set_transcript_budget(
+                    outspike_core::prompt_builder::TranscriptBudget::Compact12k,
+                    window,
+                    cx,
+                );
+            });
+            window.render_frame(cx);
+            assert_eq!(
+                inspector.read(cx).transcript_budget(),
+                outspike_core::prompt_builder::TranscriptBudget::Compact12k
+            );
+            inspector.update(cx, |insp, cx| {
+                insp.set_transcript_budget(
+                    outspike_core::prompt_builder::TranscriptBudget::Full,
+                    window,
+                    cx,
+                );
+            });
+            window.render_frame(cx);
 
             for kind in PromptTemplateKind::ALL {
                 inspector.update(cx, |insp, cx| {
@@ -737,14 +781,25 @@ mod tests {
             GlobalStore::get(cx).update(cx, |store, cx| {
                 store.seed_test_materials(
                     "vid_adobe_1",
-                    Some(vec![HotComment {
-                        comment_id: "c1".to_owned(),
-                        author: "@design_refugee".to_owned(),
-                        text: "Showing the FTC filing at 02:14 hooked me instantly.".to_owned(),
-                        like_count: 14_200,
-                        reply_count: 31,
-                        published_at: "2026-12-03".to_owned(),
-                    }]),
+                    Some(vec![
+                        HotComment {
+                            comment_id: "c1".to_owned(),
+                            author: "@design_refugee".to_owned(),
+                            text: "Showing the FTC filing at 02:14 hooked me instantly.".to_owned(),
+                            like_count: 14_200,
+                            reply_count: 31,
+                            published_at: "2026-12-03".to_owned(),
+                        },
+                        HotComment {
+                            comment_id: "c2".to_owned(),
+                            author: "@indie_builder".to_owned(),
+                            text: "Can you make a video comparing Affinity vs Adobe pricing next?"
+                                .to_owned(),
+                            like_count: 980,
+                            reply_count: 14,
+                            published_at: "2026-12-04".to_owned(),
+                        },
+                    ]),
                     Some(Vec::new()),
                     cx,
                 );

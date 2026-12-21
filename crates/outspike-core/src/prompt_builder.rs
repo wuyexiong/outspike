@@ -1,10 +1,37 @@
 use crate::{
+    forensics::{
+        CommentInsights, VideoChapter, extract_comment_insights, find_transcript_excerpt_at,
+        parse_description_chapters,
+    },
     i18n::Locale,
     models::{HotComment, PromptTemplateKind, TeardownMaterials, TranscriptSegment, VideoOutlier},
-    scoring::format_compact_views,
+    scoring::{format_compact_views, format_duration},
     transcript::partition_golden_hook,
 };
+use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
+
+/// Controls how much of the `00:45+` main-body timeline transcript is embedded into AI prompts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptBudget {
+    /// Embed the complete timeline transcript segmented by official chapters (Step 1.1 default).
+    #[default]
+    Full,
+    /// Cap the `00:45+` main-body excerpt at 12,000 characters for tighter context windows.
+    Compact12k,
+}
+
+impl TranscriptBudget {
+    pub const COMPACT_MAX_CHARS: usize = 12_000;
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Full => locale.pick("Full Script", "完整逐字稿"),
+            Self::Compact12k => locale.pick("Compact 12K", "精简 12K"),
+        }
+    }
+}
 
 /// Input context assembled by the right-pane Teardown Inspector for one-click AI prompt generation.
 #[derive(Clone, Copy, Debug)]
@@ -13,6 +40,7 @@ pub struct PromptContext<'a> {
     pub materials: Option<&'a TeardownMaterials>,
     pub target_niche: Option<&'a str>,
     pub locale: Locale,
+    pub transcript_budget: TranscriptBudget,
 }
 
 impl<'a> PromptContext<'a> {
@@ -22,6 +50,7 @@ impl<'a> PromptContext<'a> {
             materials: None,
             target_niche: None,
             locale,
+            transcript_budget: TranscriptBudget::Full,
         }
     }
 
@@ -36,14 +65,54 @@ impl<'a> PromptContext<'a> {
         self.target_niche = Some(target_niche);
         self
     }
+
+    #[must_use]
+    pub const fn with_transcript_budget(mut self, budget: TranscriptBudget) -> Self {
+        self.transcript_budget = budget;
+        self
+    }
 }
 
-fn format_transcript_sections(segments: &[TranscriptSegment], locale: Locale) -> String {
+fn active_chapter_for_time(chapters: &[VideoChapter], start_sec: f64) -> Option<usize> {
+    if chapters.is_empty() {
+        return None;
+    }
+    let threshold = start_sec + 1.0;
+    chapters
+        .iter()
+        .rposition(|ch| f64::from(ch.start_sec) <= threshold)
+}
+
+fn format_chapters_outline(chapters: &[VideoChapter], locale: Locale) -> String {
+    let mut buf = String::new();
+    for ch in chapters {
+        if let Some(dur) = ch.duration_sec() {
+            let _ = writeln!(
+                buf,
+                "- [{}] {} ({}: {})",
+                ch.timestamp_label(),
+                ch.title,
+                locale.pick("len", "时长"),
+                format_duration(dur)
+            );
+        } else {
+            let _ = writeln!(buf, "- [{}] {}", ch.timestamp_label(), ch.title);
+        }
+    }
+    buf
+}
+
+fn format_transcript_sections(
+    segments: &[TranscriptSegment],
+    chapters: &[VideoChapter],
+    budget: TranscriptBudget,
+    locale: Locale,
+) -> String {
     if segments.is_empty() {
         return locale
             .pick(
-                "(Transcript not loaded yet — click Fetch Transcript in Outspike to include verbatim timeline.)",
-                "（尚未加载时间轴字幕 — 可在 Outspike 拆解台点击提取字幕后自动嵌入逐字稿。）",
+                "(Transcript not loaded yet -- click Extract Transcript in Outspike to include verbatim timeline.)",
+                "（尚未加载时间轴字幕 -- 可在 Outspike 拆解台点击提取字幕后自动嵌入逐字稿。）",
             )
             .to_owned();
     }
@@ -75,29 +144,73 @@ fn format_transcript_sections(segments: &[TranscriptSegment], locale: Locale) ->
     }
 
     if !body_segs.is_empty() {
-        let _ = writeln!(
-            buf,
-            "\n### {}",
-            locale.pick(
-                "Main Body Timeline Excerpt (00:45+)",
-                "正片时间轴逐字稿节选 (00:45+)"
-            )
-        );
+        let body_heading = match (budget, !chapters.is_empty()) {
+            (TranscriptBudget::Full, true) => locale.pick(
+                "Full Main Body Timeline (00:45+, Chapter-Segmented)",
+                "正片完整时间轴逐字稿 (00:45+，按官方章节分段)",
+            ),
+            (TranscriptBudget::Full, false) => locale.pick(
+                "Full Main Body Timeline (00:45+)",
+                "正片完整时间轴逐字稿 (00:45+)",
+            ),
+            (TranscriptBudget::Compact12k, true) => locale.pick(
+                "Main Body Timeline (00:45+, Chapter-Segmented, 12K Compact Cap)",
+                "正片时间轴逐字稿 (00:45+，按官方章节分段，12K 精简上限)",
+            ),
+            (TranscriptBudget::Compact12k, false) => locale.pick(
+                "Main Body Timeline (00:45+, 12K Compact Cap)",
+                "正片时间轴逐字稿 (00:45+，12K 精简上限)",
+            ),
+        };
+        let _ = writeln!(buf, "\n### {body_heading}");
+
+        let max_chars = match budget {
+            TranscriptBudget::Full => None,
+            TranscriptBudget::Compact12k => Some(TranscriptBudget::COMPACT_MAX_CHARS),
+        };
         let mut char_budget: usize = 0;
+        let mut current_chapter: Option<usize> = None;
+
         for seg in body_segs {
-            if char_budget >= 4_200 {
+            if let Some(ch_idx) = active_chapter_for_time(chapters, seg.start_sec)
+                && current_chapter != Some(ch_idx)
+            {
+                let ch = &chapters[ch_idx];
+                let header = format!("\n#### [{}] {}", ch.timestamp_label(), ch.title);
+                if let Some(cap) = max_chars
+                    && char_budget + header.chars().count() > cap
+                {
+                    let _ = writeln!(
+                        buf,
+                        "{}",
+                        locale.pick(
+                            "... [truncated remaining body segments at 12K compact budget; switch to Full Script for complete transcript]",
+                            "... [已达 12K 精简上限截断后续正片；切换至「完整逐字稿」可输出全片文本]"
+                        )
+                    );
+                    break;
+                }
+                let _ = writeln!(buf, "{header}");
+                char_budget += header.chars().count();
+                current_chapter = Some(ch_idx);
+            }
+
+            let line = format!("[{}] {}", seg.timestamp_label(), seg.text);
+            let line_chars = line.chars().count();
+            if let Some(cap) = max_chars
+                && char_budget + line_chars > cap
+            {
                 let _ = writeln!(
                     buf,
                     "{}",
                     locale.pick(
-                        "... [truncated remaining body segments for context budget]",
-                        "... [为控制上下文长度，后续正片逐字稿已截断]"
+                        "... [truncated remaining body segments at 12K compact budget; switch to Full Script for complete transcript]",
+                        "... [已达 12K 精简上限截断后续正片；切换至「完整逐字稿」可输出全片文本]"
                     )
                 );
                 break;
             }
-            let line = format!("[{}] {}", seg.timestamp_label(), seg.text);
-            char_budget += line.len();
+            char_budget += line_chars;
             let _ = writeln!(buf, "{line}");
         }
     }
@@ -109,8 +222,8 @@ fn format_hot_comments(comments: &[HotComment], locale: Locale) -> String {
     if comments.is_empty() {
         return locale
             .pick(
-                "(Top 20 hot comments not loaded yet — click Fetch Hot Comments in Outspike to include audience sentiment.)",
-                "（尚未加载 Top 20 高赞评论 — 可在 Outspike 拆解台点击拉取热评后自动附带观众情绪样本。）",
+                "(Top 20 hot comments not loaded yet -- click Fetch Hot Comments in Outspike to include audience sentiment.)",
+                "（尚未加载 Top 20 高赞评论 -- 可在 Outspike 拆解台点击拉取热评后自动附带观众情绪样本。）",
             )
             .to_owned();
     }
@@ -120,10 +233,12 @@ fn format_hot_comments(comments: &[HotComment], locale: Locale) -> String {
         let clean_text = c.text.replace('\n', " ");
         let _ = writeln!(
             buf,
-            "{}. [{} {}] @{}: {}",
+            "{}. [{} {}, {} {}] @{}: {}",
             idx + 1,
             c.like_count,
             locale.pick("likes", "赞"),
+            c.reply_count,
+            locale.pick("replies", "回复"),
             c.author,
             clean_text
         );
@@ -131,10 +246,81 @@ fn format_hot_comments(comments: &[HotComment], locale: Locale) -> String {
     buf
 }
 
+fn format_comment_insights_section(
+    insights: &CommentInsights,
+    transcript: &[TranscriptSegment],
+    locale: Locale,
+) -> String {
+    if insights.is_empty() {
+        return String::new();
+    }
+
+    let mut buf = String::new();
+    if !insights.timestamp_anchors.is_empty() {
+        let _ = writeln!(
+            buf,
+            "\n### {}",
+            locale.pick(
+                "Audience Timestamp Hotspots (Comment-Cited Moments)",
+                "评论区时间戳共鸣热点（观众自发高亮瞬间）"
+            )
+        );
+        for anchor in &insights.timestamp_anchors {
+            let lead_quote = anchor.sample_quotes.first().map_or_else(String::new, |q| {
+                format!(" @{}: \"{}\"", q.author, q.excerpt)
+            });
+            let _ = writeln!(
+                buf,
+                "- [{}] ({} {}, {} {}){}",
+                anchor.timestamp_label(),
+                anchor.mention_count,
+                locale.pick("mentions", "条提及"),
+                format_compact_views(anchor.total_likes),
+                locale.pick("likes", "总赞"),
+                lead_quote
+            );
+            if let Some(spoken) = find_transcript_excerpt_at(transcript, anchor.anchor_sec) {
+                let _ = writeln!(
+                    buf,
+                    "  - {}: \"{}\"",
+                    locale.pick("Spoken line around this moment", "该时间点原片口播"),
+                    spoken
+                );
+            }
+        }
+    }
+
+    if !insights.demand_signals.is_empty() {
+        let _ = writeln!(
+            buf,
+            "\n### {}",
+            locale.pick(
+                "Audience Unmet Demands, Questions & Debates (Next-Video Goldmine)",
+                "观众追问、未满足痛点与争议矿脉（下期差异化选题弹药）"
+            )
+        );
+        for sig in &insights.demand_signals {
+            let _ = writeln!(
+                buf,
+                "- [{} | {} {}, {} {}] @{}: {}",
+                sig.kind.label(locale),
+                format_compact_views(sig.like_count),
+                locale.pick("likes", "赞"),
+                sig.reply_count,
+                locale.pick("replies", "回复"),
+                sig.author,
+                sig.excerpt
+            );
+        }
+    }
+
+    buf
+}
+
 fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
     let v = ctx.outlier;
     let loc = ctx.locale;
-    let mut buf = String::with_capacity(2_048);
+    let mut buf = String::with_capacity(4_096);
 
     let streak_str = if v.is_consistent_winner {
         loc.pick(
@@ -239,21 +425,36 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
         );
     }
 
+    let chapters = parse_description_chapters(&v.description, Some(v.duration_sec));
+    if !chapters.is_empty() {
+        let _ = writeln!(
+            buf,
+            "\n## {}\n{}",
+            loc.pick(
+                "Official Video Chapters (Narrative Skeleton)",
+                "官方章节骨架（全片叙事目录）"
+            ),
+            format_chapters_outline(&chapters, loc)
+        );
+    }
+
     let comments_slice: &[HotComment] = ctx.materials.map_or(&[], |m| m.comments.as_slice());
     let transcript_slice: &[TranscriptSegment] =
         ctx.materials.map_or(&[], |m| m.transcript.as_slice());
+    let comment_insights = extract_comment_insights(comments_slice, Some(v.duration_sec));
 
     let _ = writeln!(
         buf,
-        "\n## {}\n{}",
+        "\n## {}\n{}{}",
         loc.pick("Top Audience Hot Comments", "高赞观众热评样本 (Top 20)"),
-        format_hot_comments(comments_slice, loc)
+        format_hot_comments(comments_slice, loc),
+        format_comment_insights_section(&comment_insights, transcript_slice, loc)
     );
     let _ = writeln!(
         buf,
         "\n## {}\n{}",
         loc.pick("Timeline Transcript", "时间轴字幕逐字稿"),
-        format_transcript_sections(transcript_slice, loc)
+        format_transcript_sections(transcript_slice, &chapters, ctx.transcript_budget, loc)
     );
 
     buf
@@ -281,9 +482,9 @@ pub fn build_forensic_prompt(kind: PromptTemplateKind, ctx: &PromptContext<'_>) 
              ## Required Forensic Deliverables\n\
              1. **Algorithmic Breakout Root Cause**: Identify the exact market/psychological demand validated by this topic that allowed a small channel to pierce cold-start recommendation pools.\n\
              2. **Packaging Synergy (Title x Thumbnail)**: Explain how the title and visual composition create an immediate curiosity gap without repeating words.\n\
-             3. **Opening 45-Second Retention Architecture**: Dissect how the 00:00 - 00:45 hook confirms click expectations, raises stakes, and blocks early swipe-away.\n\
-             4. **Audience Emotional Resonance**: Extract the top 3 unmet desires, debates, or emotional triggers revealed in the Top 20 viewer comments.\n\
-             5. **Replicable Playbook**: Distill a concrete, reusable topic + packaging + hook formula tailored for {target_niche}.\n",
+             3. **Full-Arc Retention & Chapter Architecture**: Dissect both the 00:00 - 00:45 click-confirmation hook AND the full-video mid-roll pivots, chapter pacing, timestamp hotspots, and payoff/CTA across the entire transcript.\n\
+             4. **Audience Resonance & Unmet Demand Goldmine**: Use the extracted viewer timestamp hotspots, follow-up requests, questions, and debates to pinpoint what triggered peak reactions and what gaps remain unanswered for a superior follow-up video.\n\
+             5. **Replicable Playbook**: Distill a concrete, reusable topic + packaging + act-by-act narrative intent blueprint tailored for {target_niche}.\n",
             mult = ctx.outlier.outlier_multiplier,
             v2s = ctx.outlier.views_to_subs,
         ),
@@ -294,9 +495,9 @@ pub fn build_forensic_prompt(kind: PromptTemplateKind, ctx: &PromptContext<'_>) 
              ## 必须输出的五步法医拆解报告\n\
              1. **冷启动破圈底层归因**：该选题切中了哪一个高密度认知盲区、利益痛点或反常识冲突，使其在无粉丝基数的情况下打穿首页推荐池？\n\
              2. **外包装点击协同（封面 x 标题）**：标题与封面视觉锚点是如何分工制造“好奇心缺口”而非机械复读的？\n\
-             3. **前 45 秒黄金留存骨架**：结合 `00:00 - 00:45` 逐字稿，拆解作者如何在第一句话兑现点击预期、建立可信度并埋下悬念开环。\n\
-             4. **评论区观众情绪透视**：从 Top 20 高赞热评中提炼观众最强烈的情绪共鸣点、争议槽点以及尚未被满足的追问（下一期爆款选题金矿）。\n\
-             5. **可复用爆款母版公式**：提炼一套可直接迁移到【{target_niche}】的“选题句式 + 封面构图 + 开场 45 秒结构”执行清单。\n",
+             3. **全片留存与章节叙事骨架**：结合 `00:00 - 00:45` 钩子、官方章节与完整正片逐字稿，拆解作者如何兑现首屏点击预期、在中段设置反转与证据升级、并在结尾完成情绪闭环与 CTA。\n\
+             4. **评论区共鸣点与下期选题矿脉**：结合上方自动提炼的“时间戳共鸣热点”与“观众追问/遗漏争议”，精准定位全场最炸瞬间以及观众尚未被满足的痛点（直接转化为下一期超越原片的差异化切角）。\n\
+             5. **可复用爆款母版公式**：提炼一套可直接迁移到【{target_niche}】的“选题句式 + 封面构图 + 分幕叙事意图”执行清单。\n",
             mult = ctx.outlier.outlier_multiplier,
             v2s = ctx.outlier.views_to_subs,
         ),
@@ -307,8 +508,8 @@ pub fn build_forensic_prompt(kind: PromptTemplateKind, ctx: &PromptContext<'_>) 
              ## Required CTR Packaging Audit\n\
              1. **Title x Thumbnail Complementarity (Anti-Parrot Test)**: Map what the thumbnail shows visually versus what the title reveals verbally, and pinpoint the exact cognitive gap between them.\n\
              2. **180px Mobile Feed Legibility Diagnosis**: Evaluate focal contrast, visual hierarchy, number/entity anchors, and cognitive load within a 0.8-second scroll window.\n\
-             3. **Title Trigger Mechanics**: Deconstruct power words, specificity numbers, authority/proof cues, and reading cadence.\n\
-             4. **5 High-CTR Packaging Variations**: Generate 5 upgraded [Thumbnail Visual Brief + Non-Repeating Title] pairs adapted for {target_niche}.\n"
+             3. **Click-to-Hook Promise Alignment**: Verify whether the opening 00:00 - 00:15 lines immediately validate the packaging promise without clickbait bounce.\n\
+             4. **5 High-CTR Packaging Variations**: Generate 5 upgraded [Thumbnail Visual Brief + Non-Repeating Title] pairs adapted for {target_niche}, incorporating unmet audience angles found in the comments.\n"
         ),
         (PromptTemplateKind::CtrPackagingDiagnosis, Locale::ZhCn) => format!(
             "# 角色设定：高点击率（High-CTR）封面与标题包装诊断总监\n\
@@ -317,52 +518,52 @@ pub fn build_forensic_prompt(kind: PromptTemplateKind, ctx: &PromptContext<'_>) 
              ## 必须输出的 CTR 外包装诊断报告\n\
              1. **图文互补与反鹦鹉学舌检验**：拆解封面画面承担了什么直觉冲击，标题文字补充了什么反差信息，两者合体产生了怎样的推理缺口？\n\
              2. **180px 手机信息流微缩可读性审计**：评估在移动端 0.8 秒划屏视窗下的视觉主次焦点、数字/实体锚点对比度与极简信息密度。\n\
-             3. **标题心理触发器拆解**：逐词剖析标题中的具体数字、身份反差、损失厌恶或揭秘动词是如何拉高点击冲动的。\n\
-             4. **5 组高点击包装实战变体**：面向【{target_niche}】，严格遵循“封面极简视觉锚点 + 标题不复读互补”原则，给出 5 组可直接落地的【封面构图指令 + 标题】组合。\n"
+             3. **点击预期与前 15 秒兑现度检验**：核验前 15 秒口播是否立刻承接了封面标题的悬念承诺，避免标题党导致的秒退流失。\n\
+             4. **5 组高点击包装实战变体**：面向【{target_niche}】，结合评论区观众高频痛点，严格遵循“封面极简视觉锚点 + 标题不复读互补”原则，给出 5 组可直接落地的【封面构图指令 + 标题】组合。\n"
         ),
         (PromptTemplateKind::GoldenHookReverse, Locale::En) => format!(
-            "# Role: YouTube Retention Engineer (00:00 - 00:45 Golden Hook Specialist)\n\
-             Perform a line-by-line retention reverse-engineering of the opening 45 seconds of this outlier video.\n\n\
+            "# Role: YouTube Retention Engineer (Opening Hook & Full-Arc Pacing Specialist)\n\
+             Perform a line-by-line retention reverse-engineering of the opening 45 seconds and trace how the open loops pay off across the chapters and comment-cited hotspots.\n\n\
              {dossier}\n\
              ## Required Hook Engineering Breakdown\n\
              1. **00:00 - 00:05 Click Confirmation & Pattern Interrupt**: How does the very first sentence validate the viewer's click while avoiding generic greetings?\n\
              2. **Sentence-by-Sentence Beat Map (00:00 - 00:45)**: Tag every line in the Golden Hook Zone by its psychological function (Click Payoff / Credibility Proof / Stakes Escalation / Open Loop / Act-1 Pivot).\n\
-             3. **Information Density & Pacing Cadence**: Analyze sentence length, concrete nouns/numbers per 10 seconds, and friction removal.\n\
+             3. **Open-Loop Payoff & Peak Moments**: Trace where the opening loops pay off across the full transcript and why viewer-cited timestamp hotspots triggered spikes in engagement.\n\
              4. **Reusable 45-Second Hook Blueprint**: Write a structural 45-second beat outline (intent per 10-second block, without stiff filler) adapted to {target_niche}.\n"
         ),
         (PromptTemplateKind::GoldenHookReverse, Locale::ZhCn) => format!(
-            "# 角色设定：YouTube 黄金前 45 秒留存率逆向工程师\n\
-             请聚焦上方档案中的 `00:00 - 00:45` 黄金开场钩子区逐字稿，逐句逆向其防划走留存机制。\n\n\
+            "# 角色设定：YouTube 黄金前 45 秒留存与全片节奏逆向工程师\n\
+             请聚焦上方档案中的 `00:00 - 00:45` 黄金开场钩子区逐字稿，并结合完整正片与评论区时间戳热点，逆向其防划走留存与开环兑现机制。\n\n\
              {dossier}\n\
              ## 必须输出的前 45 秒钩子逆向工程报告\n\
              1. **00:00 - 00:05 首句兑现与零废话切入**：作者是如何砍掉传统寒暄自嗨、在头 5 秒内瞬间兑现封面标题承诺的？\n\
              2. **00:00 - 00:45 逐句节拍拆解表**：按时间轴逐句标注每一段话承担的心理职能（兑现预期 / 亮出硬核证据或工作量 / 拉高代价与冲突 / 抛出主悬念开环 / 丝滑切入第一幕）。\n\
-             3. **信息密度与节奏控制**：分析每 10 秒内的具体数字/具象名词密度，以及它是如何压制前 30 秒观众流失悬崖的。\n\
+             3. **悬念回收与高光节点追踪**：对照全片章节与评论区时间戳共鸣热点，分析开场埋下的悬念在后半段何时升级、何时兑现。\n\
              4. **45 秒留存钩子迁移大纲**：针对【{target_niche}】，输出一份按 10 秒为单位的开场视听与叙事意图分镜骨架（锁定每拍心理抓手，不写生硬套话）。\n"
         ),
         (PromptTemplateKind::CrossNicheAdaptation, Locale::En) => format!(
             "# Role: Cross-Niche Viral Structural Architect\n\
-             Extract the domain-agnostic viral skeleton from this outlier video and transplant it cleanly into **{target_niche}**.\n\n\
+             Extract the domain-agnostic viral skeleton from this outlier video (chapters, full arc, and unmet viewer demands) and transplant it cleanly into **{target_niche}**.\n\n\
              {dossier}\n\
              ## Required Cross-Niche Adaptation Blueprint\n\
-             1. **Skeleton Extraction (De-Domainization)**: Strip away the original industry nouns and express the pure structural tension formula in 2 sentences.\n\
-             2. **Audience Equivalency Mapping**: Map the original video's villain/friction, proof mechanism, and payoff onto concrete equivalents inside **{target_niche}**.\n\
+             1. **Skeleton Extraction (De-Domainization)**: Strip away the original industry nouns and express the pure structural tension formula and act progression in 3 concise bullets.\n\
+             2. **Audience Equivalency & Differentiation Mapping**: Map the original video's villain/friction, proof mechanism, payoff, and unanswered comment gaps onto concrete equivalents inside **{target_niche}**.\n\
              3. **3 Concrete Adapted Episode Proposals**: For **{target_niche}**, propose 3 distinct outlier concepts, each including:\n\
                 - Adapted Title + 180px Thumbnail Visual Anchor\n\
                 - Core Contrarian Thesis & Proof Asset Needed\n\
-                - 00:00 - 00:45 Opening Hook Beat Sequence & Act Progression\n"
+                - 00:00 - 00:45 Opening Hook Beat Sequence & Full Chapter Progression\n"
         ),
         (PromptTemplateKind::CrossNicheAdaptation, Locale::ZhCn) => format!(
             "# 角色设定：跨赛道“借骨还魂”爆款结构移植总师\n\
-             请剥离原片表面的行业名词，提取其经过算法验证的底层爆款叙事骨架，并将其跨界移植到目标赛道：**【{target_niche}】**。\n\n\
+             请结合原片完整章节逐字稿与评论区观众未满足需求，剥离行业名词，提取经过算法验证的底层爆款叙事骨架，并将其跨界移植到目标赛道：**【{target_niche}】**。\n\n\
              {dossier}\n\
              ## 必须输出的跨赛道借骨改编蓝图\n\
-             1. **去行业化母体骨架提取**：抽掉原片的具体名词，用两句话精准概括其底层的“反差张力结构 + 证据链推进逻辑”。\n\
-             2. **跨界角色与痛点等价映射表**：将原片中的“靶子/痛点、硬核实证筹码、高潮爽点或认知颠覆”逐一映射为【{target_niche}】中的本土化等价物。\n\
+             1. **去行业化母体骨架提取**：抽掉原片的具体名词，用 3 条精炼要点概括其底层“反差张力结构 + 分幕证据升级逻辑 + 结尾情绪收束”。\n\
+             2. **跨界角色与差异化增量映射表**：将原片中的“靶子/痛点、硬核实证筹码、高潮爽点”以及评论区暴露的“原片遗漏/追问盲区”逐一映射为【{target_niche}】中的升级版等价物。\n\
              3. **3 套可直接开拍的跨界改编企划**：围绕【{target_niche}】给出 3 个差异化爆款选题方案，每个方案必须包含：\n\
                 - 互补型标题 + 180px 手机端高辨识度封面视觉锚点\n\
                 - 核心反常识论点与需要准备的实证素材\n\
-                - `00:00 - 00:45` 开场钩子节拍推进与全片分幕转折骨架\n"
+                - `00:00 - 00:45` 开场钩子节拍推进与完整分幕章节大纲\n"
         ),
     }
 }
