@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-21
+
+### Fixed
+
+- **Unbounded Thumbnail Memory & GPU Texture Growth (`BoundedImageCache`)**: Replaced bare global-cached `gpui::img(...)` calls on video cards and the right-hand inspector with scoped, LRU-bounded `BoundedImageCache` entities (`src/image_cache.rs`) that enforce strict entry and decoded-byte budgets (`48` entries / `48 MiB` for the virtualized Radar Grid; `4` entries / `16 MiB` for the Inspector preview) and explicitly call `cx.drop_image(...)` on eviction, manual cache clear, and view release so both CPU pixel buffers and GPU sprite atlas textures (Metal / Direct3D 11 / Vulkan) are reclaimed deterministically instead of accumulating past 1 GB during long scrolling sessions.
+- **Background Downscaling for Radar Grid Thumbnails**: Decodes and aspect-preserves downscaled grid thumbnails (`<= 640x480`, turning 16:9 `1280x720` covers into `640x360` at `0.88 MiB` instead of `3.52 MiB` -- a 4x memory and VRAM reduction while retaining crisp Retina density), while preserving native `1280x720` resolution in the Inspector **Full HD** legibility audit stage.
+- **SQLite `api_cache` Growth & Cache-Clear Reclamation**: Cold-start hydration now automatically purges expired (`>24h`) `api_cache` rows on boot, and clicking **Clear Cache** in Preferences now flushes both in-memory image caches via `StoreEvent::CachesCleared` and runs `VACUUM; PRAGMA wal_checkpoint(TRUNCATE);` to reclaim SQLite disk space immediately while preserving Saved Bookmarks, Channel Watchlist, Custom Niche Packs, and API credentials.
+
 ## [0.1.1] - 2026-12-19
 
 ### Added
@@ -52,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OS Credential Vault & Local-First Isolation**: Stores the BYOK YouTube Data API v3 key exclusively inside `macOS Keychain`, `Windows Credential Manager`, or `Linux Secret Service` (with `0600` file fallback under `OUTSPIKE_CONFIG_DIR` / `OUTSPIKE_DISABLE_KEYCHAIN=1`), never persisting keys to `settings.json`, SQLite, exports, or logs.
 - **Three-Tier Pure-Rust Networking (`ureq 3` + `rustls`)**: Supports explicit HTTP/SOCKS5 proxies, automatic OS manual system proxy fallback (`scutil --proxy` / WinINET registry / environment variables), and explicit `none` direct mode with zero vendor telemetry.
 
-[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/wuyexiong/outspike/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/wuyexiong/outspike/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/wuyexiong/outspike/releases/tag/v0.1.0
