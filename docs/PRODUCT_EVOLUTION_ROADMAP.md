@@ -241,10 +241,10 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已实现 `Top 20% vs Bottom 20%` 控制变量对照（`>= 10` 期成熟长片）、EN/CJK 可复用栏目与标题母版聚类、以及新锐频道（`<= 50K` 订、12 个月内）当代破圈拐点作定位；
   - 已升级 Watchlist 一键主动巡检关注作者近期新作周报（批量省配额拉取、更新实时订阅与中位数、支持 `全部 / 近30天周报 / 近7天新作` 与 `日均流速 / 频道倍数` 切换）；
   - 已上线 `CreatorLabView`（含 `BoundedImageCache` 管理的近 20 期封面视觉墙、排序切换与对照矩阵）、Inspector 一键跳转「作者档案」以及侧边栏/设置双入口 `My Channel` 个人频道绑定对标。
-- **Step 2.2 -- `Most Replayed` 留存波峰与轻量参考信号**
-  - 实现单视频按需懒加载解析器：双路径 `Most Replayed` 热力曲线 + Top 3 留存波峰绑定逐字稿、可选 `SponsorBlock`、Storyboard 规格解析、本地 `PacingTelemetry` 参考统计；
-  - 落地 `video_forensics_ext` 持久化缓存（覆盖无热力图/网络失败优雅降级测试）；
-  - 将留存波峰原话自动注入 `prompt_builder.rs` 与拆解台摘要。
+- **[DONE] Step 2.2 -- `Most Replayed` 留存波峰与轻量参考信号**
+  - 已实现单视频按需懒加载解析器（`crates/outspike-core/src/retention.rs`）：双路径 `Most Replayed` 热力曲线（`macroMarkersListEntity` + `heatMarkerRenderer` 回退）与 Top 3 留存波峰自动绑定逐字稿/章节/评论时间戳、可选 `SponsorBlock`（无数据静默跳过）、`playerStoryboardSpecRenderer` 规格与帧坐标解析、本地离线 `PacingTelemetry`（EN `WPM` / CJK `字/分` + 前 15 秒 Click-to-Hook 兑现摘录）及轻量制作形态提示标签；
+  - 已落地 SQLite `video_forensics_ext` 持久化缓存与单次播放页 HTML 复用管线（覆盖无热力图、SponsorBlock 404 及 HTTP 429 网络失败优雅降级测试）；
+  - 已将留存波峰原话、节奏参考、可选 `SponsorBlock` 干货占比与制作形态提示自动注入 `prompt_builder.rs` 与右侧法医拆解台（含 32 柱热力微缩条、波峰原话卡片与点击直跳逐字稿）。
 - **Step 2.3 -- 多片横向对比选题简报 + Headless CLI（预留 MCP）**
   - 支持多选 2--5 条视频一键导出「跨片横向对比选题简报」（标题/封面/钩子/章节/跨视频共同痛点）；
   - 落地轻量无 GUI CLI（`inspect` / `channel` / `compare` / `blueprint` / `atoms`），输出干净 JSON 与 Markdown（含预留 `platform` 字段的 `StoryBlueprint` 叙事意图契约），直接接入脚本与视频制作工作流实测；

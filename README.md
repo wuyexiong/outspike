@@ -129,10 +129,11 @@ What Outspike gives you out of the box:
   <tr>
     <td width="52%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="440" alt="Outspike Forensic Inspector showing the 00:00 to 00:45 Opening Hook Zone transcript alongside the 4-template Forensic AI Prompt Studio" /></td>
     <td width="48%">
-      <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 Hook Script &amp; AI Prompt Studio</b>
+      <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 Hook Script, Most Replayed Peaks &amp; AI Prompt Studio</b>
       <ul>
         <li><b>Official Chapters &amp; Zero-Quota Transcript</b>: parses YouTube description chapters at <code>0</code> quota, extracts timed captions (with silent local <code>yt-dlp</code> fallback), highlights <code>00:00 - 00:45</code>, and supports keyword or <code>+-15s</code> timestamp filtering</li>
-        <li><b>4 Full-Context Bilingual AI Prompt Templates</b>: automatically packages 15-upload math, official chapters, comment signal mines, study notes, and the complete chapter-segmented transcript (switchable between <code>Full Script</code> and <code>Compact 12K</code>)</li>
+        <li><b>Most Replayed Peaks &amp; Neutral Reference Signals (0 Quota, Lazy Single-Video)</b>: extracts YouTube's <code>Most Replayed</code> curve (dual-path <code>macroMarkersListEntity</code> + <code>heatMarkerRenderer</code>), binds Top 3 replay peaks to verbatim script lines, chapters, and comment timestamps, caches Storyboard sprite specs &amp; optional <code>SponsorBlock</code> ratios in SQLite <code>video_forensics_ext</code>, and computes offline <code>PacingTelemetry</code> (EN <code>WPM</code> / CJK chars/min, opening 15s Click-to-Hook check) with graceful fallback when unavailable</li>
+        <li><b>4 Full-Context Bilingual AI Prompt Templates</b>: automatically packages 15-upload math, official chapters, <code>Most Replayed</code> peak quotes, neutral pacing telemetry, comment signal mines, study notes, and the complete chapter-segmented transcript (switchable between <code>Full Script</code> and <code>Compact 12K</code>)</li>
         <li>Paste directly into <b>Claude, ChatGPT, Gemini, Cursor, or Antigravity</b> with zero manual data wrangling</li>
       </ul>
     </td>

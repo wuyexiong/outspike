@@ -129,10 +129,11 @@ Outspike 开箱即提供：
   <tr>
     <td width="52%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="440" alt="Outspike 法医拆解台：0 配额 00:00-00:45 黄金开场留存钩子逐字稿与四套 AI 法医拆解指令工作台" /></td>
     <td width="48%">
-      <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 钩子逐字稿与 AI 指令工作台</b>
+      <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 钩子逐字稿、真实留存波峰与 AI 指令工作台</b>
       <ul>
         <li><b>官方章节骨架与 0 配额逐字稿</b>：零请求解析简介官方 Chapters，零配额提取时间轴字幕（含本地 <code>yt-dlp</code> 静默兜底），高亮切分 <code>00:00 - 00:45</code> 钩子区并支持关键词或 <code>+-15s</code> 时间戳检索</li>
-        <li><b>4 套全量双语 AI 拆解指令模板</b>：自动打包 15 期硬指标、官方章节、评论信号矿脉、个人复盘笔记与完整按章节分段逐字稿（支持 <code>完整逐字稿 / 精简 12K</code> 自由切换）</li>
+        <li><b>Most Replayed 真实留存波峰与轻量客观参考（单视频懒加载 · 0 配额）</b>：双路径解析 YouTube <code>Most Replayed</code> 热力曲线（<code>macroMarkersListEntity</code> + <code>heatMarkerRenderer</code>），自动将 Top 3 回看波峰与原片口播、章节名和评论时间戳绑定落盘 SQLite（<code>video_forensics_ext</code>），同步解析 Storyboard 预览规格、可选 <code>SponsorBlock</code> 干货占比与离线 <code>PacingTelemetry</code>（英文 <code>WPM</code> / 中文 <code>字/分</code> 与前 15 秒 Click-to-Hook 兑现速览），无数据时平滑降级零报错</li>
+        <li><b>4 套全量双语 AI 拆解指令模板</b>：自动打包 15 期硬指标、官方章节、<code>Most Replayed</code> 波峰原话、节奏参考、评论信号矿脉、个人复盘笔记与完整按章节分段逐字稿（支持 <code>完整逐字稿 / 精简 12K</code> 自由切换）</li>
         <li>一键复制 Markdown 档案，直接粘贴至 <b>Claude / ChatGPT / Gemini / Cursor / Antigravity</b> 开箱深拆</li>
       </ul>
     </td>
