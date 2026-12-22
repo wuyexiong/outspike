@@ -168,6 +168,42 @@ impl WorkspaceView {
                         });
                     window.push_notification(note, cx);
                 }
+                StoreEvent::CompareBriefExported {
+                    path,
+                    video_count,
+                    format_label,
+                } => {
+                    let locale = cx.global::<GlobalStore>().read(cx).locale;
+                    let reveal_target = path.clone();
+                    let toast_msg: SharedString = match locale {
+                        Locale::En => format!(
+                            "Exported {video_count}-video Topic Compare Brief ({format_label}) to {} (Click to reveal)",
+                            path.display()
+                        )
+                        .into(),
+                        Locale::ZhCn => {
+                            let file_manager = if cfg!(target_os = "macos") {
+                                "访达"
+                            } else if cfg!(target_os = "windows") {
+                                "资源管理器"
+                            } else {
+                                "文件管理器"
+                            };
+                            format!(
+                                "已导出 {video_count} 条视频横向对比简报 ({format_label}) 至 {}（点击在{file_manager}中定位）",
+                                path.display()
+                            )
+                            .into()
+                        }
+                    };
+                    let note = Notification::new()
+                        .with_type(NotificationType::Success)
+                        .message(toast_msg)
+                        .on_click(move |_, _, cx| {
+                            cx.reveal_path(&reveal_target);
+                        });
+                    window.push_notification(note, cx);
+                }
                 StoreEvent::OpenInspectorRequested => {
                     if !this.show_inspector {
                         this.show_inspector = true;

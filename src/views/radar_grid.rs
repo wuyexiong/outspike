@@ -10,7 +10,8 @@ use crate::theme::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, IndexPath, Sizable as _, StyledExt as _, VirtualListScrollHandle, WindowExt as _,
+    Disableable as _, Icon, IndexPath, Sizable as _, StyledExt as _, VirtualListScrollHandle,
+    WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     menu::{DropdownMenu as _, PopupMenuItem},
@@ -25,12 +26,13 @@ use gpui_kit::{
     Styled as _, Subscription, TestSupportExt as _, Window, div, point, px, size,
 };
 use outspike_core::{
+    briefing::{MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS},
     export::ExportFormat,
     i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
-    models::{ContentStyle, FilterSpec, SortBy, StudyWorkflowStatus, WatchedChannel},
+    models::{ContentStyle, FilterSpec, SortBy, StudyWorkflowStatus, VideoOutlier, WatchedChannel},
     scoring::format_compact_views,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -308,6 +310,7 @@ impl RadarGridView {
                 }
                 StoreEvent::OutliersUpdated
                 | StoreEvent::VideoSelected(_)
+                | StoreEvent::CompareSelectionChanged
                 | StoreEvent::ThemeChanged(_)
                 | StoreEvent::ScanStateChanged { .. } => {
                     cx.notify();
@@ -1027,6 +1030,205 @@ impl RadarGridView {
             )
     }
 
+    fn render_compare_action_bar(
+        selected_videos: &[Arc<VideoOutlier>],
+        locale: Locale,
+        pal: &OutspikePalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let count = selected_videos.len();
+        let ready = (MIN_COMPARE_VIDEOS..=MAX_COMPARE_VIDEOS).contains(&count);
+        let r_ctrl = control_radius(cx);
+        let fs_hdr = scaled_f32(11.5, cx);
+        let fs_chip = scaled_f32(10.8, cx);
+
+        let status_copy = if ready {
+            locale.pick(
+                "Topic Compare Ready · 0 extra quota (reuses local SQLite cache)",
+                "横向对比就绪 · 0 额外配额（复用本地 SQLite 缓存字幕/热评/留存波峰）",
+            )
+        } else {
+            locale.pick(
+                "Select 1 more video (2--5) to unlock Topic Compare Brief & AI Differentiation Prompt",
+                "再勾选 1 条同主题视频（2--5 条）即可生成横向对比简报与 AI 差异化定题指令",
+            )
+        };
+
+        v_flex()
+            .id("compare-action-bar")
+            .test_support()
+            .w_full()
+            .flex_shrink_0()
+            .gap_1p5()
+            .px_4()
+            .py(px(8.0))
+            .bg(pal.accent_soft)
+            .border_b_1()
+            .border_color(pal.accent)
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .px(px(7.0))
+                                    .py(px(2.0))
+                                    .rounded(r_ctrl)
+                                    .bg(pal.accent)
+                                    .text_color(pal.accent_fg)
+                                    .text_size(fs_hdr)
+                                    .font_bold()
+                                    .child(Icon::new(IconName::Layers).size(px(12.0)))
+                                    .child(format!("{count}/{MAX_COMPARE_VIDEOS}")),
+                            )
+                            .child(
+                                div()
+                                    .text_size(fs_hdr)
+                                    .font_semibold()
+                                    .text_color(pal.text)
+                                    .child(status_copy),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .child(
+                                Button::new("btn-compare-copy-ai")
+                                    .xsmall()
+                                    .when(ready, Button::primary)
+                                    .when(!ready, Button::outline)
+                                    .disabled(!ready)
+                                    .icon(IconName::Sparkles)
+                                    .label(
+                                        locale.pick("Copy AI Topic Prompt", "复制 AI 差异化定题"),
+                                    )
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.copy_compare_ai_prompt(None, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-compare-copy-md")
+                                    .outline()
+                                    .xsmall()
+                                    .disabled(!ready)
+                                    .icon(IconName::Copy)
+                                    .label(locale.pick("Copy Brief (.md)", "复制对比简报"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.copy_compare_brief_markdown(cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-compare-export-md")
+                                    .outline()
+                                    .xsmall()
+                                    .disabled(!ready)
+                                    .icon(IconName::FileText)
+                                    .label(locale.pick("Export .md", "导出 .md"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.export_compare_brief(false, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-compare-export-json")
+                                    .outline()
+                                    .xsmall()
+                                    .disabled(!ready)
+                                    .icon(IconName::Code)
+                                    .label(locale.pick("Export .json", "导出 .json"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.export_compare_brief(true, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-compare-clear")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::Trash)
+                                    .label(locale.pick("Clear", "清空"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.clear_compare_selection(cx);
+                                        });
+                                    }),
+                            ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .children(selected_videos.iter().enumerate().map(|(idx, v)| {
+                        let vid_remove = v.video_id.clone();
+                        let short_title: String = {
+                            let mut chars = v.title.chars();
+                            let head: String = chars.by_ref().take(28).collect();
+                            if chars.next().is_some() {
+                                format!("{head}...")
+                            } else {
+                                head
+                            }
+                        };
+                        h_flex()
+                            .id(ElementId::Name(
+                                format!("compare-chip-{}", v.video_id).into(),
+                            ))
+                            .test_support()
+                            .items_center()
+                            .gap_1()
+                            .px(px(7.0))
+                            .py(px(2.5))
+                            .rounded(r_ctrl)
+                            .bg(pal.bg_card)
+                            .border_1()
+                            .border_color(pal.border)
+                            .text_size(fs_chip)
+                            .text_color(pal.text)
+                            .cursor_pointer()
+                            .hover(|s| s.border_color(pal.accent))
+                            .on_click(move |_, _, cx| {
+                                let target = vid_remove.clone();
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.toggle_compare_video(&target, cx);
+                                });
+                            })
+                            .child(
+                                div()
+                                    .font_bold()
+                                    .text_color(pal.accent)
+                                    .child(format!("#{}", idx + 1)),
+                            )
+                            .child(div().child(short_title))
+                            .child(
+                                div()
+                                    .text_color(pal.text_muted)
+                                    .child(format!("{:.1}x", v.outlier_multiplier)),
+                            )
+                    })),
+            )
+    }
+
     fn render_empty_state(pal: &OutspikePalette, cx: &mut Context<Self>) -> impl IntoElement {
         let (
             locale,
@@ -1401,6 +1603,8 @@ impl Render for RadarGridView {
             saved_status_filter,
             saved_status_counts,
             study_badges,
+            compare_selected_videos,
+            compare_selected_set,
             sidebar_w,
             inspector_w,
         ) = {
@@ -1431,6 +1635,8 @@ impl Render for RadarGridView {
                     )
                 })
                 .collect();
+            let cmp_videos = store.compare_selected_videos();
+            let cmp_set: HashSet<String> = store.compare_selected_ids.iter().cloned().collect();
             (
                 store.locale,
                 store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
@@ -1450,6 +1656,8 @@ impl Render for RadarGridView {
                 store.saved_status_filter,
                 store.saved_status_counts(),
                 Arc::new(badges),
+                cmp_videos,
+                Arc::new(cmp_set),
                 sb_w,
                 insp_w,
             )
@@ -1508,6 +1716,14 @@ impl Render for RadarGridView {
             .bg(pal.bg_app)
             .child(width_sensor)
             .child(self.render_filter_bar(locale, has_filter_overrides, &pal, cx))
+            .when(!compare_selected_videos.is_empty(), |el| {
+                el.child(Self::render_compare_action_bar(
+                    &compare_selected_videos,
+                    locale,
+                    &pal,
+                    cx,
+                ))
+            })
             .when_some(active_direct_banner, |el, banner| {
                 let s = locale.strings();
                 match banner {
@@ -1783,6 +1999,8 @@ impl Render for RadarGridView {
                                                 if let Some(item) = outliers.get(start + col_ix) {
                                                     let is_sel = selected_id.as_deref()
                                                         == Some(item.video_id.as_str());
+                                                    let is_cmp = compare_selected_set
+                                                        .contains(&item.video_id);
                                                     let badge =
                                                         study_badges.get(&item.video_id).copied();
                                                     OutlierCard::new(
@@ -1790,6 +2008,7 @@ impl Render for RadarGridView {
                                                         is_sel,
                                                         locale,
                                                     )
+                                                    .with_compare_selected(is_cmp)
                                                     .with_layout(card_layout)
                                                     .with_image_cache(grid_thumb_cache.clone())
                                                     .with_study_badge(badge)

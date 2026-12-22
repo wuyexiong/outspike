@@ -1,12 +1,19 @@
 use crate::theme::{apply_from_settings, theme_mode_from_pref};
 use chrono::{Local, Utc};
 use gpui_kit::component::{ThemeMode, notification::NotificationType};
-use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString, Window};
+use gpui_kit::{
+    App, AppContext, ClipboardItem, Context, Entity, EventEmitter, Global, SharedString, Window,
+};
 use imbl::Vector;
 use outspike_core::{
     CoreError,
+    briefing::{
+        CompareVideoInput, MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS, TopicComparisonBrief,
+        build_comparison_ai_prompt, build_topic_comparison_brief, render_comparison_brief_markdown,
+        serialize_comparison_brief_json,
+    },
     creator_lab::ChannelDnaProfile,
-    export::{ExportFormat, build_export_filename},
+    export::{ExportFormat, build_export_filename, build_scoped_export_filename},
     forensics::{extract_comment_insights, parse_description_chapters},
     i18n::{Locale, PRIMARY_MOD},
     models::{
@@ -47,7 +54,10 @@ use outspike_storage::{
         upsert_custom_niche_pack, upsert_recent_lookup, upsert_video_forensics_ext,
         upsert_video_study_note, upsert_watched_channel,
     },
-    exporter::{write_outlier_export_file, write_outlier_export_to_path},
+    exporter::{
+        write_outlier_export_file, write_outlier_export_to_path, write_text_export_file,
+        write_text_export_to_path,
+    },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
     settings::{AppSettings, ThemePreference, save_settings_to},
@@ -128,6 +138,12 @@ pub enum StoreEvent {
         path: std::path::PathBuf,
         count: usize,
         format: ExportFormat,
+    },
+    CompareSelectionChanged,
+    CompareBriefExported {
+        path: std::path::PathBuf,
+        video_count: usize,
+        format_label: SharedString,
     },
     Notify {
         kind: NotificationType,
@@ -309,6 +325,8 @@ pub struct AppStore {
     pub materials_revision: u64,
     pub quota: QuotaStatus,
     pub last_export_path: Option<std::path::PathBuf>,
+    pub compare_selected_ids: Vec<String>,
+    pub last_compare_export_path: Option<std::path::PathBuf>,
     pub scanning: bool,
     pub scan_progress_label: SharedString,
     /// Monotonic request token: discards stale background scan results when user switches packs quickly.
@@ -412,6 +430,8 @@ impl AppStore {
             materials_revision: 0,
             quota: QuotaStatus::default(),
             last_export_path: None,
+            compare_selected_ids: Vec::new(),
+            last_compare_export_path: None,
             scanning: false,
             scan_progress_label: SharedString::default(),
             scan_generation: 0,
@@ -1217,6 +1237,356 @@ impl AppStore {
             format,
         });
         cx.notify();
+    }
+
+    // ── Stage 2 / Step 2.3: Multi-Video Horizontal Topic Comparison (2..=5 videos, 0 extra quota) ──
+
+    pub fn is_video_in_compare(&self, video_id: &str) -> bool {
+        self.compare_selected_ids.iter().any(|id| id == video_id)
+    }
+
+    pub const fn compare_selected_count(&self) -> usize {
+        self.compare_selected_ids.len()
+    }
+
+    /// Resolves currently checked video IDs into full `VideoOutlier` records in selection order.
+    pub fn compare_selected_videos(&self) -> Vec<Arc<VideoOutlier>> {
+        let mut resolved = Vec::with_capacity(self.compare_selected_ids.len());
+        for vid in &self.compare_selected_ids {
+            if let Some(found) = self
+                .visible_outliers
+                .iter()
+                .find(|v| v.video_id == *vid)
+                .or_else(|| self.all_cached_outliers.iter().find(|v| v.video_id == *vid))
+                .or_else(|| self.bookmarked_outliers.iter().find(|v| v.video_id == *vid))
+            {
+                resolved.push(Arc::clone(found));
+                continue;
+            }
+            for prof in self.channel_dna_profiles.values() {
+                if let Some(found) = prof.recent_uploads.iter().find(|v| v.video_id == *vid) {
+                    resolved.push(Arc::new(found.clone()));
+                    break;
+                }
+            }
+        }
+        resolved
+    }
+
+    /// Toggles a video in the 2--5 video comparison tray. Returns `true` if now selected.
+    pub fn toggle_compare_video(&mut self, video_id: &str, cx: &mut Context<Self>) -> bool {
+        let clean = video_id.trim();
+        if clean.is_empty() {
+            return false;
+        }
+        if let Some(pos) = self.compare_selected_ids.iter().position(|id| id == clean) {
+            self.compare_selected_ids.remove(pos);
+            cx.emit(StoreEvent::CompareSelectionChanged);
+            cx.notify();
+            return false;
+        }
+        if self.compare_selected_ids.len() >= MAX_COMPARE_VIDEOS {
+            let msg = match self.locale {
+                Locale::En => format!(
+                    "Topic Compare supports up to {MAX_COMPARE_VIDEOS} videos. Uncheck one before adding another."
+                ),
+                Locale::ZhCn => format!(
+                    "多片横向对比最多同时勾选 {MAX_COMPARE_VIDEOS} 条视频，请先取消一条后再添加。"
+                ),
+            };
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: msg.into(),
+            });
+            return false;
+        }
+        self.compare_selected_ids.push(clean.to_owned());
+        cx.emit(StoreEvent::CompareSelectionChanged);
+        cx.notify();
+        true
+    }
+
+    /// Clears all checked videos from the comparison tray.
+    pub fn clear_compare_selection(&mut self, cx: &mut Context<Self>) {
+        if self.compare_selected_ids.is_empty() {
+            return;
+        }
+        self.compare_selected_ids.clear();
+        cx.emit(StoreEvent::CompareSelectionChanged);
+        cx.notify();
+    }
+
+    /// Assembles a [`TopicComparisonBrief`] strictly from local SQLite cache (0 API quota, 0 network).
+    pub fn assemble_compare_brief_blocking(
+        paths: &AppPaths,
+        videos: &[Arc<VideoOutlier>],
+        study_notes: &HashMap<String, VideoStudyNote>,
+        active_materials: Option<&Arc<TeardownMaterials>>,
+        active_forensics: Option<&Arc<VideoForensicsExt>>,
+        locale: Locale,
+    ) -> anyhow::Result<TopicComparisonBrief> {
+        let conn_opt = open_db(&paths.sqlite_db_path()).ok();
+        let mut inputs = Vec::with_capacity(videos.len());
+
+        for video in videos {
+            let cached_mats = conn_opt
+                .as_ref()
+                .and_then(|c| {
+                    load_cached_teardown_record(c, &video.video_id)
+                        .ok()
+                        .flatten()
+                })
+                .map(CachedTeardownRecord::into_materials)
+                .or_else(|| {
+                    active_materials
+                        .filter(|m| m.video_id == video.video_id)
+                        .map(|m| (**m).clone())
+                });
+            let cached_forensics = conn_opt
+                .as_ref()
+                .and_then(|c| get_video_forensics_ext(c, &video.video_id).ok().flatten())
+                .or_else(|| {
+                    active_forensics
+                        .filter(|f| f.video_id == video.video_id)
+                        .map(|f| (**f).clone())
+                });
+            let note = study_notes.get(&video.video_id).cloned();
+
+            inputs.push(CompareVideoInput {
+                outlier: (**video).clone(),
+                materials: cached_mats,
+                forensics: cached_forensics,
+                study_note: note,
+            });
+        }
+
+        build_topic_comparison_brief(&inputs, locale, Utc::now().timestamp())
+            .map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
+    fn prepare_compare_snapshot(&self, cx: &mut Context<Self>) -> Option<Vec<Arc<VideoOutlier>>> {
+        let videos = self.compare_selected_videos();
+        if videos.len() < MIN_COMPARE_VIDEOS || videos.len() > MAX_COMPARE_VIDEOS {
+            let msg = match self.locale {
+                Locale::En => format!(
+                    "Select {MIN_COMPARE_VIDEOS}--{MAX_COMPARE_VIDEOS} videos on the grid first to build a Topic Compare Brief."
+                ),
+                Locale::ZhCn => format!(
+                    "请先在中栏卡片勾选 {MIN_COMPARE_VIDEOS}--{MAX_COMPARE_VIDEOS} 条视频再生成横向对比简报。"
+                ),
+            };
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: msg.into(),
+            });
+            return None;
+        }
+        Some(videos)
+    }
+
+    /// Copies the multi-video horizontal Topic Comparison Brief (Markdown) to the system clipboard at 0 quota.
+    pub fn copy_compare_brief_markdown(&mut self, cx: &mut Context<Self>) {
+        self.copy_compare_payload(false, None, cx);
+    }
+
+    /// Copies the multi-video AI Differentiation Topic Prompt to the system clipboard at 0 quota.
+    pub fn copy_compare_ai_prompt(&mut self, target_niche: Option<String>, cx: &mut Context<Self>) {
+        self.copy_compare_payload(true, target_niche, cx);
+    }
+
+    fn copy_compare_payload(
+        &mut self,
+        as_ai_prompt: bool,
+        target_niche: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(videos) = self.prepare_compare_snapshot(cx) else {
+            return;
+        };
+        let count = videos.len();
+        let paths = self.paths.clone();
+        let notes = self.study_notes.clone();
+        let active_mats = self.active_materials.clone();
+        let active_ext = self.active_forensics.clone();
+        let locale = self.locale;
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let brief = Self::assemble_compare_brief_blocking(
+                        &paths,
+                        &videos,
+                        &notes,
+                        active_mats.as_ref(),
+                        active_ext.as_ref(),
+                        locale,
+                    )?;
+                    let body = if as_ai_prompt {
+                        build_comparison_ai_prompt(&brief, target_niche.as_deref(), locale)
+                    } else {
+                        render_comparison_brief_markdown(&brief, locale)
+                    };
+                    Ok::<String, anyhow::Error>(body)
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| match result {
+                Ok(text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    let msg: SharedString = match (as_ai_prompt, store.locale) {
+                        (true, Locale::En) => format!(
+                            "Copied AI Differentiation Topic Prompt for {count} videos (0 quota)"
+                        )
+                        .into(),
+                        (true, Locale::ZhCn) => {
+                            format!("已复制 {count} 条视频的 AI 差异化定题指令（0 额外配额）")
+                                .into()
+                        }
+                        (false, Locale::En) => format!(
+                            "Copied Markdown Topic Compare Brief for {count} videos (0 quota)"
+                        )
+                        .into(),
+                        (false, Locale::ZhCn) => {
+                            format!("已复制 {count} 条视频的横向对比简报 Markdown（0 额外配额）")
+                                .into()
+                        }
+                    };
+                    cx.emit(StoreEvent::Notify {
+                        kind: NotificationType::Success,
+                        message: msg,
+                    });
+                }
+                Err(err) => {
+                    cx.emit(StoreEvent::Notify {
+                        kind: NotificationType::Error,
+                        message: format!("Compare brief failed: {err:#}").into(),
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Exports the multi-video Topic Comparison Brief as `.md` or `.json` into Downloads (0 API quota).
+    pub fn export_compare_brief(&mut self, as_json: bool, cx: &mut Context<Self>) {
+        let Some(videos) = self.prepare_compare_snapshot(cx) else {
+            return;
+        };
+        let count = videos.len();
+        let ext = if as_json { "json" } else { "md" };
+        let format_label: SharedString = if as_json {
+            SharedString::new_static("JSON")
+        } else {
+            SharedString::new_static("Markdown")
+        };
+        let paths = self.paths.clone();
+        let notes = self.study_notes.clone();
+        let active_mats = self.active_materials.clone();
+        let active_ext = self.active_forensics.clone();
+        let locale = self.locale;
+
+        cx.spawn(async move |this, cx| {
+            let payload_res = cx
+                .background_executor()
+                .spawn(async move {
+                    let brief = Self::assemble_compare_brief_blocking(
+                        &paths,
+                        &videos,
+                        &notes,
+                        active_mats.as_ref(),
+                        active_ext.as_ref(),
+                        locale,
+                    )?;
+                    let body = if as_json {
+                        serialize_comparison_brief_json(&brief)
+                            .map_err(|e| anyhow::anyhow!("{e}"))?
+                    } else {
+                        render_comparison_brief_markdown(&brief, locale)
+                    };
+                    let written = write_text_export_file(&paths, "compare_brief", ext, &body);
+                    Ok::<(String, Result<std::path::PathBuf, StorageError>), anyhow::Error>((
+                        body, written,
+                    ))
+                })
+                .await;
+
+            match payload_res {
+                Ok((_, Ok(dest_path))) => {
+                    let _ = this.update(cx, |store, cx| {
+                        store.last_compare_export_path = Some(dest_path.clone());
+                        store.last_export_path = Some(dest_path.clone());
+                        cx.emit(StoreEvent::CompareBriefExported {
+                            path: dest_path,
+                            video_count: count,
+                            format_label,
+                        });
+                        cx.notify();
+                    });
+                }
+                Ok((body, Err(write_err))) => {
+                    let maybe_receiver = this
+                        .update(cx, |store, cx| {
+                            if cx.is_test() {
+                                return None;
+                            }
+                            let ts = Local::now().format("%Y%m%d-%H%M%S").to_string();
+                            let suggested = build_scoped_export_filename("compare_brief", ext, &ts);
+                            let dir = store.paths.downloads_dir();
+                            Some(cx.prompt_for_new_path(&dir, Some(&suggested)))
+                        })
+                        .ok()
+                        .flatten();
+
+                    if let Some(receiver) = maybe_receiver {
+                        if let Ok(Ok(Some(chosen_path))) = receiver.await {
+                            let chosen_clone = chosen_path.clone();
+                            let save_res = cx
+                                .background_executor()
+                                .spawn(
+                                    async move { write_text_export_to_path(&chosen_clone, &body) },
+                                )
+                                .await;
+                            let _ = this.update(cx, |store, cx| match save_res {
+                                Ok(()) => {
+                                    store.last_compare_export_path = Some(chosen_path.clone());
+                                    store.last_export_path = Some(chosen_path.clone());
+                                    cx.emit(StoreEvent::CompareBriefExported {
+                                        path: chosen_path,
+                                        video_count: count,
+                                        format_label,
+                                    });
+                                    cx.notify();
+                                }
+                                Err(save_err) => {
+                                    cx.emit(StoreEvent::Notify {
+                                        kind: NotificationType::Error,
+                                        message: format!("Compare export failed: {save_err:#}")
+                                            .into(),
+                                    });
+                                }
+                            });
+                        }
+                    } else {
+                        let _ = this.update(cx, |_store, cx| {
+                            cx.emit(StoreEvent::Notify {
+                                kind: NotificationType::Error,
+                                message: format!("Compare export failed: {write_err:#}").into(),
+                            });
+                        });
+                    }
+                }
+                Err(err) => {
+                    let _ = this.update(cx, |_store, cx| {
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Error,
+                            message: format!("Compare export failed: {err:#}").into(),
+                        });
+                    });
+                }
+            }
+        })
+        .detach();
     }
 
     /// Triggered by sidebar `Scout Active Pack` button or `Cmd+R` (`RefreshRadar`).
@@ -3689,6 +4059,10 @@ impl AppStore {
             }
         }
         self.last_source_was_cache = false;
+        self.compare_selected_ids.retain(|id| {
+            self.all_cached_outliers.iter().any(|v| v.video_id == *id)
+                || self.bookmarked_outliers.iter().any(|v| v.video_id == *id)
+        });
         self.recompute_pack_counts();
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {

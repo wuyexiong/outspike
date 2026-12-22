@@ -170,6 +170,7 @@ pub fn resolve_youtube_channel_url(video: &VideoOutlier) -> String {
 pub struct OutlierCard {
     item: Arc<VideoOutlier>,
     selected: bool,
+    compare_selected: bool,
     locale: Locale,
     layout: CardLayoutMetrics,
     image_cache: Option<Entity<BoundedImageCache>>,
@@ -181,11 +182,18 @@ impl OutlierCard {
         Self {
             item,
             selected,
+            compare_selected: false,
             locale,
             layout: CardLayoutMetrics::default(),
             image_cache: None,
             study_badge: None,
         }
+    }
+
+    #[must_use]
+    pub const fn with_compare_selected(mut self, compare_selected: bool) -> Self {
+        self.compare_selected = compare_selected;
+        self
     }
 
     #[must_use]
@@ -252,18 +260,26 @@ impl RenderOnce for OutlierCard {
         let strings = self.locale.strings();
         let item = self.item;
         let selected = self.selected;
+        let compare_selected = self.compare_selected;
         let layout = self.layout;
         let image_cache = self.image_cache;
         let study_badge = self.study_badge;
 
         let card_id = ElementId::Name(format!("outlier-card-{}", item.video_id).into());
+        let compare_id = ElementId::Name(format!("outlier-cmp-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
         let channel_link_id = ElementId::Name(format!("outlier-channel-{}", item.video_id).into());
 
         let bookmark_radius = pill_radius(4.0, cx);
         let metrics_radius = control_radius(cx);
 
-        let border_col = if selected { pal.accent } else { pal.border };
+        let border_col = if selected {
+            pal.accent
+        } else if compare_selected {
+            pal.cyan
+        } else {
+            pal.border
+        };
         let placeholder_surface = pal.bg_elevated;
         let placeholder_ink = pal.text_muted;
         let handle_fallback: SharedString = item.channel_handle.clone().into();
@@ -337,6 +353,7 @@ impl RenderOnce for OutlierCard {
         };
 
         let is_bookmarked = item.is_bookmarked;
+        let vid_for_compare = item.video_id.clone();
         let item_for_bookmark = Arc::clone(&item);
         let item_for_select = Arc::clone(&item);
         let channel_url = resolve_youtube_channel_url(&item);
@@ -427,13 +444,54 @@ impl RenderOnce for OutlierCard {
                             ),
                     )
                     .child(
-                        // Bottom-left: Quick Bookmark button + optional Study Workflow badge
+                        // Bottom-left: Compare checkbox (2..5 topic brief) + Quick Bookmark + optional Study Workflow badge
                         h_flex()
                             .absolute()
                             .bottom(inset)
                             .left(inset)
                             .items_center()
                             .gap_1()
+                            .child(
+                                div()
+                                    .id(compare_id)
+                                    .test_support()
+                                    .p(layout.bookmark_pad)
+                                    .rounded(bookmark_radius)
+                                    .border_1()
+                                    .border_color(if compare_selected {
+                                        pal.accent
+                                    } else {
+                                        rgba(0xffff_ff44).into()
+                                    })
+                                    .bg(if compare_selected {
+                                        pal.accent
+                                    } else {
+                                        rgba(0x0a0c_10cc).into()
+                                    })
+                                    .text_color(if compare_selected {
+                                        pal.accent_fg
+                                    } else {
+                                        rgb(0x00ff_ffff).into()
+                                    })
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(move |_, _window, cx| {
+                                        cx.stop_propagation();
+                                        let vid = vid_for_compare.clone();
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.toggle_compare_video(&vid, cx);
+                                        });
+                                    })
+                                    .child(
+                                        Icon::new(if compare_selected {
+                                            IconName::Check
+                                        } else {
+                                            IconName::Plus
+                                        })
+                                        .size(layout.bookmark_icon_size),
+                                    ),
+                            )
                             .child(
                                 div()
                                     .id(bookmark_id)
