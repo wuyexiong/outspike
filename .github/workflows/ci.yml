@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -34,8 +35,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macos-arm64
-            os: macos-latest
+          # Use macos-15-intel for push/PR CI to avoid GitHub-hosted macOS arm64 pool
+          # 15-minute runner acquisition timeouts. Outspike has no target_arch branches
+          # (all macOS code is cfg(target_os = "macos")), and release.yml still builds
+          # both aarch64-apple-darwin and x86_64-apple-darwin.
+          - name: macos-x86_64
+            os: macos-15-intel
           - name: linux-x86_64
             os: ubuntu-22.04
           - name: windows-x86_64
