@@ -1,6 +1,6 @@
 # Outspike v2.0 产品与数据挖掘演进路线图 (Creator-First Execution Roadmap)
 
-> **文档状态**：Rev 2.6 -- Stage 1--4 全部完成（`[DONE]`），Stage 5 / Step 5.1 完成（`[DONE]`），Step 5.2--5.3 规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
+> **文档状态**：Rev 2.7 -- Stage 1--4 全部完成（`[DONE]`），Stage 5 / Step 5.1--5.2 完成（`[DONE]`），Step 5.3 规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
 > **架构基线**：严格继承 `AGENTS.md`、`docs/PRD.md` 与 `docs/GPUI_ARCHITECTURE_SPEC.md` 工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、BYOK 零月费、100% 本地优先）
 
@@ -327,9 +327,10 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已将「最新爆款」默认 `min_multiplier` 修正为 `0.0 (不限)`（下拉保留 `>= 1.5x` 供本地 0 配额收紧）以消除 `<7d` 高 VPH 新热片被累计中位数误杀，并在 `VideoOutlier` 增加向后兼容的 `velocity_multiplier`（相对流速倍数：当前 `VPH` 对比频道近 15 期已清洗长片中位小时流速，兼容老 SQLite 缓存反序列化回退），同步补齐 `SortBy::VelocityMultiplier` 及卡片/右侧拆解台/导出/AI Prompt 展示；
   - 已重构 `niche_presets.rs`：全 9 大内置赛道 `低粉黑马` 升级为「3 条高纯度句式钩子 + 3 条中等颗粒度细分主题词」双层混合配比，`最新爆款` 切换为适配 `order=viewCount` 的 1--3 词高召回短主题词（自定义赛道包自动回退自身 `queries`）；同时在桌面端筛选栏（`btn-filter-include-long`）与 `outspike-cli scan --include-long` 落地可选 `>20min` 深度长片检索开关；
   - 已落地 Stage 4 Top-45 高 VPH 频道智能配额护栏（当 `max_subs` 为不限或 `> 50K` 且候选独立频道 `> 45` 时，按候选 `VPH / 播放量` 优先拉取前 `45` 个频道近 15 期基线，单次扫描配额稳定控制在 ~650--700 点），并补齐离线漏斗单测、CLI 集成测试、`#[gpui_kit::test]` 无头 UI 回归测试及双语 `README` 文档同步。
-- **Step 5.2 -- 内置精选频道种子库与发现反哺观察闭环（`outspike-core` + `outspike-storage` + `src/`）**
-  - 将 [curated_watchlist_channels.json](curated_watchlist_channels.json)（5 大主题分组、80 个覆盖大小号与官方源的高信噪比频道）封装为可选内置「一键种子频道包」，在 Watchlist 导入弹窗支持按分组勾选一键导入，与 Step 4.2 的 0 配额官方 RSS 快扫形成每日无关键词盲区的热点雷达；
-  - 支持在中栏卡片/多选对比栏一键「批量加入指定 Watchlist 分组」（自动去重），并在 Watchlist 频道卡片提供轻量信噪比健康提示（停更/高占比 Shorts/低有机互动提示），补齐导入与批量归组测试。
+- **[DONE] Step 5.2 -- 内置精选频道种子库与发现反哺观察闭环（`outspike-core` + `outspike-storage` + `src/`）**
+  - 已在 `crates/outspike-core/src/watchlist.rs` 通过 `include_str!` 编译期零路径依赖嵌入 [curated_watchlist_channels.json](curated_watchlist_channels.json)（5 大主题分组、80 个覆盖大小号与官方源的高信噪比核验频道，严格通过 Zero-Emoji 校验），并在 `outspike-storage::watchlist_io` 落地按分组筛选转 `WatchlistImportEntry` 及不破坏用户已改名分组与已有 `subs / median_views` 基线的合并去重引擎（支持离线/未配 Key 先行落库并在首次联网 RSS 快扫/深度强刷/Creator Lab 时无缝升级 `@handle` 为永久 `UC...` ID）；
+  - 已升级桌面端 Watchlist「批量导入 / 导出」`BC-07` 合规弹窗（`wl-seed-catalog-section`），支持 5 大精选种子分组勾选预览与一键归组导入，与 Step 4.2 的 0 配额官方 RSS 快扫形成每日无关键词盲区的热点雷达；
+  - 已在中栏视频卡片操作区（`outlier-wl-*`）与多选对比行动条（`compare-action-bar` -> `btn-compare-add-watchlist`）落地 `BC-07` 合规「批量加入 Watchlist 分组」入口（自动跨片去重合并频道、支持选已有分组/推荐分组或输入新分组并校验 Zero-Emoji），并在 Watchlist 顶部频道筹码渲染 0 配额纯函数信噪比健康徽章与证据 Tooltip（`Dormant >90d` 长期停更、`ShortsHeavy >=60%` 高占比 Shorts、`LowOrganicEngagement` 疑似低有机互动/买量，零 0--100 黑盒打分，严守 Zero-Green 配色与 `OutspikeIcons` 注册约束）；已补齐核心单测、存储单测、`#[gpui_kit::test]` 无头 UI 测试及双语 `README` 同步。
 - **Step 5.3 -- 发现工作台产品形态升级（模式语境引导、配额透明预估与紧凑榜单视图）（`src/`）**
   - 在中栏筛选栏下方落地极紧凑的模式语境与缓存新鲜度提示条（清晰标注当前池的数据来源模式、时间窗与缓存状态，并配一键「按当前模式/窗口实扫」及扫描前预估配额提示，如 `~660 点` / `0 点缓存命中`）；
   - 在自定义赛道包编辑器支持单条种子词启停切换与实时配额估算；
