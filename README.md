@@ -105,6 +105,7 @@ What Outspike gives you out of the box:
         <li><b>Creator Lab, Watchlist Weekly Radar &amp; My Channel</b>: click any tracked creator or paste <code>@handle</code> in <code>Cmd+K</code> to run a 3-unit 50-upload DNA audit (excluding Shorts, <code>&lt;7d</code> cold-start, and paid ads) with <code>Top 20% vs Bottom 20%</code> contrast, repeatable series clusters, contemporary breakout inflection detection, a 20-cover Packaging Wall, active Watchlist refresh, and <code>My Channel</code> side-by-side benchmarking</li>
         <li><b>Recent Lookups &amp; 1-Click Pack Promotion</b>: automatic last-20 <code>Cmd+K</code> history for <code>0</code>-quota recall within 24h cache, plus <code>+ Save as Pack</code> to promote winning ad-hoc keyword blitzes directly into custom sidebar Niche Packs</li>
         <li><b>24-hour SQLite WAL cache</b> re-filters by subs, multiplier, window, language, per-channel cap, style, or sort in <code>&lt;1 ms</code> at <code>0</code> quota</li>
+        <li><b>Multi-Video Topic Compare (2--5 Videos, 0 Extra Quota)</b>: check <code>2--5</code> cards directly on the grid to reveal a floating compare action bar; copy a structured Markdown comparison brief or AI Differentiation Topic Prompt, or export <code>.md</code> / <code>.json</code> to Downloads reusing local SQLite transcripts, hot comments, chapters, and <code>Most Replayed</code> peaks</li>
         <li><b>1-click clean export</b> to Downloads as UTF-8 JSON (<code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code>) or Excel-ready UTF-8 BOM CSV (<code>Cmd+E</code> / <code>Ctrl+E</code>)</li>
       </ul>
     </td>
@@ -251,6 +252,23 @@ What Outspike gives you out of the box:
 | `Cmd+Shift+L` / `Ctrl+Shift+L` | Toggle effective Dark / Light theme |
 
 </details>
+
+### Headless CLI (`outspike-cli`)
+
+Outspike also ships a **zero-GPUI, zero-Tokio headless CLI binary** (`crates/outspike-cli`) that shares the exact same local SQLite WAL database (`OUTSPIKE_CONFIG_DIR` aware), `settings.json` proxy config, and encrypted API key vault as the desktop workbench. Clean JSON or Markdown goes strictly to `stdout` (diagnostics and errors go to `stderr`) so you can pipe Outspike straight into scripts, editors, or AI production agents:
+
+```bash
+# Build or run directly from the workspace (does not change default `cargo run` GUI launch)
+cargo run -p outspike-cli -- inspect "https://www.youtube.com/watch?v=VIDEO_ID" --md
+cargo run -p outspike-cli -- channel @handle --json
+cargo run -p outspike-cli -- compare VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --prompt --niche "Indie Dev"
+cargo run -p outspike-cli -- blueprint VIDEO_ID --json
+cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
+```
+
+- **Cache-first & offline-ready**: hits local SQLite cache by default; pass `--offline` for guaranteed zero-network runs or `--refresh` to bypass the 24h cache.
+- **`StoryBlueprint` contract**: `blueprint <video-url-or-id>` outputs an act-by-act psychological intent blueprint (pre-tagged with `"platform": "youtube"`, runtime budgets, visual carriers, `Most Replayed` / comment evidence anchors, and anti-template guardrails) without locking stiff verbatim copy.
+- **Local knowledge search**: `atoms search` queries both `video_study_notes` and the idempotently initialized `swipe_atoms` table by `--kind`, `--tag`, `--status`, and `--query`.
 
 ### Platform Support
 

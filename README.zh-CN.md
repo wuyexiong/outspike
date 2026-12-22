@@ -105,6 +105,7 @@ Outspike 开箱即提供：
         <li><b>Creator Lab 作者实验室、关注作者周报与「我的频道」对标</b>：点击任意关注作者或用 <code>Cmd+K</code> 粘贴 <code>@handle</code>，仅耗 <code>3 点</code> 配额清洗近 50 期长片，自动生成 <code>Top 20% vs Bottom 20%</code> 控制变量对照、固定栏目/标题母版聚类、新锐破圈拐点作、近 20 期封面视觉墙、一键刷新关注作者 7--30 天新作周报，以及绑定「我的频道」自动横向对标</li>
         <li><b>最近直拆历史与一键转正赛道包</b>：自动留存最近 20 条 <code>Cmd+K</code> 视频/频道/关键词直查记录（24h 缓存内 0 配额一键回看），关键词突击横幅支持 <code>+ 存为赛道包</code> 一键固化至左侧栏</li>
         <li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，<code>0</code> 配额消耗</li>
+        <li><b>多片横向对比选题简报（勾选 2--5 条 · 0 额外配额）</b>：在中栏卡片直接勾选 <code>2--5</code> 条同主题爆款，顶部浮现轻量对比行动条，一键复制横向对比简报（Markdown）或 <b>AI 差异化定题指令</b>，或直出 <code>.md</code> / <code>.json</code> 至下载目录（自动复用 SQLite 已缓存的逐字稿、热评、章节与 <code>Most Replayed</code> 留存波峰）</li>
         <li><b>一键干净导出</b>：按 <code>Cmd+E</code> / <code>Ctrl+E</code> 直出 Windows Excel 零乱码 UTF-8 BOM CSV，或 <code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code> 导出 UTF-8 JSON</li>
       </ul>
     </td>
@@ -251,6 +252,23 @@ Outspike 开箱即提供：
 | `Cmd+Shift+L` / `Ctrl+Shift+L` | 一键反转当前生效的深色 / 浅色外观主题 |
 
 </details>
+
+### 无头命令行引擎（`outspike-cli`）
+
+Outspike 同时提供一个**零 GPUI、零 Tokio 的独立无头 CLI 工具**（`crates/outspike-cli`），与桌面端共享同一份本地 SQLite WAL 数据库（支持 `OUTSPIKE_CONFIG_DIR` 隔离）、`settings.json` 代理配置与本机加密 API Key 密钥库。`stdout` 仅输出干净 JSON 或 Markdown（诊断与错误走 `stderr`），可直接串联外部写稿、脚本与视频制作自动化管线：
+
+```bash
+# 从工作区直接运行（不影响桌面端默认 `cargo run` 启动）
+cargo run -p outspike-cli -- inspect "https://www.youtube.com/watch?v=VIDEO_ID" --md
+cargo run -p outspike-cli -- channel @handle --json
+cargo run -p outspike-cli -- compare VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --prompt --niche "独立开发"
+cargo run -p outspike-cli -- blueprint VIDEO_ID --json
+cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
+```
+
+- **本地缓存优先与离线模式**：默认优先命中 SQLite 缓存；支持 `--offline`（严格零联网）与 `--refresh`（强制穿透刷新 24h 缓存）。
+- **`StoryBlueprint` 叙事意图契约**：`blueprint <video-url-or-id>` 输出含 `"platform": "youtube"` 预留字段的分幕心理意图蓝图（时长预算占比、推荐视觉载体、留存波峰/评论证据锚点与防套壳护栏），不锁死逐字台词。
+- **本地知识与元件检索**：`atoms search` 支持按 `--kind`、`--tag`、`--status`、`--query` 检索本地 `video_study_notes` 与幂等建表的 `swipe_atoms`。
 
 ### 跨平台支持矩阵
 

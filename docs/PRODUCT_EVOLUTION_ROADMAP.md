@@ -245,10 +245,12 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已实现单视频按需懒加载解析器（`crates/outspike-core/src/retention.rs`）：双路径 `Most Replayed` 热力曲线（`macroMarkersListEntity` + `heatMarkerRenderer` 回退）与 Top 3 留存波峰自动绑定逐字稿/章节/评论时间戳、可选 `SponsorBlock`（无数据静默跳过）、`playerStoryboardSpecRenderer` 规格与帧坐标解析、本地离线 `PacingTelemetry`（EN `WPM` / CJK `字/分` + 前 15 秒 Click-to-Hook 兑现摘录）及轻量制作形态提示标签；
   - 已落地 SQLite `video_forensics_ext` 持久化缓存与单次播放页 HTML 复用管线（覆盖无热力图、SponsorBlock 404 及 HTTP 429 网络失败优雅降级测试）；
   - 已将留存波峰原话、节奏参考、可选 `SponsorBlock` 干货占比与制作形态提示自动注入 `prompt_builder.rs` 与右侧法医拆解台（含 32 柱热力微缩条、波峰原话卡片与点击直跳逐字稿）。
-- **Step 2.3 -- 多片横向对比选题简报 + Headless CLI（预留 MCP）**
-  - 支持多选 2--5 条视频一键导出「跨片横向对比选题简报」（标题/封面/钩子/章节/跨视频共同痛点）；
-  - 落地轻量无 GUI CLI（`inspect` / `channel` / `compare` / `blueprint` / `atoms`），输出干净 JSON 与 Markdown（含预留 `platform` 字段的 `StoryBlueprint` 叙事意图契约），直接接入脚本与视频制作工作流实测；
-  - 待 CLI 契约跑稳后，薄封装一层标准 `stdio` Local MCP Server。
+- **[DONE] Step 2.3 -- 多片横向对比选题简报 + Headless CLI（预留 MCP）**
+  - 已在 `crates/outspike-core/src/briefing.rs` 落地多片横向对比引擎（`2--5` 条视频并排硬指标、共性标题/制作形态矩阵、分片前 45 秒钩子/章节/留存波峰对照、跨片未满足评论痛点聚合、Markdown 简报与 AI 差异化定题指令）以及含 `platform: "youtube"` 预留字段的 `StoryBlueprint` 分幕心理意图蓝图（不锁死逐字台词）；
+  - 已在 `crates/outspike-storage` 幂等落盘 `swipe_atoms` 表并补齐单视频/频道本地缓存查询、`video_study_notes` + `swipe_atoms` 检索与通用 `.md` / `.json` 下载导出；
+  - 已新增零 GPUI、零 Tokio 独立工作区 Crate `crates/outspike-cli`（与桌面端共享 SQLite、`settings.json` 与加密 API Key，干净 `stdout` + `ExitCode`），交付 `inspect`、`channel`、`compare`、`blueprint`、`atoms search` 5 个子命令（默认优先本地缓存，支持 `--json | --md`、`--offline`、`--refresh`、`--prompt`）；
+  - 已在桌面端中栏卡片落地 `2--5` 条勾选控件（保持 16:9 封面尺寸与既有布局测试 100% 不变）及顶部轻量对比行动条，支持 0 额外配额一键复制 Markdown 简报 / AI 差异化定题指令，以及一键导出 `.md` / `.json` 至下载目录；
+  - （Local MCP 按路线图后置，待 CLI JSON/Markdown 契约在实战工作流跑稳后薄包一层 `stdio` Server）。
 
 ### Stage 3：包装实战沙盒与长期素材资产收割
 
