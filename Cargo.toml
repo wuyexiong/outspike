@@ -23,6 +23,7 @@ members = [
     ".",
     "crates/outspike-core",
     "crates/outspike-storage",
+    "crates/outspike-cli",
 ]
 default-members = ["."]
 

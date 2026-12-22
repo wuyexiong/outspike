@@ -5624,6 +5624,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "outspike-cli"
+version = "0.1.2"
+dependencies = [
+ "chrono",
+ "outspike-core",
+ "outspike-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "outspike-core"
 version = "0.1.2"
 dependencies = [
