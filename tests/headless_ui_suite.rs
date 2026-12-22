@@ -435,6 +435,7 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
             name_zh: "违规测试".to_owned(),
             icon: "Camera".to_owned(),
             queries: vec!["test seed".to_owned()],
+            disabled_queries: Vec::new(),
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: false,
@@ -5891,4 +5892,405 @@ fn step52_curated_watchlist_seeds_batch_group_assign_and_channel_health_badges_w
         window.render_frame(cx);
     });
     assert!(res.is_ok());
+}
+
+#[gpui_kit::test]
+fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
+    cx: &mut TestAppContext,
+) {
+    use image::{ImageFormat, Rgb, RgbImage};
+    use outspike::core::models::{RadarViewMode, ScanParams};
+    use outspike::states::PoolSourceKind;
+    use outspike::storage::db::commit_scan_results_at;
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (temp_dir, paths, window, workspace) = mount_isolated_workspace(cx);
+
+    // Prepare 20 real local PNG thumbnail fixtures so Compact Table tests 15--20 visible rows + BoundedImageCache
+    let thumb_paths: Vec<std::path::PathBuf> = (0..20)
+        .map(|ix| {
+            let p = temp_dir.path().join(format!("s53_thumb_{ix:02}.png"));
+            let img = RgbImage::from_pixel(
+                320,
+                180,
+                Rgb([
+                    24 + (ix as u8) * 8,
+                    96,
+                    210_u8.saturating_sub((ix as u8) * 4),
+                ]),
+            );
+            img.save_with_format(&p, ImageFormat::Png)
+                .unwrap_or_else(|e| panic!("write s53 png fixture {ix}: {e}"));
+            p
+        })
+        .collect();
+
+    let seeded_twenty: Vec<Arc<VideoOutlier>> = (0..20)
+        .map(|ix| {
+            let vid = format!("vid_s53_row_{ix:02}");
+            let cid = format!("UC_S53_CH_{ix:02}");
+            let mut base = (*make_fixture_outlier(
+                &vid,
+                &format!("Step 5.3 Breakout Case #{ix:02}: High-VPH Architecture"),
+                &cid,
+                PACK_TECH_AI,
+                8_000 + (ix as u64) * 2_000,
+                60_000 + (ix as u64) * 15_000,
+                4.0 + (ix as f64) * 0.5,
+            ))
+            .clone();
+            let hours = 6.0 + (ix as f64) * 6.0;
+            base.age_hours = hours;
+            base.age_days = hours / 24.0;
+            base.views_per_hour = (base.views as f64 / hours).round() as u64;
+            base.velocity_multiplier = 2.2 + ((19 - ix) as f64) * 0.4;
+            base.local_thumb_path = Some(thumb_paths[ix].clone());
+            Arc::new(base)
+        })
+        .collect();
+
+    // Pre-commit a fresh SQLite cache snapshot for `(PACK_TECH_AI, FreshBreakout, 7d)` so clicking
+    // `btn-context-scan-mode` verifies 0-unit SQLite cache hydration and provenance transition end-to-end.
+    let tech_builtin = outspike::core::niche_presets::find_builtin_pack(PACK_TECH_AI)
+        .unwrap_or_else(|| panic!("PACK_TECH_AI builtin must exist"));
+    let fresh_default_filters = RadarMode::FreshBreakout.default_filter_spec();
+    let fresh_params = ScanParams::for_pack_with_mode(
+        &tech_builtin,
+        RadarMode::FreshBreakout,
+        &fresh_default_filters,
+        "en",
+    );
+    let fresh_cache_key =
+        fresh_params.pack_scan_cache_key(&tech_builtin, RadarMode::FreshBreakout, "en");
+    let now_utc = chrono::Utc::now();
+    {
+        let conn =
+            open_db(&paths.sqlite_db_path()).unwrap_or_else(|e| panic!("open isolated db: {e}"));
+        commit_scan_results_at(&conn, &fresh_cache_key, &seeded_twenty, &[], now_utc)
+            .unwrap_or_else(|e| panic!("commit fresh 7d snapshot: {e}"));
+    }
+
+    // 1. Seed initial 90d merged pool & verify Mode Context Bar transitions (`90d 低粉合并池` -> `~660` -> `0 点缓存命中` -> `最新 7d 实扫结果`)
+    let step_ctx_1 = cx.update_window(window.into(), |_, window, cx| {
+        let pack_id: gpui::SharedString = PACK_TECH_AI.into();
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.quota.used_units = 660;
+            store.seed_test_outliers(&seeded_twenty, cx);
+            store.select_niche_pack(&pack_id, cx);
+        });
+        window.render_frame(cx);
+
+        for selector in [
+            "radar-mode-context-bar",
+            "radar-context-pool-badge",
+            "radar-context-freshness",
+            "radar-context-quota-pill",
+            "btn-context-scan-mode",
+            "radar-view-switcher",
+            "btn-view-grid",
+            "btn-view-table",
+        ] {
+            assert!(
+                window.find(selector).visible(),
+                "expected {selector} to be visible in center discovery workbench"
+            );
+        }
+
+        // Before switching mode, pool is classified as `90d Low-Sub Merged Pool`
+        let ctx_outlier = cx
+            .global::<GlobalStore>()
+            .read(cx)
+            .active_discovery_context()
+            .unwrap_or_else(|| panic!("expected active_discovery_context on NichePack"));
+        assert!(matches!(
+            ctx_outlier.pool_source,
+            PoolSourceKind::MergedOrMismatchedPool { .. }
+        ));
+        assert_eq!(
+            ctx_outlier.source_badge_label(Locale::ZhCn),
+            "90d 低粉合并池"
+        );
+
+        // Switch to Fresh Breakout (7d, order=viewCount, Top-45 guardrail): uncached estimate = ~660 units
+        window.click("btn-mode-fresh", cx);
+        window.render_frame(cx);
+        let ctx_fresh_uncached = cx
+            .global::<GlobalStore>()
+            .read(cx)
+            .active_discovery_context()
+            .unwrap_or_else(|| panic!("expected active_discovery_context in FreshBreakout"));
+        assert_eq!(ctx_fresh_uncached.radar_mode, RadarMode::FreshBreakout);
+        assert!(!ctx_fresh_uncached.quota_estimate.cache_hit);
+        assert_eq!(ctx_fresh_uncached.quota_estimate.estimated_units, 660);
+        assert_eq!(
+            ctx_fresh_uncached
+                .quota_estimate
+                .format_with_remaining(Locale::ZhCn),
+            "~660 点 · 剩余 9,340 点"
+        );
+
+        // Register the SQLite snapshot timestamp -> estimate switches to 0-unit cache hit, then click scan CTA!
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_pack_scan_snapshot(
+                fresh_cache_key.clone(),
+                now_utc.timestamp(),
+                None,
+                cx,
+            );
+        });
+        window.render_frame(cx);
+        let ctx_fresh_cached = cx
+            .global::<GlobalStore>()
+            .read(cx)
+            .active_discovery_context()
+            .unwrap_or_else(|| panic!("expected cached discovery context"));
+        assert!(ctx_fresh_cached.quota_estimate.cache_hit);
+        assert_eq!(ctx_fresh_cached.quota_estimate.estimated_units, 0);
+        assert_eq!(
+            ctx_fresh_cached
+                .quota_estimate
+                .format_compact_cost(Locale::ZhCn),
+            "0 点缓存命中"
+        );
+
+        window.click("btn-context-scan-mode", cx);
+        window.render_frame(cx);
+    });
+    assert!(step_ctx_1.is_ok());
+
+    cx.run_until_parked();
+
+    let step_ctx_2 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let ctx_loaded = cx
+            .global::<GlobalStore>()
+            .read(cx)
+            .active_discovery_context()
+            .unwrap_or_else(|| panic!("expected loaded discovery context"));
+        assert!(ctx_loaded.is_exact_mode_loaded());
+        assert_eq!(
+            ctx_loaded.source_badge_label(Locale::ZhCn),
+            "最新 7d 实扫结果"
+        );
+        assert_eq!(
+            ctx_loaded.source_badge_label(Locale::En),
+            "Latest 7d Live Scan"
+        );
+    });
+    assert!(step_ctx_2.is_ok());
+
+    // 2. Pack Editor Per-Seed Enable/Pause Toggles, Live Quota Preview & BC-07 Stability
+    let step_pack_editor = cx.update_window(window.into(), |_, window, cx| {
+        let form = open_pack_editor_dialog_with_handle(None, window, cx);
+        window.render_frame(cx);
+
+        window.click("pack-tpl-tpl_ai_agents_radar", cx);
+        window.render_frame(cx);
+
+        let queries_entity_id = form.read(cx).queries_state().entity_id();
+        assert!(window.find("pack-editor-seed-toggles").visible());
+        assert!(window.find("pack-editor-quota-preview").visible());
+        for ix in 0..5 {
+            let toggle_id = gpui::SharedString::from(format!("pack-seed-toggle-{ix}"));
+            assert!(window.find(toggle_id).visible());
+        }
+
+        let est_before = form.read(cx).current_quota_estimate(cx);
+        assert_eq!(est_before.total_seed_count, 5);
+        assert_eq!(est_before.enabled_seed_count, 5);
+
+        // Pause 2 individual seed phrases (`1` and `3`) across multiple redraws (BC-07 check)
+        window.click("pack-seed-toggle-1", cx);
+        window.render_frame(cx);
+        window.click("pack-seed-toggle-3", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+
+        assert_eq!(
+            form.read(cx).queries_state().entity_id(),
+            queries_entity_id,
+            "BC-07: TextareaState entity must remain stable across per-seed toggle redraws"
+        );
+        let est_after = form.read(cx).current_quota_estimate(cx);
+        assert_eq!(est_after.total_seed_count, 5);
+        assert_eq!(est_after.enabled_seed_count, 3);
+        assert!(est_after.estimated_units < est_before.estimated_units);
+
+        let draft_before_save = form.read(cx).build_draft(None, cx);
+        assert_eq!(
+            draft_before_save.queries.len(),
+            5,
+            "pausing seeds must never delete original phrases from queries"
+        );
+        assert_eq!(draft_before_save.disabled_queries.len(), 2);
+
+        window.click("save-pack-editor", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+    });
+    assert!(step_pack_editor.is_ok());
+
+    cx.run_until_parked();
+
+    // Verify custom pack persisted both 5 original queries and 2 disabled queries in SQLite
+    {
+        let conn =
+            open_db(&paths.sqlite_db_path()).unwrap_or_else(|e| panic!("open db check: {e}"));
+        let saved_custom = list_niche_packs(&conn)
+            .unwrap_or_else(|e| panic!("list_niche_packs: {e}"))
+            .into_iter()
+            .find(|p| !p.is_builtin)
+            .unwrap_or_else(|| panic!("expected saved custom pack in SQLite"));
+        assert_eq!(saved_custom.queries.len(), 5);
+        assert_eq!(saved_custom.disabled_queries.len(), 2);
+        assert_eq!(saved_custom.enabled_query_count(), 3);
+    }
+
+    // 3. Grid vs 120Hz Virtualized Compact Leaderboard Table (15--20 visible rows, BoundedImageCache, selection/compare/bookmark)
+    let step_table_1 = cx.update_window(window.into(), |_, window, cx| {
+        let pack_id: gpui::SharedString = PACK_TECH_AI.into();
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.select_niche_pack(&pack_id, cx);
+        });
+        window.render_frame(cx);
+
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).radar_view_mode,
+            RadarViewMode::Grid
+        );
+        assert!(window.find("outlier-card-vid_s53_row_00").visible());
+
+        // Switch to Compact Leaderboard Table
+        window.click("btn-view-table", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).radar_view_mode,
+            RadarViewMode::CompactTable
+        );
+        assert!(window.find("radar-table-header").visible());
+
+        let visible_table_rows = (0..20)
+            .filter(|ix| {
+                let sel = gpui::SharedString::from(format!("table-row-vid_s53_row_{ix:02}"));
+                window.find_all(sel.clone()).len() == 1 && window.find(sel).visible()
+            })
+            .count();
+        assert!(
+            (15..=20).contains(&visible_table_rows),
+            "Compact Leaderboard Table must display 15--20 rows on a single screen (got {visible_table_rows})"
+        );
+
+        // Sort by Velocity Multiplier via clickable table column header
+        window.click("radar-th-vel-mult", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).filters.sort_by,
+            SortBy::VelocityMultiplier
+        );
+
+        // Click row to select & sync Right Teardown Inspector
+        window.click("table-row-vid_s53_row_03", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .selected_video
+                .as_ref()
+                .map(|v| v.video_id.as_str()),
+            Some("vid_s53_row_03")
+        );
+
+        // Check 2 videos for Topic Compare & toggle Bookmark without clobbering selected_video
+        window.click("table-cmp-vid_s53_row_01", cx);
+        window.click("table-cmp-vid_s53_row_02", cx);
+        window.click("table-bm-vid_s53_row_01", cx);
+        window.render_frame(cx);
+
+        assert!(window.find("compare-action-bar").visible());
+        let store = cx.global::<GlobalStore>().read(cx);
+        assert_eq!(store.compare_selected_ids.len(), 2);
+        assert_eq!(store.saved_bookmarks_count(), 1);
+        assert_eq!(
+            store.selected_video.as_ref().map(|v| v.video_id.as_str()),
+            Some("vid_s53_row_03"),
+            "compare/bookmark clicks inside table row must stop propagation and preserve active selection"
+        );
+    });
+    assert!(step_table_1.is_ok());
+
+    // Wait for backgroundBoundedImageCache decoding of table micro-thumbnails and assert zero global leak
+    cx.run_until_parked();
+    let step_table_cache_and_bilingual = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let grid_entity = workspace.read(cx).radar_grid_view().clone();
+        let cache_entity = grid_entity.read(cx).thumb_cache().clone();
+        assert!(
+            cache_entity.read(cx).loaded_image_count() > 0,
+            "Compact Table micro-thumbnails must decode through RadarGridView's BoundedImageCache"
+        );
+        for p in &thumb_paths {
+            assert!(
+                !ImageSource::from(p.clone()).is_asset_cached(cx),
+                "micro-thumbnail {} leaked into unbounded global App::loading_assets!",
+                p.display()
+            );
+        }
+
+        // Hot-switch En <-> ZhCn across both Compact Table and Grid views without panic
+        window.click("btn-toggle-locale", cx);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::ZhCn);
+        assert!(window.find("radar-mode-context-bar").visible());
+        assert!(window.find("radar-table-header").visible());
+
+        window.click("btn-view-grid", cx);
+        window.render_frame(cx);
+        assert!(window.find("outlier-card-vid_s53_row_00").visible());
+
+        window.click("btn-view-table", cx);
+        window.render_frame(cx);
+        assert!(window.find("table-row-vid_s53_row_00").visible());
+
+        window.click("btn-toggle-locale", cx);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::En);
+    });
+    assert!(step_table_cache_and_bilingual.is_ok());
+
+    // 4. 1120x640 Minimum Window Width Layout Fit Verification (both left sidebar & right inspector open)
+    let (_narrow_tmp, _narrow_paths, narrow_win, _narrow_ws) =
+        mount_isolated_workspace_with_size(cx, size(px(1120.0), px(640.0)));
+    let narrow_check = cx.update_window(narrow_win.into(), |_, window, cx| {
+        let pack_id: gpui::SharedString = PACK_TECH_AI.into();
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&seeded_twenty[..6], cx);
+            store.select_niche_pack(&pack_id, cx);
+            store.set_radar_view_mode(RadarViewMode::CompactTable, cx);
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+
+        let pane_bounds = window.find("center-radar-pane").bounds();
+        let context_bar_bounds = window.find("radar-mode-context-bar").bounds();
+        let scan_btn_bounds = window.find("btn-context-scan-mode").bounds();
+        let row_bounds = window.find("table-row-vid_s53_row_00").bounds();
+
+        assert!(
+            scan_btn_bounds.right() <= pane_bounds.right() + px(1.5),
+            "1120px min-width: mode context scan button ({scan_btn_bounds:?}) must not overflow center pane ({pane_bounds:?})"
+        );
+        assert!(
+            context_bar_bounds.size.width <= pane_bounds.size.width + px(1.5),
+            "1120px min-width: mode context bar must fit inside center pane"
+        );
+        assert!(
+            row_bounds.right() <= pane_bounds.right() + px(1.5),
+            "1120px min-width: compact table row ({row_bounds:?}) must fit inside 464px center pane ({pane_bounds:?}) without horizontal overflow"
+        );
+    });
+    assert!(narrow_check.is_ok());
 }

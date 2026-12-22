@@ -131,6 +131,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "solo developer saas case study".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 10,
@@ -149,6 +150,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "local llm developer setup".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 20,
@@ -167,6 +169,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "bootstrapped company business breakdown".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 30,
@@ -185,6 +188,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "advanced english listening practice".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 40,
@@ -203,6 +207,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "backpacking itinerary honest guide".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 50,
@@ -221,6 +226,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "endurance road bike fit guide".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 60,
@@ -239,6 +245,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "planted aquascape build guide".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 70,
@@ -257,6 +264,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "solo game devlog architecture".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 80,
@@ -275,6 +283,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "plain text note taking system".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: true,
             sort_order: 90,
@@ -307,24 +316,40 @@ pub fn fresh_breakout_queries_for_pack(pack_id: &str) -> Option<&'static [&'stat
     }
 }
 
-/// Resolves the effective seed queries for `pack` under `mode`, switching built-in packs to
-/// high-recall 1--3 word topic seeds in [`RadarMode::FreshBreakout`] while falling back cleanly
-/// to `pack.queries` for custom or unconfigured packs.
-pub fn resolve_queries_for_pack_mode(pack: &NichePack, mode: RadarMode) -> Vec<String> {
+/// Returns all configured seed queries (trimmed, non-empty, including paused ones) for `pack`
+/// under `mode`, before filtering out `pack.disabled_queries`.
+pub fn raw_queries_for_pack_mode(pack: &NichePack, mode: RadarMode) -> Vec<String> {
     if mode == RadarMode::FreshBreakout
         && pack.is_builtin
         && let Some(fresh) = fresh_breakout_queries_for_pack(&pack.id)
     {
         return fresh.iter().map(|q| (*q).to_owned()).collect();
     }
-    pack.queries.clone()
+    pack.queries
+        .iter()
+        .map(|q| q.trim())
+        .filter(|q| !q.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
 }
 
-/// Returns a cloned [`NichePack`] with mode-resolved `queries` while preserving `id`, names,
-/// icon, language, and subscriber defaults so results merge into the same pack pool cleanly.
+/// Resolves the active (non-paused) seed queries for `pack` under `mode`, switching built-in packs
+/// to high-recall 1--3 word topic seeds in [`RadarMode::FreshBreakout`] while falling back cleanly
+/// to `pack.queries` for custom or unconfigured packs and excluding `pack.disabled_queries`.
+pub fn resolve_queries_for_pack_mode(pack: &NichePack, mode: RadarMode) -> Vec<String> {
+    raw_queries_for_pack_mode(pack, mode)
+        .into_iter()
+        .filter(|q| !pack.is_query_disabled(q))
+        .collect()
+}
+
+/// Returns a cloned [`NichePack`] with mode-resolved active `queries` (excluding `disabled_queries`)
+/// while preserving `id`, names, icon, language, and subscriber defaults so results merge into the
+/// same pack pool cleanly.
 pub fn effective_pack_for_mode(pack: &NichePack, mode: RadarMode) -> NichePack {
     let mut resolved = pack.clone();
     resolved.queries = resolve_queries_for_pack_mode(pack, mode);
+    resolved.disabled_queries.clear();
     resolved
 }
 
@@ -421,6 +446,7 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "ai automation tool makes money".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: false,
             sort_order: 110,
@@ -438,6 +464,7 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "system design real world breakdown".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: false,
             sort_order: 120,
@@ -455,6 +482,7 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "solo developer built viral app".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: false,
             sort_order: 130,
@@ -472,6 +500,7 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "y combinator startup breakdown".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: false,
             sort_order: 140,
@@ -489,6 +518,7 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "unit economics breakdown startup".to_owned(),
             ],
             default_lang: "en".to_owned(),
+            disabled_queries: Vec::new(),
             default_max_subs: 50_000,
             is_builtin: false,
             sort_order: 150,

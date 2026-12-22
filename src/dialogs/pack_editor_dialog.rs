@@ -14,20 +14,22 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
     notification::NotificationType,
-    select::{Select, SelectState},
+    select::{Select, SelectEvent, SelectState},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div, px,
 };
 use outspike_core::{
     i18n::Locale,
-    models::NichePack,
+    models::{NichePack, ScanQuotaEstimate, UNLIMITED_MAX_SUBS},
     niche_presets::{CURATED_PACK_ICONS, starter_niche_templates},
 };
 use std::cell::Cell;
+use std::collections::HashSet;
 
 const ICON_GRID_COLS: usize = 8;
 
@@ -60,7 +62,7 @@ fn build_pack_lang_options(locale: Locale) -> Vec<FilterOption<SharedString>> {
     ]
 }
 
-fn build_pack_max_subs_options() -> Vec<FilterOption<u64>> {
+fn build_pack_max_subs_options(locale: Locale) -> Vec<FilterOption<u64>> {
     vec![
         FilterOption {
             label: "<= 5,000".into(),
@@ -82,6 +84,10 @@ fn build_pack_max_subs_options() -> Vec<FilterOption<u64>> {
             label: "<= 100,000".into(),
             value: 100_000,
         },
+        FilterOption {
+            label: locale.strings().filter_unlimited.into(),
+            value: UNLIMITED_MAX_SUBS,
+        },
     ]
 }
 
@@ -102,8 +108,10 @@ fn find_max_subs_row(options: &[FilterOption<u64>], target: u64) -> usize {
 
 pub struct PackEditorFormView {
     locale: Locale,
+    editing_existing_id: Option<String>,
     show_starter_templates: bool,
     selected_icon: SharedString,
+    disabled_queries_lower: HashSet<String>,
     name_en_input: Entity<InputState>,
     name_zh_input: Entity<InputState>,
     queries_input: Entity<TextareaState>,
@@ -120,8 +128,10 @@ impl PackEditorFormView {
     )]
     fn new(
         locale: Locale,
+        editing_existing_id: Option<String>,
         show_starter_templates: bool,
         initial_icon: SharedString,
+        initial_disabled_queries: &[String],
         name_en_input: Entity<InputState>,
         name_zh_input: Entity<InputState>,
         queries_input: Entity<TextareaState>,
@@ -130,7 +140,7 @@ impl PackEditorFormView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut subscriptions = Vec::with_capacity(3);
+        let mut subscriptions = Vec::with_capacity(5);
 
         subscriptions.push(cx.subscribe_in(
             &name_en_input,
@@ -160,11 +170,37 @@ impl PackEditorFormView {
                 }
             },
         ));
+        subscriptions.push(cx.subscribe_in(
+            &lang_select,
+            window,
+            |_this, _, event: &SelectEvent<Vec<FilterOption<SharedString>>>, _, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    cx.notify();
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            &max_subs_select,
+            window,
+            |_this, _, event: &SelectEvent<Vec<FilterOption<u64>>>, _, cx| {
+                if matches!(event, SelectEvent::Confirm(_)) {
+                    cx.notify();
+                }
+            },
+        ));
+
+        let disabled_queries_lower: HashSet<String> = initial_disabled_queries
+            .iter()
+            .map(|q| q.trim().to_ascii_lowercase())
+            .filter(|q| !q.is_empty())
+            .collect();
 
         Self {
             locale,
+            editing_existing_id,
             show_starter_templates,
             selected_icon: initial_icon,
+            disabled_queries_lower,
             name_en_input,
             name_zh_input,
             queries_input,
@@ -181,6 +217,36 @@ impl PackEditorFormView {
         cx.notify();
     }
 
+    pub fn is_query_disabled(&self, query: &str) -> bool {
+        let norm = query.trim().to_ascii_lowercase();
+        !norm.is_empty() && self.disabled_queries_lower.contains(&norm)
+    }
+
+    /// Toggles an individual seed phrase between active (`true`) and paused (`false`) without
+    /// altering or deleting the phrase text in `queries_input`.
+    pub fn toggle_query_enabled(&mut self, query: &str, cx: &mut Context<Self>) -> bool {
+        let norm = query.trim().to_ascii_lowercase();
+        if norm.is_empty() {
+            return true;
+        }
+        let now_enabled = if self.disabled_queries_lower.contains(&norm) {
+            self.disabled_queries_lower.remove(&norm);
+            true
+        } else {
+            self.disabled_queries_lower.insert(norm);
+            false
+        };
+        cx.notify();
+        now_enabled
+    }
+
+    pub fn enable_all_queries(&mut self, cx: &mut Context<Self>) {
+        if !self.disabled_queries_lower.is_empty() {
+            self.disabled_queries_lower.clear();
+            cx.notify();
+        }
+    }
+
     pub fn apply_starter_template(
         &mut self,
         template: &NichePack,
@@ -188,6 +254,12 @@ impl PackEditorFormView {
         cx: &mut Context<Self>,
     ) {
         self.selected_icon = SharedString::from(template.icon.clone());
+        self.disabled_queries_lower = template
+            .disabled_queries
+            .iter()
+            .map(|q| q.trim().to_ascii_lowercase())
+            .filter(|q| !q.is_empty())
+            .collect();
         self.name_en_input.update(cx, |state, cx| {
             state.set_value(template.name_en.clone(), window, cx);
         });
@@ -221,14 +293,27 @@ impl PackEditorFormView {
         cx.notify();
     }
 
+    fn parsed_unique_queries(&self, cx: &App) -> Vec<String> {
+        let raw_queries = self.queries_input.read(cx).value();
+        let mut seen_lower = HashSet::new();
+        let mut out = Vec::new();
+        for line in raw_queries.lines() {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() && seen_lower.insert(trimmed.to_ascii_lowercase()) {
+                out.push(trimmed.to_owned());
+            }
+        }
+        out
+    }
+
     pub fn build_draft(&self, existing_id: Option<&str>, cx: &App) -> NichePack {
         let name_en = self.name_en_input.read(cx).value().trim().to_owned();
         let name_zh = self.name_zh_input.read(cx).value().trim().to_owned();
-        let raw_queries = self.queries_input.read(cx).value();
-        let queries: Vec<String> = raw_queries
-            .lines()
-            .map(|line| line.trim().to_owned())
-            .filter(|line| !line.is_empty())
+        let queries = self.parsed_unique_queries(cx);
+        let disabled_queries: Vec<String> = queries
+            .iter()
+            .filter(|q| self.is_query_disabled(q))
+            .cloned()
             .collect();
         let default_lang = self
             .lang_select
@@ -243,16 +328,39 @@ impl PackEditorFormView {
             .unwrap_or(50_000);
 
         NichePack {
-            id: existing_id.unwrap_or("").to_owned(),
+            id: existing_id
+                .or(self.editing_existing_id.as_deref())
+                .unwrap_or("")
+                .to_owned(),
             name_en,
             name_zh,
             icon: self.selected_icon.to_string(),
             queries,
+            disabled_queries,
             default_lang,
             default_max_subs,
             is_builtin: false,
             sort_order: 100,
         }
+    }
+
+    /// Computes the live [`ScanQuotaEstimate`] for the draft currently being edited in this dialog.
+    pub fn current_quota_estimate(&self, cx: &App) -> ScanQuotaEstimate {
+        let mut draft = self.build_draft(self.editing_existing_id.as_deref(), cx);
+        if draft.id.is_empty() {
+            "__pack_editor_preview__".clone_into(&mut draft.id);
+        }
+        let store = cx.global::<GlobalStore>().read(cx);
+        let mut preview_filters = store.filters.clone();
+        if store.radar_mode == outspike_core::models::RadarMode::Outlier {
+            preview_filters.max_subs = draft.default_max_subs;
+        }
+        store.estimate_scan_quota_for_pack(
+            &draft,
+            store.radar_mode,
+            &preview_filters,
+            &draft.default_lang,
+        )
     }
 
     fn render_icon_selector(
@@ -382,6 +490,216 @@ impl PackEditorFormView {
                     })),
             )
     }
+    fn render_seed_toggles_and_quota_preview(
+        &self,
+        queries: &[String],
+        estimate: &ScanQuotaEstimate,
+        pal: &OutspikePalette,
+        mono_font: &SharedString,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let locale = self.locale;
+        let r_ctrl = control_radius(cx);
+        let r_pill = pill_radius(4.0, cx);
+        let fs_hdr = scaled_f32(11.3, cx);
+        let fs_seed = scaled_f32(11.2, cx);
+        let fs_badge = scaled_f32(10.2, cx);
+        let paused_cnt = estimate
+            .total_seed_count
+            .saturating_sub(estimate.enabled_seed_count);
+
+        let quota_color = if estimate.exceeds_remaining_quota {
+            pal.hot
+        } else if estimate.cache_hit {
+            pal.cyan
+        } else {
+            pal.accent
+        };
+
+        v_flex()
+            .id("pack-editor-seed-toggles")
+            .test_support()
+            .w_full()
+            .gap_1p5()
+            .p_2p5()
+            .rounded(r_ctrl)
+            .bg(pal.bg_elevated)
+            .border_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .id("pack-editor-quota-preview")
+                    .test_support()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_1p5()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                Icon::new(IconName::Zap)
+                                    .size(px(12.5))
+                                    .text_color(quota_color),
+                            )
+                            .child(
+                                div()
+                                    .text_size(fs_hdr)
+                                    .font_semibold()
+                                    .text_color(pal.text)
+                                    .child(match locale {
+                                        Locale::En => format!(
+                                            "Active Seeds: {}/{}",
+                                            estimate.enabled_seed_count, estimate.total_seed_count
+                                        ),
+                                        Locale::ZhCn => format!(
+                                            "启用种子词：{}/{}",
+                                            estimate.enabled_seed_count, estimate.total_seed_count
+                                        ),
+                                    }),
+                            )
+                            .when(estimate.top45_guardrail_active, |el| {
+                                el.child(
+                                    div()
+                                        .px(px(5.5))
+                                        .py(px(1.0))
+                                        .rounded(r_pill)
+                                        .bg(pal.accent_soft)
+                                        .text_size(fs_badge)
+                                        .font_semibold()
+                                        .text_color(pal.cyan)
+                                        .child(locale.pick("Top-45 Guardrail", "Top-45 护栏")),
+                                )
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .when(paused_cnt > 0, |el| {
+                                el.child(
+                                    Button::new("btn-pack-seeds-enable-all")
+                                        .ghost()
+                                        .xsmall()
+                                        .label(locale.pick("Enable All", "全部启用"))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.enable_all_queries(cx);
+                                        })),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .px(px(7.5))
+                                    .py(px(2.0))
+                                    .rounded(r_pill)
+                                    .bg(pal.bg_app)
+                                    .border_1()
+                                    .border_color(quota_color)
+                                    .font_family(mono_font.clone())
+                                    .text_size(fs_badge)
+                                    .font_bold()
+                                    .text_color(quota_color)
+                                    .child(estimate.format_with_remaining(locale)),
+                            ),
+                    ),
+            )
+            .when(!queries.is_empty(), |el| {
+                el.child(
+                    v_flex()
+                        .id("pack-editor-seed-list")
+                        .w_full()
+                        .max_h(px(176.0))
+                        .overflow_y_scroll()
+                        .gap(px(3.0))
+                        .children(queries.iter().enumerate().map(|(idx, query)| {
+                            let is_disabled = self.is_query_disabled(query);
+                            let query_for_click = query.clone();
+                            let row_id = ElementId::Name(format!("pack-seed-toggle-{idx}").into());
+                            h_flex()
+                                .id(row_id)
+                                .test_support()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .px(px(8.0))
+                                .py(px(3.0))
+                                .rounded(r_pill)
+                                .cursor_pointer()
+                                .bg(if is_disabled {
+                                    pal.bg_app
+                                } else {
+                                    pal.accent_soft
+                                })
+                                .border_1()
+                                .border_color(if is_disabled { pal.border } else { pal.accent })
+                                .hover(|s| s.border_color(pal.accent))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_query_enabled(&query_for_click, cx);
+                                }))
+                                .child(
+                                    h_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            Icon::new(if is_disabled {
+                                                IconName::EyeOff
+                                            } else {
+                                                IconName::Check
+                                            })
+                                            .size(px(11.5))
+                                            .text_color(if is_disabled {
+                                                pal.text_muted
+                                            } else {
+                                                pal.accent
+                                            }),
+                                        )
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .font_family(mono_font.clone())
+                                                .text_size(fs_seed)
+                                                .text_color(if is_disabled {
+                                                    pal.text_muted
+                                                } else {
+                                                    pal.text
+                                                })
+                                                .child(query.clone()),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .px(px(5.5))
+                                        .py(px(1.0))
+                                        .rounded(r_pill)
+                                        .bg(if is_disabled {
+                                            pal.bg_elevated
+                                        } else {
+                                            pal.accent
+                                        })
+                                        .text_size(fs_badge)
+                                        .font_bold()
+                                        .text_color(if is_disabled {
+                                            pal.text_muted
+                                        } else {
+                                            pal.accent_fg
+                                        })
+                                        .child(if is_disabled {
+                                            locale.pick("PAUSED", "已暂停")
+                                        } else {
+                                            locale.pick("ON", "启用")
+                                        }),
+                                )
+                        })),
+                )
+            })
+    }
 }
 
 impl Render for PackEditorFormView {
@@ -389,17 +707,18 @@ impl Render for PackEditorFormView {
         let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
         let locale = self.locale;
-        let query_count = self
-            .queries_input
-            .read(cx)
-            .value()
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .count();
+        let unique_queries = self.parsed_unique_queries(cx);
+        let estimate = self.current_quota_estimate(cx);
 
         let seeds_label = match locale {
-            Locale::En => format!("Seed Search Phrases ({query_count} active · one per line)"),
-            Locale::ZhCn => format!("种子搜索句式（当前 {query_count} 条有效 · 每行一条）"),
+            Locale::En => format!(
+                "Seed Search Phrases ({}/{} active · click chips below to pause/enable)",
+                estimate.enabled_seed_count, estimate.total_seed_count
+            ),
+            Locale::ZhCn => format!(
+                "种子搜索句式（当前启用 {}/{} 条 · 点击下方词条可单独启停控配额）",
+                estimate.enabled_seed_count, estimate.total_seed_count
+            ),
         };
 
         let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
@@ -409,7 +728,7 @@ impl Render for PackEditorFormView {
 
         v_flex()
             .w_full()
-            .gap_3p5()
+            .gap_3()
             .when(self.show_starter_templates, |el| {
                 el.child(self.render_starter_templates(&pal, cx))
             })
@@ -447,18 +766,30 @@ impl Render for PackEditorFormView {
                     Field::new()
                         .label(seeds_label)
                         .description(locale.pick(
-                            "Use high-intent outlier hooks (e.g. 'gear i wish i bought sooner', 'honest review after 1 year').",
-                            "每行输入一条高意图爆款句式骨架（支持英文、中文、日文或任意目标语种）。",
+                            "One phrase per line. Toggle individual phrases below to save API quota without deleting them.",
+                            "每行输入一条高意图爆款句式；可在下方单独暂停某条种子词以精细节省配额而不丢失原词。",
                         ))
                         .child(
-                            div().id("pack-editor-queries-box").w_full().child(
-                                Textarea::new(&self.queries_input)
-                                    .accessibility_id("pack-editor-queries")
-                                    .h(px(116.0))
-                                    .bg(pal.bg_app)
-                                    .font_family(mono_font)
-                                    .text_size(fs_query),
-                            ),
+                            v_flex()
+                                .w_full()
+                                .gap_2()
+                                .child(
+                                    div().id("pack-editor-queries-box").w_full().child(
+                                        Textarea::new(&self.queries_input)
+                                            .accessibility_id("pack-editor-queries")
+                                            .h(px(88.0))
+                                            .bg(pal.bg_app)
+                                            .font_family(mono_font.clone())
+                                            .text_size(fs_query),
+                                    ),
+                                )
+                                .child(self.render_seed_toggles_and_quota_preview(
+                                    &unique_queries,
+                                    &estimate,
+                                    &pal,
+                                    &mono_font,
+                                    cx,
+                                )),
                         ),
                 ),
             )
@@ -534,7 +865,7 @@ pub fn open_pack_editor_dialog_with_handle(
         .filter(|p| !p.is_builtin)
         .map(|p| p.id.clone());
 
-    let (init_en, init_zh, init_icon, init_queries, init_lang, init_max_subs) =
+    let (init_en, init_zh, init_icon, init_queries, init_disabled, init_lang, init_max_subs) =
         if let Some(pack) = editing_pack {
             let en = if pack.is_builtin {
                 format!("{} (Custom)", pack.name_en)
@@ -556,6 +887,7 @@ pub fn open_pack_editor_dialog_with_handle(
                 zh,
                 icon,
                 pack.queries.join("\n"),
+                pack.disabled_queries,
                 pack.default_lang,
                 pack.default_max_subs,
             )
@@ -565,6 +897,7 @@ pub fn open_pack_editor_dialog_with_handle(
                 String::new(),
                 SharedString::new_static("Camera"),
                 String::new(),
+                Vec::new(),
                 "en".to_owned(),
                 50_000_u64,
             )
@@ -602,7 +935,7 @@ pub fn open_pack_editor_dialog_with_handle(
         )
     });
 
-    let subs_opts = build_pack_max_subs_options();
+    let subs_opts = build_pack_max_subs_options(locale);
     let subs_row = find_max_subs_row(&subs_opts, init_max_subs);
     let max_subs_select = cx.new(|cx| {
         SelectState::new(
@@ -617,8 +950,10 @@ pub fn open_pack_editor_dialog_with_handle(
     let form_view = cx.new(|cx| {
         PackEditorFormView::new(
             locale,
+            editing_existing_id.clone(),
             show_starter_templates,
             init_icon,
+            &init_disabled,
             name_en_input.clone(),
             name_zh_input.clone(),
             queries_input.clone(),
@@ -728,16 +1063,16 @@ pub fn open_pack_editor_dialog_with_handle(
                                             );
                                             match save_res {
                                                 Ok(saved) => {
+                                                    let enabled_cnt = saved.enabled_query_count();
+                                                    let total_cnt = saved.queries.len();
                                                     let toast = match locale {
                                                         Locale::En => format!(
-                                                            "Saved custom Niche Pack \"{}\" ({} seed phrases).",
+                                                            "Saved custom Niche Pack \"{}\" ({enabled_cnt}/{total_cnt} active seed phrases).",
                                                             saved.name_en,
-                                                            saved.queries.len()
                                                         ),
                                                         Locale::ZhCn => format!(
-                                                            "已保存自定义赛道包「{}」（共 {} 条种子句式）。",
+                                                            "已保存自定义赛道包「{}」（启用 {enabled_cnt}/{total_cnt} 条种子句式）。",
                                                             saved.name_zh,
-                                                            saved.queries.len()
                                                         ),
                                                     };
                                                     window.push_notification(

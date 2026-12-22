@@ -6,7 +6,9 @@ use crate::dialogs::{
     open_watchlist_import_dialog, watched_channels_from_videos,
 };
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
-use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, StoreEvent};
+use crate::states::{
+    DirectInspectBanner, DiscoveryModeContext, GlobalStore, NavTarget, PoolSourceKind, StoreEvent,
+};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH,
     card_radius, control_radius, fixed_height_input, fixed_select_box, pill_radius, scaled_f32,
@@ -14,8 +16,8 @@ use crate::theme::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Disableable as _, Icon, IndexPath, Sizable as _, StyledExt as _, VirtualListScrollHandle,
-    WindowExt as _,
+    Disableable as _, Icon, IndexPath, Sizable as _, StyledExt as _, Theme,
+    VirtualListScrollHandle, WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputEvent, InputState},
@@ -29,17 +31,17 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, PathPromptOptions, Pixels, Render, Resource,
-    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TestSupportExt as _, Window, div, point, px, size,
+    IntoElement, MouseButton, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render,
+    Resource, SharedString, Size, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Subscription, TestSupportExt as _, Window, div, img, point, px, size,
 };
 use outspike_core::{
     briefing::{MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS},
     export::ExportFormat,
     i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
     models::{
-        ContentStyle, FilterSpec, RadarMode, SortBy, StudyWorkflowStatus, UNLIMITED_MAX_SUBS,
-        VideoOutlier, WatchedChannel, WatchlistDurationMode,
+        ContentStyle, FilterSpec, RadarMode, RadarViewMode, SortBy, StudyWorkflowStatus,
+        UNLIMITED_MAX_SUBS, VideoOutlier, WatchedChannel, WatchlistDurationMode,
     },
     scoring::format_compact_views,
     watchlist::{ChannelHealthReport, ChannelHealthSignal},
@@ -53,6 +55,103 @@ const MIN_CARD_WIDTH: f32 = 252.0;
 const SHADOWBOX_180PX_CARD_WIDTH: f32 = 180.0;
 const GRID_GAP: Pixels = px(14.0);
 const GRID_PAD_X: f32 = 32.0;
+const TABLE_ROW_GAP: Pixels = px(2.0);
+
+/// Responsive column geometry for the Step 5.3 120Hz Compact Leaderboard Table (`RadarViewMode::CompactTable`).
+///
+/// Guarantees 15--20 rows visible on a single desktop screen (`40px` row height + `2px` gap) while
+/// fitting cleanly inside `464px` (`1120px` minimum window width with both left sidebar and right
+/// inspector open) with zero horizontal overflow or column overlap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TableLayoutMetrics {
+    pub compact_narrow: bool,
+    pub show_rank_and_subline: bool,
+    pub row_height: Pixels,
+    pub outer_pad_x: Pixels,
+    pub row_pad_x: Pixels,
+    pub col_gap: Pixels,
+    pub actions_w: Pixels,
+    pub action_box: Pixels,
+    pub rank_w: Pixels,
+    pub thumb_w: Pixels,
+    pub thumb_h: Pixels,
+    pub vph_w: Pixels,
+    pub vel_mult_w: Pixels,
+    pub ch_mult_w: Pixels,
+    pub views_w: Pixels,
+    pub subs_w: Pixels,
+    pub age_w: Pixels,
+}
+
+impl TableLayoutMetrics {
+    pub fn for_viewport_width(viewport_w: Pixels, ui_scale: f32) -> Self {
+        let factor = ui_scale.clamp(0.90, 1.25);
+        let w = viewport_w.as_f32();
+        let compact_narrow = w < 640.0;
+        if compact_narrow {
+            // 464px narrow split-pane fit: fixed columns + padding + gaps = 358px, leaving >= 98px for title.
+            Self {
+                compact_narrow: true,
+                show_rank_and_subline: false,
+                row_height: px((38.0 * factor).round().clamp(34.0, 48.0)),
+                outer_pad_x: px(6.0),
+                row_pad_x: px(6.0),
+                col_gap: px(4.0),
+                actions_w: px(34.0),
+                action_box: px(16.0),
+                rank_w: px(0.0),
+                thumb_w: px(44.0),
+                thumb_h: px(25.0),
+                vph_w: px(46.0),
+                vel_mult_w: px(38.0),
+                ch_mult_w: px(38.0),
+                views_w: px(40.0),
+                subs_w: px(38.0),
+                age_w: px(32.0),
+            }
+        } else {
+            Self {
+                compact_narrow: false,
+                show_rank_and_subline: true,
+                row_height: px((40.0 * factor).round().clamp(36.0, 50.0)),
+                outer_pad_x: px(14.0),
+                row_pad_x: px(10.0),
+                col_gap: px(8.0),
+                actions_w: px(42.0),
+                action_box: px(19.0),
+                rank_w: px(22.0),
+                thumb_w: px(56.0),
+                thumb_h: px(32.0),
+                vph_w: px(66.0),
+                vel_mult_w: px(54.0),
+                ch_mult_w: px(54.0),
+                views_w: px(56.0),
+                subs_w: px(54.0),
+                age_w: px(46.0),
+            }
+        }
+    }
+}
+
+fn format_publish_hours_compact(age_hours: f64, locale: Locale) -> SharedString {
+    let clamped = age_hours.max(0.0);
+    if clamped <= 0.0 {
+        return "--".into();
+    }
+    if clamped < 1.0 {
+        let mins = (clamped * 60.0).round().max(1.0) as u32;
+        return match locale {
+            Locale::En => format!("{mins}m").into(),
+            Locale::ZhCn => format!("{mins}分").into(),
+        };
+    }
+    if clamped < 1_000.0 {
+        let hrs = clamped.round().max(1.0) as u32;
+        return format!("{hrs}h").into();
+    }
+    let days = (clamped / 24.0).round().max(1.0) as u32;
+    format!("{days}d").into()
+}
 
 #[derive(Clone)]
 enum GridSlot {
@@ -360,6 +459,9 @@ pub struct RadarGridView {
     cached_shape: (usize, usize, i32, i32, i32, bool),
     cached_card_layout: CardLayoutMetrics,
     row_sizes: Rc<Vec<Size<Pixels>>>,
+    cached_table_shape: (usize, i32, i32),
+    cached_table_layout: TableLayoutMetrics,
+    table_row_sizes: Rc<Vec<Size<Pixels>>>,
     max_subs_select: Entity<SelectState<Vec<FilterOption<u64>>>>,
     min_mult_select: Entity<SelectState<Vec<FilterOption<u32>>>>,
     lang_select: Entity<SelectState<Vec<FilterOption<SharedString>>>>,
@@ -490,7 +592,7 @@ impl RadarGridView {
                     this.sync_selects_from_filter_spec(&filters, &lang, window, cx);
                     cx.notify();
                 }
-                StoreEvent::NavChanged(_) => {
+                StoreEvent::NavChanged(_) | StoreEvent::ViewModeChanged(_) => {
                     this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
                     cx.notify();
                 }
@@ -500,6 +602,8 @@ impl RadarGridView {
                     cx.notify();
                 }
                 StoreEvent::OutliersUpdated
+                | StoreEvent::PacksUpdated
+                | StoreEvent::QuotaUpdated(_)
                 | StoreEvent::VideoSelected(_)
                 | StoreEvent::CompareSelectionChanged
                 | StoreEvent::ThemeChanged(_)
@@ -618,6 +722,9 @@ impl RadarGridView {
             cached_shape: (0, 1, 0, 100, 10, false),
             cached_card_layout: CardLayoutMetrics::default(),
             row_sizes: Rc::new(Vec::new()),
+            cached_table_shape: (0, 0, 100),
+            cached_table_layout: TableLayoutMetrics::for_viewport_width(px(780.0), 1.0),
+            table_row_sizes: Rc::new(Vec::new()),
             max_subs_select,
             min_mult_select,
             lang_select,
@@ -677,7 +784,11 @@ impl RadarGridView {
             return;
         }
         self.shadowbox_open = open;
-        if !open {
+        if open {
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.set_radar_view_mode(RadarViewMode::Grid, cx);
+            });
+        } else {
             self.shadowbox_180px_mode = false;
         }
         self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
@@ -1026,6 +1137,36 @@ impl RadarGridView {
         (cols, self.cached_card_layout)
     }
 
+    fn sync_table_geometry(
+        &mut self,
+        total_items: usize,
+        fallback_width: Pixels,
+        ui_scale: f32,
+    ) -> (Pixels, TableLayoutMetrics) {
+        let scroll_w = self.scroll_handle.bounds().size.width;
+        let viewport_w = self
+            .measured_viewport_width
+            .filter(|w| *w > px(64.0))
+            .unwrap_or(if scroll_w > px(64.0) {
+                scroll_w
+            } else {
+                fallback_width
+            });
+        let width_bucket = viewport_w.as_f32().round() as i32;
+        let scale_bucket = (ui_scale * 100.0).round() as i32;
+        if self.cached_table_shape != (total_items, width_bucket, scale_bucket) {
+            let layout = TableLayoutMetrics::for_viewport_width(viewport_w, ui_scale);
+            self.cached_table_shape = (total_items, width_bucket, scale_bucket);
+            self.cached_table_layout = layout;
+            self.table_row_sizes = Rc::new(vec![size(viewport_w, layout.row_height); total_items]);
+        }
+        (viewport_w, self.cached_table_layout)
+    }
+
+    pub const fn active_table_layout(&self) -> TableLayoutMetrics {
+        self.cached_table_layout
+    }
+
     fn has_non_default_filters(mode: RadarMode, filters: &FilterSpec) -> bool {
         let defaults = mode.default_filter_spec();
         !filters.keyword.trim().is_empty()
@@ -1121,15 +1262,105 @@ impl RadarGridView {
             )
     }
 
+    fn render_view_mode_switcher(
+        radar_view_mode: RadarViewMode,
+        locale: Locale,
+        ctrl_h: Pixels,
+        pal: &OutspikePalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let r_ctrl = control_radius(cx);
+        let r_inner = pill_radius(4.0, cx);
+        let icon_sz = scaled_f32(12.5, cx);
+        let is_grid = radar_view_mode == RadarViewMode::Grid;
+        let is_table = radar_view_mode == RadarViewMode::CompactTable;
+        let grid_tip: SharedString = locale
+            .pick(
+                "Cover Wall Grid (16:9 thumbnails)",
+                "封面墙网格（16:9 比例大图）",
+            )
+            .into();
+        let table_tip: SharedString = locale
+            .pick(
+                "Compact Leaderboard Table (15-20 rows/screen)",
+                "紧凑热榜视图（120Hz 同屏速扫 15-20 条）",
+            )
+            .into();
+
+        h_flex()
+            .id("radar-view-switcher")
+            .test_support()
+            .flex_shrink_0()
+            .h(ctrl_h)
+            .items_center()
+            .gap(px(2.0))
+            .p(px(2.0))
+            .rounded(r_ctrl)
+            .bg(pal.bg_elevated)
+            .border_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .id("btn-view-grid")
+                    .test_support()
+                    .h_full()
+                    .w(scaled_px(px(24.0), cx))
+                    .items_center()
+                    .justify_center()
+                    .rounded(r_inner)
+                    .cursor_pointer()
+                    .when(is_grid, |el| el.bg(pal.accent).text_color(pal.accent_fg))
+                    .when(!is_grid, |el| {
+                        el.text_color(pal.text_sec)
+                            .hover(|st| st.text_color(pal.text))
+                    })
+                    .tooltip(move |window, cx| Tooltip::new(grid_tip.clone()).build(window, cx))
+                    .on_click(|_, _, cx| {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.set_radar_view_mode(RadarViewMode::Grid, cx);
+                        });
+                    })
+                    .child(Icon::new(IconName::LayoutGrid).size(icon_sz)),
+            )
+            .child(
+                h_flex()
+                    .id("btn-view-table")
+                    .test_support()
+                    .h_full()
+                    .w(scaled_px(px(24.0), cx))
+                    .items_center()
+                    .justify_center()
+                    .rounded(r_inner)
+                    .cursor_pointer()
+                    .when(is_table, |el| el.bg(pal.accent).text_color(pal.accent_fg))
+                    .when(!is_table, |el| {
+                        el.text_color(pal.text_sec)
+                            .hover(|st| st.text_color(pal.text))
+                    })
+                    .tooltip(move |window, cx| Tooltip::new(table_tip.clone()).build(window, cx))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.shadowbox_open {
+                            this.shadowbox_open = false;
+                            this.shadowbox_180px_mode = false;
+                        }
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.set_radar_view_mode(RadarViewMode::CompactTable, cx);
+                        });
+                    }))
+                    .child(Icon::new(IconName::List).size(icon_sz)),
+            )
+    }
+
     fn render_filter_bar(
         &self,
-        radar_mode: RadarMode,
+        modes: (RadarMode, RadarViewMode),
         include_long: bool,
         locale: Locale,
         has_filter_overrides: bool,
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let (radar_mode, radar_view_mode) = modes;
         let s = locale.strings();
         let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let sw = |w: f32| scaled_px(px(w), cx);
@@ -1275,6 +1506,13 @@ impl RadarGridView {
                             .h(ctrl_h)
                             .menu_width(sw(210.0))
                             .title_prefix(format!("{}: ", s.filter_sort_by)),
+                    ))
+                    .child(Self::render_view_mode_switcher(
+                        radar_view_mode,
+                        locale,
+                        ctrl_h,
+                        pal,
+                        cx,
                     ))
                     .child(
                         Button::new("btn-shadowbox-toggle")
@@ -2599,6 +2837,736 @@ impl RadarGridView {
             )
     }
 
+    fn render_mode_context_bar(
+        ctx_info: &DiscoveryModeContext,
+        scanning: bool,
+        viewport_w: Pixels,
+        locale: Locale,
+        pal: &OutspikePalette,
+        cx: &App,
+    ) -> impl IntoElement {
+        let mono_font = Theme::global(cx).mono_font_family.clone();
+        let now_unix = chrono::Utc::now().timestamp();
+        let compact_ctx = viewport_w < px(600.0);
+        let r_pill = pill_radius(4.0, cx);
+        let fs_badge = scaled_f32(10.2, cx);
+        let fs_meta = scaled_f32(10.8, cx);
+        let btn_h = scaled_px(px(21.0), cx);
+
+        let (badge_surface, badge_border, badge_ink, badge_icon) = match ctx_info.pool_source {
+            PoolSourceKind::ExactModeScan {
+                mode: RadarMode::FreshBreakout,
+                ..
+            } => (pal.mega_bg.opacity(0.16), pal.hot, pal.hot, IconName::Flame),
+            PoolSourceKind::ExactModeScan {
+                mode: RadarMode::Outlier,
+                ..
+            } => (pal.accent_soft, pal.accent, pal.accent, IconName::Crosshair),
+            PoolSourceKind::MergedOrMismatchedPool { .. } => (
+                pal.streak_bg.opacity(0.14),
+                pal.streak_bg,
+                pal.text,
+                IconName::Database,
+            ),
+            PoolSourceKind::EmptyNotScanned => {
+                (pal.bg_elevated, pal.border, pal.text_sec, IconName::Radar)
+            }
+        };
+
+        let source_badge_text: SharedString = ctx_info.source_badge_label(locale).into();
+        let pack_title = ctx_info.target_pack.display_name(locale);
+        let freshness_text: SharedString = format!(
+            "{pack_title} · {}",
+            ctx_info.freshness_summary(now_unix, locale)
+        )
+        .into();
+
+        let est = &ctx_info.quota_estimate;
+        let quota_pill_text: SharedString = if compact_ctx {
+            est.format_compact_cost(locale).into()
+        } else {
+            est.format_with_remaining(locale).into()
+        };
+        let quota_tip: SharedString = if ctx_info.is_exact_mode_loaded() {
+            format!(
+                "{} | {}",
+                est.format_tooltip_breakdown(locale),
+                ctx_info.force_rescan_estimate.format_compact_cost(locale)
+            )
+            .into()
+        } else {
+            est.format_tooltip_breakdown(locale).into()
+        };
+        let quota_fg = if est.exceeds_remaining_quota {
+            pal.hot
+        } else if est.cache_hit {
+            pal.cyan
+        } else {
+            pal.text_sec
+        };
+        let quota_border = if est.exceeds_remaining_quota {
+            pal.hot
+        } else if est.cache_hit {
+            pal.cyan
+        } else {
+            pal.border
+        };
+
+        let force_on_click = ctx_info.is_exact_mode_loaded();
+        let cta_label: SharedString = ctx_info.action_button_label(compact_ctx, locale).into();
+        let cta_disabled = scanning || est.enabled_seed_count == 0;
+        let cta_tip = quota_tip.clone();
+
+        h_flex()
+            .id("radar-mode-context-bar")
+            .test_support()
+            .w_full()
+            .h(scaled_px(px(26.0), cx))
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .bg(pal.bg_sidebar)
+            .border_b_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_1p5()
+                    .overflow_hidden()
+                    .child(
+                        h_flex()
+                            .id("radar-context-pool-badge")
+                            .test_support()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1()
+                            .px(px(6.5))
+                            .py(px(1.5))
+                            .rounded(r_pill)
+                            .bg(badge_surface)
+                            .border_1()
+                            .border_color(badge_border)
+                            .text_size(fs_badge)
+                            .font_bold()
+                            .text_color(badge_ink)
+                            .child(Icon::new(badge_icon).size(px(10.5)).text_color(badge_ink))
+                            .child(source_badge_text),
+                    )
+                    .child(
+                        div()
+                            .id("radar-context-freshness")
+                            .test_support()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(fs_meta)
+                            .text_color(pal.text_sec)
+                            .tooltip({
+                                let full_freshness = freshness_text.clone();
+                                move |window, cx| {
+                                    Tooltip::new(full_freshness.clone()).build(window, cx)
+                                }
+                            })
+                            .child(freshness_text),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        h_flex()
+                            .id("radar-context-quota-pill")
+                            .test_support()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1()
+                            .px(px(6.5))
+                            .py(px(1.5))
+                            .rounded(r_pill)
+                            .bg(pal.bg_panel)
+                            .border_1()
+                            .border_color(quota_border)
+                            .font_family(mono_font)
+                            .text_size(fs_badge)
+                            .font_semibold()
+                            .text_color(quota_fg)
+                            .tooltip(move |window, cx| {
+                                Tooltip::new(quota_tip.clone()).build(window, cx)
+                            })
+                            .child(Icon::new(IconName::Zap).size(px(10.0)).text_color(quota_fg))
+                            .child(quota_pill_text),
+                    )
+                    .child(
+                        Button::new("btn-context-scan-mode")
+                            .h(btn_h)
+                            .px(px(8.0))
+                            .xsmall()
+                            .when(!force_on_click, Button::primary)
+                            .when(force_on_click, Button::outline)
+                            .loading(scanning)
+                            .disabled(cta_disabled)
+                            .icon(if force_on_click {
+                                IconName::RefreshCw
+                            } else {
+                                IconName::Radar
+                            })
+                            .label(cta_label)
+                            .tooltip(cta_tip)
+                            .on_click(move |_, _, cx| {
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.scout_active_pack(force_on_click, cx);
+                                });
+                            }),
+                    ),
+            )
+    }
+
+    fn render_compact_table_header(
+        table_layout: TableLayoutMetrics,
+        active_sort_by: SortBy,
+        locale: Locale,
+        pal: &OutspikePalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let fs_th = scaled_f32(10.2, cx);
+        let sort_col = |id: &'static str,
+                        label: &'static str,
+                        width: Pixels,
+                        target_sort: SortBy,
+                        cx: &mut Context<Self>| {
+            let is_active = active_sort_by == target_sort;
+            h_flex()
+                .id(id)
+                .test_support()
+                .w(width)
+                .flex_shrink_0()
+                .items_center()
+                .justify_end()
+                .gap(px(2.0))
+                .cursor_pointer()
+                .text_size(fs_th)
+                .font_bold()
+                .text_color(if is_active {
+                    pal.accent
+                } else {
+                    pal.text_muted
+                })
+                .hover(|s| s.text_color(pal.text))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.sort_select.update(cx, |sel, cx| {
+                        sel.set_selected_value(&target_sort, window, cx);
+                    });
+                    Self::mutate_filter_spec(cx, |spec| spec.sort_by = target_sort);
+                }))
+                .child(div().truncate().child(label))
+        };
+
+        h_flex()
+            .id("radar-table-header")
+            .test_support()
+            .w_full()
+            .h(scaled_px(px(27.0), cx))
+            .flex_shrink_0()
+            .items_center()
+            .px(table_layout.outer_pad_x)
+            .bg(pal.bg_panel)
+            .border_b_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(table_layout.col_gap)
+                    .px(table_layout.row_pad_x)
+                    .child(
+                        div()
+                            .w(table_layout.actions_w)
+                            .flex_shrink_0()
+                            .text_size(fs_th)
+                            .font_bold()
+                            .text_color(pal.text_muted)
+                            .child(locale.pick("ACT", "操作")),
+                    )
+                    .when(table_layout.show_rank_and_subline, |el| {
+                        el.child(
+                            div()
+                                .w(table_layout.rank_w)
+                                .flex_shrink_0()
+                                .text_size(fs_th)
+                                .font_bold()
+                                .text_color(pal.text_muted)
+                                .child("#"),
+                        )
+                    })
+                    .child(
+                        div()
+                            .w(table_layout.thumb_w)
+                            .flex_shrink_0()
+                            .text_size(fs_th)
+                            .font_bold()
+                            .text_color(pal.text_muted)
+                            .child(locale.pick("COVER", "封面")),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(fs_th)
+                            .font_bold()
+                            .text_color(pal.text_muted)
+                            .truncate()
+                            .child(locale.pick("TITLE / CHANNEL", "标题 / 频道")),
+                    )
+                    .child(sort_col(
+                        "radar-th-vph",
+                        "VPH",
+                        table_layout.vph_w,
+                        SortBy::ViewsPerHour,
+                        cx,
+                    ))
+                    .child(sort_col(
+                        "radar-th-vel-mult",
+                        locale.pick("VEL x", "流速倍"),
+                        table_layout.vel_mult_w,
+                        SortBy::VelocityMultiplier,
+                        cx,
+                    ))
+                    .child(sort_col(
+                        "radar-th-mult",
+                        locale.pick("CH x", "频道倍"),
+                        table_layout.ch_mult_w,
+                        SortBy::OutlierMultiplier,
+                        cx,
+                    ))
+                    .child(sort_col(
+                        "radar-th-views",
+                        locale.pick("VIEWS", "总播放"),
+                        table_layout.views_w,
+                        SortBy::TotalViews,
+                        cx,
+                    ))
+                    .child(sort_col(
+                        "radar-th-subs",
+                        locale.pick("SUBS", "订阅"),
+                        table_layout.subs_w,
+                        SortBy::LowestSubs,
+                        cx,
+                    ))
+                    .child(sort_col(
+                        "radar-th-age",
+                        locale.pick("AGE(H)", "发布h"),
+                        table_layout.age_w,
+                        SortBy::Newest,
+                        cx,
+                    )),
+            )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "120Hz virtualized table row builder takes pre-resolved immutable row state without re-borrowing GlobalStore."
+    )]
+    fn render_compact_table_row(
+        rank_one_based: usize,
+        item: &Arc<VideoOutlier>,
+        selected: bool,
+        compare_selected: bool,
+        study_badge: Option<(StudyWorkflowStatus, bool)>,
+        table_layout: TableLayoutMetrics,
+        thumb_cache: &Entity<BoundedImageCache>,
+        locale: Locale,
+        mono_font: SharedString,
+        pal: &OutspikePalette,
+        cx: &App,
+    ) -> gpui_kit::AnyElement {
+        let row_id = ElementId::Name(format!("table-row-{}", item.video_id).into());
+        let cmp_id = ElementId::Name(format!("table-cmp-{}", item.video_id).into());
+        let bm_id = ElementId::Name(format!("table-bm-{}", item.video_id).into());
+        let thumb_id = ElementId::Name(format!("table-thumb-img-{}", item.video_id).into());
+
+        let r_row = pill_radius(5.0, cx);
+        let r_thumb = pill_radius(3.5, cx);
+        let r_act = pill_radius(3.5, cx);
+        let fs_title = scaled_f32(
+            if table_layout.compact_narrow {
+                11.4
+            } else {
+                12.0
+            },
+            cx,
+        );
+        let fs_sub = scaled_f32(10.0, cx);
+        let fs_num = scaled_f32(
+            if table_layout.compact_narrow {
+                10.6
+            } else {
+                11.3
+            },
+            cx,
+        );
+        let icon_sz = if table_layout.compact_narrow {
+            px(9.5)
+        } else {
+            px(11.0)
+        };
+
+        let border_col = if selected {
+            pal.accent
+        } else if compare_selected {
+            pal.cyan
+        } else {
+            pal.border
+        };
+        let row_bg = if selected {
+            pal.accent_soft
+        } else {
+            pal.bg_card
+        };
+
+        let placeholder_surface = pal.bg_elevated;
+        let placeholder_ink = pal.text_muted;
+        let thumb_el = match item.local_thumb_path.clone() {
+            Some(local_path) => img(local_path)
+                // Strictly bind BoundedImageCache & apply .rounded(...) on img element (BC-09).
+                .image_cache(thumb_cache)
+                .id(thumb_id)
+                .w(table_layout.thumb_w)
+                .h(table_layout.thumb_h)
+                .aspect_ratio(16.0 / 9.0)
+                .rounded(r_thumb)
+                .object_fit(ObjectFit::Cover)
+                .with_fallback(move || {
+                    h_flex()
+                        .w(table_layout.thumb_w)
+                        .h(table_layout.thumb_h)
+                        .rounded(r_thumb)
+                        .bg(placeholder_surface)
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Icon::new(IconName::Video)
+                                .size(px(12.0))
+                                .text_color(placeholder_ink),
+                        )
+                        .into_any_element()
+                })
+                .test_support()
+                .into_any_element(),
+            None => h_flex()
+                .id(thumb_id)
+                .test_support()
+                .w(table_layout.thumb_w)
+                .h(table_layout.thumb_h)
+                .rounded(r_thumb)
+                .bg(placeholder_surface)
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Video)
+                        .size(px(12.0))
+                        .text_color(placeholder_ink),
+                )
+                .into_any_element(),
+        };
+
+        let vph = item.effective_views_per_hour();
+        let vel_mult = item.effective_velocity_multiplier();
+        let ch_mult = item.outlier_multiplier;
+        let age_h = item.effective_age_hours();
+        let is_fresh_hot = item.is_fresh_hot_video();
+
+        let vph_text = format!("{}/h", format_compact_views(vph));
+        let vph_col = if is_fresh_hot && vph > 0 {
+            pal.hot
+        } else if vph >= 500 {
+            pal.cyan
+        } else {
+            pal.text
+        };
+
+        let vel_mult_text = if vel_mult >= 100.0 {
+            format!("{vel_mult:.0}x")
+        } else {
+            format!("{vel_mult:.1}x")
+        };
+        let vel_mult_col = if is_fresh_hot && vel_mult >= 3.0 {
+            pal.hot
+        } else if vel_mult >= 2.0 {
+            pal.cyan
+        } else {
+            pal.text_sec
+        };
+
+        let ch_mult_text = if ch_mult >= 100.0 {
+            format!("{ch_mult:.0}x")
+        } else {
+            format!("{ch_mult:.1}x")
+        };
+        let ch_mult_col = if ch_mult >= 10.0 {
+            pal.hot
+        } else if ch_mult >= 3.5 {
+            pal.accent
+        } else {
+            pal.text_sec
+        };
+
+        let views_text = format_compact_views(item.views);
+        let subs_text = format_compact_views(item.subs);
+        let age_text = format_publish_hours_compact(age_h, locale);
+
+        let item_for_select = Arc::clone(item);
+        let vid_for_compare = item.video_id.clone();
+        let item_for_bookmark = Arc::clone(item);
+        let is_bookmarked = item.is_bookmarked;
+
+        h_flex()
+            .id(row_id)
+            .test_support()
+            .w_full()
+            .h(table_layout.row_height)
+            .items_center()
+            .gap(table_layout.col_gap)
+            .px(table_layout.row_pad_x)
+            .rounded(r_row)
+            .bg(row_bg)
+            .border_1()
+            .border_color(border_col)
+            .cursor_pointer()
+            .when(!selected, |el| el.hover(|s| s.border_color(pal.text_muted)))
+            .on_click(move |_, _window, cx| {
+                let chosen = Arc::clone(&item_for_select);
+                GlobalStore::get(cx).update(cx, |store, cx| store.select_video(Some(chosen), cx));
+            })
+            .child(
+                // Compare checkbox + Bookmark action pair
+                h_flex()
+                    .w(table_layout.actions_w)
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(2.0))
+                    .child(
+                        h_flex()
+                            .id(cmp_id)
+                            .test_support()
+                            .size(table_layout.action_box)
+                            .rounded(r_act)
+                            .items_center()
+                            .justify_center()
+                            .border_1()
+                            .border_color(if compare_selected {
+                                pal.accent
+                            } else {
+                                pal.border
+                            })
+                            .bg(if compare_selected {
+                                pal.accent
+                            } else {
+                                pal.bg_elevated
+                            })
+                            .text_color(if compare_selected {
+                                pal.accent_fg
+                            } else {
+                                pal.text_sec
+                            })
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(move |_, _window, cx| {
+                                cx.stop_propagation();
+                                let vid = vid_for_compare.clone();
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.toggle_compare_video(&vid, cx);
+                                });
+                            })
+                            .child(
+                                Icon::new(if compare_selected {
+                                    IconName::Check
+                                } else {
+                                    IconName::Plus
+                                })
+                                .size(icon_sz),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .id(bm_id)
+                            .test_support()
+                            .size(table_layout.action_box)
+                            .rounded(r_act)
+                            .items_center()
+                            .justify_center()
+                            .border_1()
+                            .border_color(if is_bookmarked {
+                                pal.spike_badge_bg
+                            } else {
+                                pal.border
+                            })
+                            .bg(if is_bookmarked {
+                                pal.spike_badge_bg
+                            } else {
+                                pal.bg_elevated
+                            })
+                            .text_color(if is_bookmarked {
+                                pal.spike_badge_fg
+                            } else {
+                                pal.text_sec
+                            })
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(move |_, _window, cx| {
+                                cx.stop_propagation();
+                                let target = Arc::clone(&item_for_bookmark);
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.toggle_bookmark(&target, cx);
+                                });
+                            })
+                            .child(
+                                Icon::new(if is_bookmarked {
+                                    IconName::BookmarkCheck
+                                } else {
+                                    IconName::Bookmark
+                                })
+                                .size(icon_sz),
+                            ),
+                    ),
+            )
+            .when(table_layout.show_rank_and_subline, |el| {
+                el.child(
+                    div()
+                        .w(table_layout.rank_w)
+                        .flex_shrink_0()
+                        .font_family(mono_font.clone())
+                        .text_size(fs_sub)
+                        .text_color(pal.text_muted)
+                        .child(format!("{rank_one_based}")),
+                )
+            })
+            .child(
+                div()
+                    .w(table_layout.thumb_w)
+                    .h(table_layout.thumb_h)
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .rounded(r_thumb)
+                    .child(thumb_el),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .justify_center()
+                    .gap(px(1.0))
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .text_size(fs_title)
+                            .font_semibold()
+                            .text_color(pal.text)
+                            .child(item.title.clone()),
+                    )
+                    .when(table_layout.show_rank_and_subline, |el| {
+                        let mut sub_line = item.channel_title.clone();
+                        if !item.duration_fmt.is_empty() {
+                            sub_line.push_str(" · ");
+                            sub_line.push_str(&item.duration_fmt);
+                        }
+                        if let Some((status, _)) = study_badge {
+                            sub_line.push_str(" · ");
+                            sub_line.push_str(status.label(locale));
+                        }
+                        el.child(
+                            div()
+                                .w_full()
+                                .truncate()
+                                .text_size(fs_sub)
+                                .text_color(pal.text_muted)
+                                .child(sub_line),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .w(table_layout.vph_w)
+                    .flex_shrink_0()
+                    .text_right()
+                    .font_family(mono_font.clone())
+                    .text_size(fs_num)
+                    .font_bold()
+                    .text_color(vph_col)
+                    .truncate()
+                    .child(vph_text),
+            )
+            .child(
+                div()
+                    .w(table_layout.vel_mult_w)
+                    .flex_shrink_0()
+                    .text_right()
+                    .font_family(mono_font.clone())
+                    .text_size(fs_num)
+                    .font_bold()
+                    .text_color(vel_mult_col)
+                    .truncate()
+                    .child(vel_mult_text),
+            )
+            .child(
+                div()
+                    .w(table_layout.ch_mult_w)
+                    .flex_shrink_0()
+                    .text_right()
+                    .font_family(mono_font.clone())
+                    .text_size(fs_num)
+                    .font_bold()
+                    .text_color(ch_mult_col)
+                    .truncate()
+                    .child(ch_mult_text),
+            )
+            .child(
+                div()
+                    .w(table_layout.views_w)
+                    .flex_shrink_0()
+                    .text_right()
+                    .font_family(mono_font.clone())
+                    .text_size(fs_num)
+                    .text_color(pal.text)
+                    .truncate()
+                    .child(views_text),
+            )
+            .child(
+                div()
+                    .w(table_layout.subs_w)
+                    .flex_shrink_0()
+                    .text_right()
+                    .font_family(mono_font.clone())
+                    .text_size(fs_num)
+                    .text_color(pal.text_sec)
+                    .truncate()
+                    .child(subs_text),
+            )
+            .child(
+                div()
+                    .w(table_layout.age_w)
+                    .flex_shrink_0()
+                    .text_right()
+                    .font_family(mono_font)
+                    .text_size(fs_num)
+                    .text_color(if is_fresh_hot {
+                        pal.cyan
+                    } else {
+                        pal.text_muted
+                    })
+                    .truncate()
+                    .child(age_text),
+            )
+            .into_any_element()
+    }
+
     fn render_empty_state(pal: &OutspikePalette, cx: &mut Context<Self>) -> impl IntoElement {
         let (
             locale,
@@ -2747,7 +3715,8 @@ impl RadarGridView {
             && scoped_cached_count == 0
         {
             let pack_title = pack.display_name(locale);
-            let seed_cnt = pack.queries.len();
+            let seed_cnt = pack.enabled_query_count();
+            let total_seed_cnt = pack.queries.len();
             let subs_cap = format_compact_views(pack.default_max_subs);
             (
                 parse_pack_icon(&pack.icon),
@@ -2757,10 +3726,10 @@ impl RadarGridView {
                 },
                 match locale {
                     Locale::En => format!(
-                        "Selecting an empty Niche Pack never spends API quota automatically. Ready with {seed_cnt} seed hooks (default <= {subs_cap} subs) — click Scout below when you want to scan."
+                        "Selecting an empty Niche Pack never spends API quota automatically. Ready with {seed_cnt}/{total_seed_cnt} active seed hooks (default <= {subs_cap} subs) — click Scout below when you want to scan."
                     ),
                     Locale::ZhCn => format!(
-                        "切换至空赛道包不会自动消耗 API 配额。当前赛道内置 {seed_cnt} 条高意图种子句式（默认订阅上限 <= {subs_cap}），点击下方按钮即可按需发起扫描。"
+                        "切换至空赛道包不会自动消耗 API 配额。当前赛道启用 {seed_cnt}/{total_seed_cnt} 条高意图种子句式（默认订阅上限 <= {subs_cap}），点击下方按钮即可按需发起扫描。"
                     ),
                 },
             )
@@ -3006,6 +3975,9 @@ impl Render for RadarGridView {
         let (
             locale,
             radar_mode,
+            radar_view_mode,
+            scanning,
+            discovery_context,
             include_long,
             active_sort_by,
             outliers,
@@ -3087,6 +4059,9 @@ impl Render for RadarGridView {
             (
                 store.locale,
                 store.radar_mode,
+                store.radar_view_mode,
+                store.scanning,
+                store.active_discovery_context(),
                 store.filters.include_long,
                 store.filters.sort_by,
                 store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
@@ -3153,14 +4128,18 @@ impl Render for RadarGridView {
         let real_count = real_outliers_vec.len();
 
         let fallback_w = (window.viewport_size().width - sidebar_w - inspector_w).max(px(320.0));
+        let scale_factor = ui_scale_factor(cx);
         let (cols, card_layout) = self.sync_row_geometry(
             grid_slots.len(),
             fallback_w,
-            ui_scale_factor(cx),
+            scale_factor,
             card_radius(cx),
             compact_180px,
         );
+        let (effective_viewport_w, table_layout) =
+            self.sync_table_geometry(real_count, fallback_w, scale_factor);
         let row_height = card_layout.row_height;
+        let is_table_view = radar_view_mode == RadarViewMode::CompactTable && !self.shadowbox_open;
 
         // Live zero-height layout width sensor: detects window resizes, splitter drags, and panel toggles
         // immediately during prepaint so 2/3/4/5-column breakpoints and 16:9 card heights never lag behind.
@@ -3194,6 +4173,7 @@ impl Render for RadarGridView {
 
         v_flex()
             .id("center-radar-pane")
+            .test_support()
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -3201,13 +4181,23 @@ impl Render for RadarGridView {
             .bg(pal.bg_app)
             .child(width_sensor)
             .child(self.render_filter_bar(
-                radar_mode,
+                (radar_mode, radar_view_mode),
                 include_long,
                 locale,
                 has_filter_overrides,
                 &pal,
                 cx,
             ))
+            .when_some(discovery_context.as_ref(), |el, ctx_info| {
+                el.child(Self::render_mode_context_bar(
+                    ctx_info,
+                    scanning,
+                    effective_viewport_w,
+                    locale,
+                    &pal,
+                    cx,
+                ))
+            })
             .when(self.shadowbox_open, |el| {
                 el.child(self.render_shadowbox_bar(real_count, is_dark, locale, &pal, cx))
             })
@@ -3475,118 +4465,195 @@ impl Render for RadarGridView {
                     cx,
                 ))
             })
-            .child(if grid_slots.is_empty() {
-                Self::render_empty_state(&pal, cx).into_any_element()
-            } else {
-                let grid_thumb_cache = self.thumb_cache.clone();
-                let slots_for_list = Arc::clone(&grid_slots);
-                div()
-                    .image_cache(self.thumb_cache.clone())
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .size_full()
-                    .child(
-                        v_virtual_list(
-                            cx.entity(),
-                            "outlier-radar-grid",
-                            self.row_sizes.clone(),
-                            move |_view, visible_rows, _window, _cx| {
-                                visible_rows
-                                    .map(|row_ix| {
-                                        let start = row_ix * cols;
-                                        h_flex().w_full().h(row_height).gap(GRID_GAP).children(
-                                            (0..cols).map(|col_ix| {
-                                                match slots_for_list.get(start + col_ix) {
-                                                    Some(GridSlot::Real(item)) => {
-                                                        let is_sel = selected_id.as_deref()
-                                                            == Some(item.video_id.as_str());
-                                                        let is_cmp = compare_selected_set
-                                                            .contains(&item.video_id);
-                                                        let is_ch_watched = watched_id_set
-                                                            .contains(&item.channel_id)
-                                                            || (item
-                                                                .channel_handle
-                                                                .trim()
-                                                                .starts_with('@')
-                                                                && watched_handle_set.contains(
-                                                                    &item
-                                                                        .channel_handle
-                                                                        .trim()
-                                                                        .to_ascii_lowercase(),
-                                                                ));
-                                                        let badge = study_badges
-                                                            .get(&item.video_id)
-                                                            .copied();
-                                                        let card = OutlierCard::new(
-                                                            Arc::clone(item),
-                                                            is_sel,
-                                                            locale,
-                                                        )
-                                                        .with_compare_selected(is_cmp)
-                                                        .with_channel_watched(is_ch_watched)
-                                                        .with_emphasize_vph(emphasize_vph)
-                                                        .with_layout(card_layout)
-                                                        .with_image_cache(grid_thumb_cache.clone())
-                                                        .with_study_badge(badge);
-                                                        if compact_180px {
-                                                            div()
-                                                                .w(px(SHADOWBOX_180PX_CARD_WIDTH))
-                                                                .h_full()
-                                                                .flex_shrink_0()
-                                                                .child(card)
-                                                                .into_any_element()
-                                                        } else {
-                                                            card.into_any_element()
-                                                        }
-                                                    }
-                                                    Some(GridSlot::Draft(draft)) => {
-                                                        let card = ShadowBoxDraftCard::new(
-                                                            draft.clone(),
-                                                            locale,
-                                                        )
-                                                        .with_layout(card_layout)
-                                                        .with_image_cache(grid_thumb_cache.clone());
-                                                        if compact_180px {
-                                                            div()
-                                                                .w(px(SHADOWBOX_180PX_CARD_WIDTH))
-                                                                .h_full()
-                                                                .flex_shrink_0()
-                                                                .child(card)
-                                                                .into_any_element()
-                                                        } else {
-                                                            card.into_any_element()
-                                                        }
-                                                    }
-                                                    None => {
-                                                        if compact_180px {
-                                                            div()
-                                                                .w(px(SHADOWBOX_180PX_CARD_WIDTH))
-                                                                .flex_shrink_0()
-                                                                .into_any_element()
-                                                        } else {
-                                                            // Empty flex_1 slot keeps last partial row aligned to columns
-                                                            div()
-                                                                .flex_1()
-                                                                .min_w_0()
-                                                                .into_any_element()
-                                                        }
-                                                    }
-                                                }
-                                            }),
-                                        )
-                                    })
-                                    .collect()
-                            },
+            .child(
+                if (is_table_view && real_count == 0) || (!is_table_view && grid_slots.is_empty()) {
+                    Self::render_empty_state(&pal, cx).into_any_element()
+                } else if is_table_view {
+                    let table_thumb_cache = self.thumb_cache.clone();
+                    let rows_for_table = Arc::new(real_outliers_vec);
+                    let mono_font = Theme::global(cx).mono_font_family.clone();
+                    v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .size_full()
+                        .child(Self::render_compact_table_header(
+                            table_layout,
+                            active_sort_by,
+                            locale,
+                            &pal,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .image_cache(self.thumb_cache.clone())
+                                .relative()
+                                .flex_1()
+                                .min_h_0()
+                                .size_full()
+                                .child(
+                                    v_virtual_list(
+                                        cx.entity(),
+                                        "outlier-radar-table",
+                                        self.table_row_sizes.clone(),
+                                        move |_view, visible_rows, _window, cx| {
+                                            let row_pal = OutspikePalette::current(cx);
+                                            visible_rows
+                                                .filter_map(|row_ix| {
+                                                    let item = rows_for_table.get(row_ix)?;
+                                                    let is_sel = selected_id.as_deref()
+                                                        == Some(item.video_id.as_str());
+                                                    let is_cmp = compare_selected_set
+                                                        .contains(&item.video_id);
+                                                    let badge =
+                                                        study_badges.get(&item.video_id).copied();
+                                                    Some(Self::render_compact_table_row(
+                                                        row_ix + 1,
+                                                        item,
+                                                        is_sel,
+                                                        is_cmp,
+                                                        badge,
+                                                        table_layout,
+                                                        &table_thumb_cache,
+                                                        locale,
+                                                        mono_font.clone(),
+                                                        &row_pal,
+                                                        cx,
+                                                    ))
+                                                })
+                                                .collect()
+                                        },
+                                    )
+                                    .track_scroll(&self.scroll_handle)
+                                    .px(table_layout.outer_pad_x)
+                                    .py(px(6.0))
+                                    .gap(TABLE_ROW_GAP),
+                                )
+                                .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical),
                         )
-                        .track_scroll(&self.scroll_handle)
-                        .px(px(16.0))
-                        .py(px(14.0))
-                        .gap(GRID_GAP),
-                    )
-                    .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical)
-                    .into_any_element()
-            })
+                        .into_any_element()
+                } else {
+                    let grid_thumb_cache = self.thumb_cache.clone();
+                    let slots_for_list = Arc::clone(&grid_slots);
+                    div()
+                        .image_cache(self.thumb_cache.clone())
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .size_full()
+                        .child(
+                            v_virtual_list(
+                                cx.entity(),
+                                "outlier-radar-grid",
+                                self.row_sizes.clone(),
+                                move |_view, visible_rows, _window, _cx| {
+                                    visible_rows
+                                        .map(|row_ix| {
+                                            let start = row_ix * cols;
+                                            h_flex().w_full().h(row_height).gap(GRID_GAP).children(
+                                                (0..cols).map(|col_ix| {
+                                                    match slots_for_list.get(start + col_ix) {
+                                                        Some(GridSlot::Real(item)) => {
+                                                            let is_sel = selected_id.as_deref()
+                                                                == Some(item.video_id.as_str());
+                                                            let is_cmp = compare_selected_set
+                                                                .contains(&item.video_id);
+                                                            let is_ch_watched = watched_id_set
+                                                                .contains(&item.channel_id)
+                                                                || (item
+                                                                    .channel_handle
+                                                                    .trim()
+                                                                    .starts_with('@')
+                                                                    && watched_handle_set
+                                                                        .contains(
+                                                                            &item
+                                                                                .channel_handle
+                                                                                .trim()
+                                                                                .to_ascii_lowercase(
+                                                                                ),
+                                                                        ));
+                                                            let badge = study_badges
+                                                                .get(&item.video_id)
+                                                                .copied();
+                                                            let card = OutlierCard::new(
+                                                                Arc::clone(item),
+                                                                is_sel,
+                                                                locale,
+                                                            )
+                                                            .with_compare_selected(is_cmp)
+                                                            .with_channel_watched(is_ch_watched)
+                                                            .with_emphasize_vph(emphasize_vph)
+                                                            .with_layout(card_layout)
+                                                            .with_image_cache(
+                                                                grid_thumb_cache.clone(),
+                                                            )
+                                                            .with_study_badge(badge);
+                                                            if compact_180px {
+                                                                div()
+                                                                    .w(px(
+                                                                        SHADOWBOX_180PX_CARD_WIDTH,
+                                                                    ))
+                                                                    .h_full()
+                                                                    .flex_shrink_0()
+                                                                    .child(card)
+                                                                    .into_any_element()
+                                                            } else {
+                                                                card.into_any_element()
+                                                            }
+                                                        }
+                                                        Some(GridSlot::Draft(draft)) => {
+                                                            let card = ShadowBoxDraftCard::new(
+                                                                draft.clone(),
+                                                                locale,
+                                                            )
+                                                            .with_layout(card_layout)
+                                                            .with_image_cache(
+                                                                grid_thumb_cache.clone(),
+                                                            );
+                                                            if compact_180px {
+                                                                div()
+                                                                    .w(px(
+                                                                        SHADOWBOX_180PX_CARD_WIDTH,
+                                                                    ))
+                                                                    .h_full()
+                                                                    .flex_shrink_0()
+                                                                    .child(card)
+                                                                    .into_any_element()
+                                                            } else {
+                                                                card.into_any_element()
+                                                            }
+                                                        }
+                                                        None => {
+                                                            if compact_180px {
+                                                                div()
+                                                                    .w(px(
+                                                                        SHADOWBOX_180PX_CARD_WIDTH,
+                                                                    ))
+                                                                    .flex_shrink_0()
+                                                                    .into_any_element()
+                                                            } else {
+                                                                // Empty flex_1 slot keeps last partial row aligned to columns
+                                                                div()
+                                                                    .flex_1()
+                                                                    .min_w_0()
+                                                                    .into_any_element()
+                                                            }
+                                                        }
+                                                    }
+                                                }),
+                                            )
+                                        })
+                                        .collect()
+                                },
+                            )
+                            .track_scroll(&self.scroll_handle)
+                            .px(px(16.0))
+                            .py(px(14.0))
+                            .gap(GRID_GAP),
+                        )
+                        .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical)
+                        .into_any_element()
+                },
+            )
     }
 }
 

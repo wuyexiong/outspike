@@ -166,6 +166,7 @@ fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
         name_zh: "篡改".to_owned(),
         icon: "Rocket".to_owned(),
         queries: vec!["test".to_owned()],
+        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 10_000,
         is_builtin: false,
@@ -183,6 +184,7 @@ fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
             "espresso setup mistakes".to_owned(),
             "home coffee roasting breakdown".to_owned(),
         ],
+        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 30_000,
         is_builtin: false,
@@ -1714,6 +1716,92 @@ fn step_5_2_curated_seed_import_entries_and_merge_preserve_user_renamed_groups_a
         .ok_or("expected Fireship")?;
     assert_eq!(moved_fireship.group_name, "Breakout Gems");
     assert_eq!(moved_fireship.median_views, 820_000);
+
+    Ok(())
+}
+
+#[test]
+fn step_5_3_niche_packs_disabled_queries_migration_roundtrip_and_snapshot_timestamps() -> TestResult
+{
+    use outspike_storage::db::{init_connection, list_pack_scan_cache_timestamps};
+    use rusqlite::Connection;
+
+    // 1. Legacy `niche_packs` table without `disabled_queries_json` migrates idempotently
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch(
+        "CREATE TABLE niche_packs (
+            id               TEXT PRIMARY KEY,
+            name_en          TEXT NOT NULL,
+            name_zh          TEXT NOT NULL,
+            icon             TEXT NOT NULL,
+            queries_json     TEXT NOT NULL,
+            default_lang     TEXT NOT NULL DEFAULT 'en',
+            default_max_subs INTEGER NOT NULL DEFAULT 50000,
+            is_builtin       INTEGER NOT NULL DEFAULT 0,
+            sort_order       INTEGER NOT NULL DEFAULT 100
+        );
+        INSERT INTO niche_packs (id, name_en, name_zh, icon, queries_json, default_lang, default_max_subs, is_builtin, sort_order)
+        VALUES ('user_pre_v53', 'Pre v5.3 Pack', '旧版自定义包', 'Code', '[\"rust ui\",\"gpu compute\"]', 'en', 40000, 0, 120);",
+    )?;
+
+    init_connection(&conn)?;
+    init_connection(&conn)?;
+
+    let migrated = get_niche_pack(&conn, "user_pre_v53")?.ok_or("migrated custom pack missing")?;
+    assert_eq!(migrated.queries.len(), 2);
+    assert_eq!(migrated.disabled_queries.len(), 0);
+
+    // 2. Saving paused seed phrases preserves all original `queries` and canonicalizes `disabled_queries`
+    let mut updated = migrated;
+    updated.queries.push("wgpu shader tutorial".to_owned());
+    updated.disabled_queries = vec![
+        "  GPU COMPUTE  ".to_owned(),
+        "stale_nonexistent_phrase".to_owned(),
+    ];
+    upsert_custom_niche_pack(&conn, &updated)?;
+
+    let reloaded = get_niche_pack(&conn, "user_pre_v53")?.ok_or("reloaded custom pack missing")?;
+    assert_eq!(
+        reloaded.queries,
+        vec![
+            "rust ui".to_owned(),
+            "gpu compute".to_owned(),
+            "wgpu shader tutorial".to_owned(),
+        ]
+    );
+    assert_eq!(reloaded.disabled_queries, vec!["gpu compute".to_owned()]);
+    assert_eq!(reloaded.enabled_query_count(), 2);
+
+    // Zero-Emoji guard rejects emoji inside `disabled_queries`
+    let mut bad = reloaded.clone();
+    let emoji = char::from_u32(0x1F525).unwrap_or('?');
+    bad.disabled_queries = vec![format!("bad {emoji}")];
+    assert!(upsert_custom_niche_pack(&conn, &bad).is_err());
+
+    // 3. `list_pack_scan_cache_timestamps` returns stripped `cache_pack_key -> fetched_at_unix`
+    let sample = make_test_outlier(
+        "vid_s53_snap",
+        "UC_S53_SNAP",
+        "https://i.ytimg.com/vi/vid_s53_snap/hqdefault.jpg",
+    );
+    let snap_dt = Utc
+        .with_ymd_and_hms(2026, 12, 23, 8, 30, 0)
+        .single()
+        .ok_or("valid snap_dt")?;
+    commit_scan_results_at(
+        &conn,
+        "tech_ai:fresh:7d:s0:m0:o_viewCount",
+        &[sample],
+        &[],
+        snap_dt,
+    )?;
+    let timestamps = list_pack_scan_cache_timestamps(&conn)?;
+    assert_eq!(
+        timestamps
+            .get("tech_ai:fresh:7d:s0:m0:o_viewCount")
+            .copied(),
+        Some(snap_dt.timestamp())
+    );
 
     Ok(())
 }

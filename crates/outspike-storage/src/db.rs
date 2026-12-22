@@ -27,15 +27,16 @@ const PACK_RESULT_CACHE_PREFIX: &str = "pack_outliers:";
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS niche_packs (
-    id               TEXT PRIMARY KEY,
-    name_en          TEXT NOT NULL,
-    name_zh          TEXT NOT NULL,
-    icon             TEXT NOT NULL,
-    queries_json     TEXT NOT NULL,
-    default_lang     TEXT NOT NULL DEFAULT 'en',
-    default_max_subs INTEGER NOT NULL DEFAULT 50000,
-    is_builtin       INTEGER NOT NULL DEFAULT 0,
-    sort_order       INTEGER NOT NULL DEFAULT 100
+    id                     TEXT PRIMARY KEY,
+    name_en                TEXT NOT NULL,
+    name_zh                TEXT NOT NULL,
+    icon                   TEXT NOT NULL,
+    queries_json           TEXT NOT NULL,
+    disabled_queries_json  TEXT NOT NULL DEFAULT '[]',
+    default_lang           TEXT NOT NULL DEFAULT 'en',
+    default_max_subs       INTEGER NOT NULL DEFAULT 50000,
+    is_builtin             INTEGER NOT NULL DEFAULT 0,
+    sort_order             INTEGER NOT NULL DEFAULT 100
 );
 
 CREATE TABLE IF NOT EXISTS api_cache (
@@ -178,8 +179,30 @@ pub fn init_connection(conn: &Connection) -> StorageResult<()> {
          PRAGMA foreign_keys = ON;",
     )?;
     conn.execute_batch(SCHEMA_SQL)?;
+    migrate_niche_packs_disabled_queries_column(conn)?;
     migrate_watched_channels_group_column(conn)?;
     seed_builtin_niche_packs(conn)?;
+    Ok(())
+}
+
+/// Idempotently migrates legacy `niche_packs` tables via `PRAGMA table_info` to ensure
+/// `disabled_queries_json TEXT NOT NULL DEFAULT '[]'` exists (Step 5.3 per-seed toggle).
+pub fn migrate_niche_packs_disabled_queries_column(conn: &Connection) -> StorageResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(niche_packs)")?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let mut has_disabled_col = false;
+    for col in columns {
+        if col?.eq_ignore_ascii_case("disabled_queries_json") {
+            has_disabled_col = true;
+            break;
+        }
+    }
+    if !has_disabled_col {
+        conn.execute(
+            "ALTER TABLE niche_packs ADD COLUMN disabled_queries_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -251,8 +274,8 @@ pub fn reset_builtin_niche_packs(conn: &Connection) -> StorageResult<()> {
         let queries_json = serde_json::to_string(&pack.queries)?;
         conn.execute(
             "INSERT OR REPLACE INTO niche_packs (
-                id, name_en, name_zh, icon, queries_json, default_lang, default_max_subs, is_builtin, sort_order
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8)",
+                id, name_en, name_zh, icon, queries_json, disabled_queries_json, default_lang, default_max_subs, is_builtin, sort_order
+             ) VALUES (?1, ?2, ?3, ?4, ?5, '[]', ?6, ?7, 1, ?8)",
             params![
                 pack.id,
                 pack.name_en,
@@ -273,25 +296,34 @@ fn map_niche_pack_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NichePack> {
     let queries: Vec<String> = serde_json::from_str(&queries_raw).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(e))
     })?;
-    let max_subs_i64: i64 = row.get(6)?;
-    let is_builtin_int: i64 = row.get(7)?;
+    let disabled_raw: String = row.get(5)?;
+    let disabled_queries: Vec<String> = if disabled_raw.trim().is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_str(&disabled_raw).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e))
+        })?
+    };
+    let max_subs_i64: i64 = row.get(7)?;
+    let is_builtin_int: i64 = row.get(8)?;
     Ok(NichePack {
         id: row.get(0)?,
         name_en: row.get(1)?,
         name_zh: row.get(2)?,
         icon: row.get(3)?,
         queries,
-        default_lang: row.get(5)?,
+        disabled_queries,
+        default_lang: row.get(6)?,
         default_max_subs: u64::try_from(max_subs_i64.max(0)).unwrap_or(50_000),
         is_builtin: is_builtin_int != 0,
-        sort_order: row.get(8)?,
+        sort_order: row.get(9)?,
     })
 }
 
 /// Lists all Niche Packs (built-in + custom) ordered by `(sort_order ASC, id ASC)`.
 pub fn list_niche_packs(conn: &Connection) -> StorageResult<Vec<NichePack>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name_en, name_zh, icon, queries_json, default_lang, default_max_subs, is_builtin, sort_order
+        "SELECT id, name_en, name_zh, icon, queries_json, disabled_queries_json, default_lang, default_max_subs, is_builtin, sort_order
          FROM niche_packs
          ORDER BY sort_order ASC, id ASC",
     )?;
@@ -306,7 +338,7 @@ pub fn list_niche_packs(conn: &Connection) -> StorageResult<Vec<NichePack>> {
 /// Fetches a single Niche Pack by ID.
 pub fn get_niche_pack(conn: &Connection, pack_id: &str) -> StorageResult<Option<NichePack>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name_en, name_zh, icon, queries_json, default_lang, default_max_subs, is_builtin, sort_order
+        "SELECT id, name_en, name_zh, icon, queries_json, disabled_queries_json, default_lang, default_max_subs, is_builtin, sort_order
          FROM niche_packs
          WHERE id = ?1",
     )?;
@@ -334,6 +366,10 @@ pub fn upsert_custom_niche_pack(conn: &Connection, pack: &NichePack) -> StorageR
         || contains_forbidden_emoji(&pack.name_zh)
         || contains_forbidden_emoji(&pack.icon)
         || pack.queries.iter().any(|q| contains_forbidden_emoji(q))
+        || pack
+            .disabled_queries
+            .iter()
+            .any(|q| contains_forbidden_emoji(q))
     {
         return Err(StorageError::Validation(
             "Unicode Emoji characters are prohibited by Zero-Emoji policy".to_owned(),
@@ -349,6 +385,21 @@ pub fn upsert_custom_niche_pack(conn: &Connection, pack: &NichePack) -> StorageR
         return Err(StorageError::Validation(
             "Niche pack must contain at least one seed query".to_owned(),
         ));
+    }
+
+    let mut clean_disabled: Vec<String> = Vec::new();
+    for raw_dis in &pack.disabled_queries {
+        let dis = raw_dis.trim();
+        if dis.is_empty() {
+            continue;
+        }
+        if let Some(canonical) = clean_queries.iter().find(|q| q.eq_ignore_ascii_case(dis))
+            && !clean_disabled
+                .iter()
+                .any(|seen| seen.eq_ignore_ascii_case(canonical))
+        {
+            clean_disabled.push(canonical.clone());
+        }
     }
 
     if let Some(existing) = get_niche_pack(conn, id)?
@@ -380,16 +431,18 @@ pub fn upsert_custom_niche_pack(conn: &Connection, pack: &NichePack) -> StorageR
         pack.default_lang.trim()
     };
     let queries_json = serde_json::to_string(&clean_queries)?;
+    let disabled_queries_json = serde_json::to_string(&clean_disabled)?;
 
     conn.execute(
         "INSERT INTO niche_packs (
-            id, name_en, name_zh, icon, queries_json, default_lang, default_max_subs, is_builtin, sort_order
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)
+            id, name_en, name_zh, icon, queries_json, disabled_queries_json, default_lang, default_max_subs, is_builtin, sort_order
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9)
          ON CONFLICT(id) DO UPDATE SET
             name_en = excluded.name_en,
             name_zh = excluded.name_zh,
             icon = excluded.icon,
             queries_json = excluded.queries_json,
+            disabled_queries_json = excluded.disabled_queries_json,
             default_lang = excluded.default_lang,
             default_max_subs = excluded.default_max_subs,
             sort_order = excluded.sort_order
@@ -400,6 +453,7 @@ pub fn upsert_custom_niche_pack(conn: &Connection, pack: &NichePack) -> StorageR
             name_zh,
             icon,
             queries_json,
+            disabled_queries_json,
             lang,
             i64::try_from(pack.default_max_subs).unwrap_or(50_000),
             pack.sort_order,
@@ -633,6 +687,28 @@ pub fn load_cached_pack_outliers_at(
     let mut parsed: Vec<VideoOutlier> = serde_json::from_str(&json_str)?;
     sync_bookmark_flags(conn, &mut parsed)?;
     Ok(Some(parsed.into_iter().map(Arc::new).collect()))
+}
+
+/// Lists all stored `pack_outliers:*` snapshot timestamps (`cache_pack_key -> fetched_at_unix`)
+/// from `api_cache` so the UI workbench can evaluate mode-context cache freshness and 0-unit
+/// cache-hit quota estimates synchronously at 120Hz without blocking on SQLite.
+pub fn list_pack_scan_cache_timestamps(conn: &Connection) -> StorageResult<HashMap<String, i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT cache_key, fetched_at_unix
+         FROM api_cache
+         WHERE cache_key LIKE 'pack_outliers:%'",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    let mut out = HashMap::new();
+    for row in rows {
+        let (raw_key, ts) = row?;
+        if let Some(stripped) = raw_key.strip_prefix(PACK_RESULT_CACHE_PREFIX)
+            && !stripped.is_empty()
+        {
+            out.insert(stripped.to_owned(), ts);
+        }
+    }
+    Ok(out)
 }
 
 /// Loads 24h cached outlier list for a `pack_id` (0 API quota spent).

@@ -22,10 +22,11 @@ use outspike_core::{
     forensics::{extract_comment_insights, parse_description_chapters},
     i18n::{Locale, PRIMARY_MOD},
     models::{
-        FilterSpec, HotComment, NichePack, PLATFORM_YOUTUBE, QuotaStatus, RadarMode, RecentLookup,
-        RecentLookupKind, ScanParams, SortBy, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind,
-        TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote, WatchedChannel,
-        WatchlistDurationMode,
+        FilterSpec, HotComment, NichePack, PLATFORM_YOUTUBE, QuotaStatus, RadarMode, RadarViewMode,
+        RecentLookup, RecentLookupKind, ScanParams, ScanQuotaEstimate, SearchOrder, SortBy,
+        StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, TeardownMaterials, TranscriptSegment,
+        UNLIMITED_MAX_SUBS, VideoOutlier, VideoStudyNote, WatchedChannel, WatchlistDurationMode,
+        estimate_pack_scan_quota,
     },
     niche_presets::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
@@ -56,9 +57,10 @@ use outspike_storage::{
         commit_scan_results, delete_custom_niche_pack, delete_recent_lookup, delete_swipe_atom,
         get_cached_outlier_by_id, get_channel_dna_profile, get_video_forensics_ext,
         list_all_cached_outliers, list_all_video_study_notes, list_bookmarked_outliers,
-        list_channel_dna_profiles, list_niche_packs, list_recent_lookups, list_watched_channels,
-        load_cached_pack_outliers, load_cached_pack_outliers_at, load_cached_teardown_record,
-        open_db, purge_expired_api_cache, read_today_pt_quota, record_quota_spend_at,
+        list_channel_dna_profiles, list_niche_packs, list_pack_scan_cache_timestamps,
+        list_recent_lookups, list_watched_channels, load_cached_pack_outliers,
+        load_cached_pack_outliers_at, load_cached_teardown_record, open_db,
+        purge_expired_api_cache, read_today_pt_quota, record_quota_spend_at,
         remove_watched_channel, rename_watchlist_group, reset_builtin_niche_packs,
         save_hot_comments, save_transcript, search_swipe_atoms, set_outlier_bookmarked,
         set_self_channel_dna_flag, sync_watched_channels_resolving_stubs,
@@ -117,6 +119,234 @@ pub enum NavTarget {
     NichePack(SharedString),
 }
 
+/// Provenance metadata for the most recent live or cached scan loaded into a pack's display pool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolScanProvenance {
+    pub pack_id: String,
+    pub mode: RadarMode,
+    pub days: u32,
+    pub search_order: SearchOrder,
+    pub include_long: bool,
+    pub cache_key: String,
+    pub fetched_at_unix: i64,
+    pub from_cache: bool,
+}
+
+/// Classification of how the currently displayed center-pane pool relates to the active `RadarMode` & window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PoolSourceKind {
+    /// No cached videos exist in this discovery scope yet.
+    EmptyNotScanned,
+    /// Display pool matches a scan executed under the exact current `(mode, days, search_order, include_long, seeds)`.
+    ExactModeScan {
+        mode: RadarMode,
+        days: u32,
+        search_order: SearchOrder,
+        include_long: bool,
+        from_cache: bool,
+        fetched_at_unix: Option<i64>,
+    },
+    /// Display pool contains locally filtered items from an earlier/merged scan (e.g. `90d` low-sub merged pool)
+    /// rather than a dedicated live scan of the currently selected mode/window.
+    MergedOrMismatchedPool {
+        origin_mode: Option<RadarMode>,
+        origin_days: Option<u32>,
+        is_all_packs_union: bool,
+    },
+}
+
+/// Synchronous 0ms snapshot of mode provenance, cache freshness, and pre-scan quota estimate for the center workbench.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiscoveryModeContext {
+    pub target_pack: NichePack,
+    pub radar_mode: RadarMode,
+    pub scan_params: ScanParams,
+    pub expected_cache_key: String,
+    pub exact_cache_fetched_at: Option<i64>,
+    pub cache_ttl_secs: i64,
+    pub pool_total_count: usize,
+    pub visible_count: usize,
+    pub pool_source: PoolSourceKind,
+    pub quota_estimate: ScanQuotaEstimate,
+    pub force_rescan_estimate: ScanQuotaEstimate,
+}
+
+fn format_cache_age_short(elapsed_secs: i64, locale: Locale) -> String {
+    let clamped = elapsed_secs.max(0);
+    if clamped < 60 {
+        return locale.pick("just now", "刚刚").to_owned();
+    }
+    if clamped < 3_600 {
+        let mins = clamped / 60;
+        return match locale {
+            Locale::En => format!("{mins}m ago"),
+            Locale::ZhCn => format!("{mins}分钟前"),
+        };
+    }
+    let hours = clamped / 3_600;
+    match locale {
+        Locale::En => format!("{hours}h ago"),
+        Locale::ZhCn => format!("{hours}小时前"),
+    }
+}
+
+impl DiscoveryModeContext {
+    pub const fn is_exact_mode_loaded(&self) -> bool {
+        matches!(self.pool_source, PoolSourceKind::ExactModeScan { .. })
+    }
+
+    pub fn format_window_tag(days: u32) -> String {
+        if days <= 1 {
+            "24h".to_owned()
+        } else {
+            format!("{days}d")
+        }
+    }
+
+    /// Concise provenance badge label (`"90d 低粉合并池"` vs `"最新 7d 实扫结果"`).
+    pub fn source_badge_label(&self, locale: Locale) -> String {
+        match self.pool_source {
+            PoolSourceKind::EmptyNotScanned => locale
+                .pick("Pool Empty (Not Scanned)", "当前池为空（尚未实扫）")
+                .to_owned(),
+            PoolSourceKind::ExactModeScan { mode, days, .. } => {
+                let w = Self::format_window_tag(days);
+                match (mode, locale) {
+                    (RadarMode::FreshBreakout, Locale::En) => format!("Latest {w} Live Scan"),
+                    (RadarMode::FreshBreakout, Locale::ZhCn) => format!("最新 {w} 实扫结果"),
+                    (RadarMode::Outlier, Locale::En) => format!("{w} Low-Sub Live Scan"),
+                    (RadarMode::Outlier, Locale::ZhCn) => format!("{w} 低粉实扫结果"),
+                }
+            }
+            PoolSourceKind::MergedOrMismatchedPool {
+                origin_mode,
+                origin_days,
+                is_all_packs_union,
+            } => {
+                let orig_m = origin_mode.unwrap_or(RadarMode::Outlier);
+                let orig_w = Self::format_window_tag(origin_days.unwrap_or(90));
+                if is_all_packs_union {
+                    match locale {
+                        Locale::En => format!("All-Pack {orig_w} Low-Sub Merged Pool"),
+                        Locale::ZhCn => format!("全赛道 {orig_w} 低粉合并池"),
+                    }
+                } else if orig_m == RadarMode::Outlier {
+                    match locale {
+                        Locale::En => format!("{orig_w} Low-Sub Merged Pool"),
+                        Locale::ZhCn => format!("{orig_w} 低粉合并池"),
+                    }
+                } else {
+                    match locale {
+                        Locale::En => format!("{orig_w} Fresh Merged Pool"),
+                        Locale::ZhCn => format!("{orig_w} 爆款合并池"),
+                    }
+                }
+            }
+        }
+    }
+
+    /// Concise single-line cache freshness and active seed summary.
+    pub fn freshness_summary(&self, now_unix: i64, locale: Locale) -> String {
+        let seeds_note = match locale {
+            Locale::En => format!(
+                "{}/{} seeds",
+                self.quota_estimate.enabled_seed_count, self.quota_estimate.total_seed_count
+            ),
+            Locale::ZhCn => format!(
+                "{}/{} 词",
+                self.quota_estimate.enabled_seed_count, self.quota_estimate.total_seed_count
+            ),
+        };
+
+        match self.pool_source {
+            PoolSourceKind::ExactModeScan {
+                fetched_at_unix, ..
+            } => {
+                let age = fetched_at_unix.map_or_else(
+                    || locale.pick("just now", "刚刚").to_owned(),
+                    |ts| format_cache_age_short(now_unix.saturating_sub(ts), locale),
+                );
+                match locale {
+                    Locale::En => format!("Cache fresh ({age}) · {seeds_note}"),
+                    Locale::ZhCn => format!("缓存新鲜 ({age}) · {seeds_note}"),
+                }
+            }
+            PoolSourceKind::MergedOrMismatchedPool { .. } => {
+                if let Some(ts) = self.exact_cache_fetched_at {
+                    let age = format_cache_age_short(now_unix.saturating_sub(ts), locale);
+                    match locale {
+                        Locale::En => format!("Cached {age} · click to load ({seeds_note})"),
+                        Locale::ZhCn => format!("已有缓存 ({age}) · 点击加载 ({seeds_note})"),
+                    }
+                } else {
+                    let win = Self::format_window_tag(self.scan_params.days);
+                    match locale {
+                        Locale::En => format!(
+                            "Local filter only · not scanned for {} {win} ({seeds_note})",
+                            self.radar_mode.label(locale)
+                        ),
+                        Locale::ZhCn => format!(
+                            "仅本地过滤 · 未按 {} {win} 实扫 ({seeds_note})",
+                            self.radar_mode.label(locale)
+                        ),
+                    }
+                }
+            }
+            PoolSourceKind::EmptyNotScanned => {
+                if let Some(ts) = self.exact_cache_fetched_at {
+                    let age = format_cache_age_short(now_unix.saturating_sub(ts), locale);
+                    match locale {
+                        Locale::En => format!("Cache ready ({age}) · {seeds_note}"),
+                        Locale::ZhCn => format!("本地缓存就绪 ({age}) · {seeds_note}"),
+                    }
+                } else {
+                    match locale {
+                        Locale::En => format!(
+                            "{seeds_note} · {}",
+                            self.scan_params.search_order.label(locale)
+                        ),
+                        Locale::ZhCn => format!(
+                            "启用 {seeds_note} · {}",
+                            self.scan_params.search_order.label(locale)
+                        ),
+                    }
+                }
+            }
+        }
+    }
+
+    /// Action button label for `btn-context-scan-mode`.
+    pub fn action_button_label(&self, compact: bool, locale: Locale) -> String {
+        if compact {
+            if self.is_exact_mode_loaded() {
+                return locale.pick("Rescan", "强制重扫").to_owned();
+            }
+            if self.exact_cache_fetched_at.is_some() {
+                return locale.pick("Load Cache", "加载缓存").to_owned();
+            }
+            return locale.pick("Live Scan", "立即实扫").to_owned();
+        }
+
+        let win = Self::format_window_tag(self.scan_params.days);
+        if self.is_exact_mode_loaded() {
+            return match locale {
+                Locale::En => format!("Rescan {win} Live"),
+                Locale::ZhCn => format!("强制重扫 {win}"),
+            };
+        }
+        if self.exact_cache_fetched_at.is_some() {
+            return match locale {
+                Locale::En => format!("Load {win} Cache (0 pts)"),
+                Locale::ZhCn => format!("加载 {win} 缓存 (0点)"),
+            };
+        }
+        match locale {
+            Locale::En => format!("Scan {} {win}", self.radar_mode.label(locale)),
+            Locale::ZhCn => "按当前模式/窗口实扫".to_owned(),
+        }
+    }
+}
+
 /// Active banner metadata when the user pastes a direct YouTube video URL/ID or `@handle` into `Cmd+K`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DirectInspectBanner {
@@ -138,6 +368,7 @@ pub enum DirectInspectBanner {
 #[derive(Clone, Debug)]
 pub enum StoreEvent {
     NavChanged(NavTarget),
+    ViewModeChanged(RadarViewMode),
     PacksUpdated,
     FiltersSynced,
     FiltersReset,
@@ -203,6 +434,7 @@ struct ColdStartPayload {
     creator_profiles: Vec<ChannelDnaProfile>,
     recent_lookups: Vec<RecentLookup>,
     swipe_atoms: Vec<SwipeAtom>,
+    pack_scan_snapshots: HashMap<String, i64>,
 }
 
 enum CreatorLabJobOutcome {
@@ -254,6 +486,9 @@ enum ScanOutcome {
         outliers: Vec<Arc<VideoOutlier>>,
         quota: QuotaStatus,
         from_cache: bool,
+        cache_pack_key: String,
+        fetched_at_unix: i64,
+        params: ScanParams,
     },
     MissingApiKey,
 }
@@ -345,9 +580,12 @@ pub struct AppStore {
     pub active_direct_banner: Option<DirectInspectBanner>,
     pub packs: Arc<[NichePack]>,
     pub radar_mode: RadarMode,
+    pub radar_view_mode: RadarViewMode,
     pub filters: FilterSpec,
     outlier_mode_filters: FilterSpec,
     fresh_mode_filters: FilterSpec,
+    pub pack_scan_snapshots: HashMap<String, i64>,
+    pub pool_provenance_by_pack: HashMap<String, PoolScanProvenance>,
     all_cached_outliers: Vec<Arc<VideoOutlier>>,
     current_pack_outliers: Vec<Arc<VideoOutlier>>,
     pub bookmarked_outliers: Vec<Arc<VideoOutlier>>,
@@ -467,9 +705,12 @@ impl AppStore {
             active_direct_banner: None,
             packs: Arc::from(builtin),
             radar_mode: RadarMode::Outlier,
+            radar_view_mode: RadarViewMode::Grid,
             filters: FilterSpec::default(),
             outlier_mode_filters: FilterSpec::default(),
             fresh_mode_filters: RadarMode::FreshBreakout.default_filter_spec(),
+            pack_scan_snapshots: HashMap::new(),
+            pool_provenance_by_pack: HashMap::new(),
             all_cached_outliers: Vec::new(),
             current_pack_outliers: Vec::new(),
             bookmarked_outliers: Vec::new(),
@@ -886,6 +1127,11 @@ impl AppStore {
                         cx.emit(StoreEvent::PacksUpdated);
                     }
                     store.quota = payload.quota.clone();
+                    if store.pack_scan_snapshots.is_empty()
+                        && !payload.pack_scan_snapshots.is_empty()
+                    {
+                        store.pack_scan_snapshots = payload.pack_scan_snapshots;
+                    }
                     if store.all_cached_outliers.is_empty() {
                         store.all_cached_outliers = payload.all_outliers;
                     }
@@ -977,6 +1223,232 @@ impl AppStore {
             RadarMode::Outlier => &self.outlier_mode_filters,
             RadarMode::FreshBreakout => &self.fresh_mode_filters,
         }
+    }
+
+    pub fn set_radar_view_mode(&mut self, next_view: RadarViewMode, cx: &mut Context<Self>) {
+        if self.radar_view_mode == next_view {
+            return;
+        }
+        self.radar_view_mode = next_view;
+        cx.emit(StoreEvent::ViewModeChanged(next_view));
+        cx.notify();
+    }
+
+    /// Returns the Unix timestamp of a valid non-expired `pack_outliers:*` snapshot in SQLite
+    /// for `(pack, mode, filters, lang_override)`, or `None` if uncached/expired.
+    pub fn fresh_pack_scan_cache_timestamp(
+        &self,
+        pack: &NichePack,
+        mode: RadarMode,
+        filters: &FilterSpec,
+        lang_override: &str,
+    ) -> Option<i64> {
+        let norm_lang = lang_override.trim().to_ascii_lowercase();
+        let effective_lang = if norm_lang.is_empty() {
+            pack.default_lang.as_str()
+        } else {
+            norm_lang.as_str()
+        };
+        let params = ScanParams::for_pack_with_mode(pack, mode, filters, effective_lang);
+        let key = params.pack_scan_cache_key(pack, mode, effective_lang);
+        let ttl = params.pack_scan_cache_ttl_secs();
+        let now_unix = Utc::now().timestamp();
+        self.pack_scan_snapshots
+            .get(&key)
+            .copied()
+            .filter(|&fetched_at| now_unix.saturating_sub(fetched_at) <= ttl)
+    }
+
+    pub fn has_fresh_pack_scan_cache(
+        &self,
+        pack: &NichePack,
+        mode: RadarMode,
+        filters: &FilterSpec,
+        lang_override: &str,
+    ) -> bool {
+        self.fresh_pack_scan_cache_timestamp(pack, mode, filters, lang_override)
+            .is_some()
+    }
+
+    /// Computes a real-time [`ScanQuotaEstimate`] for `(pack, mode, filters, lang_override)`
+    /// factoring in enabled vs paused seed phrases, `include_long`, local SQLite cache hit,
+    /// Top-45 channel guardrail, and today's remaining Pacific Time daily quota.
+    pub fn estimate_scan_quota_for_pack(
+        &self,
+        pack: &NichePack,
+        mode: RadarMode,
+        filters: &FilterSpec,
+        lang_override: &str,
+    ) -> ScanQuotaEstimate {
+        let norm_lang = lang_override.trim().to_ascii_lowercase();
+        let effective_lang = if norm_lang.is_empty() {
+            pack.default_lang.as_str()
+        } else {
+            norm_lang.as_str()
+        };
+        let params = ScanParams::for_pack_with_mode(pack, mode, filters, effective_lang);
+        let cache_hit = self
+            .fresh_pack_scan_cache_timestamp(pack, mode, filters, effective_lang)
+            .is_some();
+        estimate_pack_scan_quota(pack, mode, &params, cache_hit, &self.quota)
+    }
+
+    /// Seeds a synthetic `pack_outliers:*` snapshot timestamp and optional pool provenance
+    /// for deterministic headless UI testing (with network dialing disabled).
+    pub fn seed_test_pack_scan_snapshot(
+        &mut self,
+        cache_key: impl Into<String>,
+        fetched_at_unix: i64,
+        provenance: Option<PoolScanProvenance>,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        self.pack_scan_snapshots
+            .insert(cache_key.into(), fetched_at_unix);
+        if let Some(prov) = provenance {
+            self.pool_provenance_by_pack
+                .insert(prov.pack_id.clone(), prov);
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Computes the synchronous 0ms mode-provenance, cache-freshness, and pre-scan quota context
+    /// for the center discovery workbench (`AllOutliers` / `NichePack`, excluding direct-URL,
+    /// `SavedBookmarks`, and `ChannelWatchlist` views).
+    pub fn active_discovery_context(&self) -> Option<DiscoveryModeContext> {
+        let (target_pack, is_all_packs_union) = match &self.active_nav {
+            NavTarget::NichePack(pid) => {
+                let pack = self.packs.iter().find(|p| p.id == pid.as_ref())?.clone();
+                (pack, false)
+            }
+            NavTarget::AllOutliers => {
+                if self.active_direct_banner.is_some() {
+                    return None;
+                }
+                if let Some(ref kw) = self.active_custom_query {
+                    let adhoc = NichePack {
+                        id: format!("custom:{}", kw.to_ascii_lowercase()),
+                        name_en: format!("Search: {kw}"),
+                        name_zh: format!("突击搜索: {kw}"),
+                        icon: "Search".to_owned(),
+                        queries: vec![kw.to_string()],
+                        disabled_queries: Vec::new(),
+                        default_lang: self.search_lang.to_string(),
+                        default_max_subs: self.filters.max_subs,
+                        is_builtin: false,
+                        sort_order: 999,
+                    };
+                    (adhoc, false)
+                } else {
+                    (self.active_pack()?, true)
+                }
+            }
+            NavTarget::SavedBookmarks
+            | NavTarget::ChannelWatchlist
+            | NavTarget::CreatorLab(_)
+            | NavTarget::RecentLookups
+            | NavTarget::SwipeLibrary => return None,
+        };
+
+        let norm_lang = self.search_lang.trim().to_ascii_lowercase();
+        let effective_lang = if norm_lang.is_empty() {
+            target_pack.default_lang.as_str()
+        } else {
+            norm_lang.as_str()
+        };
+        let scan_params = ScanParams::for_pack_with_mode(
+            &target_pack,
+            self.radar_mode,
+            &self.filters,
+            effective_lang,
+        );
+        let expected_cache_key =
+            scan_params.pack_scan_cache_key(&target_pack, self.radar_mode, effective_lang);
+        let cache_ttl_secs = scan_params.pack_scan_cache_ttl_secs();
+        let now_unix = Utc::now().timestamp();
+        let exact_cache_fetched_at = self
+            .pack_scan_snapshots
+            .get(&expected_cache_key)
+            .copied()
+            .filter(|&ts| now_unix.saturating_sub(ts) <= cache_ttl_secs);
+
+        let pool_total_count = if is_all_packs_union {
+            self.all_cached_outliers.len()
+        } else if !self.current_pack_outliers.is_empty()
+            && self
+                .current_pack_outliers
+                .first()
+                .is_some_and(|v| v.pack_id == target_pack.id)
+        {
+            self.current_pack_outliers.len()
+        } else {
+            self.all_cached_outliers
+                .iter()
+                .filter(|v| v.pack_id == target_pack.id)
+                .count()
+        };
+
+        let pool_source = if is_all_packs_union {
+            if pool_total_count == 0 {
+                PoolSourceKind::EmptyNotScanned
+            } else {
+                PoolSourceKind::MergedOrMismatchedPool {
+                    origin_mode: Some(RadarMode::Outlier),
+                    origin_days: Some(90),
+                    is_all_packs_union: true,
+                }
+            }
+        } else if let Some(prov) = self.pool_provenance_by_pack.get(&target_pack.id)
+            && prov.cache_key == expected_cache_key
+        {
+            PoolSourceKind::ExactModeScan {
+                mode: prov.mode,
+                days: prov.days,
+                search_order: prov.search_order,
+                include_long: prov.include_long,
+                from_cache: prov.from_cache,
+                fetched_at_unix: exact_cache_fetched_at.or(Some(prov.fetched_at_unix)),
+            }
+        } else if pool_total_count == 0 {
+            PoolSourceKind::EmptyNotScanned
+        } else {
+            let prov = self.pool_provenance_by_pack.get(&target_pack.id);
+            PoolSourceKind::MergedOrMismatchedPool {
+                origin_mode: prov.map_or(Some(RadarMode::Outlier), |p| Some(p.mode)),
+                origin_days: prov.map_or(Some(90), |p| Some(p.days)),
+                is_all_packs_union: false,
+            }
+        };
+
+        let quota_estimate = estimate_pack_scan_quota(
+            &target_pack,
+            self.radar_mode,
+            &scan_params,
+            exact_cache_fetched_at.is_some(),
+            &self.quota,
+        );
+        let force_rescan_estimate = estimate_pack_scan_quota(
+            &target_pack,
+            self.radar_mode,
+            &scan_params,
+            false,
+            &self.quota,
+        );
+
+        Some(DiscoveryModeContext {
+            target_pack,
+            radar_mode: self.radar_mode,
+            scan_params,
+            expected_cache_key,
+            exact_cache_fetched_at,
+            cache_ttl_secs,
+            pool_total_count,
+            visible_count: self.visible_outliers.len(),
+            pool_source,
+            quota_estimate,
+            force_rescan_estimate,
+        })
     }
 
     /// Switches between `RadarMode::Outlier` (low-subscriber anomalies) and
@@ -1086,6 +1558,10 @@ impl AppStore {
             || contains_forbidden_emoji(&raw_zh)
             || contains_forbidden_emoji(&draft.icon)
             || clean_queries.iter().any(|q| contains_forbidden_emoji(q))
+            || draft
+                .disabled_queries
+                .iter()
+                .any(|q| contains_forbidden_emoji(q))
         {
             return Err(locale
                 .pick(
@@ -1148,7 +1624,25 @@ impl AppStore {
             let l = draft.default_lang.trim().to_ascii_lowercase();
             if l.is_empty() { "en".to_owned() } else { l }
         };
-        let clean_max_subs = draft.default_max_subs.max(1_000);
+        let clean_max_subs = if draft.default_max_subs == UNLIMITED_MAX_SUBS {
+            UNLIMITED_MAX_SUBS
+        } else {
+            draft.default_max_subs.max(1_000)
+        };
+        let mut clean_disabled: Vec<String> = Vec::new();
+        for raw_dis in &draft.disabled_queries {
+            let dis = raw_dis.trim();
+            if dis.is_empty() {
+                continue;
+            }
+            if let Some(canonical) = clean_queries.iter().find(|q| q.eq_ignore_ascii_case(dis))
+                && !clean_disabled
+                    .iter()
+                    .any(|seen| seen.eq_ignore_ascii_case(canonical))
+            {
+                clean_disabled.push(canonical.clone());
+            }
+        }
 
         draft = NichePack {
             id: pack_id.clone(),
@@ -1156,6 +1650,7 @@ impl AppStore {
             name_zh,
             icon: valid_icon,
             queries: clean_queries,
+            disabled_queries: clean_disabled,
             default_lang: clean_lang.clone(),
             default_max_subs: clean_max_subs,
             is_builtin: false,
@@ -2490,10 +2985,24 @@ impl AppStore {
         cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
 
         if let Some(pack) = self.active_pack() {
-            let should_force = force_refresh || !self.current_pack_outliers.is_empty();
+            if effective_pack_for_mode(&pack, self.radar_mode).enabled_query_count() == 0 {
+                let msg: SharedString = self
+                    .locale
+                    .pick(
+                        "All seed phrases in this Niche Pack are paused. Open Edit Niche Pack and enable at least 1 seed phrase to scan.",
+                        "当前赛道包内的种子词已全部暂停，请先在编辑赛道包中启用至少 1 条种子词后再发起扫描。",
+                    )
+                    .into();
+                cx.emit(StoreEvent::Notify {
+                    kind: NotificationType::Warning,
+                    message: msg,
+                });
+                cx.notify();
+                return;
+            }
             self.scan_generation = self.scan_generation.wrapping_add(1);
             let generation = self.scan_generation;
-            self.spawn_scan_pipeline(pack, should_force, true, generation, cx);
+            self.spawn_scan_pipeline(pack, force_refresh, true, generation, cx);
         }
         cx.notify();
     }
@@ -2692,6 +3201,7 @@ impl AppStore {
             name_zh: clean_kw.clone(),
             icon: "Search".to_owned(),
             queries: vec![clean_kw.clone()],
+            disabled_queries: Vec::new(),
             default_lang: self.search_lang.to_string(),
             default_max_subs: self.filters.max_subs,
             is_builtin: false,
@@ -4592,6 +5102,7 @@ impl AppStore {
             name_zh: format!("突击搜索: {clean_kw}"),
             icon: "Search".to_owned(),
             queries: vec![clean_kw.to_string()],
+            disabled_queries: Vec::new(),
             default_lang: lang,
             default_max_subs: self.filters.max_subs,
             is_builtin: false,
@@ -4626,6 +5137,7 @@ impl AppStore {
         let search_lang = self.search_lang.to_string();
         let radar_mode = self.radar_mode;
         let scan_filters = self.filters.clone();
+        let allow_network = self.auto_network_fetch;
         let progress_slot: Arc<Mutex<SharedString>> = Arc::new(Mutex::new(initial_msg));
         let finished_flag = Arc::new(AtomicBool::new(false));
 
@@ -4684,6 +5196,7 @@ impl AppStore {
                         radar_mode,
                         &scan_filters,
                         force_refresh,
+                        allow_network,
                         locale,
                         &progress_writer,
                     );
@@ -4708,10 +5221,29 @@ impl AppStore {
                         outliers,
                         quota,
                         from_cache,
+                        cache_pack_key,
+                        fetched_at_unix,
+                        params,
                     }) => {
                         store.has_api_key = true;
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
+                        store
+                            .pack_scan_snapshots
+                            .insert(cache_pack_key.clone(), fetched_at_unix);
+                        store.pool_provenance_by_pack.insert(
+                            scanned_pack_id.clone(),
+                            PoolScanProvenance {
+                                pack_id: scanned_pack_id.clone(),
+                                mode: radar_mode,
+                                days: params.days,
+                                search_order: params.search_order,
+                                include_long: params.include_long,
+                                cache_key: cache_pack_key,
+                                fetched_at_unix,
+                                from_cache,
+                            },
+                        );
                         store.merge_scanned_outliers(&outliers);
                         if is_custom_blitz
                             && let Some(ref custom_kw) = store.active_custom_query
@@ -5996,6 +6528,8 @@ impl AppStore {
             }
         }
         self.last_source_was_cache = false;
+        self.pack_scan_snapshots.clear();
+        self.pool_provenance_by_pack.clear();
         self.session_inspection_cache.clear();
         self.session_inspection_lru.clear();
         self.compare_selected_ids.retain(|id| {
@@ -6249,6 +6783,7 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
     }
     let recent_lookups = list_recent_lookups(&conn, DEFAULT_RECENT_LOOKUPS_LIMIT)?;
     let swipe_atoms = search_swipe_atoms(&conn, None, None, None, 500)?;
+    let pack_scan_snapshots = list_pack_scan_cache_timestamps(&conn).unwrap_or_default();
 
     Ok(ColdStartPayload {
         has_api_key,
@@ -6261,6 +6796,7 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
         creator_profiles,
         recent_lookups,
         swipe_atoms,
+        pack_scan_snapshots,
     })
 }
 
@@ -6299,6 +6835,7 @@ fn execute_scan_job(
     radar_mode: RadarMode,
     scan_filters: &FilterSpec,
     force_refresh: bool,
+    allow_network: bool,
     locale: Locale,
     progress_slot: &Arc<Mutex<SharedString>>,
 ) -> anyhow::Result<ScanOutcome> {
@@ -6317,26 +6854,37 @@ fn execute_scan_job(
     let params = ScanParams::for_pack_with_mode(pack, radar_mode, scan_filters, &effective_lang);
     let cache_pack_key = params.pack_scan_cache_key(pack, radar_mode, &effective_lang);
     let cache_ttl_secs = params.pack_scan_cache_ttl_secs();
+    let now_unix = Utc::now().timestamp();
 
     if !force_refresh
-        && let Some(mut cached) = load_cached_pack_outliers_at(
-            &conn,
-            &cache_pack_key,
-            Utc::now().timestamp(),
-            cache_ttl_secs,
-        )?
+        && let Some(mut cached) =
+            load_cached_pack_outliers_at(&conn, &cache_pack_key, now_unix, cache_ttl_secs)?
     {
         hydrate_existing_local_thumbnails(&thumb_dir, &mut cached);
         let missing_thumbs = cached.iter().any(|v| v.local_thumb_path.is_none());
-        if missing_thumbs && let Ok(agent) = build_proxied_agent(proxy_uri) {
+        if allow_network
+            && missing_thumbs
+            && let Ok(agent) = build_proxied_agent(proxy_uri)
+        {
             let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut cached);
         }
+        let fetched_at_unix = list_pack_scan_cache_timestamps(&conn)
+            .ok()
+            .and_then(|m| m.get(&cache_pack_key).copied())
+            .unwrap_or(now_unix);
         let quota = read_today_pt_quota(&conn)?;
         return Ok(ScanOutcome::Loaded {
             outliers: cached,
             quota,
             from_cache: true,
+            cache_pack_key,
+            fetched_at_unix,
+            params,
         });
+    }
+
+    if !allow_network {
+        return Ok(ScanOutcome::MissingApiKey);
     }
 
     let api_key = match read_youtube_api_key_with_paths(paths) {
@@ -6390,10 +6938,14 @@ fn execute_scan_job(
     }
 
     let quota = read_today_pt_quota(&conn)?;
+    let fetched_at_unix = Utc::now().timestamp();
     Ok(ScanOutcome::Loaded {
         outliers,
         quota,
         from_cache: false,
+        cache_pack_key,
+        fetched_at_unix,
+        params,
     })
 }
 

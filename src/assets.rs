@@ -97,6 +97,9 @@ icon_assets!(
         Scissors,
         Tag,
         BookmarkPlus,
+        // Stage 5.3 Icons (Grid vs Compact Leaderboard Table Dual-View Switcher)
+        LayoutGrid,
+        List,
     ]
 );
 

@@ -1114,6 +1114,7 @@ pub fn run_four_stage_funnel(
             name_zh: "自定义搜索".to_owned(),
             icon: "Search".to_owned(),
             queries: vec![pack_id.to_owned()],
+            disabled_queries: Vec::new(),
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: false,
@@ -1210,17 +1211,13 @@ pub fn run_four_stage_funnel_with_client_and_progress(
     let allow_non_en = params.allow_non_en || !params.lang.eq_ignore_ascii_case("en");
 
     // Stage 1: Search candidate video IDs (maxResults=50 costs the same 100 units as smaller counts)
+    // Strictly skip any seed query marked paused in `pack.disabled_queries`.
     let mut vid_to_query: Vec<(String, String)> = Vec::new();
     let mut seen_search_vids: HashSet<String> = HashSet::new();
-    let active_queries: Vec<&str> = pack
-        .queries
-        .iter()
-        .map(|q| q.trim())
-        .filter(|q| !q.is_empty())
-        .collect();
+    let active_queries = pack.enabled_queries();
     let total_seeds = active_queries.len();
 
-    for (seed_ix, q) in active_queries.into_iter().enumerate() {
+    for (seed_ix, q) in active_queries.iter().enumerate() {
         on_progress(ScanStage::SearchingSeeds {
             current: seed_ix + 1,
             total: total_seeds,
@@ -1240,7 +1237,7 @@ pub fn run_four_stage_funnel_with_client_and_progress(
             }
             for vid in ids {
                 if seen_search_vids.insert(vid.clone()) {
-                    vid_to_query.push((vid, q.to_owned()));
+                    vid_to_query.push((vid, q.clone()));
                 }
             }
         }

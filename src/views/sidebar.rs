@@ -35,6 +35,10 @@ impl SidebarView {
                 event,
                 StoreEvent::NavChanged(_)
                     | StoreEvent::PacksUpdated
+                    | StoreEvent::FiltersSynced
+                    | StoreEvent::FiltersReset
+                    | StoreEvent::QuotaUpdated(_)
+                    | StoreEvent::CachesCleared
                     | StoreEvent::OutliersUpdated
                     | StoreEvent::CreatorLabUpdated
                     | StoreEvent::RecentLookupsUpdated
@@ -99,8 +103,16 @@ impl Render for SidebarView {
             my_channel_badge,
             scanning,
             progress_label,
+            scout_quota_tooltip,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
+            let quota_tip = store.active_discovery_context().map(|ctx_info| {
+                SharedString::from(
+                    ctx_info
+                        .quota_estimate
+                        .format_tooltip_breakdown(store.locale),
+                )
+            });
             (
                 store.locale,
                 store.active_nav.clone(),
@@ -114,6 +126,7 @@ impl Render for SidebarView {
                 store.my_channel_badge_label(),
                 store.scanning,
                 store.scan_progress_label.clone(),
+                quota_tip,
             )
         };
 
@@ -555,7 +568,7 @@ impl Render for SidebarView {
                             .child(div().truncate().child(cta_label))
                             .into_any_element()
                     } else {
-                        Button::new("btn-scout-active-pack")
+                        let btn = Button::new("btn-scout-active-pack")
                             .primary()
                             .w_full()
                             .h(scaled_px(PRIMARY_CTA_HEIGHT, cx))
@@ -565,8 +578,12 @@ impl Render for SidebarView {
                                 GlobalStore::get(cx).update(cx, |store, cx| {
                                     store.scout_active_pack(false, cx);
                                 });
-                            })
-                            .into_any_element()
+                            });
+                        if let Some(tip) = scout_quota_tooltip {
+                            btn.tooltip(tip).into_any_element()
+                        } else {
+                            btn.into_any_element()
+                        }
                     }),
             )
     }

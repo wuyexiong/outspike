@@ -1531,6 +1531,7 @@ fn execute_invocation<WOut: Write, WErr: Write>(
                     name_zh: target.clone(),
                     icon: "Search".to_owned(),
                     queries: vec![target.clone()],
+                    disabled_queries: Vec::new(),
                     default_lang: norm_lang,
                     default_max_subs: if *mode == RadarMode::FreshBreakout {
                         UNLIMITED_MAX_SUBS

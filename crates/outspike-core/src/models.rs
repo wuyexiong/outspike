@@ -1,6 +1,7 @@
 use crate::i18n::Locale;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// Unlimited subscriber cap sentinel (`0` means no upper subscriber bound, matching `max_per_channel == 0`).
@@ -46,6 +47,35 @@ impl SearchOrder {
         match self {
             Self::Relevance => locale.pick("Relevance", "相关性 (保低粉)"),
             Self::ViewCount => locale.pick("View Count", "播放量直排"),
+        }
+    }
+}
+
+/// Dual-view layout mode for the center Radar workbench (Step 5.3 Grid vs Compact Table).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RadarViewMode {
+    /// Default 16:9 proportional cover wall (`OutlierCard` multi-column virtual grid).
+    #[default]
+    Grid,
+    /// High-density 120Hz virtualized leaderboard table (15--20 rows/screen with micro-thumbnails).
+    CompactTable,
+}
+
+impl RadarViewMode {
+    pub const ALL: [Self; 2] = [Self::Grid, Self::CompactTable];
+
+    pub const fn as_code(self) -> &'static str {
+        match self {
+            Self::Grid => "grid",
+            Self::CompactTable => "table",
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Grid => locale.pick("Grid", "封面墙"),
+            Self::CompactTable => locale.pick("Table", "紧凑热榜"),
         }
     }
 }
@@ -486,6 +516,9 @@ impl VideoOutlier {
 
 /// Built-in or user-created Niche Pack definition.
 /// Note: `icon` stores a Lucide `IconName` identifier string (e.g. `"PawPrint"`), strictly zero Emoji.
+///
+/// `disabled_queries` (`#[serde(default)]`) stores paused seed phrases so creators can toggle
+/// individual seeds on/off to fine-tune daily API quota without deleting the original phrase.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NichePack {
     pub id: String,
@@ -493,6 +526,8 @@ pub struct NichePack {
     pub name_zh: String,
     pub icon: String,
     pub queries: Vec<String>,
+    #[serde(default)]
+    pub disabled_queries: Vec<String>,
     pub default_lang: String,
     pub default_max_subs: u64,
     pub is_builtin: bool,
@@ -505,6 +540,84 @@ impl NichePack {
             Locale::En => &self.name_en,
             Locale::ZhCn => &self.name_zh,
         }
+    }
+
+    /// Returns `true` when `query` (trimmed, case-insensitive) is marked paused in `disabled_queries`.
+    pub fn is_query_disabled(&self, query: &str) -> bool {
+        let needle = query.trim();
+        if needle.is_empty() {
+            return false;
+        }
+        self.disabled_queries
+            .iter()
+            .any(|d| d.trim().eq_ignore_ascii_case(needle))
+    }
+
+    /// Returns all non-empty trimmed seed phrases from `self.queries` that are NOT paused.
+    pub fn enabled_queries(&self) -> Vec<String> {
+        self.queries
+            .iter()
+            .map(|q| q.trim())
+            .filter(|q| !q.is_empty() && !self.is_query_disabled(q))
+            .map(ToOwned::to_owned)
+            .collect()
+    }
+
+    /// Returns the number of active (non-paused) seed phrases in `self.queries`.
+    pub fn enabled_query_count(&self) -> usize {
+        self.queries
+            .iter()
+            .map(|q| q.trim())
+            .filter(|q| !q.is_empty() && !self.is_query_disabled(q))
+            .count()
+    }
+
+    /// Enables or pauses `query` in `self.disabled_queries` without removing `query` from `self.queries`.
+    pub fn set_query_enabled(&mut self, query: &str, enabled: bool) {
+        let clean = query.trim();
+        if clean.is_empty() {
+            return;
+        }
+        self.disabled_queries
+            .retain(|existing| !existing.trim().eq_ignore_ascii_case(clean));
+        if !enabled {
+            let canonical = self
+                .queries
+                .iter()
+                .map(|q| q.trim())
+                .find(|q| q.eq_ignore_ascii_case(clean))
+                .unwrap_or(clean)
+                .to_owned();
+            self.disabled_queries.push(canonical);
+        }
+    }
+
+    /// Toggles `query` between enabled and paused, returning `true` if now enabled (`false` if paused).
+    pub fn toggle_query_enabled(&mut self, query: &str) -> bool {
+        let now_enabled = self.is_query_disabled(query);
+        self.set_query_enabled(query, now_enabled);
+        now_enabled
+    }
+
+    /// Returns deduplicated, trimmed `disabled_queries` restricted to phrases present in `self.queries`.
+    pub fn sanitized_disabled_queries(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for raw_dis in &self.disabled_queries {
+            let dis = raw_dis.trim();
+            if dis.is_empty() {
+                continue;
+            }
+            if let Some(canonical) = self
+                .queries
+                .iter()
+                .map(|q| q.trim())
+                .find(|q| !q.is_empty() && q.eq_ignore_ascii_case(dis))
+                && !out.iter().any(|seen| seen.eq_ignore_ascii_case(canonical))
+            {
+                out.push(canonical.to_owned());
+            }
+        }
+        out
     }
 }
 
@@ -734,7 +847,8 @@ impl ScanParams {
 
     /// Computes the canonical SQLite `pack_outliers:*` cache key shared identically by the desktop
     /// workbench and `outspike-cli scan` so both share 24h/1h cached scan snapshots cleanly without
-    /// cross-contaminating `relevance` vs `viewCount` or `medium`-only vs `include_long` scans.
+    /// cross-contaminating `relevance` vs `viewCount`, `medium`-only vs `include_long`, or modified
+    /// active seed sets (`disabled_queries` are strictly excluded from the active-seed fingerprint).
     pub fn pack_scan_cache_key(
         &self,
         pack: &NichePack,
@@ -746,13 +860,19 @@ impl ScanParams {
         } else {
             format!("{}:{}", pack.id, effective_lang)
         };
+        let raw_mode_queries = crate::niche_presets::raw_queries_for_pack_mode(pack, mode);
+        let enabled_mode_queries = crate::niche_presets::resolve_queries_for_pack_mode(pack, mode);
+        let include_query_fingerprint = (!pack.is_builtin && !pack.id.starts_with("custom:"))
+            || enabled_mode_queries.len() != raw_mode_queries.len();
+
         let is_legacy_default_scan = mode == RadarMode::Outlier
             && self.days == 90
             && self.max_subs == pack.default_max_subs
             && self.max_subs != UNLIMITED_MAX_SUBS
             && (self.min_multiplier - 3.5).abs() < 0.05
             && self.search_order == SearchOrder::Relevance
-            && !self.include_long;
+            && !self.include_long
+            && !include_query_fingerprint;
         if is_legacy_default_scan {
             base_cache_key
         } else {
@@ -764,6 +884,10 @@ impl ScanParams {
                 self.max_subs,
                 self.search_order.as_api_param(),
             );
+            if include_query_fingerprint {
+                let fp = fingerprint_enabled_queries(&enabled_mode_queries);
+                let _ = write!(key, ":q_{fp:016x}");
+            }
             if self.include_long {
                 key.push_str(":long");
             }
@@ -775,6 +899,271 @@ impl ScanParams {
     pub const fn pack_scan_cache_ttl_secs(&self) -> i64 {
         if self.days <= 1 { 3_600 } else { 86_400 }
     }
+}
+
+fn fingerprint_enabled_queries(enabled_queries: &[String]) -> u64 {
+    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0100_0000_01b3;
+    let mut hash = FNV_OFFSET;
+    for q in enabled_queries {
+        let norm = q.trim().to_ascii_lowercase();
+        if norm.is_empty() {
+            continue;
+        }
+        for byte in norm.as_bytes() {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        hash ^= u64::from(b'\n');
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+fn format_u32_commas(value: u32) -> String {
+    let raw = value.to_string();
+    let len = raw.len();
+    let mut out = String::with_capacity(len + len / 3);
+    for (ix, ch) in raw.chars().enumerate() {
+        if ix > 0 && (len - ix).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Deterministic pre-scan YouTube Data API v3 quota estimate (Step 5.3).
+///
+/// Accounts for active (non-paused) seed queries, `include_long` (`>20min` extra `search.list` bucket),
+/// `RadarMode` (`Outlier` low-subscriber Stage 3 narrowing vs `FreshBreakout` / open-subs Stage 4
+/// Top-45 high-VPH channel baseline guardrail), local SQLite cache hits (`0` live units), and
+/// today's remaining Pacific Time daily quota.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScanQuotaEstimate {
+    pub total_seed_count: usize,
+    pub enabled_seed_count: usize,
+    pub duration_buckets: usize,
+    pub search_calls: usize,
+    pub cache_hit: bool,
+    pub top45_guardrail_active: bool,
+    pub estimated_baseline_channels: usize,
+    pub search_units: u32,
+    pub hydration_and_baseline_units: u32,
+    pub estimated_units: u32,
+    pub remaining_before: u32,
+    pub projected_remaining_after: u32,
+    pub exceeds_remaining_quota: bool,
+}
+
+impl ScanQuotaEstimate {
+    /// Formats a concise cost badge such as `"~660 units"` / `"~660 点"` or `"0 units (cache hit)"` / `"0 点缓存命中"`.
+    pub fn format_compact_cost(&self, locale: Locale) -> String {
+        if self.enabled_seed_count == 0 {
+            return locale
+                .pick("0 units (seeds paused)", "0 点（种子词已暂停）")
+                .to_owned();
+        }
+        if self.cache_hit {
+            return locale
+                .pick("0 units (cache hit)", "0 点缓存命中")
+                .to_owned();
+        }
+        let cost = format_u32_commas(self.estimated_units);
+        match locale {
+            Locale::En => format!("~{cost} units"),
+            Locale::ZhCn => format!("~{cost} 点"),
+        }
+    }
+
+    /// Formats the pre-scan cost paired with today's remaining quota (e.g. `"~660 点 · 剩余 9,340 点"`).
+    pub fn format_with_remaining(&self, locale: Locale) -> String {
+        let rem = format_u32_commas(self.remaining_before);
+        if self.enabled_seed_count == 0 {
+            return match locale {
+                Locale::En => format!("0 units (all seeds paused) · {rem} left"),
+                Locale::ZhCn => format!("0 点（种子词已全部暂停） · 剩余 {rem} 点"),
+            };
+        }
+        if self.cache_hit {
+            return match locale {
+                Locale::En => format!("0 units (cache hit) · {rem} left"),
+                Locale::ZhCn => format!("0 点缓存命中 · 剩余 {rem} 点"),
+            };
+        }
+        let cost = format_u32_commas(self.estimated_units);
+        match locale {
+            Locale::En => format!("~{cost} units · {rem} left"),
+            Locale::ZhCn => format!("~{cost} 点 · 剩余 {rem} 点"),
+        }
+    }
+
+    /// Formats a transparent stage-by-stage breakdown suitable for hover tooltips and dialog previews.
+    pub fn format_tooltip_breakdown(&self, locale: Locale) -> String {
+        let rem = format_u32_commas(self.remaining_before);
+        if self.enabled_seed_count == 0 {
+            return locale
+                .pick(
+                    "All seed phrases in this Niche Pack are paused (0 API units). Enable at least 1 seed phrase to scan.",
+                    "当前赛道包所有种子词均处于暂停状态（消耗 0 点配额）。请启用至少 1 条种子词后再发起实扫。",
+                )
+                .to_owned();
+        }
+        if self.cache_hit {
+            return match locale {
+                Locale::En => format!(
+                    "Exact local SQLite cache hit (0 API units spent · {rem} remaining today). Hold or click Rescan to force a live refresh."
+                ),
+                Locale::ZhCn => format!(
+                    "命中本地 SQLite 有效快照（本次消耗 0 点配额 · 今日剩余 {rem} 点）。如需绕过缓存获取实时播放量可点击强制重扫。"
+                ),
+            };
+        }
+        let cost = format_u32_commas(self.estimated_units);
+        let after = format_u32_commas(self.projected_remaining_after);
+        let guardrail_note = if self.top45_guardrail_active {
+            locale.pick("Top-45 VPH guardrail ON", "Top-45 高流速频道护栏开启")
+        } else {
+            locale.pick("Low-sub Stage 3 filter", "低粉频道前置收敛")
+        };
+        match locale {
+            Locale::En => format!(
+                "Est. ~{cost} units ({}/{self_total} seeds x {} duration = {} pts search + ~{} pts Stage 2-4 [{guardrail_note}, ~{} ch]) · Today: {rem} left -> ~{after} after",
+                self.enabled_seed_count,
+                self.duration_buckets,
+                format_u32_commas(self.search_units),
+                self.hydration_and_baseline_units,
+                self.estimated_baseline_channels,
+                self_total = self.total_seed_count,
+            ),
+            Locale::ZhCn => format!(
+                "预估消耗 ~{cost} 点（启用 {}/{self_total} 词 x {} 档时长 = {} 点检索 + ~{} 点基线核验 [{guardrail_note}, ~{} 频道]）· 今日剩余 {rem} 点 -> 扫后约剩 {after} 点",
+                self.enabled_seed_count,
+                self.duration_buckets,
+                format_u32_commas(self.search_units),
+                self.hydration_and_baseline_units,
+                self.estimated_baseline_channels,
+                self_total = self.total_seed_count,
+            ),
+        }
+    }
+}
+
+/// Pure function estimating YouTube Data API v3 quota expenditure for scanning `pack` under `mode` and `params`.
+pub fn estimate_pack_scan_quota(
+    pack: &NichePack,
+    mode: RadarMode,
+    params: &ScanParams,
+    cache_hit: bool,
+    quota: &QuotaStatus,
+) -> ScanQuotaEstimate {
+    let raw_seeds = crate::niche_presets::raw_queries_for_pack_mode(pack, mode);
+    let enabled_seeds = crate::niche_presets::resolve_queries_for_pack_mode(pack, mode);
+    let total_seed_count = raw_seeds.len();
+    let enabled_seed_count = enabled_seeds.len();
+    let duration_buckets = if params.include_long { 2 } else { 1 };
+    let search_calls = enabled_seed_count.saturating_mul(duration_buckets);
+    let top45_guardrail_active =
+        params.max_subs == UNLIMITED_MAX_SUBS || params.max_subs > HIGH_SUBS_GUARDRAIL_THRESHOLD;
+    let remaining_before = quota.remaining_units();
+
+    if enabled_seed_count == 0 {
+        return ScanQuotaEstimate {
+            total_seed_count,
+            enabled_seed_count: 0,
+            duration_buckets,
+            search_calls: 0,
+            cache_hit: false,
+            top45_guardrail_active,
+            estimated_baseline_channels: 0,
+            search_units: 0,
+            hydration_and_baseline_units: 0,
+            estimated_units: 0,
+            remaining_before,
+            projected_remaining_after: remaining_before,
+            exceeds_remaining_quota: false,
+        };
+    }
+
+    if cache_hit {
+        return ScanQuotaEstimate {
+            total_seed_count,
+            enabled_seed_count,
+            duration_buckets,
+            search_calls,
+            cache_hit: true,
+            top45_guardrail_active,
+            estimated_baseline_channels: 0,
+            search_units: 0,
+            hydration_and_baseline_units: 0,
+            estimated_units: 0,
+            remaining_before,
+            projected_remaining_after: remaining_before,
+            exceeds_remaining_quota: false,
+        };
+    }
+
+    let estimated_baseline_channels = if top45_guardrail_active {
+        // Open or >50K subscriber cap retains broad candidate channels, capped strictly at 45 by Step 5.1 guardrail.
+        search_calls
+            .saturating_mul(15)
+            .min(STAGE4_MAX_BASELINE_CHANNELS)
+    } else if params.max_subs <= 5_000 {
+        search_calls.saturating_mul(2).min(25)
+    } else if params.max_subs <= 15_000 {
+        search_calls.saturating_mul(3).min(30)
+    } else {
+        // Default <= 30K..50K low-sub mode narrows Stage 3 channels before Stage 4 playlistItems.list(15).
+        let per_call = match mode {
+            RadarMode::Outlier => 4,
+            RadarMode::FreshBreakout => 6,
+        };
+        search_calls.saturating_mul(per_call).min(36)
+    };
+
+    let search_units = u32::try_from(search_calls).unwrap_or(0).saturating_mul(100);
+    let stage2_video_batches = u32::try_from(search_calls).unwrap_or(0);
+    let stage3_channel_batches = u32::try_from(search_calls.div_ceil(2)).unwrap_or(0);
+    let stage4_playlist_units = u32::try_from(estimated_baseline_channels).unwrap_or(0);
+    let stage4_baseline_video_batches =
+        u32::try_from((estimated_baseline_channels.saturating_mul(6)).div_ceil(50)).unwrap_or(0);
+
+    let hydration_and_baseline_units = stage2_video_batches
+        .saturating_add(stage3_channel_batches)
+        .saturating_add(stage4_playlist_units)
+        .saturating_add(stage4_baseline_video_batches);
+    let estimated_units = search_units.saturating_add(hydration_and_baseline_units);
+    let projected_remaining_after = remaining_before.saturating_sub(estimated_units);
+    let exceeds_remaining_quota = estimated_units > remaining_before;
+
+    ScanQuotaEstimate {
+        total_seed_count,
+        enabled_seed_count,
+        duration_buckets,
+        search_calls,
+        cache_hit: false,
+        top45_guardrail_active,
+        estimated_baseline_channels,
+        search_units,
+        hydration_and_baseline_units,
+        estimated_units,
+        remaining_before,
+        projected_remaining_after,
+        exceeds_remaining_quota,
+    }
+}
+
+/// Convenience pure estimator deriving [`ScanParams`] directly from `(pack, mode, filters, lang_override)`.
+pub fn estimate_pack_scan_quota_for_filters(
+    pack: &NichePack,
+    mode: RadarMode,
+    filters: &FilterSpec,
+    lang_override: &str,
+    cache_hit: bool,
+    quota: &QuotaStatus,
+) -> ScanQuotaEstimate {
+    let params = ScanParams::for_pack_with_mode(pack, mode, filters, lang_override);
+    estimate_pack_scan_quota(pack, mode, &params, cache_hit, quota)
 }
 
 /// Single API quota expenditure record written to `quota_ledger`.

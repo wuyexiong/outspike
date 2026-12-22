@@ -476,6 +476,7 @@ fn four_stage_funnel_executes_deep_mining_and_filters_offline() -> TestResult {
         name_zh: "独立开发与赚钱应用".to_owned(),
         icon: "Rocket".to_owned(),
         queries: vec!["boring app makes month".to_owned()],
+        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 50_000,
         is_builtin: true,
@@ -2277,6 +2278,7 @@ fn short_window_published_after_and_fresh_breakout_funnel_unlock_caps() -> TestR
         name_zh: "科技 AI 与开源工程".to_owned(),
         icon: "Cpu".to_owned(),
         queries: vec!["ai coding agent workflow tested".to_owned()],
+        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 50_000,
         is_builtin: true,
@@ -3112,6 +3114,7 @@ fn step_5_1_search_order_cache_isolation_include_long_and_dual_layer_presets() -
             "wgpu compute shader".to_owned(),
             "gpui native ui".to_owned(),
         ],
+        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 30_000,
         is_builtin: false,
@@ -3652,6 +3655,7 @@ fn step_5_1_legacy_outlier_deserialization_derives_velocity_multiplier_and_top_4
         name_zh: "科技 AI 与开源工程".to_owned(),
         icon: "Cpu".to_owned(),
         queries: (0..6).map(|i| format!("seed_{i}")).collect(),
+        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 50_000,
         is_builtin: true,
@@ -3971,6 +3975,258 @@ fn step_5_2_watchlist_channel_health_diagnostics_cover_clean_empty_dormant_short
         }
         let combined = rep_multi.combined_tooltip(locale).unwrap_or_default();
         assert!(!combined.is_empty() && !contains_forbidden_emoji(&combined));
+    }
+
+    Ok(())
+}
+
+#[test]
+fn step_5_3_disabled_queries_filtering_cache_key_isolation_and_pure_quota_estimator() -> TestResult
+{
+    use outspike_core::models::{
+        QuotaStatus, RadarMode, RadarViewMode, estimate_pack_scan_quota,
+        estimate_pack_scan_quota_for_filters,
+    };
+    use outspike_core::niche_presets::{
+        contains_forbidden_emoji, effective_pack_for_mode, find_builtin_pack,
+        raw_queries_for_pack_mode, resolve_queries_for_pack_mode,
+    };
+    use outspike_core::youtube_api::ApiCacheStore as _;
+
+    // 1. Legacy NichePack JSON without `disabled_queries` deserializes cleanly with empty disabled list
+    let legacy_json = r#"{
+        "id": "user_legacy_ai",
+        "name_en": "Legacy AI",
+        "name_zh": "旧版 AI",
+        "icon": "Cpu",
+        "queries": ["seed alpha", "seed beta", "seed gamma"],
+        "default_lang": "en",
+        "default_max_subs": 50000,
+        "is_builtin": false,
+        "sort_order": 110
+    }"#;
+    let mut pack: NichePack = serde_json::from_str(legacy_json)?;
+    assert_eq!(pack.disabled_queries.len(), 0);
+    assert_eq!(pack.enabled_query_count(), 3);
+
+    // 2. Per-seed enable/pause preserves `pack.queries` without losing original phrases
+    assert!(!pack.toggle_query_enabled("  SEED BETA "));
+    assert_eq!(
+        pack.queries.len(),
+        3,
+        "pausing a seed must keep original query"
+    );
+    assert!(pack.is_query_disabled("seed beta"));
+    assert_eq!(
+        pack.enabled_queries(),
+        vec!["seed alpha".to_owned(), "seed gamma".to_owned()]
+    );
+    assert_eq!(
+        raw_queries_for_pack_mode(&pack, RadarMode::Outlier).len(),
+        3
+    );
+    assert_eq!(
+        resolve_queries_for_pack_mode(&pack, RadarMode::Outlier),
+        vec!["seed alpha".to_owned(), "seed gamma".to_owned()]
+    );
+    assert_eq!(
+        effective_pack_for_mode(&pack, RadarMode::FreshBreakout).queries,
+        vec!["seed alpha".to_owned(), "seed gamma".to_owned()]
+    );
+
+    // 3. Cache key isolates active seed sets while strictly ignoring disabled queries
+    let params_custom =
+        ScanParams::for_pack_with_mode(&pack, RadarMode::Outlier, &FilterSpec::default(), "en");
+    let key_two_active = params_custom.pack_scan_cache_key(&pack, RadarMode::Outlier, "en");
+
+    let mut pack_with_extra_paused = pack.clone();
+    pack_with_extra_paused.queries.push("seed delta".to_owned());
+    pack_with_extra_paused.set_query_enabled("seed delta", false);
+    let key_with_extra_paused =
+        params_custom.pack_scan_cache_key(&pack_with_extra_paused, RadarMode::Outlier, "en");
+    assert_eq!(
+        key_two_active, key_with_extra_paused,
+        "disabled queries must not participate in cache key calculation"
+    );
+
+    let mut pack_two_direct = pack.clone();
+    pack_two_direct.queries = vec!["seed alpha".to_owned(), "seed gamma".to_owned()];
+    pack_two_direct.disabled_queries.clear();
+    assert_eq!(
+        key_two_active,
+        params_custom.pack_scan_cache_key(&pack_two_direct, RadarMode::Outlier, "en")
+    );
+
+    assert!(pack.toggle_query_enabled("seed beta"));
+    assert_eq!(pack.enabled_query_count(), 3);
+    let key_all_three = params_custom.pack_scan_cache_key(&pack, RadarMode::Outlier, "en");
+    assert_ne!(
+        key_two_active, key_all_three,
+        "re-enabling a seed phrase must switch to a distinct scan cache key"
+    );
+
+    // 4. 4-stage funnel skips disabled queries completely (0 units spent on paused seeds)
+    let now_utc = Utc
+        .with_ymd_and_hms(2026, 12, 23, 10, 0, 0)
+        .single()
+        .ok_or("valid utc")?;
+    let mut funnel_pack = pack.clone();
+    funnel_pack.set_query_enabled("seed alpha", false);
+    funnel_pack.set_query_enabled("seed gamma", false);
+    // Only `seed beta` is enabled; `seed alpha` and `seed gamma` are uncached so any call to them would fail offline
+    let mut mem_cache = MemoryApiCache::default();
+    let beta_search_key = build_api_cache_key(
+        "search",
+        &[
+            ("part", "id"),
+            ("q", "seed beta"),
+            ("type", "video"),
+            ("videoDuration", "medium"),
+            ("relevanceLanguage", "en"),
+            ("publishedAfter", "2026-09-24T00:00:00Z"),
+            ("maxResults", "50"),
+            ("order", "relevance"),
+        ],
+    );
+    mem_cache.put_cached(&beta_search_key, "search", r#"{"items":[]}"#);
+    let agent = build_proxied_agent("none")?;
+    let client = YouTubeApiClient::new(&agent, "TEST_OFFLINE_KEY")?
+        .with_base_url("http://127.0.0.1:9/youtube/v3");
+    let (hits, spends) = run_four_stage_funnel_with_client(
+        &client,
+        &funnel_pack,
+        &params_custom,
+        now_utc,
+        &mut mem_cache,
+    )?;
+    assert_eq!(hits.len(), 0);
+    assert_eq!(spends.len(), 0);
+
+    // 5. Pure scan quota estimator covers Fresh Top-45 guardrail (~660), include_long, Outlier low-sub, paused seeds, and 0-unit cache hit
+    let tech_pack = find_builtin_pack(PACK_TECH_AI).ok_or("tech_ai builtin")?;
+    let quota = QuotaStatus {
+        pt_date: "2026-12-22".to_owned(),
+        used_units: 660,
+        daily_limit: 10_000,
+        seconds_until_reset: 18_000,
+    };
+
+    let fresh_filters = RadarMode::FreshBreakout.default_filter_spec();
+    let est_fresh = estimate_pack_scan_quota_for_filters(
+        &tech_pack,
+        RadarMode::FreshBreakout,
+        &fresh_filters,
+        "en",
+        false,
+        &quota,
+    );
+    assert_eq!(est_fresh.total_seed_count, 6);
+    assert_eq!(est_fresh.enabled_seed_count, 6);
+    assert_eq!(est_fresh.duration_buckets, 1);
+    assert!(est_fresh.top45_guardrail_active);
+    assert_eq!(est_fresh.estimated_baseline_channels, 45);
+    assert_eq!(est_fresh.search_units, 600);
+    assert_eq!(est_fresh.estimated_units, 660);
+    assert_eq!(est_fresh.remaining_before, 9_340);
+    assert_eq!(est_fresh.projected_remaining_after, 8_680);
+    assert!(!est_fresh.exceeds_remaining_quota);
+    assert_eq!(est_fresh.format_compact_cost(Locale::ZhCn), "~660 点");
+    assert_eq!(
+        est_fresh.format_with_remaining(Locale::ZhCn),
+        "~660 点 · 剩余 9,340 点"
+    );
+
+    let mut fresh_long_filters = fresh_filters.clone();
+    fresh_long_filters.include_long = true;
+    let est_fresh_long = estimate_pack_scan_quota_for_filters(
+        &tech_pack,
+        RadarMode::FreshBreakout,
+        &fresh_long_filters,
+        "en",
+        false,
+        &quota,
+    );
+    assert_eq!(est_fresh_long.duration_buckets, 2);
+    assert_eq!(est_fresh_long.search_calls, 12);
+    assert_eq!(est_fresh_long.search_units, 1_200);
+    assert_eq!(
+        est_fresh_long.estimated_baseline_channels, 45,
+        "Top-45 guardrail must still cap baseline channels at 45 when include_long is enabled"
+    );
+    assert!(est_fresh_long.estimated_units > est_fresh.estimated_units);
+
+    let est_cached = estimate_pack_scan_quota_for_filters(
+        &tech_pack,
+        RadarMode::FreshBreakout,
+        &fresh_filters,
+        "en",
+        true,
+        &quota,
+    );
+    assert!(est_cached.cache_hit);
+    assert_eq!(est_cached.estimated_units, 0);
+    assert_eq!(est_cached.format_compact_cost(Locale::ZhCn), "0 点缓存命中");
+    assert_eq!(
+        est_cached.format_compact_cost(Locale::En),
+        "0 units (cache hit)"
+    );
+
+    let outlier_filters = RadarMode::Outlier.default_filter_spec();
+    let est_outlier_full = estimate_pack_scan_quota_for_filters(
+        &tech_pack,
+        RadarMode::Outlier,
+        &outlier_filters,
+        "en",
+        false,
+        &quota,
+    );
+    assert!(!est_outlier_full.top45_guardrail_active);
+    assert!(est_outlier_full.estimated_units < est_fresh.estimated_units);
+
+    let mut half_paused_pack = tech_pack.clone();
+    for q in tech_pack.queries.iter().take(3) {
+        half_paused_pack.set_query_enabled(q, false);
+    }
+    let est_half = estimate_pack_scan_quota_for_filters(
+        &half_paused_pack,
+        RadarMode::Outlier,
+        &outlier_filters,
+        "en",
+        false,
+        &quota,
+    );
+    assert_eq!(est_half.enabled_seed_count, 3);
+    assert_eq!(est_half.search_units, 300);
+    assert!(est_half.estimated_units < est_outlier_full.estimated_units);
+
+    let low_quota = QuotaStatus {
+        pt_date: "2026-12-22".to_owned(),
+        used_units: 9_600,
+        daily_limit: 10_000,
+        seconds_until_reset: 3_600,
+    };
+    let est_exceeds = estimate_pack_scan_quota(
+        &tech_pack,
+        RadarMode::FreshBreakout,
+        &ScanParams::for_pack_with_mode(&tech_pack, RadarMode::FreshBreakout, &fresh_filters, "en"),
+        false,
+        &low_quota,
+    );
+    assert!(est_exceeds.exceeds_remaining_quota);
+
+    for locale in [Locale::En, Locale::ZhCn] {
+        for mode_view in RadarViewMode::ALL {
+            assert!(!contains_forbidden_emoji(mode_view.label(locale)));
+        }
+        for est in [&est_fresh, &est_cached, &est_half, &est_exceeds] {
+            assert!(!contains_forbidden_emoji(&est.format_compact_cost(locale)));
+            assert!(!contains_forbidden_emoji(
+                &est.format_with_remaining(locale)
+            ));
+            assert!(!contains_forbidden_emoji(
+                &est.format_tooltip_breakdown(locale)
+            ));
+        }
     }
 
     Ok(())
