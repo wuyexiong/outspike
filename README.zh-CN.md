@@ -106,7 +106,7 @@ Outspike 开箱即提供：
         <li><b>Creator Lab 作者实验室、分组频道热点雷达、0 配额 RSS 快扫与「我的频道」对标</b>：点击任意关注作者或用 <code>Cmd+K</code> 粘贴 <code>@handle</code>，仅耗 <code>3 点</code> 配额生成近 50 期长片档案（<code>Top 20% vs Bottom 20%</code> 控制变量对照、固定栏目聚类、破圈拐点、近 20 期封面视觉墙及「我的频道」对标）；支持为追踪频道设置垂直分组并批量导入/导出 TXT / JSON 清单（兼容 <code>@handle</code> 与 <code>channel/UC...</code> 链接），提供 <code>今日(24h) / 5日 / 7日 / 30日 / 全部</code> 时间窗、<code>VPH 小时飙升 / 日均流速 / 频道倍数 / 总播放量</code> 排序、时长模式切换（<code>&gt;=3分</code> / <code>&gt;=1分</code> / <code>全部含 Shorts</code>），以及<b>「RSS 今日快扫」</b>（0 配额官方频道 RSS 探测、429/超时优雅降级 + 批量 <code>videos.list</code> 50 条仅 1 点）与<b>「深度强刷」</b>（单频道扩至 50 期仍仅 1 点）双通道</li>
         <li><b>最近直拆历史与一键转正赛道包</b>：自动留存最近 20 条 <code>Cmd+K</code> 视频/频道/关键词直查记录（24h 缓存内 0 配额一键回看），关键词突击横幅支持 <code>+ 存为赛道包</code> 一键固化至左侧栏</li>
         <li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，<code>0</code> 配额消耗</li>
-        <li><b>多片横向对比选题简报（勾选 2--5 条 · 0 额外配额）</b>：在中栏卡片直接勾选 <code>2--5</code> 条同主题爆款，顶部浮现轻量对比行动条，一键复制横向对比简报（Markdown）或 <b>AI 差异化定题指令</b>，或直出 <code>.md</code> / <code>.json</code> 至下载目录（自动复用 SQLite 已缓存的逐字稿、热评、章节与 <code>Most Replayed</code> 留存波峰）</li>
+        <li><b>多片横向对比选题简报与跨源原始素材档案（勾选 2--5 条 · 0 额外配额）</b>：在中栏卡片直接勾选 <code>2--5</code> 条同主题爆款，顶部浮现轻量对比行动条，一键复制横向对比简报（Markdown）或 <b>AI 差异化定题指令</b>、导出 <code>.md</code> / <code>.json</code>，或一键复制/导出严格<b>工具无关跨源原始素材档案（<code>outspike.source_dossier.v1</code>）</b>，纯客观汇总对比指标（含 VPH 与倍数）、简介清洗去重产品/工具/代码库外链、共享观众痛点、留存波峰与分章全量逐字稿</li>
         <li><b>180px 信息流封面 × 标题盲测沙盒（Feed Shadow-Boxing）</b>：在筛选栏点击「盲测草稿」，载入本地 PNG/JPG/WebP 封面草图（经 <code>BoundedImageCache</code> 限流下采样，零显存泄漏）并输入 1--2 个候选标题，将草稿随机混排进同赛道真实爆款网格，支持一键洗牌换位、<code>180px</code> 手机小图切换、「盲测伪装」隐藏草稿标记以及一键明暗主题对照</li>
         <li><b>原子级爆款元件库（Atomic Swipe Library）</b>：按 4 类积木（<code>黄金开场钩子 / 标题填空母版 / 封面视觉骨架 / 高留存波峰片段</code>）、标签或关键词秒搜复盘沉淀，支持封面骨架缩略图预览、0 配额跳回原片、以及与 <code>outspike-cli atoms search</code> 共享 SQLite 的干净单向 <code>.md</code> / <code>.json</code> 导出</li>
         <li><b>一键干净导出</b>：按 <code>Cmd+E</code> / <code>Ctrl+E</code> 直出 Windows Excel 零乱码 UTF-8 BOM CSV，或 <code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code> 导出 UTF-8 JSON</li>
@@ -138,6 +138,7 @@ Outspike 开箱即提供：
         <li><b>官方章节骨架与 0 配额逐字稿</b>：零请求解析简介官方 Chapters，零配额提取时间轴字幕（含本地 <code>yt-dlp</code> 静默兜底），高亮切分 <code>00:00 - 00:45</code> 钩子区并支持关键词或 <code>+-15s</code> 时间戳检索</li>
         <li><b>渐进式留存曲线与 Storyboard 悬停联动条（单视频懒加载 · 0 配额）</b>：双路径解析 YouTube <code>Most Replayed</code> 热力曲线（<code>macroMarkersListEntity</code> + <code>heatMarkerRenderer</code>），在字幕页绘制 40 槽交互式留存条（叠加官方章节刻度与评论时间戳热点），鼠标悬停按需裁切展示对应 YouTube Storyboard 画面帧（<code>BoundedImageCache</code> 严格限流），点击直跳对应逐字稿；同步绑定 Top 3 回看波峰、可选 <code>SponsorBlock</code> 干货占比与离线 <code>PacingTelemetry</code>（英文 <code>WPM</code> / 中文 <code>字/分</code> 与前 15 秒 Click-to-Hook 兑现速览）</li>
         <li><b>拆解台一键剪藏原子元件</b>：在右侧拆解台、黄金开场区、留存波峰卡片及联动条预览区一键剪藏开头钩子、自动挖空标题母版、封面视觉骨架与高留存波峰片段至本地原子爆款元件库</li>
+        <li><b>工具无关「原始素材档案（Source Dossier）」一键复制/导出（0 配额）</b>：在右侧拆解台一键复制或导出 Markdown / JSON 事实档案，客观汇总硬指标（含 <code>VPH</code>）、简介清洗去重产品/工具/代码库外链、官方章节、零截断按章分段逐字稿、<code>Most Replayed</code> Top 3 波峰原话及评论区追问争议，零下游话术或特定工具绑定</li>
         <li><b>4 套全量双语 AI 拆解指令模板</b>：自动打包 15 期硬指标、官方章节、<code>Most Replayed</code> 波峰原话、节奏参考、评论信号矿脉、个人复盘笔记与完整按章节分段逐字稿（支持 <code>完整逐字稿 / 精简 12K</code> 自由切换）</li>
         <li>一键复制 Markdown 档案，直接粘贴至 <b>Claude / ChatGPT / Gemini / Cursor / Antigravity</b> 开箱深拆</li>
       </ul>
@@ -259,10 +260,20 @@ Outspike 开箱即提供：
 
 ### 无头命令行引擎（`outspike-cli`）
 
-Outspike 同时提供一个**零 GPUI、零 Tokio 的独立无头 CLI 工具**（`crates/outspike-cli`），与桌面端共享同一份本地 SQLite WAL 数据库（支持 `OUTSPIKE_CONFIG_DIR` 隔离）、`settings.json` 代理配置与本机加密 API Key 密钥库。`stdout` 仅输出干净 JSON 或 Markdown（诊断与错误走 `stderr`），可直接串联外部写稿、脚本与视频制作自动化管线：
+Outspike 同时提供一个**零 GPUI、零 Tokio 的独立无头 CLI 工具**（`crates/outspike-cli`），与桌面端共享同一份本地 SQLite WAL 数据库（支持 `OUTSPIKE_CONFIG_DIR` 隔离）、`settings.json` 代理配置与本机加密 API Key 密钥库。`stdout` 仅输出干净 JSON 或 Markdown（诊断与错误走 `stderr` 并返回规范 `ExitCode`），可直接串联外部写稿、脚本、Agent 或任意视频制作管线：
 
 ```bash
-# 从工作区直接运行（不影响桌面端默认 `cargo run` 启动）
+# 发现层：分组追踪频道热榜（0 配额 RSS 快扫 / 深度强刷 / 离线缓存）与赛道包/关键词扫描
+cargo run -p outspike-cli -- watchlist hot --days 1 --group "AI & Dev" --duration long --sort vph --rss-fast --md
+cargo run -p outspike-cli -- watchlist hot --days 7 --duration short --sort mult --offline --json
+cargo run -p outspike-cli -- scan tech_ai --days 7 --mode fresh --json
+cargo run -p outspike-cli -- scan "indie saas pricing" --days 30 --mode outlier --md
+
+# 工具无关原始素材档案（支持单片或 2--5 条跨源合并事实包，MD / JSON）
+cargo run -p outspike-cli -- dossier "https://www.youtube.com/watch?v=VIDEO_ID" --md
+cargo run -p outspike-cli -- dossier VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --json
+
+# 法医精拆、Creator Lab 作者档案、多片对比、StoryBlueprint 与本地元件检索
 cargo run -p outspike-cli -- inspect "https://www.youtube.com/watch?v=VIDEO_ID" --md
 cargo run -p outspike-cli -- channel @handle --json
 cargo run -p outspike-cli -- compare VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --prompt --niche "独立开发"
@@ -270,9 +281,10 @@ cargo run -p outspike-cli -- blueprint VIDEO_ID --json
 cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
 ```
 
+- **端到端无头发现与素材管线**：通过 `watchlist hot`（`--days 1|5|7|30`、`--group`、`--duration long|short|all`、`--sort vph|velocity|mult|views`、`--rss-fast | --refresh | --offline`）与 `scan <query-or-pack>`（`--days 1|5|7|30`、`--mode outlier|fresh`，与桌面端共享 SQLite 缓存键）捕获热片，直接衔接 `dossier <video-id-or-url...>` 导出结构化素材包。
+- **工具无关 `SourceDossier` 契约（`outspike.source_dossier.v1`）**：`dossier` 为单片或 `2--5` 条跨源视频输出纯客观事实包——硬指标（`VPH`、日均流速、频道倍数、时长、发布时间）、从简介清洗去重提取的产品/工具/代码库/参考外链清单、官方章节、按章分段完整逐字稿、`Most Replayed` Top 3 留存波峰原话及评论区追问与争议（多片自动聚合共享外链与共享痛点），不绑定任何下游叙事模板、Agent 或渲染工具。
 - **本地缓存优先与离线模式**：默认优先命中 SQLite 缓存；支持 `--offline`（严格零联网）与 `--refresh`（强制穿透刷新 24h 缓存）。
-- **`StoryBlueprint` 叙事意图契约**：`blueprint <video-url-or-id>` 输出含 `"platform": "youtube"` 预留字段的分幕心理意图蓝图（时长预算占比、推荐视觉载体、留存波峰/评论证据锚点与防套壳护栏），不锁死逐字台词。
-- **本地知识与元件检索**：`atoms search` 支持按 `--kind`、`--tag`、`--status`、`--query` 检索本地 `video_study_notes` 与幂等建表的 `swipe_atoms`。
+- **`StoryBlueprint` 与本地元件检索**：`blueprint <video-url-or-id>` 输出含 `"platform": "youtube"` 预留字段的分幕心理意图蓝图，`atoms search` 支持按 `--kind`、`--tag`、`--status`、`--query` 检索本地 `video_study_notes` 与 `swipe_atoms`。
 
 ### 跨平台支持矩阵
 

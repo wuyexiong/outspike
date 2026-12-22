@@ -1,6 +1,6 @@
 # Outspike v2.0 产品与数据挖掘演进路线图 (Creator-First Execution Roadmap)
 
-> **文档状态**：Rev 2.4 -- Stage 1--3 与 Stage 4 / Step 4.1--4.2 已完成，Step 4.3 与 Stage 5（数据挖掘准确率跃升与产品形态精雕）已规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
+> **文档状态**：Rev 2.5 -- Stage 1--4 全部完成（`[DONE]`），Stage 5（数据挖掘准确率跃升与产品形态精雕）规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
 > **架构基线**：严格继承 `AGENTS.md`、`docs/PRD.md` 与 `docs/GPUI_ARCHITECTURE_SPEC.md` 工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、BYOK 零月费、100% 本地优先）
 
@@ -305,7 +305,7 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已在 `outspike-core` 补齐标题自动挖空母版生成器（`suggest_title_formula_template`）与元件 ID 生成器，在 `AppStore` 完成 `swipe_atoms` 冷启动水合、增删改查、0 配额原片回跳及 `.md` / `.json` 下载导出；
   - 已落地独立中心视图 `SwipeLibraryView`（含 4 类元件筛选、标签胶囊、关键词检索、封面骨架缩略图 `BoundedImageCache` 预览、二次确认删除及干净单向导出）、`BC-07` 合规剪藏/编辑弹窗 `SwipeAtomEditorFormView`，以及右侧拆解台头部下拉、黄金开场区、留存波峰行与联动条预览 4 处一键剪藏入口，并补齐完整 `#[gpui_kit::test]` 无头 UI 回归测试。
 
-### Stage 4：全时效最新爆款发现、分组频道热榜与工具无关情报管线
+### Stage 4：全时效最新爆款发现、分组频道热榜与工具无关情报管线（已完成 `[DONE]`）
 
 - **[DONE] Step 4.1 -- 小时级飙升度量（`VPH`）与双模式全时效赛道雷达（`outspike-core` + `src/`）**
   - 已在 `outspike-core` 为 `VideoOutlier` 增加向后兼容的 `age_hours` 与 `views_per_hour (VPH)`（`#[serde(default)]` 兼容旧 SQLite `saved_outliers` / `pack_outliers` 缓存，自动从 `age_days` / `published_at` / `views_per_day` 合理回退），通过 `compute_video_velocity` 修复 `<24h` 新片被 `age_days.max(1.0)` 压平流速的失真，并在 `SortBy` 补齐 `ViewsPerHour`（连同既有 `TotalViews`）与双语排序文案；
@@ -315,10 +315,10 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已在 `outspike-storage` 对 `watched_channels` 表落地基于 `PRAGMA table_info` 的幂等迁移（`group_name TEXT NOT NULL DEFAULT ''` 与索引 `idx_watched_channels_group`），补齐单频道分组更新、批量分组重命名、按组查询、批量原子入库以及 `watchlist_io` TXT / JSON 频道清单解析与无损导入导出（兼容 `@handle`、`channel/UC...` 链接、`[Group]` 分段与 JSON 分组格式）；
   - 已在 `outspike-core` 实现 YouTube 官方频道 RSS（`https://www.youtube.com/feeds/videos.xml?channel_id=...`，0 配额，复用三级代理 `ureq 3`，严格校验 HTTP `200..300` 与 Atom `<feed` 载荷，单频道 429/5xx/超时优雅降级不污染）探测最新视频 ID，并按需时间窗预过滤后批量调用 `videos.list`（50 条 = 1 点，无新片 0 点）核算实时播放量、`VPH` 与频道倍数；同时将深度刷新通道 `playlistItems.list` 上限扩至 `50` 条/频道（仍仅 1 点/频道），并落地可配置时长模式枚举 `WatchlistDurationMode`（`LongformOnly >=180s` / `IncludeShortClips >=60s` / `All`）；
   - 已升级桌面端 Watchlist 顶部控制栏：频道分组切换胶囊、编辑分组与批量导入/导出 `BC-07` 合规弹窗、`今日(24h) / 5日 / 7日 / 30日 / 全部` 5 档时间窗、`VPH 小时飙升 / 日均流速 / 频道倍数 / 总播放量` 4 档排序、3 档时长开关，以及「RSS 今日快扫（极省配额）」与「深度强刷」双入口；已补齐本地 `TcpListener` mock HTTP、SQLite 迁移与 `#[gpui_kit::test]` 无头 UI 回归测试。
-- **Step 4.3 -- 工具无关「原始素材档案（Source Dossier）」与完备 Headless CLI（`outspike-core` + `crates/outspike-cli` + `src/`）**
-  - 在 `outspike-core` 落地工具无关的 `SourceDossier` 构建器与渲染器（MD / JSON）：纯客观汇总硬指标（含 `VPH`）、从简介提取的**工具/产品/参考外链清单**、官方章节、全量分章逐字稿、`Most Replayed` 留存波峰原话及评论区观众追问矿脉（支持单片与 `2--5` 片跨源融合，零特定下游话术绑架）；
-  - 在 `crates/outspike-cli` 补齐发现与导出命令：`watchlist hot --days 1|5|7|30 [--group ...] [--rss-fast | --refresh] [--json | --md]`、`scan <query-or-pack> --days 1|5|7|30 [--mode outlier|fresh] [--json | --md]` 与 `dossier <id...> [--json | --md]`；
-  - 在桌面端拆解台与多片对比栏补齐「复制/导出通用素材档案（MD / JSON）」一键入口，补齐 CLI 集成测试、无头 UI 测试及双语 `README` 文档同步。
+- **[DONE] Step 4.3 -- 工具无关「原始素材档案（Source Dossier）」与完备 Headless CLI（`outspike-core` + `crates/outspike-cli` + `src/`）**
+  - 已在 `crates/outspike-core/src/dossier.rs` 落地严格工具无关的 `SourceDossier`（`outspike.source_dossier.v1`）模型、构建器与 Markdown / JSON 渲染器：纯客观汇总硬指标（含 `VPH`、日均流速、频道倍数、发布时间与时长）、从视频简介自动提取并清洗去重的产品/工具/代码库/参考外链清单（剥离追踪参数、展开 YouTube 重定向并分类排序）、官方章节骨架、零截断按章分段完整逐字稿、`Most Replayed` Top 3 留存波峰原话及评论区观众追问与争议痛点，同时支持单片档案与 `2--5` 条跨源合并事实档案（含共享外链、共享痛点与对比指标）；
+  - 已在 `crates/outspike-cli` 补齐发现层与素材导出子命令：`watchlist hot --days 1|5|7|30 [--group ...] [--duration long|short|all] [--sort vph|velocity|mult|views] [--rss-fast | --refresh | --offline] [--json | --md]`、`scan <query-or-pack> --days 1|5|7|30 [--mode outlier|fresh] [--refresh | --offline] [--json | --md]` 与 `dossier <video-id-or-url...> [--refresh | --offline] [--json | --md]`，与桌面端共享 SQLite 缓存键与加密密钥库（零 GPUI、零 Tokio、纯净 `stdout`、规范 `ExitCode`）；
+  - 已在桌面端右侧法医拆解台（`inspector-source-dossier-strip`）与中栏多片对比行动条（`compare-dossier-row`）补齐 0 额外配额「复制/导出原始素材档案（MD / JSON）」一键入口（保持所有既有按钮与 `.id(...)` 测试选择器 100% 不变），并补齐核心单测、CLI 集成测试、`#[gpui_kit::test]` 无头 UI 回归测试及双语 `README` 文档同步。
 
 ### Stage 5：数据挖掘准确率跃升与产品形态精雕（规划就绪）
 

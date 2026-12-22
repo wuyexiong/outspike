@@ -106,7 +106,7 @@ What Outspike gives you out of the box:
         <li><b>Creator Lab, Grouped Watchlist Hot Radar, 0-Quota RSS Fast Scan &amp; My Channel</b>: click any tracked creator or paste <code>@handle</code> in <code>Cmd+K</code> to run a 3-unit 50-upload DNA audit (<code>Top 20% vs Bottom 20%</code> contrast, repeatable series clusters, breakout inflection, 20-cover Packaging Wall, and <code>My Channel</code> benchmarking); organize tracked channels into custom vertical groups with TXT / JSON batch import &amp; export (<code>@handle</code> and <code>channel/UC...</code> URLs), filter across <code>Today (24h) / 5d / 7d / 30d / All</code>, sort by <code>VPH Surge / Daily Velocity / Multiplier / Total Views</code>, choose duration mode (<code>&gt;=3m</code> / <code>&gt;=1m</code> / <code>All incl. Shorts</code>), and trigger either <b>RSS Fast Scan</b> (<code>0</code>-quota official channel Atom RSS probe with graceful 429/timeout degradation + batched <code>videos.list</code> at <code>1</code> unit per 50 videos) or <b>Deep Refresh</b> (up to <code>50</code> uploads/channel at <code>1</code> unit/channel)</li>
         <li><b>Recent Lookups &amp; 1-Click Pack Promotion</b>: automatic last-20 <code>Cmd+K</code> history for <code>0</code>-quota recall within 24h cache, plus <code>+ Save as Pack</code> to promote winning ad-hoc keyword blitzes directly into custom sidebar Niche Packs</li>
         <li><b>24-hour SQLite WAL cache</b> re-filters by subs, multiplier, window, language, per-channel cap, style, or sort in <code>&lt;1 ms</code> at <code>0</code> quota</li>
-        <li><b>Multi-Video Topic Compare (2--5 Videos, 0 Extra Quota)</b>: check <code>2--5</code> cards directly on the grid to reveal a floating compare action bar; copy a structured Markdown comparison brief or AI Differentiation Topic Prompt, or export <code>.md</code> / <code>.json</code> to Downloads reusing local SQLite transcripts, hot comments, chapters, and <code>Most Replayed</code> peaks</li>
+        <li><b>Multi-Video Topic Compare &amp; Cross-Source Dossier (2--5 Videos, 0 Extra Quota)</b>: check <code>2--5</code> cards directly on the grid to reveal a floating compare action bar; copy a structured Markdown comparison brief or AI Differentiation Topic Prompt, export <code>.md</code> / <code>.json</code>, or copy/export a strictly <b>Tool-Agnostic Cross-Source Dossier</b> (<code>outspike.source_dossier.v1</code>) merging comparative VPH/velocity/multiplier metrics, cleaned description product/repo links, shared audience questions/debates, retention peaks, and full chapter-segmented transcripts</li>
         <li><b>180px Feed Shadow-Boxing (Cover x Title Blind-Test Sandbox)</b>: click <code>Test My Draft</code> in the filter bar to load a local PNG/JPG/WebP cover draft (downscaled via <code>BoundedImageCache</code>, zero GPU leaks), enter 1--2 candidate titles for A/B blind testing, shuffle your draft(s) directly among real niche outliers, toggle <code>180px Feed</code> compact scale, toggle <code>Blind Mask</code> for zero visual giveaway, and flip Dark / Light theme in one click</li>
         <li><b>Atomic Swipe Library</b>: browse, filter by kind (<code>Opening Hook</code> / <code>Title Formula</code> / <code>Thumbnail Frame</code> / <code>Retention Peak Clip</code>), tag, or keyword, preview cached cover frames, jump back to source videos at <code>0</code> quota, and export one-way clean <code>.md</code> / <code>.json</code> synced with <code>outspike-cli atoms search</code></li>
         <li><b>1-click clean export</b> to Downloads as UTF-8 JSON (<code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code>) or Excel-ready UTF-8 BOM CSV (<code>Cmd+E</code> / <code>Ctrl+E</code>)</li>
@@ -138,6 +138,7 @@ What Outspike gives you out of the box:
         <li><b>Official Chapters &amp; Zero-Quota Transcript</b>: parses YouTube description chapters at <code>0</code> quota, extracts timed captions (with silent local <code>yt-dlp</code> fallback), highlights <code>00:00 - 00:45</code>, and supports keyword or <code>+-15s</code> timestamp filtering</li>
         <li><b>Progressive Retention Curve &amp; Storyboard Hover Strip (0 Quota, Lazy Single-Video)</b>: extracts YouTube's <code>Most Replayed</code> curve (dual-path <code>macroMarkersListEntity</code> + <code>heatMarkerRenderer</code>), plots an interactive 40-bin scrubber aligned with official chapter ticks and comment timestamp hotspots, lazily crops &amp; displays the exact YouTube Storyboard frame on hover (bounded LRU cache, zero leaks), jumps the transcript on click, binds Top 3 peaks to verbatim lines, caches optional <code>SponsorBlock</code> ratios, and computes offline <code>PacingTelemetry</code> (EN <code>WPM</code> / CJK chars/min, opening 15s Click-to-Hook check)</li>
         <li><b>1-Click Atomic Swipe Clipping</b>: clip opening hooks (<code>00:00 - 00:45</code>), auto-templatized title formulas, thumbnail frames, and retention peak clips directly from the Inspector into your local SQLite Atomic Swipe Library</li>
+        <li><b>Tool-Agnostic Source Dossier (1-Click MD / JSON, 0 Quota)</b>: copy or export a neutral, high-density factual dossier directly from the Inspector (packing hard metrics + <code>VPH</code>, cleaned/deduped product &amp; repo links extracted from the description, official chapters, complete chapter-segmented transcript, <code>Most Replayed</code> Top 3 quotes, and audience questions/debates with zero downstream prompt lock-in)</li>
         <li><b>4 Full-Context Bilingual AI Prompt Templates</b>: automatically packages 15-upload math, official chapters, <code>Most Replayed</code> peak quotes, neutral pacing telemetry, comment signal mines, study notes, and the complete chapter-segmented transcript (switchable between <code>Full Script</code> and <code>Compact 12K</code>)</li>
         <li>Paste directly into <b>Claude, ChatGPT, Gemini, Cursor, or Antigravity</b> with zero manual data wrangling</li>
       </ul>
@@ -259,10 +260,20 @@ What Outspike gives you out of the box:
 
 ### Headless CLI (`outspike-cli`)
 
-Outspike also ships a **zero-GPUI, zero-Tokio headless CLI binary** (`crates/outspike-cli`) that shares the exact same local SQLite WAL database (`OUTSPIKE_CONFIG_DIR` aware), `settings.json` proxy config, and encrypted API key vault as the desktop workbench. Clean JSON or Markdown goes strictly to `stdout` (diagnostics and errors go to `stderr`) so you can pipe Outspike straight into scripts, editors, or AI production agents:
+Outspike also ships a **zero-GPUI, zero-Tokio headless CLI binary** (`crates/outspike-cli`) that shares the exact same local SQLite WAL database (`OUTSPIKE_CONFIG_DIR` aware), `settings.json` proxy config, and encrypted API key vault as the desktop workbench. Clean JSON or Markdown goes strictly to `stdout` (diagnostics and errors go to `stderr`, returning deterministic `ExitCode`s) so you can pipe Outspike straight into scripts, editors, or any downstream AI / video workflow:
 
 ```bash
-# Build or run directly from the workspace (does not change default `cargo run` GUI launch)
+# Discovery layer: grouped Watchlist hot feed (0-quota RSS fast scan / deep refresh / offline) & Niche Pack / query scan
+cargo run -p outspike-cli -- watchlist hot --days 1 --group "AI & Dev" --duration long --sort vph --rss-fast --md
+cargo run -p outspike-cli -- watchlist hot --days 7 --duration short --sort mult --offline --json
+cargo run -p outspike-cli -- scan tech_ai --days 7 --mode fresh --json
+cargo run -p outspike-cli -- scan "indie saas pricing" --days 30 --mode outlier --md
+
+# Tool-agnostic Source Dossier (single video or 2..5 cross-source merged facts, MD or JSON)
+cargo run -p outspike-cli -- dossier "https://www.youtube.com/watch?v=VIDEO_ID" --md
+cargo run -p outspike-cli -- dossier VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --json
+
+# Forensic inspection, Creator Lab DNA, Topic Compare, StoryBlueprint & local Swipe Library search
 cargo run -p outspike-cli -- inspect "https://www.youtube.com/watch?v=VIDEO_ID" --md
 cargo run -p outspike-cli -- channel @handle --json
 cargo run -p outspike-cli -- compare VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --prompt --niche "Indie Dev"
@@ -270,9 +281,10 @@ cargo run -p outspike-cli -- blueprint VIDEO_ID --json
 cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
 ```
 
+- **End-to-end discovery-to-dossier pipeline**: combine `watchlist hot` (`--days 1|5|7|30`, `--group`, `--duration long|short|all`, `--sort vph|velocity|mult|views`, `--rss-fast | --refresh | --offline`) and `scan <query-or-pack>` (`--days 1|5|7|30`, `--mode outlier|fresh`, sharing desktop SQLite cache keys) with `dossier <video-id-or-url...>` for zero-GUI automation.
+- **Tool-agnostic `SourceDossier` contract (`outspike.source_dossier.v1`)**: `dossier` exports pure, objective evidence for `1` video or `2--5` merged videos -- hard metrics (`VPH`, daily velocity, channel multiplier, duration, publish time), cleaned & deduplicated product/tool/repo links extracted from video descriptions, official chapters, full chapter-segmented transcripts, `Most Replayed` Top 3 quotes, and viewer questions/debates (plus shared links and pain points across multi-video cohorts) without locking into any specific storytelling template, agent, or video renderer.
 - **Cache-first & offline-ready**: hits local SQLite cache by default; pass `--offline` for guaranteed zero-network runs or `--refresh` to bypass the 24h cache.
-- **`StoryBlueprint` contract**: `blueprint <video-url-or-id>` outputs an act-by-act psychological intent blueprint (pre-tagged with `"platform": "youtube"`, runtime budgets, visual carriers, `Most Replayed` / comment evidence anchors, and anti-template guardrails) without locking stiff verbatim copy.
-- **Local knowledge search**: `atoms search` queries both `video_study_notes` and the idempotently initialized `swipe_atoms` table by `--kind`, `--tag`, `--status`, and `--query`.
+- **`StoryBlueprint` & local knowledge search**: `blueprint <video-url-or-id>` outputs an act-by-act psychological intent blueprint (pre-tagged with `"platform": "youtube"`), and `atoms search` queries both `video_study_notes` and `swipe_atoms` by `--kind`, `--tag`, `--status`, and `--query`.
 
 ### Platform Support
 
