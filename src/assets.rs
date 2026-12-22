@@ -89,6 +89,14 @@ icon_assets!(
         ThumbsUp,
         Info,
         TriangleAlert,
+        // Stage 3 Icons (Feed Shadow-Boxing, Storyboard Strip & Atomic Swipe Library)
+        Image,
+        Shuffle,
+        X,
+        Film,
+        Scissors,
+        Tag,
+        BookmarkPlus,
     ]
 );
 

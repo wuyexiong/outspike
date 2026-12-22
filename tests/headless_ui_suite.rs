@@ -3432,3 +3432,167 @@ fn step23_multi_video_compare_checkbox_action_bar_clipboard_and_zero_quota_expor
     });
     assert!(step5.is_ok());
 }
+
+fn write_solid_png(
+    dir: &std::path::Path,
+    name: &str,
+    width: u32,
+    height: u32,
+    rgb: [u8; 3],
+) -> std::path::PathBuf {
+    let path = dir.join(name);
+    let img = image::RgbImage::from_pixel(width, height, image::Rgb(rgb));
+    img.save_with_format(&path, image::ImageFormat::Png)
+        .unwrap_or_else(|e| panic!("failed saving fixture png {name}: {e}"));
+    path
+}
+
+#[gpui_kit::test]
+fn step31_feed_shadowbox_draft_mix_shuffle_180px_blind_mask_and_bounded_cache_work(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::Resource;
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, paths, window, ws) = mount_isolated_workspace(cx);
+
+    let draft_png_a = write_solid_png(
+        &paths.config_dir,
+        "draft_cover_a.png",
+        1280,
+        720,
+        [37, 99, 235],
+    );
+    let draft_png_b = write_solid_png(
+        &paths.config_dir,
+        "draft_cover_b.png",
+        1280,
+        720,
+        [249, 115, 22],
+    );
+
+    let mut videos = Vec::new();
+    for idx in 1..=6_u32 {
+        let vid = format!("vid_sb_ui_{idx}");
+        let rank_desc = 7 - idx;
+        videos.push(make_fixture_outlier(
+            &vid,
+            &format!("Real Niche Outlier #{idx}: How Tiny Teams Ship 10x Faster"),
+            &format!("ch_sb_{idx}"),
+            PACK_INDIE_SAAS,
+            4_500 + u64::from(idx) * 800,
+            190_000 + u64::from(rank_desc) * 20_000,
+            22.0 + f64::from(rank_desc) * 5.0,
+        ));
+    }
+
+    let step1 = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&videos, cx);
+        });
+        window.render_frame(cx);
+
+        let grid = ws.read(cx).radar_grid_view().clone();
+        assert!(!grid.read(cx).is_shadowbox_open());
+        assert!(window.try_find("shadowbox-workbench-bar").is_none());
+
+        // Toggle Shadow-Boxing open from the filter bar
+        window.click("btn-shadowbox-toggle", cx);
+        window.render_frame(cx);
+        assert!(grid.read(cx).is_shadowbox_open());
+        assert!(window.find("shadowbox-workbench-bar").visible());
+
+        // Provide local cover draft + A/B candidate titles
+        grid.update(cx, |view, cx| {
+            view.set_shadowbox_draft_image(Some(draft_png_a.clone()), window, cx);
+            view.shadowbox_title_a_state().update(cx, |inp, cx| {
+                inp.set_value("I Replaced 5 SaaS Tools With One Rust App", window, cx);
+            });
+            view.shadowbox_title_b_state().update(cx, |inp, cx| {
+                inp.set_value("Why Solo Devs Are Ditching Electron in 2026", window, cx);
+            });
+        });
+        window.render_frame(cx);
+
+        // Both Draft A and Draft B render cleanly inside the live grid
+        assert!(window.find("shadowbox-draft-card-a").visible());
+        assert!(window.find("shadowbox-draft-card-b").visible());
+
+        // Shuffle changes draft insertion slots deterministically
+        let before_slots = grid.read(cx).shadowbox_draft_positions(videos.len(), cx);
+        assert_eq!(before_slots.len(), 2);
+        window.click("btn-shadowbox-shuffle", cx);
+        window.render_frame(cx);
+        let after_slots = grid.read(cx).shadowbox_draft_positions(videos.len(), cx);
+        assert_ne!(
+            before_slots, after_slots,
+            "clicking Shuffle must move blind-test draft positions"
+        );
+
+        // Toggle 180px Mobile Feed compact grid -> exact 180px card width & 16:9 stage
+        window.click("btn-shadowbox-180px", cx);
+        window.render_frame(cx);
+        assert!(grid.read(cx).is_shadowbox_180px_mode());
+        let compact_card = window.find("shadowbox-draft-card-a").bounds();
+        assert!(
+            (compact_card.size.width.as_f32() - 180.0).abs() <= 1.5,
+            "180px Feed mode must lock card width at 180px (got {})",
+            compact_card.size.width.as_f32()
+        );
+        let compact_stage = window.find("shadowbox-draft-stage-a").bounds();
+        let compact_ratio =
+            compact_stage.size.width.as_f32() / compact_stage.size.height.as_f32().max(1.0);
+        assert!(
+            (compact_ratio - (16.0 / 9.0)).abs() < 0.05,
+            "180px Feed cover stage must remain 16:9 (got {compact_ratio})"
+        );
+
+        // Toggle Blind Mask + Dark/Light Theme switcher inside Shadow-Box bar
+        let initial_dark = cx.global::<GlobalStore>().read(cx).theme_mode.is_dark();
+        window.click("btn-shadowbox-blind-mask", cx);
+        window.click("btn-shadowbox-theme", cx);
+        window.render_frame(cx);
+        assert!(grid.read(cx).is_shadowbox_blind_mode());
+        assert_ne!(
+            cx.global::<GlobalStore>().read(cx).theme_mode.is_dark(),
+            initial_dark
+        );
+    });
+    assert!(step1.is_ok());
+
+    // Wait for background bounded image decode to finish and confirm downscale + LRU eviction on swap
+    cx.run_until_parked();
+    let step2 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let grid = ws.read(cx).radar_grid_view().clone();
+        let cache = grid.read(cx).thumb_cache().clone();
+        let res_a = Resource::Path(Arc::from(draft_png_a.clone()));
+        let decoded_a = cache
+            .read(cx)
+            .get_loaded(&res_a)
+            .unwrap_or_else(|| panic!("expected draft cover A to decode via BoundedImageCache"));
+        assert_eq!(decoded_a.size(0).width.0, 640);
+        assert_eq!(decoded_a.size(0).height.0, 360);
+
+        // Swapping to draft_png_b must evict draft_png_a from BoundedImageCache (zero texture leak)
+        grid.update(cx, |view, cx| {
+            view.set_shadowbox_draft_image(Some(draft_png_b.clone()), window, cx);
+        });
+        window.render_frame(cx);
+        assert!(
+            !cache.read(cx).contains(&res_a),
+            "previous draft cover must be evicted from BoundedImageCache on replacement"
+        );
+
+        // Closing Shadow-Boxing restores normal responsive grid and hides sandbox bar
+        window.click("btn-shadowbox-close", cx);
+        window.render_frame(cx);
+        assert!(!grid.read(cx).is_shadowbox_open());
+        assert!(!grid.read(cx).is_shadowbox_180px_mode());
+        assert!(window.try_find("shadowbox-workbench-bar").is_none());
+        assert!(window.try_find("shadowbox-draft-card-a").is_none());
+    });
+    assert!(step2.is_ok());
+}

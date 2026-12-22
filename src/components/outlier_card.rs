@@ -4,6 +4,7 @@ use crate::states::GlobalStore;
 use crate::theme::{OutspikePalette, control_radius, pill_radius};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, StyledExt as _, Theme, h_flex, v_flex};
+use gpui_kit::component::{WindowExt as _, notification::NotificationType};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
@@ -15,6 +16,7 @@ use outspike_core::{
     models::{SourceMode, StudyWorkflowStatus, VideoOutlier},
     scoring::format_compact_views,
 };
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Baseline 16:9 thumbnail stage height for a ~286px reference card.
@@ -143,6 +145,54 @@ impl CardLayoutMetrics {
             } else {
                 (lbl_fs_base * factor).clamp(8.5, 13.5)
             }),
+        }
+    }
+
+    /// Compact `180px` mobile-feed geometry for Step 3.1 Feed Shadow-Boxing blind tests.
+    /// Locks exact 180px card width (`178x100` 16:9 thumbnail stage) so creators judge real
+    /// mobile-feed thumb-stopping legibility alongside real niche outliers.
+    pub fn compact_180px(ui_scale: f32, active_card_radius: Pixels) -> Self {
+        let card_w = 180.0_f32;
+        let inner_w = card_w - 2.0; // 178px
+        let thumb_h = (inner_w * 9.0 / 16.0).round(); // 100px
+        let thumb_aspect_ratio = inner_w / thumb_h.max(1.0);
+        let factor = ui_scale.clamp(0.90, 1.25);
+        let card_r = if active_card_radius.as_f32() <= 0.01 {
+            0.0
+        } else {
+            active_card_radius.as_f32().min(8.0)
+        };
+        let top_r = if card_r <= 0.01 {
+            0.0
+        } else {
+            (card_r - 1.0).max(1.0)
+        };
+        let title_fs = (11.2 * factor).clamp(10.4, 13.2);
+        let title_box_h = (title_fs * 1.32 * 2.0).ceil();
+        let body_h = (104.0 * factor).round().clamp(96.0, 134.0);
+
+        Self {
+            card_width: px(card_w),
+            thumb_height: px(thumb_h),
+            thumb_aspect_ratio,
+            row_height: px(thumb_h + body_h),
+            card_radius: px(card_r),
+            top_radius: px(top_r),
+            overlay_inset: px(5.0),
+            pill_scale: 0.78,
+            show_mined_pill: false,
+            bookmark_pad: px(3.0),
+            bookmark_icon_size: px(10.0),
+            body_px: px(8.0),
+            body_py: px(7.0),
+            body_gap: px(4.0),
+            title_font_size: px(title_fs),
+            title_box_height: px(title_box_h),
+            meta_font_size: px((9.8 * factor).clamp(9.0, 11.8)),
+            metrics_px: px(5.5),
+            metrics_py: px(4.0),
+            metric_val_size: px((9.8 * factor).clamp(9.0, 11.8)),
+            metric_lbl_size: px((8.2 * factor).clamp(7.8, 10.2)),
         }
     }
 }
@@ -685,6 +735,352 @@ impl RenderOnce for OutlierCard {
     }
 }
 
+/// Candidate cover + title draft mixed directly into the live Radar Grid during Step 3.1
+/// `180px` Feed Shadow-Boxing blind tests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShadowBoxDraft {
+    pub slot_key: &'static str,
+    pub variant_label: SharedString,
+    pub title: SharedString,
+    pub channel_title: SharedString,
+    pub subs: u64,
+    pub image_path: Option<PathBuf>,
+    pub blind_mode: bool,
+    pub feed_position_one_based: usize,
+}
+
+/// Feed-native draft card rendered alongside real [`OutlierCard`]s inside `v_virtual_list`.
+/// Strictly binds its cover image to the grid's scoped [`BoundedImageCache`] and applies
+/// `.rounded_t(...)` directly on `gpui::img(...)` (`BC-09`).
+#[derive(IntoElement)]
+pub struct ShadowBoxDraftCard {
+    draft: ShadowBoxDraft,
+    locale: Locale,
+    layout: CardLayoutMetrics,
+    image_cache: Option<Entity<BoundedImageCache>>,
+}
+
+impl ShadowBoxDraftCard {
+    pub fn new(draft: ShadowBoxDraft, locale: Locale) -> Self {
+        Self {
+            draft,
+            locale,
+            layout: CardLayoutMetrics::default(),
+            image_cache: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_layout(mut self, layout: CardLayoutMetrics) -> Self {
+        self.layout = layout;
+        self
+    }
+
+    #[must_use]
+    pub fn with_image_cache(mut self, cache: Entity<BoundedImageCache>) -> Self {
+        self.image_cache = Some(cache);
+        self
+    }
+}
+
+impl RenderOnce for ShadowBoxDraftCard {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let pal = OutspikePalette::current(cx);
+        let mono_font = Theme::global(cx).mono_font_family.clone();
+        let strings = self.locale.strings();
+        let draft = self.draft;
+        let layout = self.layout;
+        let image_cache = self.image_cache;
+
+        let card_id = ElementId::Name(format!("shadowbox-draft-card-{}", draft.slot_key).into());
+        let stage_id = ElementId::Name(format!("shadowbox-draft-stage-{}", draft.slot_key).into());
+        let img_id = ElementId::Name(format!("shadowbox-draft-img-{}", draft.slot_key).into());
+        let title_id = ElementId::Name(format!("shadowbox-draft-title-{}", draft.slot_key).into());
+
+        let top_radius = layout.top_radius;
+        let thumb_height = layout.thumb_height;
+        let inset = layout.overlay_inset;
+        let metrics_radius = control_radius(cx);
+        let pill_r = pill_radius(4.0, cx);
+        let placeholder_surface = pal.bg_elevated;
+        let placeholder_ink = pal.text_muted;
+        let placeholder_hint: SharedString = self
+            .locale
+            .pick("Pick a local cover image", "请选择本地封面草图")
+            .into();
+
+        let border_col = if draft.blind_mode {
+            pal.border
+        } else {
+            pal.accent
+        };
+
+        let thumb_layer = match draft.image_path.clone() {
+            Some(local_path) => img(local_path)
+                .when_some(image_cache, |el, cache| el.image_cache(&cache))
+                .id(img_id)
+                .absolute()
+                .inset_0()
+                .w_full()
+                .h_full()
+                .aspect_ratio(layout.thumb_aspect_ratio)
+                .rounded_t(top_radius)
+                .object_fit(ObjectFit::Cover)
+                .with_fallback(move || {
+                    v_flex()
+                        .size_full()
+                        .rounded_t(top_radius)
+                        .bg(placeholder_surface)
+                        .items_center()
+                        .justify_center()
+                        .gap_1()
+                        .child(
+                            Icon::new(IconName::Image)
+                                .size(px(20.0))
+                                .text_color(placeholder_ink),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.0))
+                                .text_color(placeholder_ink)
+                                .child(placeholder_hint.clone()),
+                        )
+                        .into_any_element()
+                })
+                .test_support()
+                .into_any_element(),
+            None => v_flex()
+                .size_full()
+                .rounded_t(top_radius)
+                .bg(placeholder_surface)
+                .items_center()
+                .justify_center()
+                .gap_1()
+                .child(
+                    Icon::new(IconName::Image)
+                        .size(px(20.0))
+                        .text_color(pal.accent),
+                )
+                .child(
+                    div()
+                        .text_size(px(10.0))
+                        .text_color(pal.text_sec)
+                        .child(placeholder_hint),
+                )
+                .into_any_element(),
+        };
+
+        // In Blind Mask mode, render realistic outlier metrics so the eye has zero visual giveaway.
+        let (fake_mult, fake_vs, fake_views, fake_median, fake_vel, fake_age) =
+            if draft.slot_key == "a" {
+                (
+                    12.4,
+                    8.6,
+                    "148K".to_owned(),
+                    "11.9K".to_owned(),
+                    "49K/d".to_owned(),
+                    3.0,
+                )
+            } else {
+                (
+                    9.8,
+                    7.2,
+                    "116K".to_owned(),
+                    "11.8K".to_owned(),
+                    "38K/d".to_owned(),
+                    3.0,
+                )
+            };
+
+        let subs_text = format!(
+            "{} · {} {}",
+            draft.channel_title,
+            format_compact_views(draft.subs),
+            strings.metric_subs
+        );
+        let age_text = format_age_label(fake_age, self.locale);
+        let variant_for_toast = draft.variant_label.clone();
+        let pos_for_toast = draft.feed_position_one_based;
+        let locale_for_toast = self.locale;
+
+        v_flex()
+            .id(card_id)
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .rounded(layout.card_radius)
+            .overflow_hidden()
+            .bg(pal.bg_card)
+            .border_1()
+            .border_color(border_col)
+            .cursor_pointer()
+            .hover(|s| s.border_color(pal.accent))
+            .on_click(move |_, window, cx| {
+                let msg: SharedString = match locale_for_toast {
+                    Locale::En => {
+                        format!("Blind test hit: {variant_for_toast} (Feed slot #{pos_for_toast})")
+                            .into()
+                    }
+                    Locale::ZhCn => {
+                        format!("盲测点中：{variant_for_toast}（信息流第 {pos_for_toast} 位）")
+                            .into()
+                    }
+                };
+                window.push_notification((NotificationType::Info, msg), cx);
+            })
+            .child(
+                div()
+                    .id(stage_id)
+                    .test_support()
+                    .relative()
+                    .w_full()
+                    .h(thumb_height)
+                    .max_h(thumb_height)
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .bg(pal.bg_elevated)
+                    .rounded_t(top_radius)
+                    .child(thumb_layer)
+                    .child(
+                        h_flex()
+                            .absolute()
+                            .top(inset)
+                            .left(inset)
+                            .right(inset)
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(if draft.blind_mode {
+                                MetricPill::outlier_primary(fake_mult, false, self.locale)
+                                    .scale(layout.pill_scale)
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .px(px((6.0 * layout.pill_scale).round()))
+                                    .py(px((2.0 * layout.pill_scale).round()))
+                                    .rounded(pill_r)
+                                    .bg(pal.accent)
+                                    .font_family(mono_font.clone())
+                                    .text_size(px((10.0 * layout.pill_scale).clamp(8.5, 11.0)))
+                                    .font_bold()
+                                    .text_color(pal.accent_fg)
+                                    .child(draft.variant_label.clone())
+                                    .into_any_element()
+                            })
+                            .child(if draft.blind_mode {
+                                MetricPill::views_to_subs(fake_vs, self.locale)
+                                    .scale(layout.pill_scale)
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .px(px((5.5 * layout.pill_scale).round()))
+                                    .py(px((2.0 * layout.pill_scale).round()))
+                                    .rounded(pill_r)
+                                    .bg(pal.cyan)
+                                    .font_family(mono_font.clone())
+                                    .text_size(px((9.5 * layout.pill_scale).clamp(8.0, 10.5)))
+                                    .font_bold()
+                                    .text_color(pal.spike_badge_fg)
+                                    .child(self.locale.pick("SHADOW BOX", "盲测草稿"))
+                                    .into_any_element()
+                            }),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom(inset)
+                            .right(inset)
+                            .px(px((5.5 * layout.pill_scale).round()))
+                            .py(px((1.5 * layout.pill_scale).round()))
+                            .rounded(pill_r)
+                            .bg(rgba(0x0a0c_10dc))
+                            .font_family(mono_font.clone())
+                            .text_size(px((10.0 * layout.pill_scale).clamp(8.2, 11.0)))
+                            .font_semibold()
+                            .text_color(rgb(0x00ff_ffff))
+                            .child("11:42"),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .justify_between()
+                    .px(layout.body_px)
+                    .py(layout.body_py)
+                    .gap(layout.body_gap)
+                    .child(
+                        v_flex()
+                            .gap(px(3.5))
+                            .child(
+                                div()
+                                    .id(title_id)
+                                    .test_support()
+                                    .h(layout.title_box_height)
+                                    .overflow_hidden()
+                                    .text_size(layout.title_font_size)
+                                    .font_semibold()
+                                    .line_height(relative(1.34))
+                                    .line_clamp(2)
+                                    .text_color(pal.text)
+                                    .child(draft.title),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_1p5()
+                                    .text_size(layout.meta_font_size)
+                                    .text_color(pal.text_sec)
+                                    .child(div().min_w_0().flex_1().truncate().child(subs_text))
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_color(pal.text_muted)
+                                            .child(age_text),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .px(layout.metrics_px)
+                            .py(layout.metrics_py)
+                            .rounded(metrics_radius)
+                            .bg(pal.bg_elevated)
+                            .border_1()
+                            .border_color(pal.border)
+                            .gap_1p5()
+                            .child(render_metric_cell(
+                                fake_views,
+                                strings.metric_views,
+                                layout.metric_val_size,
+                                layout.metric_lbl_size,
+                                mono_font.clone(),
+                                &pal,
+                            ))
+                            .child(render_metric_cell(
+                                fake_median,
+                                strings.metric_channel_median,
+                                layout.metric_val_size,
+                                layout.metric_lbl_size,
+                                mono_font.clone(),
+                                &pal,
+                            ))
+                            .child(render_metric_cell(
+                                fake_vel,
+                                strings.metric_views_per_day,
+                                layout.metric_val_size,
+                                layout.metric_lbl_size,
+                                mono_font,
+                                &pal,
+                            )),
+                    ),
+            )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CardLayoutMetrics, format_age_label, resolve_youtube_channel_url};
@@ -773,6 +1169,13 @@ mod tests {
             CardLayoutMetrics::from_card_width(120.0).card_width,
             px(220.0)
         );
+
+        // Compact 180px Shadow-Boxing layout preserves 16:9 proportion at exact 180px width
+        let compact = CardLayoutMetrics::compact_180px(1.0, px(10.0));
+        assert_eq!(compact.card_width, px(180.0));
+        assert_eq!(compact.thumb_height, px(100.0));
+        assert!((compact.thumb_aspect_ratio - (16.0 / 9.0)).abs() < 0.015);
+        assert!(!compact.show_mined_pill);
     }
 
     #[test]

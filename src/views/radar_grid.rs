@@ -1,12 +1,13 @@
 use crate::actions::{ExportCsv, ExportJson};
 use crate::assets::parse_pack_icon;
-use crate::components::{CardLayoutMetrics, OutlierCard};
+use crate::components::{CardLayoutMetrics, OutlierCard, ShadowBoxDraft, ShadowBoxDraftCard};
 use crate::dialogs::open_settings_dialog;
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
 use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, StoreEvent};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH,
-    card_radius, control_radius, fixed_select_box, scaled_f32, scaled_px, ui_scale_factor,
+    card_radius, control_radius, fixed_height_input, fixed_select_box, pill_radius, scaled_f32,
+    scaled_px, ui_scale_factor,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -14,16 +15,19 @@ use gpui_kit::component::{
     WindowExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
+    input::{Input, InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
+    notification::NotificationType,
     scroll::{ScrollableElement as _, ScrollbarAxis},
     select::{Select, SelectEvent, SelectItem, SelectState},
     v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Pixels, Render, SharedString, Size, StatefulInteractiveElement as _,
-    Styled as _, Subscription, TestSupportExt as _, Window, div, point, px, size,
+    App, AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, PathPromptOptions, Pixels, Render, Resource,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
+    TestSupportExt as _, Window, div, point, px, size,
 };
 use outspike_core::{
     briefing::{MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS},
@@ -33,12 +37,102 @@ use outspike_core::{
     scoring::format_compact_views,
 };
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 const MIN_CARD_WIDTH: f32 = 252.0;
+const SHADOWBOX_180PX_CARD_WIDTH: f32 = 180.0;
 const GRID_GAP: Pixels = px(14.0);
 const GRID_PAD_X: f32 = 32.0;
+
+#[derive(Clone)]
+enum GridSlot {
+    Real(Arc<VideoOutlier>),
+    Draft(ShadowBoxDraft),
+}
+
+fn splitmix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// Computes deterministic, distinct insertion indices inside the top fold of the live grid
+/// (`0..min(real_count + draft_count, 12)`) for Step 3.1 Feed Shadow-Boxing blind tests.
+pub fn compute_shadowbox_insert_indices(
+    real_count: usize,
+    draft_count: usize,
+    seed: u64,
+) -> Vec<usize> {
+    if draft_count == 0 {
+        return Vec::new();
+    }
+    let total = real_count.saturating_add(draft_count);
+    let fold_cap = total.min(12).max(draft_count);
+    let mut pool: Vec<usize> = (0..fold_cap).collect();
+    let mut state = splitmix64(seed.wrapping_add(0x517c_c1b7_2722_0a95));
+    let mut chosen = Vec::with_capacity(draft_count);
+
+    for _ in 0..draft_count {
+        if pool.is_empty() {
+            break;
+        }
+        state = splitmix64(state);
+        let pick_ix = usize::try_from(state % (pool.len() as u64)).unwrap_or(0);
+        chosen.push(pool.remove(pick_ix));
+    }
+    chosen.sort_unstable();
+    chosen
+}
+
+fn mix_shadowbox_slots(
+    outliers: &[Arc<VideoOutlier>],
+    drafts: &[ShadowBoxDraft],
+    seed: u64,
+) -> Vec<GridSlot> {
+    if drafts.is_empty() {
+        return outliers.iter().cloned().map(GridSlot::Real).collect();
+    }
+    let insert_positions = compute_shadowbox_insert_indices(outliers.len(), drafts.len(), seed);
+    let total = outliers.len() + drafts.len();
+    let mut mixed = Vec::with_capacity(total);
+    let mut real_iter = outliers.iter().cloned();
+    let mut draft_iter = drafts.iter().cloned();
+    let mut pos_cursor = 0usize;
+
+    for slot_ix in 0..total {
+        if pos_cursor < insert_positions.len() && insert_positions[pos_cursor] == slot_ix {
+            pos_cursor += 1;
+            if let Some(mut d) = draft_iter.next() {
+                d.feed_position_one_based = slot_ix + 1;
+                mixed.push(GridSlot::Draft(d));
+                continue;
+            }
+        }
+        if let Some(real) = real_iter.next() {
+            mixed.push(GridSlot::Real(real));
+        } else if let Some(mut d) = draft_iter.next() {
+            d.feed_position_one_based = slot_ix + 1;
+            mixed.push(GridSlot::Draft(d));
+        }
+    }
+    mixed
+}
+
+fn is_supported_draft_image(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp"
+                )
+            })
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilterOption<V: Clone + PartialEq + 'static> {
@@ -200,7 +294,7 @@ pub struct RadarGridView {
     scroll_handle: VirtualListScrollHandle,
     thumb_cache: Entity<BoundedImageCache>,
     measured_viewport_width: Option<Pixels>,
-    cached_shape: (usize, usize, i32, i32, i32),
+    cached_shape: (usize, usize, i32, i32, i32, bool),
     cached_card_layout: CardLayoutMetrics,
     row_sizes: Rc<Vec<Size<Pixels>>>,
     max_subs_select: Entity<SelectState<Vec<FilterOption<u64>>>>,
@@ -210,10 +304,32 @@ pub struct RadarGridView {
     per_channel_select: Entity<SelectState<Vec<FilterOption<usize>>>>,
     style_select: Entity<SelectState<Vec<FilterOption<Option<ContentStyle>>>>>,
     sort_select: Entity<SelectState<Vec<FilterOption<SortBy>>>>,
+    // Step 3.1: 180px Feed Shadow-Boxing (Cover x Title Blind-Test Sandbox)
+    shadowbox_open: bool,
+    shadowbox_180px_mode: bool,
+    shadowbox_blind_mode: bool,
+    shadowbox_shuffle_seed: u64,
+    shadowbox_image_path: Option<PathBuf>,
+    shadowbox_title_a: Entity<InputState>,
+    shadowbox_title_b: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl RadarGridView {
+    fn shadowbox_title_a_placeholder(locale: Locale) -> &'static str {
+        locale.pick(
+            "Candidate Title A (e.g., I Tested 7 AI Workflows So You Don't Have To)",
+            "候选标题 A（例如：我实测了 7 套 AI 工作流，结果完全出乎意料）",
+        )
+    }
+
+    fn shadowbox_title_b_placeholder(locale: Locale) -> &'static str {
+        locale.pick(
+            "Optional Title B for A/B blind test in the same feed...",
+            "可选候选标题 B（同屏混排做 A/B 盲测对比）...",
+        )
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store_entity = cx.global::<GlobalStore>().entity();
         let initial_locale = store_entity.read(cx).locale;
@@ -276,7 +392,18 @@ impl RadarGridView {
             )
         });
 
-        let mut subscriptions = Vec::with_capacity(8);
+        let shadowbox_title_a = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(Self::shadowbox_title_a_placeholder(initial_locale))
+                .clean_on_escape()
+        });
+        let shadowbox_title_b = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(Self::shadowbox_title_b_placeholder(initial_locale))
+                .clean_on_escape()
+        });
+
+        let mut subscriptions = Vec::with_capacity(10);
 
         subscriptions.push(cx.subscribe_in(
             &store_entity,
@@ -284,6 +411,12 @@ impl RadarGridView {
             |this, _store, event: &StoreEvent, window, cx| match event {
                 StoreEvent::LocaleChanged(locale) => {
                     this.refresh_localized_selects(*locale, window, cx);
+                    this.shadowbox_title_a.update(cx, |s, cx| {
+                        s.set_placeholder(Self::shadowbox_title_a_placeholder(*locale), window, cx);
+                    });
+                    this.shadowbox_title_b.update(cx, |s, cx| {
+                        s.set_placeholder(Self::shadowbox_title_b_placeholder(*locale), window, cx);
+                    });
                     cx.notify();
                 }
                 StoreEvent::FiltersSynced => {
@@ -394,11 +527,31 @@ impl RadarGridView {
             },
         ));
 
+        subscriptions.push(cx.subscribe_in(
+            &shadowbox_title_a,
+            window,
+            |_this, _state, ev: &InputEvent, _window, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &shadowbox_title_b,
+            window,
+            |_this, _state, ev: &InputEvent, _window, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        ));
+
         Self {
             scroll_handle: VirtualListScrollHandle::new(),
             thumb_cache,
             measured_viewport_width: None,
-            cached_shape: (0, 1, 0, 100, 10),
+            cached_shape: (0, 1, 0, 100, 10, false),
             cached_card_layout: CardLayoutMetrics::default(),
             row_sizes: Rc::new(Vec::new()),
             max_subs_select,
@@ -408,6 +561,13 @@ impl RadarGridView {
             per_channel_select,
             style_select,
             sort_select,
+            shadowbox_open: false,
+            shadowbox_180px_mode: false,
+            shadowbox_blind_mode: false,
+            shadowbox_shuffle_seed: 1,
+            shadowbox_image_path: None,
+            shadowbox_title_a,
+            shadowbox_title_b,
             _subscriptions: subscriptions,
         }
     }
@@ -422,6 +582,209 @@ impl RadarGridView {
 
     pub const fn thumb_cache(&self) -> &Entity<BoundedImageCache> {
         &self.thumb_cache
+    }
+
+    pub const fn is_shadowbox_open(&self) -> bool {
+        self.shadowbox_open
+    }
+
+    pub const fn is_shadowbox_180px_mode(&self) -> bool {
+        self.shadowbox_180px_mode
+    }
+
+    pub const fn is_shadowbox_blind_mode(&self) -> bool {
+        self.shadowbox_blind_mode
+    }
+
+    pub const fn shadowbox_shuffle_seed(&self) -> u64 {
+        self.shadowbox_shuffle_seed
+    }
+
+    pub const fn shadowbox_title_a_state(&self) -> &Entity<InputState> {
+        &self.shadowbox_title_a
+    }
+
+    pub const fn shadowbox_title_b_state(&self) -> &Entity<InputState> {
+        &self.shadowbox_title_b
+    }
+
+    pub fn set_shadowbox_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.shadowbox_open == open {
+            return;
+        }
+        self.shadowbox_open = open;
+        if !open {
+            self.shadowbox_180px_mode = false;
+        }
+        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    pub fn set_shadowbox_180px_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.shadowbox_180px_mode == enabled {
+            return;
+        }
+        self.shadowbox_180px_mode = enabled;
+        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    pub fn set_shadowbox_blind_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.shadowbox_blind_mode == enabled {
+            return;
+        }
+        self.shadowbox_blind_mode = enabled;
+        cx.notify();
+    }
+
+    pub fn set_shadowbox_draft_image(
+        &mut self,
+        next_path: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(prev) = self.shadowbox_image_path.take()
+            && next_path.as_ref() != Some(&prev)
+        {
+            let resource = Resource::Path(Arc::from(prev));
+            self.thumb_cache
+                .update(cx, |cache, cx| cache.remove(&resource, window, cx));
+        }
+        self.shadowbox_image_path = next_path;
+        cx.notify();
+    }
+
+    pub fn shuffle_shadowbox(&mut self, real_count: usize, cx: &mut Context<Self>) {
+        let draft_count = self.active_shadowbox_draft_count(cx);
+        let prev_positions =
+            compute_shadowbox_insert_indices(real_count, draft_count, self.shadowbox_shuffle_seed);
+        let mut next_seed = self.shadowbox_shuffle_seed.wrapping_add(1);
+        if real_count > 0 && draft_count > 0 {
+            for _ in 0..8 {
+                let candidate =
+                    compute_shadowbox_insert_indices(real_count, draft_count, next_seed);
+                if candidate != prev_positions {
+                    break;
+                }
+                next_seed = next_seed.wrapping_add(1);
+            }
+        }
+        self.shadowbox_shuffle_seed = next_seed;
+        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    fn active_shadowbox_draft_count(&self, cx: &App) -> usize {
+        if !self.shadowbox_open {
+            return 0;
+        }
+        let has_b = !self.shadowbox_title_b.read(cx).value().trim().is_empty();
+        if has_b { 2 } else { 1 }
+    }
+
+    pub fn shadowbox_draft_positions(&self, real_count: usize, cx: &App) -> Vec<usize> {
+        let draft_count = self.active_shadowbox_draft_count(cx);
+        compute_shadowbox_insert_indices(real_count, draft_count, self.shadowbox_shuffle_seed)
+    }
+
+    fn build_shadowbox_drafts(&self, locale: Locale, cx: &App) -> Vec<ShadowBoxDraft> {
+        if !self.shadowbox_open {
+            return Vec::new();
+        }
+        let (channel_title, subs) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            if let Some(self_id) = store.self_channel_id.as_deref()
+                && let Some(profile) = store.channel_dna_profiles.get(self_id)
+            {
+                (
+                    SharedString::from(profile.channel_title.clone()),
+                    profile.subs.max(1_000),
+                )
+            } else {
+                (
+                    SharedString::from(locale.pick("Your Channel", "你的频道")),
+                    12_400,
+                )
+            }
+        };
+
+        let raw_a = self.shadowbox_title_a.read(cx).value();
+        let title_a: SharedString = if raw_a.trim().is_empty() {
+            locale
+                .pick(
+                    "Your Next Outlier Title (Type in Draft A above)",
+                    "你的下一期爆款候选标题（在上方输入草稿 A）",
+                )
+                .into()
+        } else {
+            raw_a.trim().to_owned().into()
+        };
+
+        let mut drafts = vec![ShadowBoxDraft {
+            slot_key: "a",
+            variant_label: locale.pick("DRAFT A", "草稿 A").into(),
+            title: title_a,
+            channel_title: channel_title.clone(),
+            subs,
+            image_path: self.shadowbox_image_path.clone(),
+            blind_mode: self.shadowbox_blind_mode,
+            feed_position_one_based: 1,
+        }];
+
+        let raw_b = self.shadowbox_title_b.read(cx).value();
+        if !raw_b.trim().is_empty() {
+            drafts.push(ShadowBoxDraft {
+                slot_key: "b",
+                variant_label: locale.pick("DRAFT B", "草稿 B").into(),
+                title: raw_b.trim().to_owned().into(),
+                channel_title,
+                subs,
+                image_path: self.shadowbox_image_path.clone(),
+                blind_mode: self.shadowbox_blind_mode,
+                feed_position_one_based: 2,
+            });
+        }
+        drafts
+    }
+
+    fn pick_shadowbox_image(locale: Locale, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt_title: SharedString = locale
+            .pick(
+                "Select Local Cover Draft (PNG / JPG / WebP)",
+                "选择本地封面草图（PNG / JPG / WebP）",
+            )
+            .into();
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(prompt_title),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(chosen) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update_in(cx, |view, window, cx| {
+                if is_supported_draft_image(&chosen) {
+                    view.set_shadowbox_draft_image(Some(chosen), window, cx);
+                } else {
+                    window.push_notification(
+                        (
+                            NotificationType::Warning,
+                            locale.pick(
+                                "Please pick a PNG, JPG, or WebP image file.",
+                                "请选择 PNG、JPG 或 WebP 格式的本地封面图片。",
+                            ),
+                        ),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
     }
 
     fn mutate_filter_spec(cx: &mut Context<Self>, edit: impl FnOnce(&mut FilterSpec)) {
@@ -501,6 +864,7 @@ impl RadarGridView {
         fallback_width: Pixels,
         ui_scale: f32,
         active_card_radius: Pixels,
+        compact_180px: bool,
     ) -> (usize, CardLayoutMetrics) {
         let scroll_w = self.scroll_handle.bounds().size.width;
         let viewport_w = self
@@ -511,21 +875,51 @@ impl RadarGridView {
             } else {
                 fallback_width
             });
-        let usable = (viewport_w.as_f32() - GRID_PAD_X).max(MIN_CARD_WIDTH);
-        let cols = ((usable + GRID_GAP.as_f32()) / (MIN_CARD_WIDTH + GRID_GAP.as_f32()))
+        let (cols, card_layout) = if compact_180px {
+            let usable = (viewport_w.as_f32() - GRID_PAD_X).max(SHADOWBOX_180PX_CARD_WIDTH);
+            let c = ((usable + GRID_GAP.as_f32())
+                / (SHADOWBOX_180PX_CARD_WIDTH + GRID_GAP.as_f32()))
             .floor()
             .max(1.0) as usize;
-        let total_gaps = GRID_GAP.as_f32() * (cols.saturating_sub(1) as f32);
-        let card_w = (usable - total_gaps) / (cols as f32);
-        let card_layout =
-            CardLayoutMetrics::from_card_width_and_scale(card_w, ui_scale, active_card_radius);
+            (
+                c,
+                CardLayoutMetrics::compact_180px(ui_scale, active_card_radius),
+            )
+        } else {
+            let usable = (viewport_w.as_f32() - GRID_PAD_X).max(MIN_CARD_WIDTH);
+            let c = ((usable + GRID_GAP.as_f32()) / (MIN_CARD_WIDTH + GRID_GAP.as_f32()))
+                .floor()
+                .max(1.0) as usize;
+            let total_gaps = GRID_GAP.as_f32() * (c.saturating_sub(1) as f32);
+            let card_w = (usable - total_gaps) / (c as f32);
+            (
+                c,
+                CardLayoutMetrics::from_card_width_and_scale(card_w, ui_scale, active_card_radius),
+            )
+        };
         let rows = total_items.div_ceil(cols);
         let width_bucket = viewport_w.as_f32().round() as i32;
         let scale_bucket = (ui_scale * 100.0).round() as i32;
         let radius_bucket = active_card_radius.as_f32().round() as i32;
 
-        if self.cached_shape != (rows, cols, width_bucket, scale_bucket, radius_bucket) {
-            self.cached_shape = (rows, cols, width_bucket, scale_bucket, radius_bucket);
+        if self.cached_shape
+            != (
+                rows,
+                cols,
+                width_bucket,
+                scale_bucket,
+                radius_bucket,
+                compact_180px,
+            )
+        {
+            self.cached_shape = (
+                rows,
+                cols,
+                width_bucket,
+                scale_bucket,
+                radius_bucket,
+                compact_180px,
+            );
             self.cached_card_layout = card_layout;
             self.row_sizes = Rc::new(vec![size(viewport_w, card_layout.row_height); rows]);
         }
@@ -674,6 +1068,21 @@ impl RadarGridView {
                             .menu_width(sw(210.0))
                             .title_prefix(format!("{}: ", s.filter_sort_by)),
                     ))
+                    .child(
+                        Button::new("btn-shadowbox-toggle")
+                            .h(ctrl_h)
+                            .when(self.shadowbox_open, Button::primary)
+                            .when(!self.shadowbox_open, Button::outline)
+                            .icon(IconName::Image)
+                            .label(locale.pick("Test My Draft", "盲测草稿"))
+                            .tooltip(locale.pick(
+                                "180px Feed Shadow-Boxing: mix your local cover draft & title into real outliers",
+                                "180px 信息流封面 x 标题盲测沙盒：将本地草图混排进真实爆款网格",
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.set_shadowbox_open(!this.shadowbox_open, cx);
+                            })),
+                    )
                     .child(
                         Button::new("btn-export-outliers")
                             .outline()
@@ -1027,6 +1436,283 @@ impl RadarGridView {
                                 });
                             })
                     })),
+            )
+    }
+
+    fn render_shadowbox_bar(
+        &self,
+        real_count: usize,
+        is_dark: bool,
+        locale: Locale,
+        pal: &OutspikePalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
+        let r_ctrl = control_radius(cx);
+        let r_pill = pill_radius(4.0, cx);
+        let fs_hdr = scaled_f32(11.5, cx);
+        let fs_meta = scaled_f32(10.8, cx);
+
+        let image_name: Option<String> = self
+            .shadowbox_image_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .map(|name| {
+                let mut chars = name.chars();
+                let head: String = chars.by_ref().take(24).collect();
+                if chars.next().is_some() {
+                    format!("{head}...")
+                } else {
+                    head
+                }
+            });
+
+        v_flex()
+            .id("shadowbox-workbench-bar")
+            .test_support()
+            .w_full()
+            .flex_shrink_0()
+            .gap_2()
+            .px_4()
+            .py(px(9.0))
+            .bg(pal.bg_panel)
+            .border_b_1()
+            .border_color(pal.accent)
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .px(px(7.0))
+                                    .py(px(2.5))
+                                    .rounded(r_pill)
+                                    .bg(pal.accent)
+                                    .text_color(pal.accent_fg)
+                                    .text_size(fs_hdr)
+                                    .font_bold()
+                                    .child(Icon::new(IconName::Image).size(px(12.0)))
+                                    .child(locale.pick("Feed Shadow-Boxing", "信息流草稿盲测")),
+                            )
+                            .child(
+                                Button::new("btn-shadowbox-pick-image")
+                                    .outline()
+                                    .h(ctrl_h)
+                                    .px(px(10.0))
+                                    .icon(IconName::FolderOpen)
+                                    .label(image_name.clone().unwrap_or_else(|| {
+                                        locale
+                                            .pick("Pick Cover (PNG/JPG)", "选择本地封面图")
+                                            .to_owned()
+                                    }))
+                                    .on_click(cx.listener(move |_this, _, window, cx| {
+                                        Self::pick_shadowbox_image(locale, window, cx);
+                                    })),
+                            )
+                            .when(image_name.is_some(), |el| {
+                                el.child(
+                                    Button::new("btn-shadowbox-clear-image")
+                                        .ghost()
+                                        .h(ctrl_h)
+                                        .icon(IconName::Trash)
+                                        .tooltip(locale.pick("Clear cover image", "清除封面草图"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.set_shadowbox_draft_image(None, window, cx);
+                                        })),
+                                )
+                            })
+                            .when(real_count == 0, |el| {
+                                el.child(
+                                    div()
+                                        .text_size(fs_meta)
+                                        .text_color(pal.text_muted)
+                                        .child(locale.pick(
+                                            "Tip: scout a pack to surround your draft with real outliers.",
+                                            "提示：先扫描任一赛道，即可把草稿混排进真实爆款堆中盲测。",
+                                        )),
+                                )
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .child(
+                                Button::new("btn-shadowbox-shuffle")
+                                    .outline()
+                                    .h(ctrl_h)
+                                    .px(px(9.0))
+                                    .icon(IconName::Shuffle)
+                                    .label(locale.pick("Shuffle", "洗牌换位"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.shuffle_shadowbox(real_count, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("btn-shadowbox-180px")
+                                    .h(ctrl_h)
+                                    .px(px(9.0))
+                                    .when(self.shadowbox_180px_mode, Button::primary)
+                                    .when(!self.shadowbox_180px_mode, Button::outline)
+                                    .icon(IconName::Smartphone)
+                                    .label(locale.pick("180px Feed", "180px 小图"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_shadowbox_180px_mode(
+                                            !this.shadowbox_180px_mode,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                Button::new("btn-shadowbox-blind-mask")
+                                    .h(ctrl_h)
+                                    .px(px(9.0))
+                                    .when(self.shadowbox_blind_mode, Button::primary)
+                                    .when(!self.shadowbox_blind_mode, Button::outline)
+                                    .icon(if self.shadowbox_blind_mode {
+                                        IconName::EyeOff
+                                    } else {
+                                        IconName::Eye
+                                    })
+                                    .label(if self.shadowbox_blind_mode {
+                                        locale.pick("Blind Mask: ON", "盲测伪装: 开")
+                                    } else {
+                                        locale.pick("Blind Mask", "盲测伪装")
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_shadowbox_blind_mode(
+                                            !this.shadowbox_blind_mode,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                Button::new("btn-shadowbox-theme")
+                                    .outline()
+                                    .h(ctrl_h)
+                                    .px(px(9.0))
+                                    .icon(if is_dark {
+                                        IconName::Sun
+                                    } else {
+                                        IconName::Moon
+                                    })
+                                    .label(if is_dark {
+                                        locale.pick("Light", "切浅色")
+                                    } else {
+                                        locale.pick("Dark", "切深色")
+                                    })
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx)
+                                            .update(cx, crate::states::AppStore::toggle_theme);
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-shadowbox-close")
+                                    .ghost()
+                                    .h(ctrl_h)
+                                    .icon(IconName::X)
+                                    .tooltip(locale.pick("Close Shadow-Boxing", "关闭盲测沙盒"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_shadowbox_open(false, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .px(px(6.0))
+                                    .py(px(2.0))
+                                    .rounded(r_ctrl)
+                                    .bg(pal.bg_elevated)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .text_size(fs_meta)
+                                    .font_bold()
+                                    .text_color(pal.accent)
+                                    .child("A"),
+                            )
+                            .child(
+                                div()
+                                    .id("shadowbox-title-a-box")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(ctrl_h)
+                                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                        if this.shadowbox_title_a.focus_handle(cx).is_focused(window)
+                                        {
+                                            window.blur(cx);
+                                        }
+                                    }))
+                                    .child(fixed_height_input(
+                                        Input::new(&self.shadowbox_title_a)
+                                            .id("shadowbox-title-a")
+                                            .cleanable(true),
+                                        ctrl_h,
+                                    )),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .px(px(6.0))
+                                    .py(px(2.0))
+                                    .rounded(r_ctrl)
+                                    .bg(pal.bg_elevated)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .text_size(fs_meta)
+                                    .font_bold()
+                                    .text_color(pal.cyan)
+                                    .child("B"),
+                            )
+                            .child(
+                                div()
+                                    .id("shadowbox-title-b-box")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(ctrl_h)
+                                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                        if this.shadowbox_title_b.focus_handle(cx).is_focused(window)
+                                        {
+                                            window.blur(cx);
+                                        }
+                                    }))
+                                    .child(fixed_height_input(
+                                        Input::new(&self.shadowbox_title_b)
+                                            .id("shadowbox-title-b")
+                                            .cleanable(true),
+                                        ctrl_h,
+                                    )),
+                            ),
+                    ),
             )
     }
 
@@ -1667,13 +2353,25 @@ impl Render for RadarGridView {
             matches!(active_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
         let show_saved_banner =
             matches!(active_nav, NavTarget::SavedBookmarks) && saved_status_counts.0 > 0;
+        let is_dark = cx.global::<GlobalStore>().read(cx).theme_mode.is_dark();
+
+        let shadowbox_drafts = self.build_shadowbox_drafts(locale, cx);
+        let compact_180px = self.shadowbox_open && self.shadowbox_180px_mode;
+        let real_outliers_vec: Vec<Arc<VideoOutlier>> = outliers.iter().cloned().collect();
+        let grid_slots: Arc<Vec<GridSlot>> = Arc::new(mix_shadowbox_slots(
+            &real_outliers_vec,
+            &shadowbox_drafts,
+            self.shadowbox_shuffle_seed,
+        ));
+        let real_count = real_outliers_vec.len();
 
         let fallback_w = (window.viewport_size().width - sidebar_w - inspector_w).max(px(320.0));
         let (cols, card_layout) = self.sync_row_geometry(
-            outliers.len(),
+            grid_slots.len(),
             fallback_w,
             ui_scale_factor(cx),
             card_radius(cx),
+            compact_180px,
         );
         let row_height = card_layout.row_height;
 
@@ -1716,6 +2414,9 @@ impl Render for RadarGridView {
             .bg(pal.bg_app)
             .child(width_sensor)
             .child(self.render_filter_bar(locale, has_filter_overrides, &pal, cx))
+            .when(self.shadowbox_open, |el| {
+                el.child(self.render_shadowbox_bar(real_count, is_dark, locale, &pal, cx))
+            })
             .when(!compare_selected_videos.is_empty(), |el| {
                 el.child(Self::render_compare_action_bar(
                     &compare_selected_videos,
@@ -1975,10 +2676,11 @@ impl Render for RadarGridView {
                     cx,
                 ))
             })
-            .child(if outliers.is_empty() {
+            .child(if grid_slots.is_empty() {
                 Self::render_empty_state(&pal, cx).into_any_element()
             } else {
                 let grid_thumb_cache = self.thumb_cache.clone();
+                let slots_for_list = Arc::clone(&grid_slots);
                 div()
                     .image_cache(self.thumb_cache.clone())
                     .relative()
@@ -1996,26 +2698,67 @@ impl Render for RadarGridView {
                                         let start = row_ix * cols;
                                         h_flex().w_full().h(row_height).gap(GRID_GAP).children(
                                             (0..cols).map(|col_ix| {
-                                                if let Some(item) = outliers.get(start + col_ix) {
-                                                    let is_sel = selected_id.as_deref()
-                                                        == Some(item.video_id.as_str());
-                                                    let is_cmp = compare_selected_set
-                                                        .contains(&item.video_id);
-                                                    let badge =
-                                                        study_badges.get(&item.video_id).copied();
-                                                    OutlierCard::new(
-                                                        Arc::clone(item),
-                                                        is_sel,
-                                                        locale,
-                                                    )
-                                                    .with_compare_selected(is_cmp)
-                                                    .with_layout(card_layout)
-                                                    .with_image_cache(grid_thumb_cache.clone())
-                                                    .with_study_badge(badge)
-                                                    .into_any_element()
-                                                } else {
-                                                    // Empty flex_1 slot keeps last partial row aligned to columns
-                                                    div().flex_1().min_w_0().into_any_element()
+                                                match slots_for_list.get(start + col_ix) {
+                                                    Some(GridSlot::Real(item)) => {
+                                                        let is_sel = selected_id.as_deref()
+                                                            == Some(item.video_id.as_str());
+                                                        let is_cmp = compare_selected_set
+                                                            .contains(&item.video_id);
+                                                        let badge = study_badges
+                                                            .get(&item.video_id)
+                                                            .copied();
+                                                        let card = OutlierCard::new(
+                                                            Arc::clone(item),
+                                                            is_sel,
+                                                            locale,
+                                                        )
+                                                        .with_compare_selected(is_cmp)
+                                                        .with_layout(card_layout)
+                                                        .with_image_cache(grid_thumb_cache.clone())
+                                                        .with_study_badge(badge);
+                                                        if compact_180px {
+                                                            div()
+                                                                .w(px(SHADOWBOX_180PX_CARD_WIDTH))
+                                                                .h_full()
+                                                                .flex_shrink_0()
+                                                                .child(card)
+                                                                .into_any_element()
+                                                        } else {
+                                                            card.into_any_element()
+                                                        }
+                                                    }
+                                                    Some(GridSlot::Draft(draft)) => {
+                                                        let card = ShadowBoxDraftCard::new(
+                                                            draft.clone(),
+                                                            locale,
+                                                        )
+                                                        .with_layout(card_layout)
+                                                        .with_image_cache(grid_thumb_cache.clone());
+                                                        if compact_180px {
+                                                            div()
+                                                                .w(px(SHADOWBOX_180PX_CARD_WIDTH))
+                                                                .h_full()
+                                                                .flex_shrink_0()
+                                                                .child(card)
+                                                                .into_any_element()
+                                                        } else {
+                                                            card.into_any_element()
+                                                        }
+                                                    }
+                                                    None => {
+                                                        if compact_180px {
+                                                            div()
+                                                                .w(px(SHADOWBOX_180PX_CARD_WIDTH))
+                                                                .flex_shrink_0()
+                                                                .into_any_element()
+                                                        } else {
+                                                            // Empty flex_1 slot keeps last partial row aligned to columns
+                                                            div()
+                                                                .flex_1()
+                                                                .min_w_0()
+                                                                .into_any_element()
+                                                        }
+                                                    }
                                                 }
                                             }),
                                         )
@@ -2031,5 +2774,35 @@ impl Render for RadarGridView {
                     .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical)
                     .into_any_element()
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_shadowbox_insert_indices;
+
+    #[test]
+    fn shadowbox_insert_indices_are_distinct_bounded_and_shuffle_cleanly() {
+        assert_eq!(compute_shadowbox_insert_indices(8, 0, 1).len(), 0);
+
+        let one = compute_shadowbox_insert_indices(8, 1, 1);
+        assert_eq!(one.len(), 1);
+        assert!(one[0] < 9);
+
+        let two = compute_shadowbox_insert_indices(10, 2, 1);
+        assert_eq!(two.len(), 2);
+        assert!(two[0] < two[1]);
+        assert!(two[1] < 12);
+
+        // Changing seed produces distinct positions across repeated shuffles
+        let mut seen = std::collections::HashSet::new();
+        for seed in 1..=16 {
+            seen.insert(compute_shadowbox_insert_indices(10, 2, seed));
+        }
+        assert!(
+            seen.len() >= 4,
+            "shuffling seeds must diversify blind-test positions (got {})",
+            seen.len()
+        );
     }
 }
