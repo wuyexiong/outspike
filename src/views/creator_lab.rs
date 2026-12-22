@@ -368,9 +368,11 @@ impl CreatorLabView {
                             .min_w_0()
                             .child(
                                 Button::new("btn-creator-lab-back")
-                                    .ghost()
-                                    .xsmall()
+                                    .outline()
+                                    .h(ctrl_h)
+                                    .px(px(10.0))
                                     .icon(IconName::ArrowLeft)
+                                    .label(locale.pick("Back", "返回"))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.select_discover_nav(

@@ -1,13 +1,14 @@
 use crate::states::{GlobalStore, StoreEvent};
 use crate::theme::{
-    FILTER_CONTROL_HEIGHT, OutspikePalette, card_radius, control_radius, pill_radius, scaled_f32,
-    scaled_px,
+    FILTER_CONTROL_HEIGHT, FORM_CONTROL_HEIGHT, OutspikePalette, card_radius, control_radius,
+    pill_radius, scaled_f32, scaled_px,
 };
 use chrono::Utc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, Sizable as _, StyledExt as _, Theme,
+    Icon, StyledExt as _, Theme, WindowExt as _,
     button::{Button, ButtonVariants as _},
+    dialog::DialogFooter,
     h_flex,
     scroll::{ScrollableElement as _, ScrollbarAxis},
     v_flex,
@@ -74,6 +75,73 @@ impl RecentLookupsView {
                 Locale::ZhCn => format!("{days} 天前"),
             }
         }
+    }
+
+    fn request_clear_recent_confirmation(
+        total_count: usize,
+        locale: Locale,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if total_count == 0 || window.has_active_dialog(cx) {
+            return;
+        }
+        let s = locale.strings();
+        let hot_color = OutspikePalette::current(cx).hot;
+        let dialog_btn_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
+
+        let title_str = locale.pick(
+            "Clear Recent Lookups & Search History?",
+            "确认清空最近直拆与搜索历史？",
+        );
+        let desc_str = match locale {
+            Locale::En => format!(
+                "This will remove all {total_count} recent Cmd+K video, channel, and keyword lookup records. Your Saved Bookmarks, Channel Watchlist, Custom Niche Packs, Study Notes, and 24h cache will remain intact."
+            ),
+            Locale::ZhCn => format!(
+                "将清空全部 {total_count} 条最近直拆视频、频道与搜索历史记录。已收藏样板视频、追踪频道库、自定义赛道包、复盘笔记与 24h 本地缓存均不受影响。"
+            ),
+        };
+
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            alert
+                .centered()
+                .width(px(430.0))
+                .icon(
+                    Icon::new(IconName::TriangleAlert)
+                        .size(px(18.0))
+                        .text_color(hot_color),
+                )
+                .title(title_str)
+                .description(desc_str.clone())
+                .footer(
+                    DialogFooter::new()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("cancel-clear-recent-lookups")
+                                .outline()
+                                .h(dialog_btn_h)
+                                .label(s.action_cancel)
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                }),
+                        )
+                        .child(
+                            Button::new("confirm-clear-recent-lookups")
+                                .danger()
+                                .h(dialog_btn_h)
+                                .icon(IconName::Trash)
+                                .label(locale.pick("Clear History", "确认清空"))
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.clear_all_recent_lookups(cx);
+                                    });
+                                }),
+                        ),
+                )
+        });
     }
 }
 
@@ -184,11 +252,12 @@ impl Render for RecentLookupsView {
                         h_flex()
                             .items_center()
                             .flex_wrap()
-                            .gap_1p5()
+                            .gap_2()
                             .children(filter_pills.into_iter().map(|(kind_opt, btn_id, label)| {
                                 let active = self.kind_filter == kind_opt;
                                 Button::new(btn_id)
-                                    .xsmall()
+                                    .h(ctrl_h)
+                                    .px(px(10.0))
                                     .when(active, Button::primary)
                                     .when(!active, Button::outline)
                                     .label(label)
@@ -200,15 +269,16 @@ impl Render for RecentLookupsView {
                             .when(total > 0, |el| {
                                 el.child(
                                     Button::new("btn-clear-recent-lookups")
-                                        .ghost()
-                                        .xsmall()
+                                        .outline()
+                                        .h(ctrl_h)
+                                        .px(px(10.0))
                                         .icon(IconName::Trash)
                                         .label(locale.pick("Clear", "清空"))
-                                        .on_click(|_, _, cx| {
-                                            GlobalStore::get(cx).update(cx, |store, cx| {
-                                                store.clear_all_recent_lookups(cx);
-                                            });
-                                        }),
+                                        .on_click(cx.listener(move |_this, _, window, cx| {
+                                            Self::request_clear_recent_confirmation(
+                                                total, locale, window, cx,
+                                            );
+                                        })),
                                 )
                             }),
                     ),
@@ -420,12 +490,13 @@ impl Render for RecentLookupsView {
                                             h_flex()
                                                 .flex_shrink_0()
                                                 .items_center()
-                                                .gap_1p5()
+                                                .gap_2()
                                                 .when_some(promote_kw, |el, kw| {
                                                     el.child(
                                                         Button::new(promote_id)
                                                             .outline()
                                                             .h(ctrl_h)
+                                                            .px(px(10.0))
                                                             .icon(IconName::Plus)
                                                             .label(locale.pick(
                                                                 "+ Save as Pack",
@@ -457,6 +528,7 @@ impl Render for RecentLookupsView {
                                                     Button::new(reopen_id)
                                                         .outline()
                                                         .h(ctrl_h)
+                                                        .px(px(10.0))
                                                         .label(locale.pick("Reopen", "一键回看"))
                                                         .on_mouse_down(
                                                             MouseButton::Left,

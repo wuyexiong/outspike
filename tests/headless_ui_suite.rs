@@ -2688,6 +2688,11 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
             NavTarget::CreatorLab("UC_EMERGING_PEER".into())
         );
         assert!(window.find("center-creator-lab-pane").visible());
+        assert_eq!(
+            window.find("btn-creator-lab-back").bounds().size.height,
+            FILTER_CONTROL_HEIGHT
+        );
+        assert_eq!(window.find("btn-creator-lab-back").label(), Some("Back"));
         assert!(window.find("creator-lab-self-comparison").visible());
         assert!(window.find("creator-lab-inflection-card").visible());
         assert!(window.find("creator-lab-contrast-card").visible());
@@ -2753,7 +2758,8 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
         window.render_frame(cx);
         assert!(window.find("creator-lab-my-channel-onboarding").visible());
 
-        // 5. Recent Lookups view lists saved history and reopens a cached video at 0 quota
+        // 5. Recent Lookups view lists saved history, uses standardized FILTER_CONTROL_HEIGHT buttons,
+        // requires secondary confirmation before clearing history, and reopens a cached video at 0 quota
         let recent_vid = RecentLookup::for_video(
             "peer_v08",
             "Stop Making These 4 SaaS Mistakes (2026)",
@@ -2766,6 +2772,58 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
         });
         window.render_frame(cx);
         assert!(window.find("center-recent-lookups-pane").visible());
+        for btn_id in [
+            "recent-filter-all",
+            "recent-filter-video",
+            "recent-filter-channel",
+            "recent-filter-keyword",
+            "btn-clear-recent-lookups",
+        ] {
+            assert_eq!(
+                window.find(btn_id).bounds().size.height,
+                FILTER_CONTROL_HEIGHT,
+                "Recent Lookups header control `{btn_id}` must match canonical FILTER_CONTROL_HEIGHT"
+            );
+        }
+
+        // First click on Clear opens AlertDialog without wiping history; Cancel preserves records
+        window.click("btn-clear-recent-lookups", cx);
+        window.render_frame(cx);
+        assert!(window.find("confirm-clear-recent-lookups").visible());
+        assert!(window.find("cancel-clear-recent-lookups").visible());
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).recent_lookups_count(),
+            1,
+            "recent lookups must NOT be cleared before secondary confirmation"
+        );
+        window.click("cancel-clear-recent-lookups", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).recent_lookups_count(),
+            1
+        );
+
+        // Confirming clears history cleanly
+        window.click("btn-clear-recent-lookups", cx);
+        window.render_frame(cx);
+        window.click("confirm-clear-recent-lookups", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).recent_lookups_count(),
+            0
+        );
+
+        // Re-seed and verify click-to-reopen works at 0 quota
+        let recent_vid_reopen = RecentLookup::for_video(
+            "peer_v08",
+            "Stop Making These 4 SaaS Mistakes (2026)",
+            "18.0x · @emergingpeer",
+            now.timestamp(),
+        );
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_recent_lookups(vec![recent_vid_reopen], cx);
+        });
+        window.render_frame(cx);
         window.click("recent-item-video:peer_v08", cx);
         window.render_frame(cx);
         assert_eq!(
