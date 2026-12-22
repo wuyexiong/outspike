@@ -3706,3 +3706,272 @@ fn step_5_1_legacy_outlier_deserialization_derives_velocity_multiplier_and_top_4
 
     Ok(())
 }
+
+#[test]
+fn step_5_2_curated_seed_catalog_parses_all_5_groups_80_channels_and_passes_zero_emoji()
+-> TestResult {
+    use outspike_core::niche_presets::contains_forbidden_emoji;
+    use outspike_core::watchlist::{
+        BUILTIN_CURATED_WATCHLIST_JSON, EXPECTED_CURATED_SEED_CHANNEL_COUNT,
+        EXPECTED_CURATED_SEED_GROUP_COUNT, builtin_curated_seed_groups, curated_seed_group_names,
+        find_curated_seed_group, parse_curated_seed_catalog_json, select_curated_seed_channels,
+        total_curated_seed_channel_count,
+    };
+    use outspike_core::youtube_api::clean_channel_handle;
+    use std::collections::HashSet;
+
+    assert!(!contains_forbidden_emoji(BUILTIN_CURATED_WATCHLIST_JSON));
+    let parsed_direct = parse_curated_seed_catalog_json(BUILTIN_CURATED_WATCHLIST_JSON)?;
+    let groups = builtin_curated_seed_groups();
+    assert_eq!(parsed_direct, groups);
+    assert_eq!(groups.len(), EXPECTED_CURATED_SEED_GROUP_COUNT);
+    assert_eq!(
+        total_curated_seed_channel_count(),
+        EXPECTED_CURATED_SEED_CHANNEL_COUNT
+    );
+
+    let expected_layout = [
+        ("ai_agents", "AI & Agents", 18_usize),
+        ("cs_systems", "CS & Systems", 16),
+        ("indie_app_saas", "Indie App & SaaS", 16),
+        ("startups_founders", "Startups & Founders", 15),
+        ("business_tech_forensics", "Business & Tech Forensics", 15),
+    ];
+    assert_eq!(
+        curated_seed_group_names(),
+        vec![
+            "AI & Agents",
+            "CS & Systems",
+            "Indie App & SaaS",
+            "Startups & Founders",
+            "Business & Tech Forensics",
+        ]
+    );
+
+    let mut all_handles_lower = HashSet::new();
+    for (grp, (exp_id, exp_name, exp_cnt)) in groups.iter().zip(expected_layout) {
+        assert_eq!(grp.id, exp_id);
+        assert_eq!(grp.group_name, exp_name);
+        assert_eq!(grp.channels.len(), exp_cnt);
+        assert!(!contains_forbidden_emoji(&grp.group_name));
+        assert!(!contains_forbidden_emoji(grp.subtitle(Locale::En)));
+        assert!(!contains_forbidden_emoji(grp.subtitle(Locale::ZhCn)));
+
+        for ch in &grp.channels {
+            assert_eq!(ch.group_name, exp_name);
+            assert_eq!(
+                clean_channel_handle(&ch.handle).as_deref(),
+                Some(ch.handle.as_str())
+            );
+            assert_ne!(ch.title.trim(), "");
+            assert!(ch.url.starts_with("https://www.youtube.com/@"));
+            assert!(!contains_forbidden_emoji(&ch.handle));
+            assert!(!contains_forbidden_emoji(&ch.title));
+            assert!(!contains_forbidden_emoji(&ch.url));
+            assert!(
+                all_handles_lower.insert(ch.handle.to_ascii_lowercase()),
+                "duplicate @handle `{}` in curated seed catalog",
+                ch.handle
+            );
+        }
+    }
+    assert_eq!(all_handles_lower.len(), 80);
+
+    // Group lookup & multi-group selection deduplicate overlapping ID / group_name selectors
+    assert!(find_curated_seed_group("AI & Agents").is_some());
+    assert!(find_curated_seed_group("indie_app_saas").is_some());
+    assert!(find_curated_seed_group("nonexistent").is_none());
+
+    let selected = select_curated_seed_channels(&["ai_agents", "AI & Agents", "Indie App & SaaS"]);
+    assert_eq!(selected.len(), 18 + 16);
+    assert_eq!(selected[0].group_name, "AI & Agents");
+    assert_eq!(selected[18].group_name, "Indie App & SaaS");
+
+    Ok(())
+}
+
+#[test]
+fn step_5_2_watchlist_channel_health_diagnostics_cover_clean_empty_dormant_shorts_and_low_organic_boundaries()
+-> TestResult {
+    use chrono::TimeZone as _;
+    use outspike_core::creator_lab::{ChannelDnaInput, analyze_channel_dna};
+    use outspike_core::models::{ChannelRecentUpload, WatchedChannel};
+    use outspike_core::niche_presets::contains_forbidden_emoji;
+    use outspike_core::watchlist::{
+        ChannelHealthSignal, DORMANT_UPLOAD_THRESHOLD_DAYS, diagnose_watchlist_channel_health,
+    };
+
+    let now_utc = Utc
+        .with_ymd_and_hms(2026, 12, 22, 12, 0, 0)
+        .single()
+        .ok_or("valid reference timestamp")?;
+
+    let watched = WatchedChannel {
+        channel_id: "UC_HEALTH_TEST_000000001".to_owned(),
+        channel_title: "Signal Lab".to_owned(),
+        channel_handle: "@signallab".to_owned(),
+        subs: 25_000,
+        median_views: 18_000,
+        group_name: "AI & Agents".to_owned(),
+        added_at_unix: 1_765_000_000,
+    };
+
+    // 1. Brand-new tracked channel with 0 cached videos -> zero false-positive warnings
+    let empty_rep = diagnose_watchlist_channel_health(&watched, &[], None, now_utc);
+    assert_eq!(empty_rep.sampled_upload_count, 0);
+    assert!(!empty_rep.has_warnings());
+    assert!(!empty_rep.is_verified_clean());
+
+    // Helper to build synthetic channel uploads at exact age/duration/engagement
+    let make_vid = |id: &str, published_at: &str, dur_sec: u32, views: u64, likes: u64| {
+        let mut v = (*sample_outlier(
+            id,
+            "UC_HEALTH_TEST_000000001",
+            views,
+            25_000,
+            4.0,
+            5.0,
+            ContentStyle::Teardown,
+        ))
+        .clone();
+        v.channel_handle = "@signallab".to_owned();
+        v.published_at = published_at.to_owned();
+        v.duration_sec = dur_sec;
+        v.likes = likes;
+        v.recent_uploads.clear();
+        v
+    };
+
+    // 2. Healthy active long-form creator (latest 5d ago, >= 180s, ~4% like rate) + 89d boundary check
+    let healthy_1 = make_vid("h1", "2026-12-17T12:00:00Z", 640, 40_000, 1_600);
+    let healthy_2 = make_vid("h2", "2026-12-01T12:00:00Z", 780, 32_000, 1_280);
+    let healthy_3 = make_vid("h3", "2026-11-15T12:00:00Z", 900, 28_000, 1_100);
+    let clean_rep = diagnose_watchlist_channel_health(
+        &watched,
+        &[&healthy_1, &healthy_2, &healthy_3],
+        None,
+        now_utc,
+    );
+    assert!(clean_rep.is_verified_clean());
+    assert_eq!(clean_rep.days_since_last_upload, Some(5));
+
+    // Exact 90.0d upload is NOT > 90d dormant; 91d IS dormant
+    let exact_90d = make_vid("b90", "2026-09-23T12:00:00Z", 600, 25_000, 900);
+    let rep_90 = diagnose_watchlist_channel_health(&watched, &[&exact_90d], None, now_utc);
+    assert!(!rep_90.has_warnings());
+    assert_eq!(DORMANT_UPLOAD_THRESHOLD_DAYS, 90);
+
+    let dormant_120d = make_vid("d120", "2026-08-24T12:00:00Z", 600, 25_000, 950);
+    let rep_dormant = diagnose_watchlist_channel_health(&watched, &[&dormant_120d], None, now_utc);
+    assert_eq!(
+        rep_dormant.signals,
+        vec![ChannelHealthSignal::Dormant {
+            days_since_last_upload: 120
+        }]
+    );
+
+    // 3. ShortsHeavy boundaries: 2/2 Shorts (<3 min sample) does NOT fire; 3/5 (60%) DOES fire
+    let s1 = make_vid("s1", "2026-12-20T12:00:00Z", 45, 20_000, 900);
+    let s2 = make_vid("s2", "2026-12-19T12:00:00Z", 58, 18_000, 800);
+    let rep_2_shorts = diagnose_watchlist_channel_health(&watched, &[&s1, &s2], None, now_utc);
+    assert!(!rep_2_shorts.has_warnings());
+
+    let mut lf_with_recent_shorts = make_vid("lf1", "2026-12-18T12:00:00Z", 720, 35_000, 1_500);
+    lf_with_recent_shorts.recent_uploads = vec![
+        ChannelRecentUpload {
+            video_id: "rs1".to_owned(),
+            title: "Quick AI Tip #shorts".to_owned(),
+            views: 15_000,
+            duration_sec: 48,
+            published_at: "2026-12-21T12:00:00Z".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "rs2".to_owned(),
+            title: "60s Demo".to_owned(),
+            views: 12_000,
+            duration_sec: 60,
+            published_at: "2026-12-20T12:00:00Z".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "rs3".to_owned(),
+            title: "2m Teaser".to_owned(),
+            views: 14_000,
+            duration_sec: 120,
+            published_at: "2026-12-19T12:00:00Z".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "rlf2".to_owned(),
+            title: "Full Deep Dive".to_owned(),
+            views: 40_000,
+            duration_sec: 900,
+            published_at: "2026-12-10T12:00:00Z".to_owned(),
+        },
+    ];
+    let rep_shorts =
+        diagnose_watchlist_channel_health(&watched, &[&lf_with_recent_shorts], None, now_utc);
+    assert_eq!(
+        rep_shorts.signals,
+        vec![ChannelHealthSignal::ShortsHeavy {
+            shorts_count: 3,
+            total_sampled: 5
+        }]
+    );
+
+    // 4. Hidden public likes (`likes == 0`) are strictly exempt; low organic engagement triggers on paid-ad / thin ratios
+    let hidden_likes_1 = make_vid("hl1", "2026-12-20T12:00:00Z", 680, 95_000, 0);
+    let hidden_likes_2 = make_vid("hl2", "2026-12-15T12:00:00Z", 710, 80_000, 0);
+    let rep_hidden = diagnose_watchlist_channel_health(
+        &watched,
+        &[&hidden_likes_1, &hidden_likes_2],
+        None,
+        now_utc,
+    );
+    assert!(!rep_hidden.has_warnings());
+
+    let thin_1 = make_vid("th1", "2026-12-20T12:00:00Z", 680, 50_000, 120); // 0.24%
+    let thin_2 = make_vid("th2", "2026-12-15T12:00:00Z", 720, 40_000, 100); // 0.25%
+    let rep_thin = diagnose_watchlist_channel_health(&watched, &[&thin_1, &thin_2], None, now_utc);
+    assert_eq!(rep_thin.signals.len(), 1);
+    assert_eq!(rep_thin.signals[0].code(), "low_organic");
+
+    // 5. DNA cleaning report integration + Zero-Emoji verification on all bilingual badges & tooltips
+    let dna = analyze_channel_dna(
+        ChannelDnaInput {
+            channel_id: "UC_HEALTH_TEST_000000001".to_owned(),
+            channel_handle: "@signallab".to_owned(),
+            channel_title: "Signal Lab".to_owned(),
+            channel_url: "https://www.youtube.com/@signallab".to_owned(),
+            channel_published_at: Some("2025-01-10".to_owned()),
+            subs: 25_000,
+            video_count: 30,
+            is_self_channel: false,
+            raw_uploads: vec![
+                make_vid("old_s1", "2026-06-01T12:00:00Z", 40, 20_000, 500),
+                make_vid("old_s2", "2026-05-20T12:00:00Z", 50, 20_000, 500),
+                make_vid("old_s3", "2026-05-10T12:00:00Z", 55, 20_000, 500),
+                make_vid("old_ad1", "2026-05-01T12:00:00Z", 600, 60_000, 30),
+                make_vid("old_ad2", "2026-04-15T12:00:00Z", 620, 70_000, 35),
+            ],
+        },
+        now_utc,
+    );
+    let rep_multi = diagnose_watchlist_channel_health(
+        &watched,
+        &[&make_vid("old_lf", "2026-06-10T12:00:00Z", 640, 30_000, 40)],
+        Some(&dna),
+        now_utc,
+    );
+    assert_eq!(rep_multi.signals.len(), 3);
+    for locale in [Locale::En, Locale::ZhCn] {
+        for sig in &rep_multi.signals {
+            let badge = sig.badge_label(locale);
+            let tip = sig.tooltip_detail(locale);
+            assert!(!badge.is_empty() && !contains_forbidden_emoji(&badge));
+            assert!(!tip.is_empty() && !contains_forbidden_emoji(&tip));
+        }
+        let combined = rep_multi.combined_tooltip(locale).unwrap_or_default();
+        assert!(!combined.is_empty() && !contains_forbidden_emoji(&combined));
+    }
+
+    Ok(())
+}

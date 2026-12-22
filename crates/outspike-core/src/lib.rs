@@ -12,6 +12,7 @@ pub mod prompt_builder;
 pub mod retention;
 pub mod scoring;
 pub mod transcript;
+pub mod watchlist;
 pub mod youtube_api;
 
 use thiserror::Error;

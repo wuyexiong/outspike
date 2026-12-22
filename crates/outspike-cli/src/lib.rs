@@ -49,7 +49,8 @@ use outspike_storage::{
         list_niche_packs, list_watched_channels, load_cached_pack_outliers_at,
         load_cached_teardown_record, open_db, record_quota_spend_at, save_cached_outlier,
         save_hot_comments, save_transcript, search_swipe_atoms, search_video_study_notes,
-        upsert_channel_dna_profile, upsert_video_forensics_ext, upsert_watched_channel,
+        sync_watched_channels_resolving_stubs, upsert_channel_dna_profile,
+        upsert_video_forensics_ext,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
@@ -1394,9 +1395,11 @@ fn execute_invocation<WOut: Write, WErr: Write>(
                 )
                 .map_err(|e| CliError::Runtime(format!("Watchlist RSS fast scan failed: {e}")))?;
 
-                for ch in &result.updated_channels {
-                    let _ = upsert_watched_channel(&conn, ch);
-                }
+                let _ = sync_watched_channels_resolving_stubs(
+                    &conn,
+                    &targets,
+                    &result.updated_channels,
+                );
                 commit_scan_results(
                     &conn,
                     "watchlist_rss_fast_radar",
@@ -1443,9 +1446,11 @@ fn execute_invocation<WOut: Write, WErr: Write>(
                 )
                 .map_err(|e| CliError::Runtime(format!("Watchlist deep refresh failed: {e}")))?;
 
-                for ch in &result.updated_channels {
-                    let _ = upsert_watched_channel(&conn, ch);
-                }
+                let _ = sync_watched_channels_resolving_stubs(
+                    &conn,
+                    &targets,
+                    &result.updated_channels,
+                );
                 commit_scan_results(
                     &conn,
                     "watchlist_weekly_radar",

@@ -901,6 +901,44 @@ impl WatchedChannel {
     pub fn normalized_group(&self) -> &str {
         self.group_name.trim()
     }
+
+    /// Returns `true` when `channel_id` is a pending `@handle` stub awaiting online `UC...` resolution.
+    pub fn is_handle_stub(&self) -> bool {
+        self.channel_id.trim().starts_with('@')
+    }
+
+    /// Matches a video or profile against this tracked channel by either concrete `UC...` `channel_id`
+    /// or case-insensitive `@handle`.
+    pub fn matches_id_or_handle(&self, other_id: &str, other_handle: &str) -> bool {
+        let self_id = self.channel_id.trim();
+        let cand_id = other_id.trim();
+        if !self_id.is_empty() && !cand_id.is_empty() {
+            if self.is_handle_stub() || cand_id.starts_with('@') {
+                if self_id.eq_ignore_ascii_case(cand_id) {
+                    return true;
+                }
+            } else if self_id == cand_id {
+                return true;
+            }
+        }
+        let self_h = self.channel_handle.trim();
+        let cand_h = other_handle.trim();
+        if self_h.starts_with('@') && cand_h.starts_with('@') && self_h.eq_ignore_ascii_case(cand_h)
+        {
+            return true;
+        }
+        if self.is_handle_stub() && cand_h.starts_with('@') && self_id.eq_ignore_ascii_case(cand_h)
+        {
+            return true;
+        }
+        if cand_id.starts_with('@')
+            && self_h.starts_with('@')
+            && cand_id.eq_ignore_ascii_case(self_h)
+        {
+            return true;
+        }
+        false
+    }
 }
 
 /// Top audience comment fetched on demand via `commentThreads.list` (1 quota unit).

@@ -1,4 +1,5 @@
 use crate::components::MetricPill;
+use crate::dialogs::open_watchlist_batch_assign_dialog;
 use crate::image_cache::BoundedImageCache;
 use crate::states::GlobalStore;
 use crate::theme::{OutspikePalette, control_radius, pill_radius};
@@ -13,7 +14,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     i18n::Locale,
-    models::{SourceMode, StudyWorkflowStatus, VideoOutlier},
+    models::{SourceMode, StudyWorkflowStatus, VideoOutlier, WatchedChannel},
     scoring::format_compact_views,
 };
 use std::path::PathBuf;
@@ -221,6 +222,7 @@ pub struct OutlierCard {
     item: Arc<VideoOutlier>,
     selected: bool,
     compare_selected: bool,
+    channel_watched: bool,
     emphasize_vph: bool,
     locale: Locale,
     layout: CardLayoutMetrics,
@@ -234,6 +236,7 @@ impl OutlierCard {
             item,
             selected,
             compare_selected: false,
+            channel_watched: false,
             emphasize_vph: false,
             locale,
             layout: CardLayoutMetrics::default(),
@@ -245,6 +248,12 @@ impl OutlierCard {
     #[must_use]
     pub const fn with_compare_selected(mut self, compare_selected: bool) -> Self {
         self.compare_selected = compare_selected;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_channel_watched(mut self, channel_watched: bool) -> Self {
+        self.channel_watched = channel_watched;
         self
     }
 
@@ -335,6 +344,7 @@ impl RenderOnce for OutlierCard {
         let item = self.item;
         let selected = self.selected;
         let compare_selected = self.compare_selected;
+        let channel_watched = self.channel_watched;
         let emphasize_vph = self.emphasize_vph;
         let layout = self.layout;
         let image_cache = self.image_cache;
@@ -343,6 +353,7 @@ impl RenderOnce for OutlierCard {
         let card_id = ElementId::Name(format!("outlier-card-{}", item.video_id).into());
         let compare_id = ElementId::Name(format!("outlier-cmp-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
+        let watchlist_id = ElementId::Name(format!("outlier-wl-{}", item.video_id).into());
         let channel_link_id = ElementId::Name(format!("outlier-channel-{}", item.video_id).into());
         let vph_pill_id = ElementId::Name(format!("outlier-vph-pill-{}", item.video_id).into());
         let velocity_cell_id =
@@ -434,6 +445,7 @@ impl RenderOnce for OutlierCard {
         let is_bookmarked = item.is_bookmarked;
         let vid_for_compare = item.video_id.clone();
         let item_for_bookmark = Arc::clone(&item);
+        let item_for_watchlist = Arc::clone(&item);
         let item_for_select = Arc::clone(&item);
         let channel_url = resolve_youtube_channel_url(&item);
 
@@ -646,6 +658,52 @@ impl RenderOnce for OutlierCard {
                                             IconName::BookmarkCheck
                                         } else {
                                             IconName::Bookmark
+                                        })
+                                        .size(layout.bookmark_icon_size),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id(watchlist_id)
+                                    .test_support()
+                                    .p(layout.bookmark_pad)
+                                    .rounded(bookmark_radius)
+                                    .bg(if channel_watched {
+                                        pal.cyan
+                                    } else {
+                                        rgba(0x0a0c_10cc).into()
+                                    })
+                                    .text_color(if channel_watched {
+                                        pal.spike_badge_fg
+                                    } else {
+                                        rgb(0x00ff_ffff).into()
+                                    })
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(move |_, window, cx| {
+                                        cx.stop_propagation();
+                                        if window.has_active_dialog(cx) {
+                                            return;
+                                        }
+                                        let ch = WatchedChannel {
+                                            channel_id: item_for_watchlist.channel_id.clone(),
+                                            channel_title: item_for_watchlist.channel_title.clone(),
+                                            channel_handle: item_for_watchlist
+                                                .channel_handle
+                                                .clone(),
+                                            subs: item_for_watchlist.subs,
+                                            median_views: item_for_watchlist.median_views,
+                                            group_name: String::new(),
+                                            added_at_unix: chrono::Utc::now().timestamp(),
+                                        };
+                                        open_watchlist_batch_assign_dialog(&[ch], 1, window, cx);
+                                    })
+                                    .child(
+                                        Icon::new(if channel_watched {
+                                            IconName::UserCheck
+                                        } else {
+                                            IconName::UserPlus
                                         })
                                         .size(layout.bookmark_icon_size),
                                     ),

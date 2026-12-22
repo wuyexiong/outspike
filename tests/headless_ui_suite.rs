@@ -5472,3 +5472,423 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
     });
     assert!(step.is_ok());
 }
+
+#[gpui_kit::test]
+fn step52_curated_watchlist_seeds_batch_group_assign_and_channel_health_badges_work(
+    cx: &mut TestAppContext,
+) {
+    use outspike::dialogs::{open_watchlist_batch_assign_dialog, open_watchlist_import_dialog};
+    use outspike_core::models::{ChannelRecentUpload, WatchedChannel};
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, _paths, window, _ws) = mount_isolated_workspace(cx);
+
+    let now_unix = chrono::Utc::now().timestamp();
+
+    // Seed videos covering:
+    // - 2 outlier videos from the SAME creator (`UC_S52_DUP_CREATOR_00010`) + 1 from a 2nd creator (`UC_S52_PEER_CREATOR_0020`)
+    // - Health badge fixtures for 4 Watchlist channels: Dormant (>90d), ShortsHeavy (>=60%), LowOrganic (<0.15%), and Clean
+    let mut v_dup_1 = (*make_fixture_outlier(
+        "vid_s52_dup_1",
+        "Solo SaaS Hit $35K MRR With One Workflow",
+        "UC_S52_DUP_CREATOR_00010",
+        PACK_INDIE_SAAS,
+        14_000,
+        210_000,
+        42.0,
+    ))
+    .clone();
+    v_dup_1.channel_title = "Solo SaaS Lab".to_owned();
+    v_dup_1.channel_handle = "@solosaaslab".to_owned();
+
+    let mut v_dup_2 = (*make_fixture_outlier(
+        "vid_s52_dup_2",
+        "How I Priced My Micro-SaaS Onboarding",
+        "UC_S52_DUP_CREATOR_00010",
+        PACK_INDIE_SAAS,
+        15_200,
+        180_000,
+        36.0,
+    ))
+    .clone();
+    v_dup_2.channel_title = "Solo SaaS Lab".to_owned();
+    v_dup_2.channel_handle = "@solosaaslab".to_owned();
+
+    let mut v_peer_3 = (*make_fixture_outlier(
+        "vid_s52_peer_3",
+        "Building a Local Rust Agent Engine From Scratch",
+        "UC_S52_PEER_CREATOR_0020",
+        PACK_TECH_AI,
+        22_000,
+        310_000,
+        31.0,
+    ))
+    .clone();
+    v_peer_3.channel_title = "Rust Agent Craft".to_owned();
+    v_peer_3.channel_handle = "@rustagentcraft".to_owned();
+
+    let mut v_dormant = (*make_fixture_outlier(
+        "vid_s52_dormant",
+        "Archived Systems Deep Dive",
+        "UC_S52_HEALTH_DORMANT_01",
+        PACK_TECH_AI,
+        40_000,
+        90_000,
+        4.5,
+    ))
+    .clone();
+    v_dormant.channel_title = "Dormant Systems".to_owned();
+    v_dormant.channel_handle = "@dormantsys".to_owned();
+    v_dormant.published_at = "2025-01-10T10:00:00Z".to_owned();
+    v_dormant.age_days = 150.0;
+    v_dormant.age_hours = 3_600.0;
+    v_dormant.likes = 3_600;
+
+    let mut v_shorts_heavy = (*make_fixture_outlier(
+        "vid_s52_shorts_host",
+        "One Longform Among Many Shorts",
+        "UC_S52_HEALTH_SHORTS__02",
+        PACK_TECH_AI,
+        35_000,
+        60_000,
+        3.8,
+    ))
+    .clone();
+    v_shorts_heavy.channel_title = "Shorts Heavy Dev".to_owned();
+    v_shorts_heavy.channel_handle = "@shortsheavydev".to_owned();
+    v_shorts_heavy.published_at = chrono::Utc::now().to_rfc3339();
+    v_shorts_heavy.age_days = 1.0;
+    v_shorts_heavy.age_hours = 24.0;
+    v_shorts_heavy.likes = 2_400;
+    v_shorts_heavy.recent_uploads = vec![
+        ChannelRecentUpload {
+            video_id: "sh_1".to_owned(),
+            title: "Tip 1 #shorts".to_owned(),
+            views: 15_000,
+            duration_sec: 42,
+            published_at: chrono::Utc::now().to_rfc3339(),
+        },
+        ChannelRecentUpload {
+            video_id: "sh_2".to_owned(),
+            title: "Tip 2 #shorts".to_owned(),
+            views: 12_000,
+            duration_sec: 50,
+            published_at: chrono::Utc::now().to_rfc3339(),
+        },
+        ChannelRecentUpload {
+            video_id: "sh_3".to_owned(),
+            title: "Tip 3 #shorts".to_owned(),
+            views: 18_000,
+            duration_sec: 55,
+            published_at: chrono::Utc::now().to_rfc3339(),
+        },
+    ];
+
+    let mut v_low_org = (*make_fixture_outlier(
+        "vid_s52_low_org",
+        "Ad-Boosted Funnel Promo",
+        "UC_S52_HEALTH_LOWORG__03",
+        PACK_INDIE_SAAS,
+        28_000,
+        80_000,
+        4.0,
+    ))
+    .clone();
+    v_low_org.channel_title = "Suspect Promo Channel".to_owned();
+    v_low_org.channel_handle = "@suspectpromo".to_owned();
+    v_low_org.published_at = chrono::Utc::now().to_rfc3339();
+    v_low_org.age_days = 2.0;
+    v_low_org.age_hours = 48.0;
+    v_low_org.likes = 40; // 0.05% like-to-view (< 0.15% paid-ad spike threshold)
+
+    let mut v_clean = (*make_fixture_outlier(
+        "vid_s52_clean",
+        "Healthy Organic Engineering Teardown",
+        "UC_S52_HEALTH_CLEAN___04",
+        PACK_TECH_AI,
+        25_000,
+        75_000,
+        5.0,
+    ))
+    .clone();
+    v_clean.channel_title = "Clean Signal Eng".to_owned();
+    v_clean.channel_handle = "@cleansignaleng".to_owned();
+    v_clean.published_at = chrono::Utc::now().to_rfc3339();
+    v_clean.age_days = 2.0;
+    v_clean.age_hours = 48.0;
+    v_clean.likes = 3_200;
+
+    let res = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_auto_network_fetch(false);
+            store.seed_test_outliers(
+                &[
+                    Arc::new(v_dup_1),
+                    Arc::new(v_dup_2),
+                    Arc::new(v_peer_3),
+                    Arc::new(v_dormant),
+                    Arc::new(v_shorts_heavy),
+                    Arc::new(v_low_org),
+                    Arc::new(v_clean),
+                ],
+                cx,
+            );
+            // Pre-track @Fireship under a user-renamed group with an existing statistical baseline
+            store.toggle_watch_channel_entry(
+                WatchedChannel {
+                    channel_id: "UC_FIRESHIP_USER_RENAMED".to_owned(),
+                    channel_title: "Fireship".to_owned(),
+                    channel_handle: "@Fireship".to_owned(),
+                    subs: 3_500_000,
+                    median_views: 810_000,
+                    group_name: "My Renamed AI".to_owned(),
+                    added_at_unix: now_unix,
+                },
+                cx,
+            );
+        });
+        window.render_frame(cx);
+
+        // 1. Single-card Watchlist group action button (`outlier-wl-*`) opens BC-07 Batch Assign dialog
+        assert!(window.find("outlier-wl-vid_s52_dup_1").visible());
+        window.click("outlier-wl-vid_s52_dup_1", cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert!(window.find("watchlist-batch-assign-form").visible());
+        assert!(window.find("wl-assign-channels-preview").visible());
+        window.click("wl-assign-cancel", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+
+        // 2. Multi-select 3 cards (2 from same channel + 1 peer) -> compare-action-bar batch group assign
+        window.click("outlier-cmp-vid_s52_dup_1", cx);
+        window.click("outlier-cmp-vid_s52_dup_2", cx);
+        window.click("outlier-cmp-vid_s52_peer_3", cx);
+        window.render_frame(cx);
+        assert!(window.find("compare-action-bar").visible());
+        assert!(window.find("btn-compare-add-watchlist").visible());
+        window.click("btn-compare-add-watchlist", cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert!(window.find("watchlist-batch-assign-form").visible());
+        window.click("wl-assign-cancel", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+
+        let assign_targets = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            outspike::dialogs::watched_channels_from_videos(&store.compare_selected_videos())
+        };
+        let assign_form = open_watchlist_batch_assign_dialog(&assign_targets, 3, window, cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert_eq!(
+            assign_form.read(cx).deduplicated_channel_count(),
+            2,
+            "3 selected videos across 2 creators must auto-deduplicate to 2 channels"
+        );
+        let assign_inp = assign_form.read(cx).group_input_state().clone();
+        let assign_inp_id = assign_inp.entity_id();
+
+        // Zero-Emoji validation rejects emoji group names and keeps dialog open
+        let bad_emoji = char::from_u32(0x1F680).unwrap_or('?');
+        assign_inp.update(cx, |inp, cx| {
+            inp.set_value(format!("Founders {bad_emoji}"), window, cx);
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(
+            assign_form.read(cx).group_input_state().entity_id(),
+            assign_inp_id,
+            "BC-07: WatchlistBatchAssignFormView InputState must persist across redraws"
+        );
+        window.click("wl-assign-submit", cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert!(window.find("wl-assign-error-banner").visible());
+
+        // Valid group name saves deduplicated channels into Watchlist
+        assign_inp.update(cx, |inp, cx| {
+            inp.set_value("Breakout Builders".to_owned(), window, cx);
+        });
+        window.render_frame(cx);
+        window.click("wl-assign-submit", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            let assigned: Vec<_> = store
+                .watched_channels
+                .iter()
+                .filter(|c| c.group_name == "Breakout Builders")
+                .collect();
+            assert_eq!(assigned.len(), 2);
+            let dup_ch = assigned
+                .iter()
+                .find(|c| c.channel_id == "UC_S52_DUP_CREATOR_00010")
+                .unwrap_or_else(|| panic!("expected deduplicated creator"));
+            assert_eq!(dup_ch.subs, 15_200);
+        }
+        window.click("btn-compare-clear", cx);
+        window.render_frame(cx);
+
+        // 3. Built-in Curated Seed Pack Import Dialog (`BC-07` stability + group toggle + baseline preservation)
+        let seed_form = open_watchlist_import_dialog(String::new(), window, cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        assert!(window.find("wl-seed-catalog-section").visible());
+        assert!(window.find("wl-seed-preview-bar").visible());
+        assert!(window.find("wl-seed-preview-summary").visible());
+        for id in [
+            "wl-seed-group-0",
+            "wl-seed-group-1",
+            "wl-seed-group-2",
+            "wl-seed-group-3",
+            "wl-seed-group-4",
+        ] {
+            assert!(window.find(id).visible());
+        }
+        let seed_grp_ptr = seed_form.read(cx).group_input_state().entity_id();
+        let seed_txt_ptr = seed_form.read(cx).payload_input_state().entity_id();
+
+        // Select Group 0 ("AI & Agents" = 18) + Group 2 ("Indie App & SaaS" = 16) -> 34 channels
+        window.click("wl-seed-group-0", cx);
+        window.click("wl-seed-group-2", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(
+            seed_form.read(cx).group_input_state().entity_id(),
+            seed_grp_ptr,
+            "BC-07: group InputState must remain stable across seed selection redraws"
+        );
+        assert_eq!(
+            seed_form.read(cx).payload_input_state().entity_id(),
+            seed_txt_ptr,
+            "BC-07: manifest TextareaState must remain stable across seed selection redraws"
+        );
+        assert_eq!(seed_form.read(cx).selected_seed_channel_count(), 34);
+
+        window.click("wl-seed-import-btn", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            // 1 pre-existing @Fireship ("My Renamed AI") + 2 "Breakout Builders" + (34 - 1) new seed channels = 36
+            assert_eq!(store.watched_channels.len(), 36);
+            let fireship = store
+                .watched_channels
+                .iter()
+                .find(|c| c.channel_id == "UC_FIRESHIP_USER_RENAMED")
+                .unwrap_or_else(|| panic!("expected pre-existing Fireship entry"));
+            assert_eq!(
+                fireship.group_name, "My Renamed AI",
+                "seed pack import must preserve user-renamed group"
+            );
+            assert_eq!(fireship.subs, 3_500_000);
+            assert_eq!(fireship.median_views, 810_000);
+            let ai_cnt = store
+                .watched_channels
+                .iter()
+                .filter(|c| c.group_name == "AI & Agents")
+                .count();
+            let indie_cnt = store
+                .watched_channels
+                .iter()
+                .filter(|c| c.group_name == "Indie App & SaaS")
+                .count();
+            assert_eq!(ai_cnt, 17);
+            assert_eq!(indie_cnt, 16);
+        }
+
+        // 4. Watchlist Channel Chip SNR Health Badges (Dormant, ShortsHeavy, LowOrganic, and Clean)
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            for (offset, (cid, title, handle)) in [
+                ("UC_S52_HEALTH_DORMANT_01", "Dormant Systems", "@dormantsys"),
+                (
+                    "UC_S52_HEALTH_SHORTS__02",
+                    "Shorts Heavy Dev",
+                    "@shortsheavydev",
+                ),
+                (
+                    "UC_S52_HEALTH_LOWORG__03",
+                    "Suspect Promo Channel",
+                    "@suspectpromo",
+                ),
+                (
+                    "UC_S52_HEALTH_CLEAN___04",
+                    "Clean Signal Eng",
+                    "@cleansignaleng",
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                store.toggle_watch_channel_entry(
+                    WatchedChannel {
+                        channel_id: cid.to_owned(),
+                        channel_title: title.to_owned(),
+                        channel_handle: handle.to_owned(),
+                        subs: 30_000,
+                        median_views: 15_000,
+                        group_name: "Health Audit".to_owned(),
+                        added_at_unix: now_unix + 100 + i64::try_from(offset).unwrap_or(0),
+                    },
+                    cx,
+                );
+            }
+            store.select_discover_nav(NavTarget::ChannelWatchlist, cx);
+            store.set_watchlist_group_filter(Some("Health Audit".to_owned()), cx);
+        });
+        window.render_frame(cx);
+
+        assert!(window.find("watch-card-UC_S52_HEALTH_DORMANT_01").visible());
+        assert!(
+            window
+                .find("watch-health-UC_S52_HEALTH_DORMANT_01-dormant")
+                .visible()
+        );
+        assert!(
+            window
+                .find("watch-health-UC_S52_HEALTH_SHORTS__02-shorts_heavy")
+                .visible()
+        );
+        assert!(
+            window
+                .find("watch-health-UC_S52_HEALTH_LOWORG__03-low_organic")
+                .visible()
+        );
+        assert!(window.find("watch-card-UC_S52_HEALTH_CLEAN___04").visible());
+        assert_eq!(
+            window
+                .find_all("watch-health-UC_S52_HEALTH_CLEAN___04")
+                .len(),
+            0,
+            "clean organic long-form creator must not render false health warning badges"
+        );
+
+        // Hot-switch EN <-> ZhCn and verify badges render cleanly in both locales
+        window.click("btn-toggle-locale", cx);
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("watch-health-UC_S52_HEALTH_DORMANT_01-dormant")
+                .visible()
+        );
+        assert!(
+            window
+                .find("watch-health-UC_S52_HEALTH_SHORTS__02-shorts_heavy")
+                .visible()
+        );
+        assert!(
+            window
+                .find("watch-health-UC_S52_HEALTH_LOWORG__03-low_organic")
+                .visible()
+        );
+        window.click("btn-toggle-locale", cx);
+        window.render_frame(cx);
+    });
+    assert!(res.is_ok());
+}

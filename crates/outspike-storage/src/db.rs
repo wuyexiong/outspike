@@ -930,8 +930,8 @@ pub fn upsert_watched_channels_batch(
                         ELSE watched_channels.median_views
                     END,
                     group_name = CASE
-                        WHEN excluded.group_name != '' THEN excluded.group_name
-                        ELSE watched_channels.group_name
+                        WHEN watched_channels.group_name != '' THEN watched_channels.group_name
+                        ELSE excluded.group_name
                     END",
                 params![
                     channel.channel_id,
@@ -960,6 +960,123 @@ pub fn upsert_watched_channels_batch(
             Err(err)
         }
     }
+}
+
+/// Atomically deletes obsolete `@handle` stub rows (`obsolete_stub_ids`) and upserts `channels`
+/// inside a single SQLite `SAVEPOINT`. When `overwrite_group` is `true` (explicit user group
+/// assignment), `excluded.group_name` always wins; when `false` (batch/seed import or refresh),
+/// existing non-empty `group_name`s are preserved.
+pub fn apply_watchlist_batch_with_stub_cleanup(
+    conn: &Connection,
+    obsolete_stub_ids: &[String],
+    channels: &[WatchedChannel],
+    overwrite_group: bool,
+) -> StorageResult<usize> {
+    if obsolete_stub_ids.is_empty() && channels.is_empty() {
+        return Ok(0);
+    }
+    conn.execute_batch("SAVEPOINT sp_watchlist_stub_cleanup;")?;
+    let mut written = 0usize;
+    let res: StorageResult<()> = (|| {
+        for stub_id in obsolete_stub_ids {
+            let clean_stub = stub_id.trim();
+            if !clean_stub.is_empty() {
+                conn.execute(
+                    "DELETE FROM watched_channels WHERE channel_id = ?1",
+                    params![clean_stub],
+                )?;
+            }
+        }
+        for channel in channels {
+            if channel.channel_id.trim().is_empty() {
+                return Err(StorageError::Validation(
+                    "Watched channel ID must not be empty".to_owned(),
+                ));
+            }
+            if overwrite_group {
+                upsert_watched_channel(conn, channel)?;
+            } else {
+                let clean_group = validate_watchlist_group_name(&channel.group_name)?;
+                conn.execute(
+                    "INSERT INTO watched_channels (
+                        channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                     ON CONFLICT(channel_id) DO UPDATE SET
+                        channel_title = CASE
+                            WHEN excluded.channel_title != '' AND excluded.channel_title != excluded.channel_id
+                            THEN excluded.channel_title
+                            ELSE watched_channels.channel_title
+                        END,
+                        channel_handle = CASE
+                            WHEN excluded.channel_handle != '' AND excluded.channel_handle != excluded.channel_id
+                            THEN excluded.channel_handle
+                            ELSE watched_channels.channel_handle
+                        END,
+                        subs = CASE
+                            WHEN excluded.subs > 0 THEN excluded.subs
+                            ELSE watched_channels.subs
+                        END,
+                        median_views = CASE
+                            WHEN excluded.median_views > 0 THEN excluded.median_views
+                            ELSE watched_channels.median_views
+                        END,
+                        group_name = CASE
+                            WHEN watched_channels.group_name != '' THEN watched_channels.group_name
+                            ELSE excluded.group_name
+                        END",
+                    params![
+                        channel.channel_id,
+                        channel.channel_title,
+                        channel.channel_handle,
+                        i64::try_from(channel.subs).unwrap_or(i64::MAX),
+                        i64::try_from(channel.median_views).unwrap_or(i64::MAX),
+                        clean_group,
+                        channel.added_at_unix,
+                    ],
+                )?;
+            }
+            written += 1;
+        }
+        Ok(())
+    })();
+
+    match res {
+        Ok(()) => {
+            conn.execute_batch("RELEASE SAVEPOINT sp_watchlist_stub_cleanup;")?;
+            Ok(written)
+        }
+        Err(err) => {
+            let _ = conn.execute_batch(
+                "ROLLBACK TO SAVEPOINT sp_watchlist_stub_cleanup; RELEASE SAVEPOINT sp_watchlist_stub_cleanup;",
+            );
+            Err(err)
+        }
+    }
+}
+
+/// Synchronizes `updated` Watchlist channels after an RSS Fast Scan or Deep Refresh, removing any
+/// `@handle` stubs from `before` that were resolved to concrete `UC...` channel IDs in `updated`
+/// while preserving existing non-empty group assignments and baselines.
+pub fn sync_watched_channels_resolving_stubs(
+    conn: &Connection,
+    before: &[WatchedChannel],
+    updated: &[WatchedChannel],
+) -> StorageResult<()> {
+    let mut obsolete_stubs = Vec::new();
+    for prev in before {
+        if !prev.is_handle_stub() {
+            continue;
+        }
+        let was_upgraded = updated.iter().any(|next| {
+            !next.is_handle_stub()
+                && prev.matches_id_or_handle(&next.channel_id, &next.channel_handle)
+        });
+        if was_upgraded {
+            obsolete_stubs.push(prev.channel_id.clone());
+        }
+    }
+    let _ = apply_watchlist_batch_with_stub_cleanup(conn, &obsolete_stubs, updated, false)?;
+    Ok(())
 }
 
 /// Updates a single tracked channel's `group_name` (empty string resets to Ungrouped).

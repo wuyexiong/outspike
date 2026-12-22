@@ -2,7 +2,8 @@ use crate::actions::{ExportCsv, ExportJson};
 use crate::assets::parse_pack_icon;
 use crate::components::{CardLayoutMetrics, OutlierCard, ShadowBoxDraft, ShadowBoxDraftCard};
 use crate::dialogs::{
-    open_settings_dialog, open_watchlist_group_dialog, open_watchlist_import_dialog,
+    open_settings_dialog, open_watchlist_batch_assign_dialog, open_watchlist_group_dialog,
+    open_watchlist_import_dialog, watched_channels_from_videos,
 };
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
 use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, StoreEvent};
@@ -22,6 +23,7 @@ use gpui_kit::component::{
     notification::NotificationType,
     scroll::{ScrollableElement as _, ScrollbarAxis},
     select::{Select, SelectEvent, SelectItem, SelectState},
+    tooltip::Tooltip,
     v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -40,6 +42,7 @@ use outspike_core::{
         VideoOutlier, WatchedChannel, WatchlistDurationMode,
     },
     scoring::format_compact_views,
+    watchlist::{ChannelHealthReport, ChannelHealthSignal},
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -59,6 +62,7 @@ enum GridSlot {
 
 struct WatchlistBannerProps<'a> {
     watched_all: &'a [WatchedChannel],
+    health_by_channel: &'a HashMap<String, ChannelHealthReport>,
     group_filter: Option<&'a str>,
     named_groups: &'a [(String, usize)],
     ungrouped_count: usize,
@@ -1345,6 +1349,7 @@ impl RadarGridView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let watched_all = props.watched_all;
+        let health_by_channel = props.health_by_channel;
         let group_filter = props.group_filter;
         let named_groups = props.named_groups;
         let ungrouped_count = props.ungrouped_count;
@@ -1703,8 +1708,13 @@ impl RadarGridView {
                         let cid_group = ch.channel_id.clone();
                         let cid_remove = ch.channel_id.clone();
                         let group_badge = ch.normalized_group().to_owned();
+                        let health_report = health_by_channel
+                            .get(&ch.channel_id)
+                            .filter(|rep| rep.has_warnings());
                         let channel_url = if ch.channel_handle.starts_with('@') {
                             format!("https://www.youtube.com/{}", ch.channel_handle)
+                        } else if ch.is_handle_stub() {
+                            format!("https://www.youtube.com/{}", ch.channel_id)
                         } else {
                             format!("https://www.youtube.com/channel/{}", ch.channel_id)
                         };
@@ -1731,9 +1741,11 @@ impl RadarGridView {
                             })
                             .child(
                                 v_flex()
+                                    .gap(px(2.0))
                                     .child(
                                         h_flex()
                                             .items_center()
+                                            .flex_wrap()
                                             .gap_1p5()
                                             .child(
                                                 div()
@@ -1753,6 +1765,75 @@ impl RadarGridView {
                                                         .font_semibold()
                                                         .text_color(pal.accent)
                                                         .child(group_badge),
+                                                )
+                                            })
+                                            .when_some(health_report, |el, rep| {
+                                                let cid_key = ch.channel_id.clone();
+                                                el.child(
+                                                    h_flex()
+                                                        .id(ElementId::Name(
+                                                            format!("watch-health-{cid_key}").into(),
+                                                        ))
+                                                        .test_support()
+                                                        .items_center()
+                                                        .gap_1()
+                                                        .children(rep.signals.iter().map(|sig| {
+                                                            let (bg_col, fg_col, icon_name) =
+                                                                match sig {
+                                                                    ChannelHealthSignal::Dormant {
+                                                                        ..
+                                                                    } => (
+                                                                        pal.streak_bg,
+                                                                        pal.streak_fg,
+                                                                        IconName::Clock,
+                                                                    ),
+                                                                    ChannelHealthSignal::ShortsHeavy {
+                                                                        ..
+                                                                    } => (
+                                                                        pal.accent_soft,
+                                                                        pal.cyan,
+                                                                        IconName::Smartphone,
+                                                                    ),
+                                                                    ChannelHealthSignal::LowOrganicEngagement {
+                                                                        ..
+                                                                    } => (
+                                                                        pal.hot.opacity(0.15),
+                                                                        pal.hot,
+                                                                        IconName::TriangleAlert,
+                                                                    ),
+                                                                };
+                                                            let tip_text: SharedString =
+                                                                sig.tooltip_detail(locale).into();
+                                                            let pill_id = ElementId::Name(
+                                                                format!(
+                                                                    "watch-health-{cid_key}-{}",
+                                                                    sig.code()
+                                                                )
+                                                                .into(),
+                                                            );
+                                                            h_flex()
+                                                                .id(pill_id)
+                                                                .test_support()
+                                                                .items_center()
+                                                                .gap(px(2.5))
+                                                                .px(px(5.0))
+                                                                .py(px(1.0))
+                                                                .rounded(r_pill)
+                                                                .bg(bg_col)
+                                                                .text_size(scaled_f32(9.4, cx))
+                                                                .font_bold()
+                                                                .text_color(fg_col)
+                                                                .tooltip(move |window, cx| {
+                                                                    Tooltip::new(tip_text.clone())
+                                                                        .build(window, cx)
+                                                                })
+                                                                .child(
+                                                                    Icon::new(icon_name)
+                                                                        .size(px(9.5))
+                                                                        .text_color(fg_col),
+                                                                )
+                                                                .child(sig.badge_label(locale))
+                                                        })),
                                                 )
                                             })
                                             .child(
@@ -2209,6 +2290,8 @@ impl RadarGridView {
     ) -> impl IntoElement {
         let count = selected_videos.len();
         let ready = (MIN_COMPARE_VIDEOS..=MAX_COMPARE_VIDEOS).contains(&count);
+        let batch_channels = watched_channels_from_videos(selected_videos);
+        let unique_ch_cnt = batch_channels.len();
         let r_ctrl = control_radius(cx);
         let fs_hdr = scaled_f32(11.5, cx);
         let fs_chip = scaled_f32(10.8, cx);
@@ -2328,6 +2411,35 @@ impl RadarGridView {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.export_compare_brief(true, cx);
                                         });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-compare-add-watchlist")
+                                    .outline()
+                                    .xsmall()
+                                    .disabled(unique_ch_cnt == 0)
+                                    .icon(IconName::UserPlus)
+                                    .label(match locale {
+                                        Locale::En => {
+                                            format!("Add to Watchlist ({unique_ch_cnt})")
+                                        }
+                                        Locale::ZhCn => {
+                                            format!("加入观察分组 ({unique_ch_cnt})")
+                                        }
+                                    })
+                                    .tooltip(locale.pick(
+                                        "Batch-add selected videos' channels into an existing or new Watchlist group (auto-deduplicated)",
+                                        "将已勾选视频所属频道自动去重并批量归入已有或新建观察分组",
+                                    ))
+                                    .on_click(move |_, window, cx| {
+                                        if !window.has_active_dialog(cx) {
+                                            open_watchlist_batch_assign_dialog(
+                                                &batch_channels,
+                                                count,
+                                                window,
+                                                cx,
+                                            );
+                                        }
                                     }),
                             )
                             .child(
@@ -2900,6 +3012,9 @@ impl Render for RadarGridView {
             selected_id,
             active_nav,
             watched_channels,
+            watched_id_set,
+            watched_handle_set,
+            watchlist_health_map,
             watchlist_group_filter,
             watchlist_named_groups,
             watchlist_ungrouped_count,
@@ -2950,6 +3065,25 @@ impl Render for RadarGridView {
             let cmp_videos = store.compare_selected_videos();
             let cmp_set: HashSet<String> = store.compare_selected_ids.iter().cloned().collect();
             let (wl_named_groups, wl_ungrouped_cnt) = store.watchlist_groups_summary();
+            let mut wl_id_set: HashSet<String> = HashSet::new();
+            let mut wl_handle_set: HashSet<String> = HashSet::new();
+            for ch in &store.watched_channels {
+                if !ch.is_handle_stub() && !ch.channel_id.trim().is_empty() {
+                    wl_id_set.insert(ch.channel_id.clone());
+                }
+                if ch.channel_handle.trim().starts_with('@') {
+                    wl_handle_set.insert(ch.channel_handle.trim().to_ascii_lowercase());
+                } else if ch.is_handle_stub() {
+                    wl_handle_set.insert(ch.channel_id.trim().to_ascii_lowercase());
+                }
+            }
+            let wl_health_map = if matches!(store.active_nav, NavTarget::ChannelWatchlist)
+                && !store.watched_channels.is_empty()
+            {
+                store.watchlist_channel_health_map()
+            } else {
+                HashMap::new()
+            };
             (
                 store.locale,
                 store.radar_mode,
@@ -2962,6 +3096,9 @@ impl Render for RadarGridView {
                     .map(|v| SharedString::from(v.video_id.clone())),
                 store.active_nav.clone(),
                 store.watched_channels.clone(),
+                Arc::new(wl_id_set),
+                Arc::new(wl_handle_set),
+                wl_health_map,
                 store.watchlist_group_filter.clone(),
                 wl_named_groups,
                 wl_ungrouped_cnt,
@@ -3317,6 +3454,7 @@ impl Render for RadarGridView {
             .when(show_watchlist_banner, |el| {
                 let props = WatchlistBannerProps {
                     watched_all: &watched_channels,
+                    health_by_channel: &watchlist_health_map,
                     group_filter: watchlist_group_filter.as_deref(),
                     named_groups: &watchlist_named_groups,
                     ungrouped_count: watchlist_ungrouped_count,
@@ -3365,6 +3503,18 @@ impl Render for RadarGridView {
                                                             == Some(item.video_id.as_str());
                                                         let is_cmp = compare_selected_set
                                                             .contains(&item.video_id);
+                                                        let is_ch_watched = watched_id_set
+                                                            .contains(&item.channel_id)
+                                                            || (item
+                                                                .channel_handle
+                                                                .trim()
+                                                                .starts_with('@')
+                                                                && watched_handle_set.contains(
+                                                                    &item
+                                                                        .channel_handle
+                                                                        .trim()
+                                                                        .to_ascii_lowercase(),
+                                                                ));
                                                         let badge = study_badges
                                                             .get(&item.video_id)
                                                             .copied();
@@ -3374,6 +3524,7 @@ impl Render for RadarGridView {
                                                             locale,
                                                         )
                                                         .with_compare_selected(is_cmp)
+                                                        .with_channel_watched(is_ch_watched)
                                                         .with_emphasize_vph(emphasize_vph)
                                                         .with_layout(card_layout)
                                                         .with_image_cache(grid_thumb_cache.clone())

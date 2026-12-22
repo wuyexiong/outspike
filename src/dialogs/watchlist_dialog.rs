@@ -1,3 +1,4 @@
+use crate::assets::parse_pack_icon;
 use crate::states::GlobalStore;
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, FORM_CONTROL_HEIGHT, OutspikePalette, control_radius,
@@ -5,7 +6,7 @@ use crate::theme::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::DialogFooter,
     form::{Field, Form},
@@ -16,13 +17,25 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
-    div, px,
+    App, AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
+    Subscription, TestSupportExt as _, Window, div, px,
 };
-use outspike_core::i18n::Locale;
-use outspike_storage::watchlist_io::parse_watchlist_import_text;
+use outspike_core::{
+    i18n::Locale,
+    models::{VideoOutlier, WatchedChannel},
+    scoring::format_compact_views,
+    watchlist::{
+        builtin_curated_seed_groups, curated_seed_group_names, select_curated_seed_channels,
+        total_curated_seed_channel_count,
+    },
+};
+use outspike_storage::watchlist_io::{
+    parse_watchlist_import_text, serialize_curated_seed_groups_txt,
+};
 use std::cell::Cell;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Re-entrant-safe (`BC-07`) form entity mounted inside [`open_watchlist_group_dialog`].
 pub struct WatchlistGroupEditorFormView {
@@ -505,6 +518,7 @@ pub fn open_watchlist_group_dialog(
 /// Re-entrant-safe (`BC-07`) form entity mounted inside [`open_watchlist_import_dialog`].
 pub struct WatchlistImportFormView {
     locale: Locale,
+    selected_seed_groups: BTreeSet<String>,
     group_input: Entity<InputState>,
     payload_input: Entity<TextareaState>,
     parsed_count: usize,
@@ -539,6 +553,7 @@ impl WatchlistImportFormView {
 
         Self {
             locale,
+            selected_seed_groups: BTreeSet::new(),
             group_input,
             payload_input,
             parsed_count: 0,
@@ -558,6 +573,57 @@ impl WatchlistImportFormView {
 
     pub const fn parsed_count(&self) -> usize {
         self.parsed_count
+    }
+
+    pub fn selected_seed_group_ids(&self) -> Vec<String> {
+        builtin_curated_seed_groups()
+            .iter()
+            .filter(|g| self.selected_seed_groups.contains(g.id))
+            .map(|g| g.id.to_owned())
+            .collect()
+    }
+
+    pub fn selected_seed_channel_count(&self) -> usize {
+        let ids = self.selected_seed_group_ids();
+        select_curated_seed_channels(&ids).len()
+    }
+
+    pub fn toggle_seed_group(&mut self, group_id: &str, cx: &mut Context<Self>) {
+        if !self.selected_seed_groups.remove(group_id) {
+            self.selected_seed_groups.insert(group_id.to_owned());
+        }
+        if self.validation_error.is_some() {
+            self.validation_error = None;
+        }
+        cx.notify();
+    }
+
+    pub fn select_all_seed_groups(&mut self, cx: &mut Context<Self>) {
+        self.selected_seed_groups = builtin_curated_seed_groups()
+            .iter()
+            .map(|g| g.id.to_owned())
+            .collect();
+        self.validation_error = None;
+        cx.notify();
+    }
+
+    pub fn clear_seed_groups(&mut self, cx: &mut Context<Self>) {
+        if !self.selected_seed_groups.is_empty() {
+            self.selected_seed_groups.clear();
+            cx.notify();
+        }
+    }
+
+    pub fn load_selected_seeds_into_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ids = self.selected_seed_group_ids();
+        if ids.is_empty() {
+            return;
+        }
+        let manifest_txt = serialize_curated_seed_groups_txt(&ids);
+        self.payload_input.update(cx, |inp, cx| {
+            inp.set_value(manifest_txt, window, cx);
+        });
+        self.refresh_live_preview(cx);
     }
 
     pub fn refresh_live_preview(&mut self, cx: &mut Context<Self>) {
@@ -590,8 +656,9 @@ impl WatchlistImportFormView {
         cx.notify();
     }
 
-    pub fn current_payload(&self, cx: &App) -> (String, String) {
+    pub fn current_payload(&self, cx: &App) -> (Vec<String>, String, String) {
         (
+            self.selected_seed_group_ids(),
             self.payload_input.read(cx).value().to_string(),
             self.group_input.read(cx).value().trim().to_owned(),
         )
@@ -644,10 +711,49 @@ impl Render for WatchlistImportFormView {
         let r_ctrl = control_radius(cx);
         let r_pill = pill_radius(4.0, cx);
 
-        let (watched_count, existing_groups) = {
+        let seed_groups = builtin_curated_seed_groups();
+        let total_seed_channels = total_curated_seed_channel_count();
+        let selected_seed_ids = self.selected_seed_group_ids();
+        let selected_seed_channels = select_curated_seed_channels(&selected_seed_ids);
+        let selected_seed_group_cnt = selected_seed_ids.len();
+        let selected_seed_ch_cnt = selected_seed_channels.len();
+
+        let (watched_count, existing_groups, seed_already_tracked_cnt) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let (groups, _) = store.watchlist_groups_summary();
-            (store.watched_channels.len(), groups)
+            let tracked = selected_seed_channels
+                .iter()
+                .filter(|seed| store.is_channel_or_handle_watched("", &seed.handle))
+                .count();
+            (store.watched_channels.len(), groups, tracked)
+        };
+        let seed_new_cnt = selected_seed_ch_cnt.saturating_sub(seed_already_tracked_cnt);
+
+        let seed_summary_text: SharedString = if selected_seed_ch_cnt > 0 {
+            match locale {
+                Locale::En => format!(
+                    "Selected {selected_seed_group_cnt} group(s) · {selected_seed_ch_cnt} channels ({seed_new_cnt} new, {seed_already_tracked_cnt} already tracked)"
+                )
+                .into(),
+                Locale::ZhCn => format!(
+                    "已选 {selected_seed_group_cnt} 组 · 共 {selected_seed_ch_cnt} 个精选频道（新增 {seed_new_cnt} 个，已追踪 {seed_already_tracked_cnt} 个自动去重）"
+                )
+                .into(),
+            }
+        } else {
+            locale
+                .pick(
+                    "Check 1--5 groups above to 1-click seed your Watchlist for 0-quota RSS Fast Scan.",
+                    "勾选上方 1--5 个主题分组一键写入对应分组，配合 0 配额官方 RSS 快扫形成闭环。",
+                )
+                .into()
+        };
+
+        let seed_import_btn_label: SharedString = match (locale, selected_seed_ch_cnt > 0) {
+            (Locale::En, true) => format!("Import Seed Packs ({selected_seed_ch_cnt})").into(),
+            (Locale::En, false) => "Import Seed Packs".into(),
+            (Locale::ZhCn, true) => format!("一键导入种子包 ({selected_seed_ch_cnt})").into(),
+            (Locale::ZhCn, false) => "一键导入种子包".into(),
         };
 
         let preview_text: SharedString = if self.parsed_count > 0 {
@@ -682,6 +788,187 @@ impl Render for WatchlistImportFormView {
             .id("watchlist-import-form")
             .w_full()
             .gap_3()
+            // 1. Built-in Curated Vertical Seed Catalog (5 Groups / 80 Verified Channels)
+            .child(
+                v_flex()
+                    .id("wl-seed-catalog-section")
+                    .test_support()
+                    .w_full()
+                    .gap_2()
+                    .p_3()
+                    .rounded(r_ctrl)
+                    .bg(pal.bg_elevated)
+                    .border_1()
+                    .border_color(if selected_seed_ch_cnt > 0 {
+                        pal.accent
+                    } else {
+                        pal.border
+                    })
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .text_size(scaled_f32(11.5, cx))
+                                    .font_bold()
+                                    .text_color(pal.text)
+                                    .child(
+                                        Icon::new(IconName::Sparkles)
+                                            .size(px(13.0))
+                                            .text_color(pal.accent),
+                                    )
+                                    .child(match locale {
+                                        Locale::En => format!(
+                                            "Built-in Curated Seed Packs ({} Groups / {total_seed_channels} Channels)",
+                                            seed_groups.len()
+                                        ),
+                                        Locale::ZhCn => format!(
+                                            "内置精选频道种子包（{} 组 / {total_seed_channels} 频道）",
+                                            seed_groups.len()
+                                        ),
+                                    }),
+                            )
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        Button::new("wl-seed-select-all")
+                                            .outline()
+                                            .xsmall()
+                                            .label(match locale {
+                                                Locale::En => {
+                                                    format!("Select All ({total_seed_channels})")
+                                                }
+                                                Locale::ZhCn => {
+                                                    format!("全选 ({total_seed_channels})")
+                                                }
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.select_all_seed_groups(cx);
+                                            })),
+                                    )
+                                    .when(selected_seed_group_cnt > 0, |el| {
+                                        el.child(
+                                            Button::new("wl-seed-clear")
+                                                .ghost()
+                                                .xsmall()
+                                                .label(locale.pick("Clear", "清空"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.clear_seed_groups(cx);
+                                                })),
+                                        )
+                                    }),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(seed_groups.iter().enumerate().map(|(idx, grp)| {
+                                let is_checked = self.selected_seed_groups.contains(grp.id);
+                                let grp_id = grp.id;
+                                let icon_name = if is_checked {
+                                    IconName::Check
+                                } else {
+                                    parse_pack_icon(grp.icon)
+                                };
+                                Button::new(SharedString::from(format!("wl-seed-group-{idx}")))
+                                    .xsmall()
+                                    .when(is_checked, Button::primary)
+                                    .when(!is_checked, Button::outline)
+                                    .icon(icon_name)
+                                    .label(format!("{} ({})", grp.group_name, grp.channels.len()))
+                                    .tooltip(grp.subtitle(locale))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_seed_group(grp_id, cx);
+                                    }))
+                            })),
+                    )
+                    .child(
+                        h_flex()
+                            .id("wl-seed-preview-bar")
+                            .test_support()
+                            .w_full()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .pt_1()
+                            .border_t_1()
+                            .border_color(pal.border)
+                            .child(
+                                div()
+                                    .id("wl-seed-preview-summary")
+                                    .test_support()
+                                    .text_size(scaled_f32(10.8, cx))
+                                    .text_color(if selected_seed_ch_cnt > 0 {
+                                        pal.accent
+                                    } else {
+                                        pal.text_muted
+                                    })
+                                    .child(seed_summary_text),
+                            )
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        Button::new("wl-seed-load-editor")
+                                            .outline()
+                                            .xsmall()
+                                            .disabled(selected_seed_ch_cnt == 0)
+                                            .icon(IconName::FileText)
+                                            .label(locale.pick("Fill TXT", "填入编辑框"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.load_selected_seeds_into_editor(window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("wl-seed-import-btn")
+                                            .primary()
+                                            .xsmall()
+                                            .disabled(selected_seed_ch_cnt == 0)
+                                            .icon(IconName::Check)
+                                            .label(seed_import_btn_label)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let chosen = this.selected_seed_group_ids();
+                                                let res = GlobalStore::get(cx).update(
+                                                    cx,
+                                                    |store, cx| {
+                                                        store.import_curated_watchlist_seed_groups(
+                                                            &chosen, cx,
+                                                        )
+                                                    },
+                                                );
+                                                match res {
+                                                    Ok(_) => {
+                                                        window.close_dialog(cx);
+                                                    }
+                                                    Err(err_msg) => {
+                                                        this.set_validation_error(
+                                                            err_msg.clone(),
+                                                            cx,
+                                                        );
+                                                        window.push_notification(
+                                                            (NotificationType::Warning, err_msg),
+                                                            cx,
+                                                        );
+                                                    }
+                                                }
+                                            })),
+                                    ),
+                            ),
+                    ),
+            )
+            // 2. Custom TXT / JSON Manifest Input
             .child(
                 Form::new()
                     .gap_2p5()
@@ -736,11 +1023,10 @@ impl Render for WatchlistImportFormView {
                     .child(
                         Field::new()
                             .label(locale.pick(
-                                "Channel Manifest (TXT / JSON)",
-                                "频道清单内容（TXT / JSON）",
+                                "Custom Channel Manifest (TXT / JSON)",
+                                "自定义频道清单内容（TXT / JSON）",
                             ))
-                            .required(true)
-                            .child(Textarea::new(&self.payload_input).w_full().h(px(156.0))),
+                            .child(Textarea::new(&self.payload_input).w_full().h(px(118.0))),
                     ),
             )
             .child(
@@ -891,7 +1177,7 @@ pub fn open_watchlist_import_dialog(
 
         dialog
             .title(title_str)
-            .width(px(600.0))
+            .width(px(640.0))
             .child(form_for_body.clone())
             .footer(
                 DialogFooter::new()
@@ -913,10 +1199,496 @@ pub fn open_watchlist_import_dialog(
                             .icon(IconName::Check)
                             .label(locale.pick("Import Channels", "确认批量导入"))
                             .on_click(move |_, window, cx| {
-                                let (raw_text, default_grp) =
+                                let (seed_groups, raw_text, default_grp) =
                                     submit_form.read(cx).current_payload(cx);
                                 let res = GlobalStore::get(cx).update(cx, |store, cx| {
-                                    store.import_watchlist_from_text(&raw_text, &default_grp, cx)
+                                    store.import_watchlist_seed_and_text(
+                                        &seed_groups,
+                                        &raw_text,
+                                        &default_grp,
+                                        cx,
+                                    )
+                                });
+                                match res {
+                                    Ok(_) => {
+                                        window.close_dialog(cx);
+                                    }
+                                    Err(err_msg) => {
+                                        submit_form.update(cx, |form, cx| {
+                                            form.set_validation_error(err_msg.clone(), cx);
+                                        });
+                                        window.push_notification(
+                                            (NotificationType::Warning, err_msg),
+                                            cx,
+                                        );
+                                    }
+                                }
+                            }),
+                    ),
+            )
+    });
+
+    form_view
+}
+
+/// Extracts and deduplicates [`WatchedChannel`] candidates from a slice of [`VideoOutlier`] items.
+pub fn watched_channels_from_videos(videos: &[Arc<VideoOutlier>]) -> Vec<WatchedChannel> {
+    let now_unix = chrono::Utc::now().timestamp();
+    let mut out: Vec<WatchedChannel> = Vec::with_capacity(videos.len());
+    for (idx, v) in videos.iter().enumerate() {
+        let cid = v.channel_id.trim();
+        let handle = v.channel_handle.trim();
+        if cid.is_empty() && handle.is_empty() {
+            continue;
+        }
+        if let Some(prev) = out.iter_mut().find(|c| c.matches_id_or_handle(cid, handle)) {
+            prev.subs = prev.subs.max(v.subs);
+            if prev.median_views == 0 && v.median_views > 0 {
+                prev.median_views = v.median_views;
+            }
+        } else {
+            out.push(WatchedChannel {
+                channel_id: if cid.is_empty() {
+                    format!("@{}", handle.trim_start_matches('@').to_ascii_lowercase())
+                } else {
+                    cid.to_owned()
+                },
+                channel_title: v.channel_title.clone(),
+                channel_handle: v.channel_handle.clone(),
+                subs: v.subs,
+                median_views: v.median_views,
+                group_name: String::new(),
+                added_at_unix: now_unix.saturating_add(i64::try_from(idx).unwrap_or(0)),
+            });
+        }
+    }
+    out
+}
+
+fn deduplicate_channel_list(channels: &[WatchedChannel]) -> Vec<WatchedChannel> {
+    let mut deduped: Vec<WatchedChannel> = Vec::with_capacity(channels.len());
+    for ch in channels {
+        let cid = ch.channel_id.trim();
+        let handle = ch.channel_handle.trim();
+        if cid.is_empty() && handle.is_empty() {
+            continue;
+        }
+        if let Some(prev) = deduped
+            .iter_mut()
+            .find(|c| c.matches_id_or_handle(cid, handle))
+        {
+            prev.subs = prev.subs.max(ch.subs);
+            if prev.median_views == 0 && ch.median_views > 0 {
+                prev.median_views = ch.median_views;
+            }
+        } else {
+            deduped.push(ch.clone());
+        }
+    }
+    deduped
+}
+
+/// Re-entrant-safe (`BC-07`) form entity mounted inside [`open_watchlist_batch_assign_dialog`].
+pub struct WatchlistBatchAssignFormView {
+    locale: Locale,
+    channels: Vec<WatchedChannel>,
+    source_video_count: usize,
+    group_input: Entity<InputState>,
+    validation_error: Option<SharedString>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl WatchlistBatchAssignFormView {
+    fn new(
+        locale: Locale,
+        channels: Vec<WatchedChannel>,
+        source_video_count: usize,
+        group_input: Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let sub = cx.subscribe_in(&group_input, window, |this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) && this.validation_error.is_some() {
+                this.validation_error = None;
+                cx.notify();
+            }
+        });
+        Self {
+            locale,
+            channels,
+            source_video_count,
+            group_input,
+            validation_error: None,
+            _subscriptions: vec![sub],
+        }
+    }
+
+    pub const fn group_input_state(&self) -> &Entity<InputState> {
+        &self.group_input
+    }
+
+    pub const fn deduplicated_channel_count(&self) -> usize {
+        self.channels.len()
+    }
+
+    pub fn target_channels(&self) -> &[WatchedChannel] {
+        &self.channels
+    }
+
+    pub fn current_group_value(&self, cx: &App) -> String {
+        self.group_input.read(cx).value().trim().to_owned()
+    }
+
+    pub fn set_group_input_text(
+        &mut self,
+        group_name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.validation_error = None;
+        self.group_input.update(cx, |inp, cx| {
+            inp.set_value(group_name, window, cx);
+        });
+        cx.notify();
+    }
+
+    pub fn set_validation_error(&mut self, msg: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.validation_error = Some(msg.into());
+        cx.notify();
+    }
+}
+
+impl Render for WatchlistBatchAssignFormView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pal = OutspikePalette::current(cx);
+        let locale = self.locale;
+        let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
+        let r_ctrl = control_radius(cx);
+        let r_pill = pill_radius(4.0, cx);
+
+        let (existing_groups, existing_channel_groups) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            let (groups, _) = store.watchlist_groups_summary();
+            let ch_groups: Vec<Option<String>> = self
+                .channels
+                .iter()
+                .map(|target| {
+                    store
+                        .watched_channels
+                        .iter()
+                        .find(|w| {
+                            w.matches_id_or_handle(&target.channel_id, &target.channel_handle)
+                        })
+                        .map(|w| w.normalized_group().to_owned())
+                })
+                .collect();
+            (groups, ch_groups)
+        };
+
+        let suggested_groups: Vec<&'static str> = curated_seed_group_names()
+            .into_iter()
+            .filter(|cand| {
+                !existing_groups
+                    .iter()
+                    .any(|(g, _)| g.eq_ignore_ascii_case(cand))
+            })
+            .collect();
+
+        let ch_cnt = self.channels.len();
+        let src_cnt = self.source_video_count.max(ch_cnt);
+        let header_summary: SharedString = match (locale, src_cnt > ch_cnt) {
+            (Locale::En, true) => format!(
+                "{ch_cnt} unique channel(s) (auto-deduplicated from {src_cnt} selected videos)"
+            )
+            .into(),
+            (Locale::En, false) => format!("{ch_cnt} channel(s) ready to add / group").into(),
+            (Locale::ZhCn, true) => {
+                format!("已自动去重为 {ch_cnt} 个独立频道（来自所选 {src_cnt} 条视频）").into()
+            }
+            (Locale::ZhCn, false) => format!("待加入 / 归组的 {ch_cnt} 个目标频道").into(),
+        };
+
+        v_flex()
+            .id("watchlist-batch-assign-form")
+            .test_support()
+            .w_full()
+            .gap_3()
+            .child(
+                v_flex()
+                    .id("wl-assign-channels-preview")
+                    .test_support()
+                    .w_full()
+                    .gap_1p5()
+                    .p_2p5()
+                    .rounded(r_ctrl)
+                    .bg(pal.bg_elevated)
+                    .border_1()
+                    .border_color(pal.border)
+                    .child(
+                        div()
+                            .text_size(scaled_f32(11.2, cx))
+                            .font_semibold()
+                            .text_color(pal.text_sec)
+                            .child(header_summary),
+                    )
+                    .child(h_flex().w_full().flex_wrap().gap_1p5().children(
+                        self.channels.iter().enumerate().map(|(ix, ch)| {
+                            let existing_grp =
+                                existing_channel_groups.get(ix).cloned().flatten();
+                            let chip_meta = match existing_grp.as_deref() {
+                                Some("") => {
+                                    locale.pick("Tracked · Ungrouped", "已关注 · 未分组").to_owned()
+                                }
+                                Some(g) => format!(
+                                    "{} · {g}",
+                                    locale.pick("Tracked", "已关注")
+                                ),
+                                None if ch.subs > 0 => format!(
+                                    "{} {}",
+                                    format_compact_views(ch.subs),
+                                    locale.strings().metric_subs
+                                ),
+                                None => ch.channel_handle.clone(),
+                            };
+                            h_flex()
+                                .id(ElementId::Name(
+                                    format!("wl-assign-chip-{}", ch.channel_id).into(),
+                                ))
+                                .test_support()
+                                .items_center()
+                                .gap_1()
+                                .px(px(7.5))
+                                .py(px(3.0))
+                                .rounded(r_pill)
+                                .bg(pal.bg_card)
+                                .border_1()
+                                .border_color(pal.border)
+                                .text_size(scaled_f32(11.0, cx))
+                                .child(
+                                    div()
+                                        .font_bold()
+                                        .text_color(pal.text)
+                                        .child(ch.channel_title.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(scaled_f32(10.2, cx))
+                                        .text_color(pal.accent)
+                                        .child(format!("[{chip_meta}]")),
+                                )
+                        }),
+                    )),
+            )
+            .child(
+                Form::new().gap_2().child(
+                    Field::new()
+                        .label(locale.pick(
+                            "Target Watchlist Group (choose existing or type new; blank = Ungrouped)",
+                            "目标观察分组（选择已有分组或输入新分组名；留空归入「未分组」）",
+                        ))
+                        .child(fixed_height_input(
+                            Input::new(&self.group_input)
+                                .id("wl-assign-group-input")
+                                .cleanable(true),
+                            ctrl_h,
+                        )),
+                ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .text_size(scaled_f32(10.8, cx))
+                            .text_color(pal.text_muted)
+                            .child(locale.pick("Existing Groups:", "已有分组：")),
+                    )
+                    .child(
+                        Button::new("wl-assign-pick-ungrouped")
+                            .xsmall()
+                            .outline()
+                            .label(locale.pick("Ungrouped", "未分组"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.set_group_input_text(String::new(), window, cx);
+                            })),
+                    )
+                    .children(
+                        existing_groups
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, (name, cnt))| {
+                                let pick = name.clone();
+                                Button::new(SharedString::from(format!(
+                                    "wl-assign-pick-{idx}"
+                                )))
+                                .xsmall()
+                                .outline()
+                                .label(format!("{name} ({cnt})"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.set_group_input_text(pick.clone(), window, cx);
+                                }))
+                            }),
+                    ),
+            )
+            .when(!suggested_groups.is_empty(), |el| {
+                el.child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .text_size(scaled_f32(10.8, cx))
+                                .text_color(pal.text_muted)
+                                .child(locale.pick("Suggested:", "推荐分组：")),
+                        )
+                        .children(suggested_groups.into_iter().enumerate().map(|(idx, sug)| {
+                            let pick = sug.to_owned();
+                            Button::new(SharedString::from(format!(
+                                "wl-assign-suggest-{idx}"
+                            )))
+                            .xsmall()
+                            .ghost()
+                            .label(sug)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_group_input_text(pick.clone(), window, cx);
+                            }))
+                        })),
+                )
+            })
+            .when_some(self.validation_error.clone(), |el, err_msg| {
+                el.child(
+                    h_flex()
+                        .id("wl-assign-error-banner")
+                        .test_support()
+                        .w_full()
+                        .items_center()
+                        .gap_1p5()
+                        .px(px(10.0))
+                        .py(px(6.0))
+                        .rounded(r_pill)
+                        .bg(pal.bg_elevated)
+                        .border_1()
+                        .border_color(pal.hot)
+                        .text_size(scaled_f32(11.4, cx))
+                        .text_color(pal.hot)
+                        .child(Icon::new(IconName::TriangleAlert).size(px(13.0)))
+                        .child(err_msg),
+                )
+            })
+    }
+}
+
+/// Opens the `BC-07` re-entrant-safe Batch Add / Assign Watchlist Group dialog from either
+/// a center `OutlierCard` action button or the multi-select `compare-action-bar`.
+pub fn open_watchlist_batch_assign_dialog(
+    raw_channels: &[WatchedChannel],
+    source_video_count: usize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<WatchlistBatchAssignFormView> {
+    let deduped = deduplicate_channel_list(raw_channels);
+    let (locale, initial_group) = {
+        let store = cx.global::<GlobalStore>().read(cx);
+        let active_filter_grp = store
+            .watchlist_group_filter
+            .as_deref()
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+            .map(ToOwned::to_owned);
+        let existing_shared_grp = if deduped.len() == 1 {
+            store
+                .watched_channels
+                .iter()
+                .find(|w| {
+                    w.matches_id_or_handle(&deduped[0].channel_id, &deduped[0].channel_handle)
+                })
+                .map(|w| w.normalized_group().to_owned())
+                .filter(|g| !g.is_empty())
+        } else {
+            None
+        };
+        (
+            store.locale,
+            active_filter_grp
+                .or(existing_shared_grp)
+                .unwrap_or_default(),
+        )
+    };
+
+    let group_input = cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(initial_group)
+            .placeholder(locale.pick(
+                "e.g. AI & Agents, Indie App & SaaS (blank = Ungrouped)",
+                "例如：AI & Agents、独立 App（留空归入未分组）",
+            ))
+            .clean_on_escape()
+    });
+
+    let form_view = cx.new(|cx| {
+        WatchlistBatchAssignFormView::new(
+            locale,
+            deduped,
+            source_video_count,
+            group_input.clone(),
+            window,
+            cx,
+        )
+    });
+
+    let focus_done = Cell::new(false);
+    let form_for_body = form_view.clone();
+    let form_for_submit = form_view.clone();
+    let s = locale.strings();
+    let title_str = locale.pick("Add Channels to Watchlist Group", "加入观察列表并分配分组");
+
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if !focus_done.replace(true) {
+            group_input.focus_handle(cx).focus(window, cx);
+        }
+        let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
+        let submit_form = form_for_submit.clone();
+
+        dialog
+            .title(title_str)
+            .width(px(560.0))
+            .child(form_for_body.clone())
+            .footer(
+                DialogFooter::new()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("wl-assign-cancel")
+                            .outline()
+                            .h(ctrl_h)
+                            .label(s.action_cancel)
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                            }),
+                    )
+                    .child(
+                        Button::new("wl-assign-submit")
+                            .primary()
+                            .h(ctrl_h)
+                            .icon(IconName::UserCheck)
+                            .label(locale.pick("Save to Watchlist", "确认加入观察分组"))
+                            .on_click(move |_, window, cx| {
+                                let (targets, group_val) = {
+                                    let form = submit_form.read(cx);
+                                    (
+                                        form.target_channels().to_vec(),
+                                        form.current_group_value(cx),
+                                    )
+                                };
+                                let res = GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.batch_assign_channels_to_watchlist_group(
+                                        &targets, &group_val, cx,
+                                    )
                                 });
                                 match res {
                                     Ok(_) => {

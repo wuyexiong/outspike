@@ -1531,3 +1531,189 @@ not-a-valid-channel-line
 
     Ok(())
 }
+
+#[test]
+fn step_5_2_curated_seed_import_entries_and_merge_preserve_user_renamed_groups_and_baselines()
+-> TestResult {
+    use outspike_storage::db::{
+        apply_watchlist_batch_with_stub_cleanup, init_connection, list_watched_channels,
+        upsert_watched_channels_batch,
+    };
+    use outspike_storage::watchlist_io::{
+        assign_channels_to_group_deduped, builtin_curated_seed_import_entries,
+        curated_seed_entries_for_groups, merge_resolved_watchlist_channels,
+        parse_watchlist_import_text, plan_watchlist_import_merge,
+        serialize_curated_seed_groups_txt,
+    };
+
+    // 1. All 80 embedded curated channels convert cleanly into deduplicated WatchlistImportEntry items
+    let all_entries = builtin_curated_seed_import_entries()?;
+    assert_eq!(all_entries.len(), 80);
+
+    let two_group_entries = curated_seed_entries_for_groups(&["ai_agents", "cs_systems"])?;
+    assert_eq!(two_group_entries.len(), 18 + 16);
+
+    let txt_preview = serialize_curated_seed_groups_txt(&["Indie App & SaaS"]);
+    let reparsed_preview = parse_watchlist_import_text(&txt_preview, "")?;
+    assert_eq!(reparsed_preview.entries.len(), 16);
+    assert!(
+        reparsed_preview
+            .entries
+            .iter()
+            .all(|e| e.group_name == "Indie App & SaaS")
+    );
+
+    // 2. Importing `"AI & Agents"` against existing channels must preserve user-renamed groups & baselines
+    let conn = rusqlite::Connection::open_in_memory()?;
+    init_connection(&conn)?;
+
+    let mut existing = vec![
+        // Already tracked & renamed by user from "AI & Agents" -> "My Core AI" with rich baseline
+        WatchedChannel {
+            channel_id: "UC_FIRESHIP_000000000001".to_owned(),
+            channel_title: "Fireship".to_owned(),
+            channel_handle: "@Fireship".to_owned(),
+            subs: 3_500_000,
+            median_views: 820_000,
+            group_name: "My Core AI".to_owned(),
+            added_at_unix: 1_765_000_000,
+        },
+        // Already tracked as Ungrouped ("") with rich baseline -> upgrades group to "AI & Agents" at 0 quota
+        WatchedChannel {
+            channel_id: "UC_KARPATHY_000000000002".to_owned(),
+            channel_title: "Andrej Karpathy".to_owned(),
+            channel_handle: "@AndrejKarpathy".to_owned(),
+            subs: 920_000,
+            median_views: 1_400_000,
+            group_name: String::new(),
+            added_at_unix: 1_765_000_010,
+        },
+    ];
+    upsert_watched_channels_batch(&conn, &existing)?;
+
+    let ai_entries = curated_seed_entries_for_groups(&["AI & Agents"])?;
+    assert_eq!(ai_entries.len(), 18);
+
+    let plan = plan_watchlist_import_merge(&existing, &ai_entries, 1_765_100_000);
+    assert_eq!(plan.preserved_existing_count, 1);
+    assert_eq!(plan.upgraded_ungrouped_count, 1);
+    assert_eq!(plan.newly_added_count, 16);
+    // Neither UC_FIRESHIP nor UC_KARPATHY requires online API resolution!
+    assert_eq!(plan.to_resolve_online.len(), 16);
+
+    let _ = merge_resolved_watchlist_channels(&mut existing, plan.immediate_channels.clone());
+    upsert_watched_channels_batch(&conn, &plan.immediate_channels)?;
+
+    let stored = list_watched_channels(&conn)?;
+    assert_eq!(stored.len(), 18);
+    let fireship = stored
+        .iter()
+        .find(|c| c.channel_id == "UC_FIRESHIP_000000000001")
+        .ok_or("expected Fireship row")?;
+    assert_eq!(fireship.group_name, "My Core AI");
+    assert_eq!(fireship.subs, 3_500_000);
+    assert_eq!(fireship.median_views, 820_000);
+
+    let karpathy = stored
+        .iter()
+        .find(|c| c.channel_id == "UC_KARPATHY_000000000002")
+        .ok_or("expected Karpathy row")?;
+    assert_eq!(karpathy.group_name, "AI & Agents");
+    assert_eq!(karpathy.subs, 920_000);
+    assert_eq!(karpathy.median_views, 1_400_000);
+
+    // 3. Resolving an `@handle` stub (`@indydevdan`) online upgrades it cleanly to `UC...` with zero orphan stub
+    let resolved_indy = WatchedChannel {
+        channel_id: "UC_INDYDEVDAN_0000000003".to_owned(),
+        channel_title: "IndyDevDan".to_owned(),
+        channel_handle: "@IndyDevDan".to_owned(),
+        subs: 88_000,
+        median_views: 0,
+        group_name: "AI & Agents".to_owned(),
+        added_at_unix: 1_765_100_500,
+    };
+    let obsolete_stubs = merge_resolved_watchlist_channels(&mut existing, vec![resolved_indy]);
+    assert_eq!(obsolete_stubs, vec!["@indydevdan".to_owned()]);
+    apply_watchlist_batch_with_stub_cleanup(&conn, &obsolete_stubs, &existing, false)?;
+
+    let after_upgrade = list_watched_channels(&conn)?;
+    assert_eq!(after_upgrade.len(), 18);
+    assert!(after_upgrade.iter().all(|c| c.channel_id != "@indydevdan"));
+    assert!(
+        after_upgrade
+            .iter()
+            .any(|c| c.channel_id == "UC_INDYDEVDAN_0000000003" && c.subs == 88_000)
+    );
+
+    // 4. Explicit batch group assignment from discovered videos deduplicates channels & enforces Zero-Emoji
+    let selected_video_channels = vec![
+        WatchedChannel {
+            channel_id: "UC_INDIE_DUP__0000000010".to_owned(),
+            channel_title: "Indie Builder".to_owned(),
+            channel_handle: "@indiebuilder".to_owned(),
+            subs: 14_000,
+            median_views: 6_200,
+            group_name: String::new(),
+            added_at_unix: 1_765_200_000,
+        },
+        // Second video from same channel with higher refreshed subs
+        WatchedChannel {
+            channel_id: "UC_INDIE_DUP__0000000010".to_owned(),
+            channel_title: "Indie Builder".to_owned(),
+            channel_handle: "@indiebuilder".to_owned(),
+            subs: 14_800,
+            median_views: 6_200,
+            group_name: String::new(),
+            added_at_unix: 1_765_200_001,
+        },
+        // Already tracked channel explicitly moved by user to new group while preserving 820K median
+        WatchedChannel {
+            channel_id: "UC_FIRESHIP_000000000001".to_owned(),
+            channel_title: "Fireship".to_owned(),
+            channel_handle: "@Fireship".to_owned(),
+            subs: 3_500_000,
+            median_views: 0,
+            group_name: String::new(),
+            added_at_unix: 1_765_200_002,
+        },
+    ];
+
+    let rocket = char::from_u32(0x1F680).unwrap_or('?');
+    assert!(
+        assign_channels_to_group_deduped(
+            &mut existing,
+            &selected_video_channels,
+            &format!("Indie {rocket}"),
+            1_765_200_000
+        )
+        .is_err()
+    );
+
+    let (upserted, stubs) = assign_channels_to_group_deduped(
+        &mut existing,
+        &selected_video_channels,
+        "Breakout Gems",
+        1_765_200_000,
+    )?;
+    assert_eq!(upserted.len(), 2);
+    assert_eq!(stubs.len(), 0);
+    apply_watchlist_batch_with_stub_cleanup(&conn, &stubs, &upserted, true)?;
+
+    let final_rows = list_watched_channels(&conn)?;
+    assert_eq!(final_rows.len(), 19);
+    let indie = final_rows
+        .iter()
+        .find(|c| c.channel_id == "UC_INDIE_DUP__0000000010")
+        .ok_or("expected Indie Builder")?;
+    assert_eq!(indie.group_name, "Breakout Gems");
+    assert_eq!(indie.subs, 14_800);
+
+    let moved_fireship = final_rows
+        .iter()
+        .find(|c| c.channel_id == "UC_FIRESHIP_000000000001")
+        .ok_or("expected Fireship")?;
+    assert_eq!(moved_fireship.group_name, "Breakout Gems");
+    assert_eq!(moved_fireship.median_views, 820_000);
+
+    Ok(())
+}

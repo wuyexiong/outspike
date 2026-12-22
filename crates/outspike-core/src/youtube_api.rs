@@ -2681,6 +2681,120 @@ pub fn fast_scan_watchlist_rss(
     )
 }
 
+fn resolve_pending_handle_stubs_in_watchlist(
+    client: &YouTubeApiClient<'_>,
+    watched: &[WatchedChannel],
+    cache: &mut dyn ApiCacheStore,
+    spends: &mut Vec<QuotaSpendEntry>,
+) -> (Vec<WatchedChannel>, Vec<RssChannelFailure>) {
+    if !watched.iter().any(WatchedChannel::is_handle_stub) {
+        return (watched.to_vec(), Vec::new());
+    }
+
+    let mut normalized = Vec::with_capacity(watched.len());
+    let mut failures = Vec::new();
+    let mut resolved_by_handle: HashMap<String, DirectChannelMeta> = HashMap::new();
+
+    for ch in watched {
+        if !ch.is_handle_stub() {
+            normalized.push(ch.clone());
+            continue;
+        }
+        let Some(handle) = clean_channel_handle(&ch.channel_handle)
+            .or_else(|| clean_channel_handle(&ch.channel_id))
+        else {
+            failures.push(RssChannelFailure {
+                channel_id: ch.channel_id.clone(),
+                channel_title: ch.channel_title.clone(),
+                error: "invalid YouTube @handle stub".to_owned(),
+            });
+            normalized.push(ch.clone());
+            continue;
+        };
+        let lower_key = handle.to_ascii_lowercase();
+        if let Some(meta) = resolved_by_handle.get(&lower_key) {
+            normalized.push(WatchedChannel {
+                channel_id: meta.channel_id.clone(),
+                channel_title: meta.channel_title.clone(),
+                channel_handle: meta.handle.clone(),
+                subs: if meta.subs > 0 { meta.subs } else { ch.subs },
+                median_views: ch.median_views,
+                group_name: ch.group_name.clone(),
+                added_at_unix: ch.added_at_unix,
+            });
+            continue;
+        }
+
+        match client.channels_list_by_handle(&handle, cache) {
+            Ok((Some(item), spend)) => {
+                if let Some(s) = spend {
+                    spends.push(s);
+                }
+                let meta = extract_direct_channel_meta(&item);
+                let upgraded = WatchedChannel {
+                    channel_id: meta.channel_id.clone(),
+                    channel_title: meta.channel_title.clone(),
+                    channel_handle: meta.handle.clone(),
+                    subs: if meta.subs > 0 { meta.subs } else { ch.subs },
+                    median_views: ch.median_views,
+                    group_name: ch.group_name.clone(),
+                    added_at_unix: ch.added_at_unix,
+                };
+                resolved_by_handle.insert(lower_key, meta);
+                normalized.push(upgraded);
+            }
+            Ok((None, spend)) => {
+                if let Some(s) = spend {
+                    spends.push(s);
+                }
+                failures.push(RssChannelFailure {
+                    channel_id: ch.channel_id.clone(),
+                    channel_title: ch.channel_title.clone(),
+                    error: format!("YouTube channel handle `{handle}` not found"),
+                });
+                normalized.push(ch.clone());
+            }
+            Err(err) => {
+                failures.push(RssChannelFailure {
+                    channel_id: ch.channel_id.clone(),
+                    channel_title: ch.channel_title.clone(),
+                    error: err.to_string(),
+                });
+                normalized.push(ch.clone());
+            }
+        }
+    }
+
+    // Deduplicate if an upgraded `@handle` collided with an already-present `UC...` row.
+    let mut deduped: Vec<WatchedChannel> = Vec::with_capacity(normalized.len());
+    let mut idx_by_cid: HashMap<String, usize> = HashMap::with_capacity(normalized.len());
+    for ch in normalized {
+        let key = if ch.is_handle_stub() {
+            ch.channel_id.to_ascii_lowercase()
+        } else {
+            ch.channel_id.clone()
+        };
+        if let Some(&ix) = idx_by_cid.get(&key) {
+            let existing = &mut deduped[ix];
+            if existing.group_name.trim().is_empty() && !ch.group_name.trim().is_empty() {
+                existing.group_name = ch.group_name;
+            }
+            if existing.median_views == 0 && ch.median_views > 0 {
+                existing.median_views = ch.median_views;
+            }
+            if existing.subs == 0 && ch.subs > 0 {
+                existing.subs = ch.subs;
+            }
+        } else {
+            let ix = deduped.len();
+            deduped.push(ch);
+            idx_by_cid.insert(key, ix);
+        }
+    }
+
+    (deduped, failures)
+}
+
 /// Testable RSS fast-scan pipeline accepting a custom `YouTubeApiClient`, `ureq::Agent`,
 /// RSS base URL, and clock.
 #[expect(
@@ -2709,11 +2823,15 @@ pub fn fast_scan_watchlist_rss_with_client(
         ));
     }
 
-    let mut unique_channels: Vec<&WatchedChannel> = Vec::with_capacity(watched.len());
-    let mut seen_cids: HashSet<&str> = HashSet::with_capacity(watched.len());
-    for ch in watched {
+    let mut spends = Vec::new();
+    let (normalized_watched, mut rss_failed_channels) =
+        resolve_pending_handle_stubs_in_watchlist(client, watched, cache, &mut spends);
+
+    let mut unique_channels: Vec<&WatchedChannel> = Vec::with_capacity(normalized_watched.len());
+    let mut seen_cids: HashSet<&str> = HashSet::with_capacity(normalized_watched.len());
+    for ch in &normalized_watched {
         let cid = ch.channel_id.trim();
-        if !cid.is_empty() && seen_cids.insert(cid) {
+        if !cid.is_empty() && !ch.is_handle_stub() && seen_cids.insert(cid) {
             unique_channels.push(ch);
         }
     }
@@ -2750,7 +2868,6 @@ pub fn fast_scan_watchlist_rss_with_client(
     ordered_probes.sort_by_key(|(idx, _)| *idx);
 
     let mut rss_probed_channels = 0usize;
-    let mut rss_failed_channels: Vec<RssChannelFailure> = Vec::new();
     let mut cid_to_vids: HashMap<String, Vec<String>> =
         HashMap::with_capacity(unique_channels.len());
     let mut all_vid_ids: Vec<String> = Vec::new();
@@ -2793,7 +2910,6 @@ pub fn fast_scan_watchlist_rss_with_client(
         }
     }
 
-    let mut spends = Vec::new();
     let mut video_pool: HashMap<String, YtVideoItem> = HashMap::new();
     if !all_vid_ids.is_empty() {
         let (fetched, v_spends) = client.videos_list(&all_vid_ids, cache)?;
@@ -2804,10 +2920,10 @@ pub fn fast_scan_watchlist_rss_with_client(
     }
 
     let exact_max_hours = max_age_days.map(|d| f64::from(d.max(1)) * 24.0);
-    let mut updated_channels = Vec::with_capacity(watched.len());
+    let mut updated_channels = Vec::with_capacity(normalized_watched.len());
     let mut recent_outliers: Vec<Arc<VideoOutlier>> = Vec::new();
 
-    for orig in watched {
+    for orig in &normalized_watched {
         let vids = cid_to_vids
             .get(&orig.channel_id)
             .map_or(&[][..], Vec::as_slice);
@@ -3042,15 +3158,24 @@ pub fn refresh_watchlist_channels_with_client(
     }
 
     let mut spends = Vec::new();
-    let mut channel_ids: Vec<String> = Vec::with_capacity(watched.len());
-    let mut seen_cids: HashSet<String> = HashSet::with_capacity(watched.len());
-    for ch in watched {
-        if !ch.channel_id.trim().is_empty() && seen_cids.insert(ch.channel_id.clone()) {
+    let (normalized_watched, _) =
+        resolve_pending_handle_stubs_in_watchlist(client, watched, cache, &mut spends);
+    let mut channel_ids: Vec<String> = Vec::with_capacity(normalized_watched.len());
+    let mut seen_cids: HashSet<String> = HashSet::with_capacity(normalized_watched.len());
+    for ch in &normalized_watched {
+        if !ch.channel_id.trim().is_empty()
+            && !ch.is_handle_stub()
+            && seen_cids.insert(ch.channel_id.clone())
+        {
             channel_ids.push(ch.channel_id.clone());
         }
     }
 
-    let (ch_items, ch_spends) = client.channels_list(&channel_ids, cache)?;
+    let (ch_items, ch_spends) = if channel_ids.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        client.channels_list(&channel_ids, cache)?
+    };
     spends.extend(ch_spends);
 
     let mut meta_by_cid: HashMap<String, DirectChannelMeta> =
@@ -3094,10 +3219,10 @@ pub fn refresh_watchlist_channels_with_client(
         }
     }
 
-    let mut updated_channels = Vec::with_capacity(watched.len());
+    let mut updated_channels = Vec::with_capacity(normalized_watched.len());
     let mut recent_outliers: Vec<Arc<VideoOutlier>> = Vec::new();
 
-    for orig in watched {
+    for orig in &normalized_watched {
         let Some(meta) = meta_by_cid.get(&orig.channel_id) else {
             updated_channels.push(orig.clone());
             continue;

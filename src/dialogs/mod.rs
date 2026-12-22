@@ -9,6 +9,7 @@ pub use pack_editor_dialog::{
 pub use settings_dialog::open_settings_dialog;
 pub use swipe_atom_dialog::{SwipeAtomEditorFormView, open_swipe_atom_dialog};
 pub use watchlist_dialog::{
-    WatchlistGroupEditorFormView, WatchlistImportFormView, open_watchlist_group_dialog,
-    open_watchlist_import_dialog,
+    WatchlistBatchAssignFormView, WatchlistGroupEditorFormView, WatchlistImportFormView,
+    open_watchlist_batch_assign_dialog, open_watchlist_group_dialog, open_watchlist_import_dialog,
+    watched_channels_from_videos,
 };

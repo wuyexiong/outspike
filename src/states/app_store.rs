@@ -38,20 +38,22 @@ use outspike_core::{
     },
     scoring::{apply_local_filters, format_compact_views, sort_outliers},
     transcript::fetch_video_transcript_with_watch_html,
+    watchlist::{ChannelHealthReport, diagnose_watchlist_channel_health},
     youtube_api::{
         BatchResolveChannelsResult, ChannelLookupRef, ChannelScoutResult, NoopApiCache,
         QuickSearchTarget, ScanStage, WatchlistRefreshResult, YouTubeApiClient,
-        build_proxied_agent, fast_scan_watchlist_rss, fetch_channel_dna_profile,
-        inspect_single_video, parse_quick_search_target, refresh_watchlist_channels,
-        resolve_channels_for_watchlist, run_four_stage_funnel_with_progress, scout_channel_uploads,
+        build_proxied_agent, clean_channel_handle, fast_scan_watchlist_rss,
+        fetch_channel_dna_profile, inspect_single_video, parse_quick_search_target,
+        refresh_watchlist_channels, resolve_channels_for_watchlist,
+        run_four_stage_funnel_with_progress, scout_channel_uploads,
     },
 };
 use outspike_storage::{
     StorageError,
     db::{
         CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, SqliteApiCache,
-        clear_recent_lookups, clear_transient_scan_cache, commit_scan_results,
-        delete_custom_niche_pack, delete_recent_lookup, delete_swipe_atom,
+        apply_watchlist_batch_with_stub_cleanup, clear_recent_lookups, clear_transient_scan_cache,
+        commit_scan_results, delete_custom_niche_pack, delete_recent_lookup, delete_swipe_atom,
         get_cached_outlier_by_id, get_channel_dna_profile, get_video_forensics_ext,
         list_all_cached_outliers, list_all_video_study_notes, list_bookmarked_outliers,
         list_channel_dna_profiles, list_niche_packs, list_recent_lookups, list_watched_channels,
@@ -59,10 +61,10 @@ use outspike_storage::{
         open_db, purge_expired_api_cache, read_today_pt_quota, record_quota_spend_at,
         remove_watched_channel, rename_watchlist_group, reset_builtin_niche_packs,
         save_hot_comments, save_transcript, search_swipe_atoms, set_outlier_bookmarked,
-        set_self_channel_dna_flag, update_watched_channel_group, upsert_channel_dna_profile,
-        upsert_custom_niche_pack, upsert_recent_lookup, upsert_swipe_atom,
-        upsert_video_forensics_ext, upsert_video_study_note, upsert_watched_channel,
-        upsert_watched_channels_batch,
+        set_self_channel_dna_flag, sync_watched_channels_resolving_stubs,
+        update_watched_channel_group, upsert_channel_dna_profile, upsert_custom_niche_pack,
+        upsert_recent_lookup, upsert_swipe_atom, upsert_video_forensics_ext,
+        upsert_video_study_note, upsert_watched_channel, upsert_watched_channels_batch,
     },
     exporter::{
         write_outlier_export_file, write_outlier_export_to_path, write_text_export_file,
@@ -76,8 +78,9 @@ use outspike_storage::{
         populate_outlier_thumbnails,
     },
     watchlist_io::{
-        WatchlistImportEntry, parse_watchlist_import_text, serialize_watchlist_json,
-        serialize_watchlist_txt,
+        WatchlistImportEntry, assign_channels_to_group_deduped, curated_seed_entries_for_groups,
+        merge_resolved_watchlist_channels, parse_watchlist_import_text,
+        plan_watchlist_import_merge, serialize_watchlist_json, serialize_watchlist_txt,
     },
 };
 use std::{
@@ -683,9 +686,13 @@ impl AppStore {
     }
 
     pub fn is_channel_watched(&self, channel_id: &str) -> bool {
+        self.is_channel_or_handle_watched(channel_id, "")
+    }
+
+    pub fn is_channel_or_handle_watched(&self, channel_id: &str, channel_handle: &str) -> bool {
         self.watched_channels
             .iter()
-            .any(|ch| ch.channel_id == channel_id)
+            .any(|ch| ch.matches_id_or_handle(channel_id, channel_handle))
     }
 
     pub fn active_pack(&self) -> Option<NichePack> {
@@ -2897,7 +2904,7 @@ impl AppStore {
             .detach();
     }
 
-    /// Opens Creator Lab for a channel by `channel_id` (zero quota if already cached in memory/SQLite).
+    /// Opens Creator Lab for a channel by `channel_id` (or `@handle` stub if imported offline).
     pub fn open_creator_lab_for_channel_id(
         &mut self,
         channel_id: &str,
@@ -2905,12 +2912,12 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) {
         let is_self = self.self_channel_id.as_deref() == Some(channel_id);
-        self.open_creator_lab_by_ref(
-            ChannelLookupRef::Id(channel_id.to_owned()),
-            is_self,
-            force_refresh,
-            cx,
-        );
+        let lookup = if let Some(handle) = clean_channel_handle(channel_id) {
+            ChannelLookupRef::Handle(handle)
+        } else {
+            ChannelLookupRef::Id(channel_id.to_owned())
+        };
+        self.open_creator_lab_by_ref(lookup, is_self, force_refresh, cx);
     }
 
     /// Opens Creator Lab for a channel by `@handle` or `UC...` channel ID:
@@ -3110,13 +3117,41 @@ impl AppStore {
             self.persist_preferences_async(cx);
         }
 
-        // Update matching Watchlist stats if this channel is already watched
-        for ch in &mut self.watched_channels {
-            if ch.channel_id == cid {
-                ch.channel_title.clone_from(&profile.channel_title);
-                ch.channel_handle.clone_from(&profile.channel_handle);
-                ch.subs = profile.subs;
-                ch.median_views = profile.median_views;
+        // Update matching Watchlist stats (and upgrade any pending `@handle` stub to `UC...`)
+        let matched_watched = self
+            .watched_channels
+            .iter()
+            .any(|ch| ch.matches_id_or_handle(&cid, &profile.channel_handle));
+        if matched_watched {
+            let upgraded = WatchedChannel {
+                channel_id: cid.clone(),
+                channel_title: profile.channel_title.clone(),
+                channel_handle: profile.channel_handle.clone(),
+                subs: profile.subs,
+                median_views: profile.median_views,
+                group_name: String::new(),
+                added_at_unix: Utc::now().timestamp(),
+            };
+            let obsolete_stubs = self.merge_updated_watched_channels(vec![upgraded]);
+            let synced_row = self
+                .watched_channels
+                .iter()
+                .find(|ch| ch.channel_id == cid)
+                .cloned();
+            if let Some(row_to_save) = synced_row {
+                let db_path = self.paths.sqlite_db_path();
+                cx.background_executor()
+                    .spawn(async move {
+                        if let Ok(conn) = open_db(&db_path) {
+                            let _ = apply_watchlist_batch_with_stub_cleanup(
+                                &conn,
+                                &obsolete_stubs,
+                                &[row_to_save],
+                                false,
+                            );
+                        }
+                    })
+                    .detach();
             }
         }
 
@@ -3383,50 +3418,79 @@ impl AppStore {
         Ok(moved)
     }
 
-    fn merge_updated_watched_channels(&mut self, incoming: Vec<WatchedChannel>) {
-        let mut by_id: HashMap<String, WatchedChannel> = incoming
-            .into_iter()
-            .map(|ch| (ch.channel_id.clone(), ch))
-            .collect();
-        for existing in &mut self.watched_channels {
-            if let Some(updated) = by_id.remove(&existing.channel_id) {
-                let keep_group = if updated.group_name.trim().is_empty() {
-                    existing.group_name.clone()
-                } else {
-                    updated.group_name
-                };
-                existing.channel_title = if updated.channel_title.trim().is_empty()
-                    || updated.channel_title == updated.channel_id
-                {
-                    existing.channel_title.clone()
-                } else {
-                    updated.channel_title
-                };
-                existing.channel_handle = if updated.channel_handle.trim().is_empty()
-                    || updated.channel_handle == updated.channel_id
-                {
-                    existing.channel_handle.clone()
-                } else {
-                    updated.channel_handle
-                };
-                if updated.subs > 0 {
-                    existing.subs = updated.subs;
-                }
-                if updated.median_views > 0 {
-                    existing.median_views = updated.median_views;
-                }
-                existing.group_name = keep_group;
+    fn merge_updated_watched_channels(&mut self, incoming: Vec<WatchedChannel>) -> Vec<String> {
+        merge_resolved_watchlist_channels(&mut self.watched_channels, incoming)
+    }
+
+    /// Computes 0-quota SNR health diagnostics (`Dormant >90d`, `ShortsHeavy >=60%`,
+    /// `LowOrganicEngagement`) for every tracked Watchlist channel using only locally cached
+    /// video outliers and optional Creator Lab DNA profiles.
+    pub fn watchlist_channel_health_map(&self) -> HashMap<String, ChannelHealthReport> {
+        if self.watched_channels.is_empty() {
+            return HashMap::new();
+        }
+        let now_utc = Utc::now();
+        let mut videos_by_cid: HashMap<&str, Vec<&VideoOutlier>> = HashMap::new();
+        let mut videos_by_handle: HashMap<String, Vec<&VideoOutlier>> = HashMap::new();
+        for v in &self.all_cached_outliers {
+            let cid = v.channel_id.trim();
+            if !cid.is_empty() {
+                videos_by_cid.entry(cid).or_default().push(v.as_ref());
+            }
+            let h = v.channel_handle.trim();
+            if h.starts_with('@') {
+                videos_by_handle
+                    .entry(h.to_ascii_lowercase())
+                    .or_default()
+                    .push(v.as_ref());
             }
         }
-        let mut newly_added: Vec<WatchedChannel> = by_id.into_values().collect();
-        newly_added.sort_by(|a, b| {
-            b.added_at_unix
-                .cmp(&a.added_at_unix)
-                .then_with(|| a.channel_id.cmp(&b.channel_id))
-        });
-        for ch in newly_added.into_iter().rev() {
-            self.watched_channels.insert(0, ch);
+
+        let mut reports = HashMap::with_capacity(self.watched_channels.len());
+        for ch in &self.watched_channels {
+            let mut matched_videos: Vec<&VideoOutlier> = Vec::new();
+            let mut seen_vids: HashSet<&str> = HashSet::new();
+            if !ch.is_handle_stub()
+                && let Some(list) = videos_by_cid.get(ch.channel_id.trim())
+            {
+                for &v in list {
+                    if seen_vids.insert(v.video_id.as_str()) {
+                        matched_videos.push(v);
+                    }
+                }
+            }
+            let handle_key = if ch.channel_handle.trim().starts_with('@') {
+                Some(ch.channel_handle.trim().to_ascii_lowercase())
+            } else if ch.is_handle_stub() {
+                Some(ch.channel_id.trim().to_ascii_lowercase())
+            } else {
+                None
+            };
+            if let Some(ref h_lower) = handle_key
+                && let Some(list) = videos_by_handle.get(h_lower)
+            {
+                for &v in list {
+                    if seen_vids.insert(v.video_id.as_str()) {
+                        matched_videos.push(v);
+                    }
+                }
+            }
+
+            let dna_opt = self
+                .channel_dna_profiles
+                .get(&ch.channel_id)
+                .map(Arc::as_ref)
+                .or_else(|| {
+                    self.channel_dna_profiles
+                        .values()
+                        .map(Arc::as_ref)
+                        .find(|p| ch.matches_id_or_handle(&p.channel_id, &p.channel_handle))
+                });
+
+            let report = diagnose_watchlist_channel_health(ch, &matched_videos, dna_opt, now_utc);
+            reports.insert(ch.channel_id.clone(), report);
         }
+        reports
     }
 
     /// Switches the Watchlist feed recency filter (`None` = All, `Some(1)` = Today 24h, `Some(5)` = 5d, `Some(7)` = 7d, `Some(30)` = 30d).
@@ -3768,9 +3832,8 @@ impl AppStore {
     }
 
     /// Batch-imports Watchlist channels parsed from TXT or JSON (`@handle`, `youtube.com/@handle`,
-    /// `channel/UC...`, or exported Outspike JSON). Channels that already carry full metadata or
-    /// `UC...` IDs offline are persisted immediately at 0 quota; `@handle` references resolve via
-    /// YouTube Data API v3 on `background_executor` when online.
+    /// `channel/UC...`, or exported Outspike JSON). Preserves user-renamed groups and existing
+    /// `subs` / `median_views` baselines.
     pub fn import_watchlist_from_text(
         &mut self,
         raw_text: &str,
@@ -3788,36 +3851,87 @@ impl AppStore {
                 )
                 .into());
         }
+        self.import_watchlist_entries(&report.entries, cx)
+    }
 
-        let total_parsed = report.entries.len();
-        let now_unix = Utc::now().timestamp();
-        let mut direct_ready: Vec<WatchedChannel> = Vec::new();
-        let mut to_resolve: Vec<(ChannelLookupRef, String)> = Vec::new();
-        let mut offline_skipped_handles = 0usize;
+    /// Batch-imports selected thematic groups from Outspike's built-in 5-group / 80-channel
+    /// curated vertical Watchlist seed catalog, deduplicating against already-tracked channels
+    /// without overwriting user-renamed groups or existing `subs` / `median_views` baselines.
+    pub fn import_curated_watchlist_seed_groups(
+        &mut self,
+        selected_groups: &[String],
+        cx: &mut Context<Self>,
+    ) -> Result<usize, SharedString> {
+        let locale = self.locale;
+        let entries = curated_seed_entries_for_groups(selected_groups)
+            .map_err(|err| SharedString::from(err.to_string()))?;
+        if entries.is_empty() {
+            return Err(locale
+                .pick(
+                    "Select at least one built-in curated seed group to import.",
+                    "请至少勾选一个内置精选频道种子分组。",
+                )
+                .into());
+        }
+        self.import_watchlist_entries(&entries, cx)
+    }
 
-        for entry in &report.entries {
-            if let Some(stub) = entry.to_direct_watched_channel(now_unix) {
-                let has_rich_meta = entry.subs > 0
-                    && entry
-                        .channel_title
-                        .as_deref()
-                        .is_some_and(|t| !t.trim().is_empty() && t != stub.channel_id);
-                if has_rich_meta || !self.auto_network_fetch || !self.has_api_key {
-                    direct_ready.push(stub);
-                } else {
-                    to_resolve.push((entry.lookup.clone(), entry.group_name.clone()));
-                }
-            } else if self.auto_network_fetch {
-                to_resolve.push((entry.lookup.clone(), entry.group_name.clone()));
-            } else {
-                offline_skipped_handles += 1;
+    /// Combined Watchlist import entrypoint supporting selected built-in seed groups, custom
+    /// TXT/JSON manifest text, or both together in one deduplicated transaction.
+    pub fn import_watchlist_seed_and_text(
+        &mut self,
+        selected_seed_groups: &[String],
+        raw_text: &str,
+        default_group: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<usize, SharedString> {
+        let has_seeds = !selected_seed_groups.is_empty();
+        let has_text = !raw_text.trim().is_empty();
+        match (has_seeds, has_text) {
+            (false, false) => Err(self
+                .locale
+                .pick(
+                    "Select a curated seed group or paste @handle / channel/UC... links first.",
+                    "请先勾选内置精选种子分组，或在下方粘贴 @handle / channel/UC... 链接。",
+                )
+                .into()),
+            (true, false) => self.import_curated_watchlist_seed_groups(selected_seed_groups, cx),
+            (false, true) => self.import_watchlist_from_text(raw_text, default_group, cx),
+            (true, true) => {
+                let mut combined = curated_seed_entries_for_groups(selected_seed_groups)
+                    .map_err(|err| SharedString::from(err.to_string()))?;
+                let text_report = parse_watchlist_import_text(raw_text, default_group)
+                    .map_err(|err| SharedString::from(err.to_string()))?;
+                combined.extend(text_report.entries);
+                self.import_watchlist_entries(&combined, cx)
             }
         }
+    }
 
-        if !direct_ready.is_empty() {
-            let direct_cnt = direct_ready.len();
-            let batch_to_save = direct_ready.clone();
-            self.merge_updated_watched_channels(direct_ready);
+    /// Shared baseline-preserving Watchlist batch import engine.
+    pub fn import_watchlist_entries(
+        &mut self,
+        entries: &[WatchlistImportEntry],
+        cx: &mut Context<Self>,
+    ) -> Result<usize, SharedString> {
+        let locale = self.locale;
+        if entries.is_empty() {
+            return Err(locale
+                .pick(
+                    "No valid Watchlist channels to import.",
+                    "没有可导入的有效频道。",
+                )
+                .into());
+        }
+
+        let plan =
+            plan_watchlist_import_merge(&self.watched_channels, entries, Utc::now().timestamp());
+        let total_processed =
+            plan.newly_added_count + plan.upgraded_ungrouped_count + plan.preserved_existing_count;
+
+        if !plan.immediate_channels.is_empty() {
+            let batch_to_save = plan.immediate_channels.clone();
+            let _ = self.merge_updated_watched_channels(plan.immediate_channels);
             if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
                 self.recompute_visible_snapshot();
             }
@@ -3830,55 +3944,44 @@ impl AppStore {
                     }
                 })
                 .detach();
-
-            if to_resolve.is_empty() {
-                let msg: SharedString = match (locale, offline_skipped_handles > 0) {
-                    (Locale::En, false) => {
-                        format!("Imported {direct_cnt} channels into Watchlist (0 quota).").into()
-                    }
-                    (Locale::En, true) => format!(
-                        "Imported {direct_cnt} UC... channels (0 quota); {offline_skipped_handles} @handle entries require online API resolution."
-                    )
-                    .into(),
-                    (Locale::ZhCn, false) => {
-                        format!("已导入 {direct_cnt} 个频道至追踪列表（0 配额）。").into()
-                    }
-                    (Locale::ZhCn, true) => format!(
-                        "已导入 {direct_cnt} 个 UC... 频道（0 配额）；另有 {offline_skipped_handles} 个 @handle 需联网解析。"
-                    )
-                    .into(),
-                };
-                cx.emit(StoreEvent::Notify {
-                    kind: NotificationType::Success,
-                    message: msg,
-                });
-                cx.notify();
-                return Ok(direct_cnt);
-            }
         }
 
-        if to_resolve.is_empty() {
-            let msg = locale.pick(
-                "No channels could be imported offline: @handle entries require YouTube Data API v3 resolution.",
-                "离线状态下无法解析 @handle：请先配置 API 密钥或导入含 UC... 频道 ID 的列表。",
-            );
+        let can_resolve_online =
+            !plan.to_resolve_online.is_empty() && self.auto_network_fetch && self.has_api_key;
+        if !can_resolve_online {
+            let added_or_grouped = plan.newly_added_count + plan.upgraded_ungrouped_count;
+            let preserved = plan.preserved_existing_count;
+            let msg: SharedString = match (locale, preserved > 0) {
+                (Locale::En, false) => {
+                    format!("Imported {added_or_grouped} channels into Watchlist.").into()
+                }
+                (Locale::En, true) => format!(
+                    "Imported {added_or_grouped} new/grouped channels ({preserved} existing channels preserved)."
+                )
+                .into(),
+                (Locale::ZhCn, false) => {
+                    format!("已导入 {added_or_grouped} 个频道至追踪列表。").into()
+                }
+                (Locale::ZhCn, true) => format!(
+                    "已导入/归组 {added_or_grouped} 个频道（{preserved} 个已有频道保留原分组与统计基线）。"
+                )
+                .into(),
+            };
             cx.emit(StoreEvent::Notify {
-                kind: NotificationType::Warning,
-                message: msg.into(),
+                kind: NotificationType::Success,
+                message: msg,
             });
-            return Ok(0);
+            cx.notify();
+            return Ok(total_processed.max(1));
         }
 
         if self.watchlist_importing {
-            return Err(locale
-                .pick(
-                    "Another batch channel import is already running.",
-                    "已有批量频道导入任务正在执行中，请稍候。",
-                )
-                .into());
+            cx.notify();
+            return Ok(total_processed.max(1));
         }
 
         self.watchlist_importing = true;
+        let to_resolve = plan.to_resolve_online;
         let paths = self.paths.clone();
         let proxy_uri = self.proxy_uri.to_string();
         let pending_cnt = to_resolve.len();
@@ -3907,7 +4010,21 @@ impl AppStore {
                         store.quota = quota.clone();
                         let imported_cnt = result.resolved.len();
                         let failed_cnt = result.failed_inputs.len();
-                        store.merge_updated_watched_channels(result.resolved);
+                        let obsolete_stubs = store.merge_updated_watched_channels(result.resolved);
+                        let snapshot_rows = store.watched_channels.clone();
+                        let db_path = store.paths.sqlite_db_path();
+                        cx.background_executor()
+                            .spawn(async move {
+                                if let Ok(conn) = open_db(&db_path) {
+                                    let _ = apply_watchlist_batch_with_stub_cleanup(
+                                        &conn,
+                                        &obsolete_stubs,
+                                        &snapshot_rows,
+                                        false,
+                                    );
+                                }
+                            })
+                            .detach();
                         if matches!(store.active_nav, NavTarget::ChannelWatchlist) {
                             store.recompute_visible_snapshot();
                         }
@@ -3942,16 +4059,16 @@ impl AppStore {
                         store.has_api_key = false;
                         let msg: SharedString = match store.locale {
                             Locale::En => format!(
-                                "Configure your YouTube Data API v3 Key in Settings ({PRIMARY_MOD}+,) to resolve @handle imports."
+                                "Saved channels locally; configure YouTube Data API v3 Key in Settings ({PRIMARY_MOD}+,) to resolve @handles."
                             )
                             .into(),
                             Locale::ZhCn => format!(
-                                "解析 @handle 需要 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置配置。"
+                                "频道已存入本地分组；按 {PRIMARY_MOD}+, 配置 YouTube API 密钥后即可联网解析 @handle。"
                             )
                             .into(),
                         };
                         cx.emit(StoreEvent::Notify {
-                            kind: NotificationType::Warning,
+                            kind: NotificationType::Info,
                             message: msg,
                         });
                     }
@@ -3967,7 +4084,98 @@ impl AppStore {
         })
         .detach();
 
-        Ok(total_parsed)
+        Ok(total_processed.max(1))
+    }
+
+    /// Explicitly assigns 1..N discovered channels (from center video cards or multi-select
+    /// `compare-action-bar`) into `group_name` (`""` = Ungrouped), deduplicating duplicate channels,
+    /// enforcing Zero-Emoji validation, and preserving richer `subs` / `median_views` baselines.
+    pub fn batch_assign_channels_to_watchlist_group(
+        &mut self,
+        channels: &[WatchedChannel],
+        group_name: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<usize, SharedString> {
+        let locale = self.locale;
+        if channels.is_empty() {
+            return Err(locale
+                .pick(
+                    "No channels selected to add to Watchlist.",
+                    "未选择要加入观察列表的频道。",
+                )
+                .into());
+        }
+        let clean_group = group_name.trim().to_owned();
+        if contains_forbidden_emoji(&clean_group) {
+            return Err(locale
+                .pick(
+                    "Group name must not contain Unicode emoji (Zero-Emoji policy).",
+                    "分组名称禁止包含 Emoji 表情符号（遵循 Zero-Emoji 规范）。",
+                )
+                .into());
+        }
+
+        let (upserted, obsolete_stubs) = assign_channels_to_group_deduped(
+            &mut self.watched_channels,
+            channels,
+            &clean_group,
+            Utc::now().timestamp(),
+        )
+        .map_err(|err| SharedString::from(err.to_string()))?;
+
+        let count = upserted.len();
+        if count == 0 {
+            return Err(locale
+                .pick("No valid channels found.", "未解析到有效频道。")
+                .into());
+        }
+
+        if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
+            self.recompute_visible_snapshot();
+            if !self.selection_in_visible() {
+                let first = self.visible_outliers.front().cloned();
+                self.apply_selected_video(first, cx);
+            }
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+
+        let msg: SharedString = if clean_group.is_empty() {
+            match locale {
+                Locale::En => format!("Added {count} channel(s) to Watchlist (Ungrouped).").into(),
+                Locale::ZhCn => format!("已将 {count} 个频道加入观察列表（未分组）。").into(),
+            }
+        } else {
+            match locale {
+                Locale::En => {
+                    format!("Assigned {count} channel(s) to Watchlist group \"{clean_group}\".")
+                        .into()
+                }
+                Locale::ZhCn => {
+                    format!("已将 {count} 个频道批量归入观察分组「{clean_group}」。").into()
+                }
+            }
+        };
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: msg,
+        });
+        cx.notify();
+
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = apply_watchlist_batch_with_stub_cleanup(
+                        &conn,
+                        &obsolete_stubs,
+                        &upserted,
+                        true,
+                    );
+                }
+            })
+            .detach();
+
+        Ok(count)
     }
 
     /// Exports tracked Watchlist channels (all or active group) as TXT or JSON into Downloads.
@@ -5915,16 +6123,31 @@ impl AppStore {
         // via Cmd+K @handle), so bypass discovery subs/multiplier caps and apply group, duration,
         // hourly recency, and user-chosen Watchlist sort.
         if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
-            let watched_ids: HashSet<&str> = self
+            let mut watched_ids: HashSet<&str> = HashSet::new();
+            let mut watched_handles_lower: HashSet<String> = HashSet::new();
+            for ch in self
                 .watched_channels
                 .iter()
                 .filter(|c| self.channel_matches_watchlist_group(c))
-                .map(|c| c.channel_id.as_str())
-                .collect();
+            {
+                if !ch.is_handle_stub() && !ch.channel_id.trim().is_empty() {
+                    watched_ids.insert(ch.channel_id.as_str());
+                }
+                if ch.channel_handle.trim().starts_with('@') {
+                    watched_handles_lower.insert(ch.channel_handle.trim().to_ascii_lowercase());
+                } else if ch.is_handle_stub() {
+                    watched_handles_lower.insert(ch.channel_id.trim().to_ascii_lowercase());
+                }
+            }
             let watched_pool: Vec<Arc<VideoOutlier>> = self
                 .all_cached_outliers
                 .iter()
-                .filter(|v| watched_ids.contains(v.channel_id.as_str()))
+                .filter(|v| {
+                    watched_ids.contains(v.channel_id.as_str())
+                        || (v.channel_handle.trim().starts_with('@')
+                            && watched_handles_lower
+                                .contains(&v.channel_handle.trim().to_ascii_lowercase()))
+                })
                 .filter(|v| {
                     self.watchlist_duration_mode
                         .matches_video(v.duration_sec, &v.title)
@@ -6409,9 +6632,7 @@ fn execute_watchlist_refresh_job(
     )?;
     let from_cache = spends.is_empty();
 
-    for ch in &result.updated_channels {
-        let _ = upsert_watched_channel(&conn, ch);
-    }
+    let _ = sync_watched_channels_resolving_stubs(&conn, watched, &result.updated_channels);
     commit_scan_results(
         &conn,
         "watchlist_weekly_radar",
@@ -6468,9 +6689,7 @@ fn execute_watchlist_rss_job(
     )?;
     let from_cache = spends.is_empty();
 
-    for ch in &result.updated_channels {
-        let _ = upsert_watched_channel(&conn, ch);
-    }
+    let _ = sync_watched_channels_resolving_stubs(&conn, watched, &result.updated_channels);
     commit_scan_results(
         &conn,
         "watchlist_rss_fast_radar",
