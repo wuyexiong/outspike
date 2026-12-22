@@ -41,6 +41,8 @@ pub struct OutlierExportRow {
     pub views: u64,
     pub median_views: u64,
     pub outlier_multiplier: f64,
+    #[serde(default)]
+    pub velocity_multiplier: f64,
     pub views_to_subs: f64,
     pub views_per_day: u64,
     #[serde(default)]
@@ -81,6 +83,7 @@ pub fn build_export_rows(outliers: &[Arc<VideoOutlier>]) -> Vec<OutlierExportRow
             views: v.views,
             median_views: v.median_views,
             outlier_multiplier: (v.outlier_multiplier * 100.0).round() / 100.0,
+            velocity_multiplier: (v.effective_velocity_multiplier() * 100.0).round() / 100.0,
             views_to_subs: (v.views_to_subs * 100.0).round() / 100.0,
             views_per_day: v.views_per_day,
             views_per_hour: v.effective_views_per_hour(),
@@ -152,6 +155,7 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
         "views",
         "median_views",
         "outlier_multiplier",
+        "velocity_multiplier",
         "views_to_subs",
         "views_per_day",
         "views_per_hour",
@@ -196,11 +200,12 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
         push_csv_cell(&mut out, &r.channel_url);
         let _ = write!(
             out,
-            ",{},{},{},{:.2},{:.2},{},{},{},{},{},",
+            ",{},{},{},{:.2},{:.2},{:.2},{},{},{},{},{},",
             r.subs,
             r.views,
             r.median_views,
             r.outlier_multiplier,
+            r.velocity_multiplier,
             r.views_to_subs,
             r.views_per_day,
             r.views_per_hour,

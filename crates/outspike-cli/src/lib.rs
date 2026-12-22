@@ -27,7 +27,7 @@ use outspike_core::{
         NichePack, PLATFORM_YOUTUBE, RadarMode, ScanParams, SortBy, StudyWorkflowStatus,
         TeardownMaterials, UNLIMITED_MAX_SUBS, VideoOutlier, WatchlistDurationMode,
     },
-    niche_presets::fresh_breakout_queries_for_pack,
+    niche_presets::effective_pack_for_mode,
     retention::{
         YOUTUBE_WATCH_BASE, build_video_forensics_ext, extract_watch_page_signals_from_html,
         fetch_sponsor_segments, fetch_watch_page_html_from_base,
@@ -67,7 +67,8 @@ use std::{
 const EXIT_USAGE: u8 = 2;
 const DEFAULT_ATOM_SEARCH_LIMIT: usize = 50;
 const DEFAULT_DISCOVERY_LIMIT: usize = 50;
-const ALLOWED_CLI_WINDOW_DAYS: [u32; 4] = [1, 5, 7, 30];
+const ALLOWED_WATCHLIST_WINDOW_DAYS: [u32; 4] = [1, 5, 7, 30];
+const ALLOWED_SCAN_WINDOW_DAYS: [u32; 5] = [1, 5, 7, 14, 30];
 
 /// Output serialization format emitted to `stdout`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -106,6 +107,7 @@ pub enum CliCommand {
         days: u32,
         mode: RadarMode,
         search_lang: Option<String>,
+        include_long: bool,
         limit: usize,
     },
     Dossier {
@@ -245,12 +247,13 @@ SUBCOMMAND OPTIONS:\n\
     --days <1|5|7|30>                   Recency window in days (default: 7)\n\
     --group <name>                      Filter tracked channels by Watchlist group name (or \"ungrouped\")\n\
     --duration <long|short|all>         long (>=3m), short (>=1m excl. #shorts), or all (default: long)\n\
-    --sort <vph|velocity|mult|views>    Sort by VPH, daily velocity, multiplier, or views (default: vph)\n\
+    --sort <vph|vel_mult|velocity|mult|views> Sort by VPH, velocity mult, daily velocity, mult, or views\n\
     --rss-fast                          Run 0-quota official channel RSS probe + batched live videos.list\n\
     --limit <n>                         Max videos to output (default: 50)\n\
   scan <query-or-pack>:\n\
-    --days <1|5|7|30>                   Publish window in days (default: 7 for fresh, 30 for outlier)\n\
+    --days <1|5|7|14|30>                Publish window in days (default: 7 for fresh, 30 for outlier)\n\
     --mode <outlier|fresh>              Low-sub outlier mode or fresh breakout mode (default: outlier)\n\
+    --include-long                      Include >20m deep long-form videos in YouTube search\n\
     --search-lang <code>                Override YouTube search language (e.g. en, zh, all)\n\
     --limit <n>                         Max videos to output (default: 50)\n\
   dossier / inspect / blueprint:\n\
@@ -342,17 +345,21 @@ fn parse_status_flag(raw: &str) -> Result<StudyWorkflowStatus, CliError> {
     }
 }
 
-fn parse_window_days_flag(raw: &str) -> Result<u32, CliError> {
+fn parse_window_days_flag(
+    raw: &str,
+    allowed: &[u32],
+    expected_label: &str,
+) -> Result<u32, CliError> {
     let parsed = raw.trim().parse::<u32>().map_err(|_| {
         CliError::Usage(format!(
-            "invalid --days '{raw}'; expected one of: 1, 5, 7, 30"
+            "invalid --days '{raw}'; expected one of: {expected_label}"
         ))
     })?;
-    if ALLOWED_CLI_WINDOW_DAYS.contains(&parsed) {
+    if allowed.contains(&parsed) {
         Ok(parsed)
     } else {
         Err(CliError::Usage(format!(
-            "unsupported --days '{parsed}'; expected one of: 1, 5, 7, 30"
+            "unsupported --days '{parsed}'; expected one of: {expected_label}"
         )))
     }
 }
@@ -371,11 +378,12 @@ fn parse_watchlist_duration_flag(raw: &str) -> Result<WatchlistDurationMode, Cli
 fn parse_watchlist_sort_flag(raw: &str) -> Result<SortBy, CliError> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "vph" => Ok(SortBy::ViewsPerHour),
+        "vel_mult" | "velocity_mult" | "velmult" => Ok(SortBy::VelocityMultiplier),
         "velocity" | "daily" => Ok(SortBy::ViewsPerDay),
         "mult" | "multiplier" => Ok(SortBy::OutlierMultiplier),
         "views" => Ok(SortBy::TotalViews),
         _ => Err(CliError::Usage(format!(
-            "unsupported --sort '{raw}'; expected one of: vph, velocity, mult, views"
+            "unsupported --sort '{raw}'; expected one of: vph, vel_mult, velocity, mult, views"
         ))),
     }
 }
@@ -485,7 +493,11 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
                 match tok {
                     "--days" => {
                         let val = next_flag_value(args, &mut idx, "--days")?;
-                        days = parse_window_days_flag(&val)?;
+                        days = parse_window_days_flag(
+                            &val,
+                            &ALLOWED_WATCHLIST_WINDOW_DAYS,
+                            "1, 5, 7, 30",
+                        )?;
                     }
                     "--group" => {
                         let val = next_flag_value(args, &mut idx, "--group")?;
@@ -548,6 +560,7 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
             let mut days_override: Option<u32> = None;
             let mut mode = RadarMode::Outlier;
             let mut search_lang: Option<String> = None;
+            let mut include_long = false;
             let mut limit = DEFAULT_DISCOVERY_LIMIT;
 
             while idx < args.len() {
@@ -565,11 +578,18 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
                 match tok {
                     "--days" => {
                         let val = next_flag_value(args, &mut idx, "--days")?;
-                        days_override = Some(parse_window_days_flag(&val)?);
+                        days_override = Some(parse_window_days_flag(
+                            &val,
+                            &ALLOWED_SCAN_WINDOW_DAYS,
+                            "1, 5, 7, 14, 30",
+                        )?);
                     }
                     "--mode" => {
                         let val = next_flag_value(args, &mut idx, "--mode")?;
                         mode = parse_radar_mode_flag(&val)?;
+                    }
+                    "--include-long" => {
+                        include_long = true;
                     }
                     "--search-lang" => {
                         let val = next_flag_value(args, &mut idx, "--search-lang")?;
@@ -619,6 +639,7 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
                 days,
                 mode,
                 search_lang,
+                include_long,
                 limit,
             }
         }
@@ -1480,6 +1501,7 @@ fn execute_invocation<WOut: Write, WErr: Write>(
             days,
             mode,
             search_lang,
+            include_long,
             limit,
         } => {
             let env = RuntimeEnv::resolve(&inv.global)?;
@@ -1518,6 +1540,7 @@ fn execute_invocation<WOut: Write, WErr: Write>(
 
             let mut filters = mode.default_filter_spec();
             filters.max_age_days = *days;
+            filters.include_long = *include_long;
             let effective_lang = search_lang
                 .as_deref()
                 .map_or_else(|| pack.default_lang.to_ascii_lowercase(), str::to_owned);
@@ -1600,14 +1623,7 @@ fn execute_invocation<WOut: Write, WErr: Write>(
                     })?;
                 let agent = build_proxied_agent(&env.proxy_setting)
                     .map_err(|e| CliError::Runtime(format!("proxy configuration failed: {e}")))?;
-                let mut effective_pack = pack.clone();
-                if *mode == RadarMode::FreshBreakout
-                    && pack.is_builtin
-                    && let Some(fresh_queries) = fresh_breakout_queries_for_pack(&pack.id)
-                {
-                    effective_pack.queries =
-                        fresh_queries.iter().map(|q| (*q).to_owned()).collect();
-                }
+                let effective_pack = effective_pack_for_mode(&pack, *mode);
                 let ttl = if inv.global.refresh {
                     0
                 } else {
@@ -1647,6 +1663,8 @@ fn execute_invocation<WOut: Write, WErr: Write>(
                 pack_name: pack.display_name(env.locale).to_owned(),
                 mode: *mode,
                 days: *days,
+                search_order: params.search_order,
+                include_long: params.include_long,
                 sort_by: filters.sort_by,
                 from_cache,
                 data_source,
@@ -2203,9 +2221,10 @@ mod tests {
             "scan",
             "tech_ai",
             "--days",
-            "1",
+            "14",
             "--mode",
             "fresh",
+            "--include-long",
             "--offline",
             "--json",
         ]))
@@ -2215,10 +2234,21 @@ mod tests {
             sc.command,
             CliCommand::Scan {
                 ref target,
-                days: 1,
+                days: 14,
                 mode: RadarMode::FreshBreakout,
+                include_long: true,
                 ..
             } if target == "tech_ai"
+        ));
+
+        let wl_vel_mult = parse_args(&vec_s(&["watchlist", "hot", "--sort", "vel_mult"]))
+            .unwrap_or_else(|e| panic!("watchlist vel_mult sort parse failed: {}", e.message()));
+        assert!(matches!(
+            wl_vel_mult.command,
+            CliCommand::WatchlistHot {
+                sort: SortBy::VelocityMultiplier,
+                ..
+            }
         ));
 
         let dos = parse_args(&vec_s(&[

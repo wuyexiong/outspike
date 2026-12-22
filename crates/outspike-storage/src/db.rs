@@ -209,7 +209,8 @@ pub fn migrate_watched_channels_group_column(conn: &Connection) -> StorageResult
     Ok(())
 }
 
-/// Idempotently seeds all 9 built-in Niche Packs (`INSERT OR IGNORE` preserves existing rows).
+/// Idempotently seeds all 9 built-in Niche Packs (`INSERT OR IGNORE` preserves existing rows,
+/// while syncing updated built-in `queries_json` across schema/preset upgrades).
 pub fn seed_builtin_niche_packs(conn: &Connection) -> StorageResult<usize> {
     let packs = builtin_niche_packs();
     let mut inserted = 0usize;
@@ -231,6 +232,14 @@ pub fn seed_builtin_niche_packs(conn: &Connection) -> StorageResult<usize> {
             ],
         )?;
         inserted += changed;
+        if changed == 0 {
+            conn.execute(
+                "UPDATE niche_packs
+                 SET queries_json = ?1
+                 WHERE id = ?2 AND is_builtin = 1 AND queries_json != ?1",
+                params![queries_json, pack.id],
+            )?;
+        }
     }
     Ok(inserted)
 }

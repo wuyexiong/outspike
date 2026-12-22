@@ -564,11 +564,14 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
     );
     let _ = writeln!(
         buf,
-        "- {}: {} -> {}: {}x | {}: {}x",
+        "- {}: {} -> {}: {}x | {}: {:.2}x ({}/h) | {}: {}x",
         loc.pick("Channel Long-Form Median", "频道近15期长片中位数"),
         format_compact_views(v.median_views),
         loc.pick("Outlier Multiplier", "中位数异常倍数"),
         v.outlier_multiplier,
+        loc.pick("Velocity Multiplier", "相对流速倍数"),
+        v.effective_velocity_multiplier(),
+        format_compact_views(v.effective_views_per_hour()),
         loc.pick("Views-to-Subs Ratio", "播粉比"),
         v.views_to_subs
     );

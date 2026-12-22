@@ -10,9 +10,9 @@ use crate::{
     },
     i18n::Locale,
     models::{
-        ContentStyle, HotComment, PLATFORM_YOUTUBE, RadarMode, SortBy, StudyWorkflowStatus,
-        SwipeAtom, SwipeAtomKind, TeardownMaterials, TranscriptSegment, VideoOutlier,
-        VideoStudyNote, WatchlistDurationMode,
+        ContentStyle, HotComment, PLATFORM_YOUTUBE, RadarMode, SearchOrder, SortBy,
+        StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, TeardownMaterials, TranscriptSegment,
+        VideoOutlier, VideoStudyNote, WatchlistDurationMode,
     },
     retention::{
         HeatmapCurve, PacingTelemetry, ProductionHintKind, RetentionPeakWindow, SponsorSegment,
@@ -191,25 +191,29 @@ pub fn render_video_inspect_markdown(report: &VideoInspectReport, locale: Locale
     );
     let _ = writeln!(
         out,
-        "- {}: {} | {}: {} | {}: {}x | {}: {}x",
+        "- {}: {} | {}: {} | {}: {}x | {}: {}x | {}: {}x",
         locale.pick("Views", "播放量"),
         format_compact_views(v.views),
         locale.pick("15-Upload Median", "近15期中位数"),
         format_compact_views(v.median_views),
         locale.pick("Multiplier", "异常倍数"),
         round2(v.outlier_multiplier),
+        locale.pick("Velocity Multiplier", "相对流速倍数"),
+        round2(v.effective_velocity_multiplier()),
         locale.pick("Views/Subs", "播粉比"),
         round2(v.views_to_subs)
     );
     let _ = writeln!(
         out,
-        "- {}: {} | {}: {} ({} {}) | {}: {}/d",
+        "- {}: {} | {}: {} ({} {}) | {}: {}/h | {}: {}/d",
         locale.pick("Duration", "时长"),
         v.duration_fmt,
         locale.pick("Published", "发布日期"),
         v.published_at,
         v.age_days.round() as u32,
         locale.pick("days ago", "天前"),
+        locale.pick("VPH", "小时流速"),
+        format_compact_views(v.effective_views_per_hour()),
         locale.pick("Daily Velocity", "日均增速"),
         format_compact_views(v.views_per_day)
     );
@@ -3060,6 +3064,10 @@ pub struct ScanDiscoveryReport {
     pub pack_name: String,
     pub mode: RadarMode,
     pub days: u32,
+    #[serde(default)]
+    pub search_order: SearchOrder,
+    #[serde(default)]
+    pub include_long: bool,
     pub sort_by: SortBy,
     pub from_cache: bool,
     pub data_source: String,
@@ -3080,9 +3088,14 @@ pub fn render_scan_discovery_markdown(report: &ScanDiscoveryReport, locale: Loca
         locale.pick("Outspike Discovery Scan", "Outspike 赛道扫描发现报告"),
         report.pack_name
     );
+    let dur_scope = if report.include_long {
+        locale.pick("4m+ (incl. >20m)", "4分+ (含>20分深度长片)")
+    } else {
+        locale.pick("4-20m", "4-20分")
+    };
     let _ = writeln!(
         out,
-        "\n> {}: `{}` (`{}`) | {}: {} | {}: `{}d` | {}: {} | {}: `{}` | {}: {} | {}: {}\n",
+        "\n> {}: `{}` (`{}`) | {}: {} | {}: `{}d` | {}: `{}` | {}: {} | {}: {} | {}: `{}` | {}: {} | {}: {}\n",
         locale.pick("Target", "目标"),
         report.pack_id,
         report.target_kind,
@@ -3090,7 +3103,11 @@ pub fn render_scan_discovery_markdown(report: &ScanDiscoveryReport, locale: Loca
         report.mode.label(locale),
         locale.pick("Window", "窗口"),
         report.days,
-        locale.pick("Sort", "排序"),
+        locale.pick("Order", "检索排序"),
+        report.search_order.as_api_param(),
+        locale.pick("Duration", "检索时长"),
+        dur_scope,
+        locale.pick("Sort", "本地排序"),
         report.sort_by.label(locale),
         locale.pick("Source", "来源"),
         report.data_source,
@@ -3114,24 +3131,25 @@ pub fn render_scan_discovery_markdown(report: &ScanDiscoveryReport, locale: Loca
 
     let _ = writeln!(
         out,
-        "| # | {} | {} | {} | {} | {} | {} | {} | {} |",
+        "| # | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
         locale.pick("Title", "标题"),
         locale.pick("Channel (Subs)", "频道 (订阅)"),
         locale.pick("Views", "播放"),
         locale.pick("VPH", "小时流速"),
-        locale.pick("Mult", "倍数"),
+        locale.pick("Vel Mult", "流速倍数"),
+        locale.pick("Mult", "均值倍数"),
         locale.pick("V/Sub", "播粉比"),
         locale.pick("Len", "时长"),
         locale.pick("Age", "发布")
     );
     let _ = writeln!(
         out,
-        "| ---: | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |"
+        "| ---: | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     );
     for (idx, v) in report.videos.iter().enumerate() {
         let _ = writeln!(
             out,
-            "| {} | [{}]({}) (`{}`) | {} ({}) | {} | {}/h | {:.2}x | {:.2}x | {} | {} |",
+            "| {} | [{}]({}) (`{}`) | {} ({}) | {} | {}/h | {:.2}x | {:.2}x | {:.2}x | {} | {} |",
             idx + 1,
             v.title.replace('|', "/"),
             v.url,
@@ -3140,6 +3158,7 @@ pub fn render_scan_discovery_markdown(report: &ScanDiscoveryReport, locale: Loca
             format_compact_views(v.subs),
             format_compact_views(v.views),
             format_compact_views(v.effective_views_per_hour()),
+            round2(v.effective_velocity_multiplier()),
             round2(v.outlier_multiplier),
             round2(v.views_to_subs),
             v.duration_fmt,
@@ -3223,6 +3242,7 @@ mod tests {
             median_views: (views as f64 / mult.max(1.0)).round() as u64,
             recent_longform_count: 15,
             outlier_multiplier: mult,
+            velocity_multiplier: mult,
             views_to_subs: views as f64 / subs.max(1) as f64,
             is_consistent_winner: false,
             effective_outlier_score: mult,

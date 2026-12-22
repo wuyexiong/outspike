@@ -127,6 +127,7 @@ fn make_fixture_outlier(
         median_views: 5_000,
         recent_longform_count: 10,
         outlier_multiplier: mult,
+        velocity_multiplier: mult,
         views_to_subs: (views as f64 / subs.max(1) as f64),
         is_consistent_winner: false,
         effective_outlier_score: mult,
@@ -1079,6 +1080,10 @@ fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4
             1
         );
         assert!(window.find("filter-bar-reset").visible());
+        assert!(
+            window.find("filter-select-sort").bounds().bottom() <= px(132.0),
+            "filter-select-sort must stay inside 2-row filter bar even when Reset is visible"
+        );
 
         window.click("filter-bar-reset", cx);
         window.render_frame(cx);
@@ -4438,7 +4443,7 @@ fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highli
             let store = cx.global::<GlobalStore>().read(cx);
             assert_eq!(store.radar_mode, RadarMode::FreshBreakout);
             assert_eq!(store.filters.max_subs, UNLIMITED_MAX_SUBS);
-            assert!((store.filters.min_multiplier - 1.5).abs() < 0.01);
+            assert!(store.filters.min_multiplier.abs() < 0.01);
             assert_eq!(store.filters.max_age_days, 7);
             assert_eq!(store.filters.sort_by, SortBy::ViewsPerHour);
             // 45d evergreen video is excluded by 7d window; remaining 2 fresh hits sort by VPH descending
@@ -5265,4 +5270,205 @@ Links:
         .unwrap_or_else(|e| panic!("open sqlite quota check failed: {e}"));
     let quota = read_today_pt_quota(&conn).unwrap_or_else(|e| panic!("quota query failed: {e}"));
     assert_eq!(quota.used_units, 0);
+}
+
+#[gpui_kit::test]
+fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui_work(
+    cx: &mut TestAppContext,
+) {
+    use outspike_core::models::{ScanParams, SearchOrder};
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, _paths, window, _ws) = mount_isolated_workspace(cx);
+
+    // 1. Sub-7d (6h old) surging AI breakout on a 320K-sub channel:
+    //    cumulative outlier_multiplier = 0.45x (< 1.5x, previously killed!), velocity_multiplier = 42.5x!
+    let mut v_sub7d_surge = (*make_fixture_outlier(
+        "vid_s5_surge_6h",
+        "AI Coding Agent Architecture Benchmark",
+        "UC_S5_BIG_AI",
+        PACK_TECH_AI,
+        320_000,
+        45_000,
+        0.45,
+    ))
+    .clone();
+    v_sub7d_surge.median_views = 100_000;
+    v_sub7d_surge.age_hours = 6.0;
+    v_sub7d_surge.age_days = 0.25;
+    v_sub7d_surge.views_per_hour = 7_500;
+    v_sub7d_surge.views_per_day = 180_000;
+    v_sub7d_surge.views_to_subs = 0.14;
+    v_sub7d_surge.velocity_multiplier = 42.5;
+
+    // 2. >20min (34:10) deep systems breakdown with higher total views & higher VPH (`9,000/h`),
+    //    but lower relative velocity_multiplier (`12.0x`) on a giant channel -> proves VelocityMultiplier sort!
+    let mut v_deep_long = (*make_fixture_outlier(
+        "vid_s5_long_34m",
+        "34-Minute Systems Engineering Deep Breakdown",
+        "UC_S5_GIANT_CS",
+        PACK_TECH_AI,
+        850_000,
+        90_000,
+        0.90,
+    ))
+    .clone();
+    v_deep_long.duration_sec = 2_050;
+    v_deep_long.duration_fmt = "34:10".to_owned();
+    v_deep_long.median_views = 100_000;
+    v_deep_long.age_hours = 10.0;
+    v_deep_long.age_days = 0.42;
+    v_deep_long.views_per_hour = 9_000;
+    v_deep_long.views_per_day = 216_000;
+    v_deep_long.views_to_subs = 0.11;
+    v_deep_long.velocity_multiplier = 12.0;
+
+    // 3. Low-sub 20-day evergreen outlier (`18K` subs, `8.5x` median, `9.2x` velocity_multiplier)
+    let mut v_low_sub = (*make_fixture_outlier(
+        "vid_s5_low_sub",
+        "How This Solo Rust App Quietly Makes $40K/Month",
+        "UC_S5_SMALL_DEV",
+        PACK_TECH_AI,
+        18_000,
+        85_000,
+        8.5,
+    ))
+    .clone();
+    v_low_sub.age_hours = 480.0;
+    v_low_sub.age_days = 20.0;
+    v_low_sub.views_per_hour = 177;
+    v_low_sub.views_per_day = 4_250;
+    v_low_sub.velocity_multiplier = 9.2;
+
+    let step = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_auto_network_fetch(false);
+            store.seed_test_outliers(
+                &[
+                    Arc::new(v_sub7d_surge),
+                    Arc::new(v_deep_long),
+                    Arc::new(v_low_sub),
+                ],
+                cx,
+            );
+        });
+        window.render_frame(cx);
+
+        // Verify `btn-filter-include-long` obeys exact FILTER_CONTROL_HEIGHT and 2-row top filter bar bounds
+        let long_btn_b = window.find("btn-filter-include-long").bounds();
+        assert_eq!(long_btn_b.size.height, FILTER_CONTROL_HEIGHT);
+        assert!(
+            long_btn_b.bottom() <= px(132.0),
+            "include_long toggle must fit within compact 2-row filter bar: {long_btn_b:?}"
+        );
+        assert!(!cx.global::<GlobalStore>().read(cx).filters.include_long);
+
+        // In default Outlier mode, only the <=50K / >=3.5x low-sub video is visible;
+        // verify card & Inspector render velocity_multiplier selectors cleanly
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.radar_mode, RadarMode::Outlier);
+            assert_eq!(store.visible_outliers.len(), 1);
+            assert_eq!(store.visible_outliers[0].video_id, "vid_s5_low_sub");
+        }
+        assert!(window.find("outlier-vel-mult-vid_s5_low_sub").visible());
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "inspector-velocity-multiplier-row",
+            cx,
+        );
+        assert!(window.find("inspector-velocity-multiplier-row").visible());
+
+        // Switch into Fresh Breakout mode: default min_multiplier == 0.0 rescues BOTH <1.0x cumulative <24h surges!
+        window.click("btn-mode-fresh", cx);
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.radar_mode, RadarMode::FreshBreakout);
+            assert!(store.filters.min_multiplier.abs() < 0.01);
+            assert!(!store.filters.include_long);
+            // Default VPH sort puts 9,000/h (`vid_s5_long_34m`) ahead of 7,500/h (`vid_s5_surge_6h`)
+            assert_eq!(store.visible_outliers.len(), 2);
+            assert_eq!(store.visible_outliers[0].video_id, "vid_s5_long_34m");
+            assert_eq!(store.visible_outliers[1].video_id, "vid_s5_surge_6h");
+        }
+        assert!(window.find("outlier-vel-mult-vid_s5_surge_6h").visible());
+        assert!(window.find("outlier-vel-mult-vid_s5_long_34m").visible());
+
+        // Click `btn-filter-include-long` in Fresh Breakout mode -> enables include_long + shows Reset button
+        window.click("btn-filter-include-long", cx);
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert!(store.filters.include_long);
+            assert!(
+                !store.filters_for_mode(RadarMode::Outlier).include_long,
+                "toggling include_long in FreshBreakout must not mutate Outlier mode's state"
+            );
+            let pack = store
+                .active_pack()
+                .unwrap_or_else(|| panic!("expected active pack"));
+            let scan_params = ScanParams::for_pack_with_mode(
+                &pack,
+                store.radar_mode,
+                &store.filters,
+                store.search_lang.as_ref(),
+            );
+            assert_eq!(scan_params.search_order, SearchOrder::ViewCount);
+            assert!(scan_params.include_long);
+        }
+        assert!(window.find("filter-bar-reset").visible());
+        assert!(
+            window.find("filter-select-sort").bounds().bottom() <= px(132.0),
+            "filter-select-sort must stay inside 2-row filter bar even when Reset is visible"
+        );
+
+        // Sort by VelocityMultiplier: 42.5x (`vid_s5_surge_6h`) jumps ahead of 12.0x (`vid_s5_long_34m`)!
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            let mut next = store.filters.clone();
+            next.sort_by = SortBy::VelocityMultiplier;
+            store.update_filters(next, cx);
+        });
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.visible_outliers[0].video_id, "vid_s5_surge_6h");
+            assert_eq!(store.visible_outliers[1].video_id, "vid_s5_long_34m");
+        }
+
+        // Click `vid_s5_surge_6h` and verify Inspector Math tab renders `inspector-velocity-multiplier-row`
+        window.click("outlier-card-vid_s5_surge_6h", cx);
+        window.render_frame(cx);
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "inspector-velocity-multiplier-row",
+            cx,
+        );
+        assert!(window.find("inspector-velocity-multiplier-row").visible());
+
+        // Switch to ZhCn and verify `btn-filter-include-long` still fits strictly inside 2-row filter bar (`<= 132px`)
+        window.click("btn-toggle-locale", cx);
+        window.render_frame(cx);
+        let zh_long_b = window.find("btn-filter-include-long").bounds();
+        assert_eq!(zh_long_b.size.height, FILTER_CONTROL_HEIGHT);
+        assert!(zh_long_b.bottom() <= px(132.0));
+
+        // Reset restores include_long = false and SortBy::ViewsPerHour
+        window.click("filter-bar-reset", cx);
+        window.render_frame(cx);
+        assert!(!cx.global::<GlobalStore>().read(cx).filters.include_long);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).filters.sort_by,
+            SortBy::ViewsPerHour
+        );
+
+        // Restore English locale
+        window.click("btn-toggle-locale", cx);
+        window.render_frame(cx);
+    });
+    assert!(step.is_ok());
 }

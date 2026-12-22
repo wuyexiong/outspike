@@ -24,6 +24,8 @@ pub enum PillTone {
     Mined,
     /// Fresh `<48h` surging hourly velocity (`VPH`) badge (Zero-Green warm flame).
     VphSurge,
+    /// Relative hourly velocity multiplier badge (`VPH` vs 15-upload baseline VPH, Zero-Green sky cyan).
+    VelocityMult,
 }
 
 /// Pure vector tabular metric badge rendered over 16:9 video thumbnails (strictly zero Emoji).
@@ -114,6 +116,20 @@ impl MetricPill {
             scale: 1.0,
         }
     }
+
+    pub fn velocity_mult(vel_mult: f64) -> Self {
+        let formatted = if vel_mult >= 100.0 {
+            format!("{vel_mult:.0}x VPH")
+        } else {
+            format!("{vel_mult:.1}x VPH")
+        };
+        Self {
+            label: formatted.into(),
+            icon: Some(IconName::Activity),
+            tone: PillTone::VelocityMult,
+            scale: 1.0,
+        }
+    }
 }
 
 impl RenderOnce for MetricPill {
@@ -141,6 +157,11 @@ impl RenderOnce for MetricPill {
                 rgba(0x0a0c_10e6).into(),
                 pal.hot,
                 Some(pal.hot.opacity(0.55)),
+            ),
+            PillTone::VelocityMult => (
+                rgba(0x0a0c_10e6).into(),
+                pal.cyan,
+                Some(pal.cyan.opacity(0.55)),
             ),
         };
 

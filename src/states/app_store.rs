@@ -29,7 +29,7 @@ use outspike_core::{
     },
     niche_presets::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
-        fresh_breakout_queries_for_pack, generate_custom_pack_id,
+        effective_pack_for_mode, generate_custom_pack_id,
     },
     retention::{
         VideoForensicsExt, bind_retention_peaks, build_video_forensics_ext,
@@ -4670,6 +4670,21 @@ impl AppStore {
         cx.notify();
     }
 
+    /// Toggles whether YouTube Data API v3 Stage 1 `search.list` also queries `videoDuration=long`
+    /// (`>20min` deep long-form videos) in addition to `medium` (`4..20min`), isolated per radar mode.
+    pub fn set_include_long(&mut self, include_long: bool, cx: &mut Context<Self>) {
+        if self.filters.include_long == include_long {
+            return;
+        }
+        self.filters.include_long = include_long;
+        match self.radar_mode {
+            RadarMode::Outlier => self.outlier_mode_filters.include_long = include_long,
+            RadarMode::FreshBreakout => self.fresh_mode_filters.include_long = include_long,
+        }
+        cx.emit(StoreEvent::FiltersSynced);
+        cx.notify();
+    }
+
     /// Center pane card click: select outlier -> wake Right Forensic Teardown Inspector.
     pub fn select_video(&mut self, outlier: Option<Arc<VideoOutlier>>, cx: &mut Context<Self>) {
         let same_video = match (&self.selected_video, &outlier) {
@@ -6107,15 +6122,9 @@ fn execute_scan_job(
         Err(err) => return Err(err.into()),
     };
 
-    // In Fresh Breakout mode on built-in packs, use high-SNR timely queries for short windows
-    // while keeping pack.id / display names intact so hits merge cleanly into the pack pool.
-    let mut effective_pack = pack.clone();
-    if radar_mode == RadarMode::FreshBreakout
-        && pack.is_builtin
-        && let Some(fresh_queries) = fresh_breakout_queries_for_pack(&pack.id)
-    {
-        effective_pack.queries = fresh_queries.iter().map(|q| (*q).to_owned()).collect();
-    }
+    // In Fresh Breakout mode on built-in packs, switch to 1--3 word high-recall topic seeds
+    // tailored for `order=viewCount` while keeping pack.id / display names intact.
+    let effective_pack = effective_pack_for_mode(pack, radar_mode);
 
     let agent = build_proxied_agent(proxy_uri)?;
     let ttl = if force_refresh { 0 } else { cache_ttl_secs };

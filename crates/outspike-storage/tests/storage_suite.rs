@@ -74,6 +74,7 @@ fn make_test_outlier(video_id: &str, channel_id: &str, thumb_url: &str) -> Arc<V
         median_views: 7_660,
         recent_longform_count: 12,
         outlier_multiplier: 246.74,
+        velocity_multiplier: 246.74,
         views_to_subs: 180.0,
         is_consistent_winner: false,
         effective_outlier_score: 246.74,
@@ -137,10 +138,21 @@ fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
         assert_eq!(count, 1, "missing table {table}");
     }
 
-    // Verify 9 built-in packs seeded idempotently
+    // Verify 9 built-in packs seeded idempotently AND stale built-in queries_json auto-syncs on upgrade
     let packs = list_niche_packs(&conn)?;
     assert_eq!(packs.len(), 9);
     assert_eq!(seed_builtin_niche_packs(&conn)?, 0);
+    conn.execute(
+        "UPDATE niche_packs SET queries_json = '[\"legacy_v1_query\"]' WHERE id = ?1 AND is_builtin = 1",
+        [PACK_PETS_ANIMALS],
+    )?;
+    assert_eq!(seed_builtin_niche_packs(&conn)?, 0);
+    let upgraded_pets = get_niche_pack(&conn, PACK_PETS_ANIMALS)?.ok_or("pets_animals upgraded")?;
+    assert!(
+        upgraded_pets.queries.len() >= 6
+            && upgraded_pets.queries.iter().all(|q| q != "legacy_v1_query"),
+        "seed_builtin_niche_packs must auto-upgrade stale built-in queries_json on DB open"
+    );
 
     let pets = get_niche_pack(&conn, PACK_PETS_ANIMALS)?.ok_or("pets_animals seeded")?;
     assert_eq!(pets.icon, "PawPrint");

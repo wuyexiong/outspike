@@ -6,11 +6,49 @@ use std::path::PathBuf;
 /// Unlimited subscriber cap sentinel (`0` means no upper subscriber bound, matching `max_per_channel == 0`).
 pub const UNLIMITED_MAX_SUBS: u64 = 0;
 
+/// Subscriber cap threshold above which Stage 4 enforces the Top-45 high-VPH channel baseline guardrail.
+pub const HIGH_SUBS_GUARDRAIL_THRESHOLD: u64 = 50_000;
+
+/// Maximum unique channels fetched in Stage 4 (`playlistItems.list(15)`) when `max_subs` is unlimited
+/// or above [`HIGH_SUBS_GUARDRAIL_THRESHOLD`], locking a single full scan to ~650--700 quota units.
+pub const STAGE4_MAX_BASELINE_CHANNELS: usize = 45;
+
 /// Supported short API scan windows in days (`24h`, `5d`, `7d`, `14d`).
 pub const SHORT_SCAN_WINDOW_DAYS: [u32; 4] = [1, 5, 7, 14];
 
 /// Full ordered list of discovery time windows in days (`24h` through `365d`).
 pub const ALL_WINDOW_DAYS: [u32; 8] = [1, 5, 7, 14, 30, 90, 180, 365];
+
+/// YouTube Data API v3 `search.list` `order` strategy (Step 5.1 Dual-Engine Precision & Recall).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchOrder {
+    /// `order=relevance` (default for low-subscriber `Outlier` scans so small channels are not drowned out).
+    #[default]
+    Relevance,
+    /// `order=viewCount` (default for `<= 14d` short-window `FreshBreakout` scans to pull true top-viewed hits).
+    #[serde(alias = "viewCount")]
+    ViewCount,
+}
+
+impl SearchOrder {
+    pub const ALL: [Self; 2] = [Self::Relevance, Self::ViewCount];
+
+    /// Exact `order` query parameter value expected by YouTube Data API v3 `search.list`.
+    pub const fn as_api_param(self) -> &'static str {
+        match self {
+            Self::Relevance => "relevance",
+            Self::ViewCount => "viewCount",
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Relevance => locale.pick("Relevance", "相关性 (保低粉)"),
+            Self::ViewCount => locale.pick("View Count", "播放量直排"),
+        }
+    }
+}
 
 /// Dual-mode discovery radar preset (`Outlier` low-sub anomalies vs `FreshBreakout` short-window surges).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -19,7 +57,7 @@ pub enum RadarMode {
     /// Default low-subscriber outlier mode (`<= 50K` subs, `>= 3.5x` median, `180d` filter / `90d` scan).
     #[default]
     Outlier,
-    /// Short-window fresh breakout mode (`7d` default window, unlimited subs, `>= 1.5x` median, `ViewsPerHour` sort).
+    /// Short-window fresh breakout mode (`7d` default window, unlimited subs, `0.0` unlimited cumulative median, `ViewsPerHour` sort).
     FreshBreakout,
 }
 
@@ -48,14 +86,15 @@ impl RadarMode {
             Self::FreshBreakout => FilterSpec {
                 max_subs: UNLIMITED_MAX_SUBS,
                 min_views: 5_000,
-                min_multiplier: 1.5,
-                min_views_to_subs: 1.5,
+                min_multiplier: 0.0,
+                min_views_to_subs: 0.0,
                 max_age_days: 7,
                 max_per_channel: 2,
                 style: None,
                 pack_id: None,
                 keyword: String::new(),
                 only_streak_winners: false,
+                include_long: false,
                 sort_by: SortBy::ViewsPerHour,
             },
         }
@@ -176,6 +215,8 @@ pub struct VideoOutlier {
     pub median_views: u64,
     pub recent_longform_count: usize,
     pub outlier_multiplier: f64,
+    #[serde(default)]
+    pub velocity_multiplier: f64,
     pub views_to_subs: f64,
     pub is_consistent_winner: bool,
     pub effective_outlier_score: f64,
@@ -221,6 +262,8 @@ struct VideoOutlierWire {
     median_views: u64,
     recent_longform_count: usize,
     outlier_multiplier: f64,
+    #[serde(default)]
+    velocity_multiplier: Option<f64>,
     views_to_subs: f64,
     is_consistent_winner: bool,
     effective_outlier_score: f64,
@@ -316,6 +359,27 @@ impl From<VideoOutlierWire> for VideoOutlier {
                 wire.views_per_day,
             )
         });
+        let resolved_velocity_mult = wire
+            .velocity_multiplier
+            .filter(|vm| vm.is_finite() && *vm > 0.0)
+            .map_or_else(
+                || {
+                    let ref_now = crate::scoring::derive_snapshot_reference_utc(
+                        &wire.published_at,
+                        resolved_age_hours,
+                    )
+                    .unwrap_or_else(Utc::now);
+                    crate::scoring::compute_velocity_multiplier(
+                        &wire.video_id,
+                        resolved_vph as f64,
+                        &wire.recent_uploads,
+                        180,
+                        ref_now,
+                        wire.outlier_multiplier,
+                    )
+                },
+                round2_local,
+            );
 
         Self {
             video_id: wire.video_id,
@@ -348,6 +412,7 @@ impl From<VideoOutlierWire> for VideoOutlier {
             median_views: wire.median_views,
             recent_longform_count: wire.recent_longform_count,
             outlier_multiplier: wire.outlier_multiplier,
+            velocity_multiplier: resolved_velocity_mult,
             views_to_subs: wire.views_to_subs,
             is_consistent_winner: wire.is_consistent_winner,
             effective_outlier_score: wire.effective_outlier_score,
@@ -384,6 +449,31 @@ impl VideoOutlier {
                 (self.age_hours.is_finite() && self.age_hours > 0.0).then_some(self.age_hours);
             let age_h = self.effective_age_hours();
             derive_fallback_vph(explicit, age_h, self.views, self.views_per_day)
+        }
+    }
+
+    /// Returns accurate relative hourly velocity multiplier (`VPH` vs recent 15 cleaned long-form
+    /// uploads' median hourly velocity), deriving a deterministic fallback when unset on legacy
+    /// or synthetic records.
+    pub fn effective_velocity_multiplier(&self) -> f64 {
+        if self.velocity_multiplier.is_finite() && self.velocity_multiplier > 0.0 {
+            self.velocity_multiplier
+        } else {
+            let vph = self.effective_views_per_hour();
+            if vph == 0 {
+                return 0.0;
+            }
+            let age_h = self.effective_age_hours();
+            let ref_now = crate::scoring::derive_snapshot_reference_utc(&self.published_at, age_h)
+                .unwrap_or_else(Utc::now);
+            crate::scoring::compute_velocity_multiplier(
+                &self.video_id,
+                vph as f64,
+                &self.recent_uploads,
+                180,
+                ref_now,
+                self.outlier_multiplier,
+            )
         }
     }
 
@@ -425,6 +515,7 @@ pub enum SortBy {
     #[default]
     TeardownPriority,
     OutlierMultiplier,
+    VelocityMultiplier,
     ViewsPerHour,
     ViewsToSubs,
     TotalViews,
@@ -434,9 +525,10 @@ pub enum SortBy {
 }
 
 impl SortBy {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::TeardownPriority,
         Self::OutlierMultiplier,
+        Self::VelocityMultiplier,
         Self::ViewsPerHour,
         Self::ViewsToSubs,
         Self::TotalViews,
@@ -450,6 +542,7 @@ impl SortBy {
         match self {
             Self::TeardownPriority => s.sort_teardown_priority,
             Self::OutlierMultiplier => s.sort_outlier_multiplier,
+            Self::VelocityMultiplier => s.sort_velocity_multiplier,
             Self::ViewsPerHour => s.sort_views_per_hour,
             Self::ViewsToSubs => s.sort_views_to_subs,
             Self::TotalViews => s.sort_total_views,
@@ -473,6 +566,8 @@ pub struct FilterSpec {
     pub pack_id: Option<String>,
     pub keyword: String,
     pub only_streak_winners: bool,
+    #[serde(default)]
+    pub include_long: bool,
     pub sort_by: SortBy,
 }
 
@@ -489,6 +584,7 @@ impl Default for FilterSpec {
             pack_id: None,
             keyword: String::new(),
             only_streak_winners: false,
+            include_long: false,
             sort_by: SortBy::TeardownPriority,
         }
     }
@@ -509,6 +605,8 @@ pub struct ScanParams {
     pub lang: String,
     pub allow_non_en: bool,
     pub enforce_domain_anchor: bool,
+    #[serde(default)]
+    pub search_order: SearchOrder,
 }
 
 impl Default for ScanParams {
@@ -526,6 +624,7 @@ impl Default for ScanParams {
             lang: "en".to_owned(),
             allow_non_en: false,
             enforce_domain_anchor: true,
+            search_order: SearchOrder::Relevance,
         }
     }
 }
@@ -592,6 +691,7 @@ impl ScanParams {
         };
 
         let requested_days = filters.max_age_days.max(1);
+        params.include_long = filters.include_long;
         match mode {
             RadarMode::Outlier => {
                 if requested_days <= 90 {
@@ -613,6 +713,7 @@ impl ScanParams {
                 params.min_views = filters.min_views;
                 params.min_multiplier = filters.min_multiplier.min(3.5);
                 params.min_views_to_subs = filters.min_views_to_subs.min(3.0);
+                params.search_order = SearchOrder::Relevance;
             }
             RadarMode::FreshBreakout => {
                 params.days = requested_days;
@@ -621,13 +722,19 @@ impl ScanParams {
                 params.min_views = filters.min_views;
                 params.min_multiplier = filters.min_multiplier;
                 params.min_views_to_subs = filters.min_views_to_subs;
+                params.search_order = if requested_days <= 14 {
+                    SearchOrder::ViewCount
+                } else {
+                    SearchOrder::Relevance
+                };
             }
         }
         params
     }
 
     /// Computes the canonical SQLite `pack_outliers:*` cache key shared identically by the desktop
-    /// workbench and `outspike-cli scan` so both share 24h/1h cached scan snapshots cleanly.
+    /// workbench and `outspike-cli scan` so both share 24h/1h cached scan snapshots cleanly without
+    /// cross-contaminating `relevance` vs `viewCount` or `medium`-only vs `include_long` scans.
     pub fn pack_scan_cache_key(
         &self,
         pack: &NichePack,
@@ -643,17 +750,24 @@ impl ScanParams {
             && self.days == 90
             && self.max_subs == pack.default_max_subs
             && self.max_subs != UNLIMITED_MAX_SUBS
-            && (self.min_multiplier - 3.5).abs() < 0.05;
+            && (self.min_multiplier - 3.5).abs() < 0.05
+            && self.search_order == SearchOrder::Relevance
+            && !self.include_long;
         if is_legacy_default_scan {
             base_cache_key
         } else {
             let mult_tenths = (self.min_multiplier.max(0.0) * 10.0).round() as u32;
-            format!(
-                "{base_cache_key}:{}:{}d:s{}:m{mult_tenths}",
+            let mut key = format!(
+                "{base_cache_key}:{}:{}d:s{}:m{mult_tenths}:o_{}",
                 mode.as_code(),
                 self.days,
-                self.max_subs
-            )
+                self.max_subs,
+                self.search_order.as_api_param(),
+            );
+            if self.include_long {
+                key.push_str(":long");
+            }
+            key
         }
     }
 

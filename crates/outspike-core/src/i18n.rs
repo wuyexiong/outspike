@@ -105,6 +105,7 @@ pub struct UiStrings {
     pub filter_per_channel_cap: &'static str,
     pub filter_language: &'static str,
     pub filter_style: &'static str,
+    pub filter_include_long: &'static str,
     pub filter_sort_by: &'static str,
     pub filter_keyword_placeholder: &'static str,
     pub filter_all: &'static str,
@@ -115,6 +116,7 @@ pub struct UiStrings {
     // Sort labels
     pub sort_teardown_priority: &'static str,
     pub sort_outlier_multiplier: &'static str,
+    pub sort_velocity_multiplier: &'static str,
     pub sort_views_per_hour: &'static str,
     pub sort_views_to_subs: &'static str,
     pub sort_total_views: &'static str,
@@ -129,6 +131,7 @@ pub struct UiStrings {
     pub metric_channel_median: &'static str,
     pub metric_views_per_day: &'static str,
     pub metric_views_per_hour: &'static str,
+    pub metric_velocity_multiplier: &'static str,
     pub metric_subs: &'static str,
     pub metric_views_to_subs: &'static str,
 
@@ -202,6 +205,7 @@ pub const EN_STRINGS: UiStrings = UiStrings {
     filter_per_channel_cap: "Max/Ch",
     filter_language: "Lang",
     filter_style: "Style",
+    filter_include_long: ">20m",
     filter_sort_by: "Sort",
     filter_keyword_placeholder: "Filter title or channel...",
     filter_all: "All",
@@ -211,6 +215,7 @@ pub const EN_STRINGS: UiStrings = UiStrings {
 
     sort_teardown_priority: "Teardown Score",
     sort_outlier_multiplier: "Outlier Multiplier",
+    sort_velocity_multiplier: "Velocity Multiplier",
     sort_views_per_hour: "VPH Velocity",
     sort_views_to_subs: "Views / Subs",
     sort_total_views: "Total Views",
@@ -224,6 +229,7 @@ pub const EN_STRINGS: UiStrings = UiStrings {
     metric_channel_median: "Median",
     metric_views_per_day: "Velocity",
     metric_views_per_hour: "VPH",
+    metric_velocity_multiplier: "Vel Mult",
     metric_subs: "subs",
     metric_views_to_subs: "Sub",
 
@@ -294,6 +300,7 @@ pub const ZH_CN_STRINGS: UiStrings = UiStrings {
     filter_per_channel_cap: "同号限流",
     filter_language: "目标语种",
     filter_style: "内容形态",
+    filter_include_long: "含>20分",
     filter_sort_by: "排序方式",
     filter_keyword_placeholder: "搜索标题或频道关键词...",
     filter_all: "全部",
@@ -303,6 +310,7 @@ pub const ZH_CN_STRINGS: UiStrings = UiStrings {
 
     sort_teardown_priority: "拆解综合优先度",
     sort_outlier_multiplier: "中位数异常倍数",
+    sort_velocity_multiplier: "相对流速倍数",
     sort_views_per_hour: "小时飙升 (VPH)",
     sort_views_to_subs: "播粉比 (播放/订阅)",
     sort_total_views: "单条总播放量",
@@ -316,6 +324,7 @@ pub const ZH_CN_STRINGS: UiStrings = UiStrings {
     metric_channel_median: "平时长片中位数",
     metric_views_per_day: "日均增速",
     metric_views_per_hour: "小时增速",
+    metric_velocity_multiplier: "流速倍数",
     metric_subs: "订",
     metric_views_to_subs: "播粉比",
 

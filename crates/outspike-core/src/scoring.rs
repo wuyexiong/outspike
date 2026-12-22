@@ -50,6 +50,10 @@ pub struct OutlierMetrics {
 /// videos (`< 15 min` old) or minor clock skew never divide by zero or explode into noise.
 pub const MIN_VELOCITY_AGE_HOURS: f64 = 0.25;
 
+/// Minimum channel baseline hourly velocity (`1.0 VPH` == `24 views/day`) used as denominator floor
+/// when computing [`VideoOutlier::velocity_multiplier`] so dormant micro-channels never explode into noise.
+pub const MIN_BASELINE_VPH_FLOOR: f64 = 1.0;
+
 /// Age threshold in hours below which a video is flagged as a fresh surging hit in the UI.
 pub const FRESH_HOT_MAX_AGE_HOURS: f64 = 48.0;
 
@@ -580,6 +584,129 @@ pub fn compute_median_u64(values: &[u64]) -> Option<u64> {
     }
 }
 
+/// Computes exact `f64` median across finite non-negative values.
+pub fn compute_median_f64(values: &[f64]) -> Option<f64> {
+    let mut clean: Vec<f64> = values
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .collect();
+    if clean.is_empty() {
+        return None;
+    }
+    clean.sort_by(f64::total_cmp);
+    let mid = clean.len() / 2;
+    if clean.len() % 2 == 1 {
+        clean.get(mid).copied()
+    } else {
+        let low = clean.get(mid - 1).copied()?;
+        let high = clean.get(mid).copied()?;
+        Some(f64::midpoint(low, high))
+    }
+}
+
+/// Parses either an RFC 3339 timestamp (`"2026-12-22T11:37:00Z"`) or a `"YYYY-MM-DD"` date
+/// into `DateTime<Utc>` (`"YYYY-MM-DD"` resolves to `00:00:00Z`).
+pub fn parse_published_datetime_utc(raw: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        return Some(dt.with_timezone(&chrono::Utc));
+    }
+    let ymd = trimmed.get(..10)?;
+    let date = chrono::NaiveDate::parse_from_str(ymd, "%Y-%m-%d").ok()?;
+    Some(date.and_hms_opt(0, 0, 0)?.and_utc())
+}
+
+/// Reconstructs the snapshot reference clock (`published_at + age_hours`) for legacy cached
+/// `VideoOutlier` records so sibling upload velocities remain deterministic across wall-clock drift.
+pub fn derive_snapshot_reference_utc(
+    published_at: &str,
+    age_hours: f64,
+) -> Option<chrono::DateTime<chrono::Utc>> {
+    let pub_dt = parse_published_datetime_utc(published_at)?;
+    let safe_hours = if age_hours.is_finite() && age_hours > 0.0 {
+        age_hours
+    } else {
+        24.0
+    };
+    let delta_secs = (safe_hours * 3_600.0).round() as i64;
+    Some(pub_dt + chrono::Duration::seconds(delta_secs.max(900)))
+}
+
+/// Computes a single upload's hourly velocity (`VPH`, or daily-converted hourly run-rate when
+/// `published_at` has `"YYYY-MM-DD"` day-only resolution) at `now_utc`.
+pub fn compute_upload_hourly_velocity_at(
+    views: u64,
+    published_at: &str,
+    now_utc: chrono::DateTime<chrono::Utc>,
+) -> Option<f64> {
+    if views == 0 {
+        return None;
+    }
+    let trimmed = published_at.trim();
+    let pub_dt = parse_published_datetime_utc(trimmed)?;
+    let elapsed_hours = (now_utc - pub_dt).num_seconds().max(0) as f64 / 3_600.0;
+    // Day-only strings ("YYYY-MM-DD", len <= 10) represent daily resolution (`>= 1.0d == 24.0h`),
+    // whereas full RFC 3339 timestamps preserve exact sub-day hour precision (`>= 0.25h`).
+    let effective_hours = if trimmed.len() <= 10 {
+        elapsed_hours.max(24.0)
+    } else {
+        elapsed_hours.max(MIN_VELOCITY_AGE_HOURS)
+    };
+    Some(views as f64 / effective_hours)
+}
+
+/// Computes relative hourly velocity multiplier (`candidate_vph` vs median hourly velocity of
+/// the channel's recent 15 cleaned long-form uploads).
+///
+/// Falls back cleanly to `fallback_outlier_multiplier` (or `1.0`) when `recent_uploads` lacks
+/// parseable timestamps (e.g. legacy or synthetic records with empty `recent_uploads`).
+pub fn compute_velocity_multiplier(
+    target_video_id: &str,
+    candidate_vph: f64,
+    recent_uploads: &[ChannelRecentUpload],
+    min_duration_sec: u32,
+    now_utc: chrono::DateTime<chrono::Utc>,
+    fallback_outlier_multiplier: f64,
+) -> f64 {
+    if !candidate_vph.is_finite() || candidate_vph <= 0.0 {
+        return 0.0;
+    }
+
+    let mut other_vphs: Vec<f64> = Vec::with_capacity(recent_uploads.len());
+    let mut all_vphs: Vec<f64> = Vec::with_capacity(recent_uploads.len());
+
+    for u in recent_uploads {
+        if u.duration_sec < min_duration_sec || u.views == 0 {
+            continue;
+        }
+        if let Some(vph) = compute_upload_hourly_velocity_at(u.views, &u.published_at, now_utc) {
+            all_vphs.push(vph);
+            if u.video_id != target_video_id {
+                other_vphs.push(vph);
+            }
+        }
+    }
+
+    let baseline_median_vph = if other_vphs.len() >= 2 {
+        compute_median_f64(&other_vphs)
+    } else {
+        compute_median_f64(&all_vphs)
+    };
+
+    if let Some(med_vph) = baseline_median_vph {
+        let safe_base = med_vph.max(MIN_BASELINE_VPH_FLOOR);
+        round2(candidate_vph / safe_base)
+    } else if fallback_outlier_multiplier.is_finite() && fallback_outlier_multiplier > 0.0 {
+        round2(fallback_outlier_multiplier)
+    } else {
+        1.0
+    }
+}
+
 /// Computes true long-form historical channel median, Streak Winner flag, and dual-track qualification.
 /// Returns `None` if the candidate passes neither `vs_median >= min_multiplier` nor `views_to_subs >= min_views_to_subs`.
 pub fn evaluate_outlier_metrics(
@@ -766,6 +893,9 @@ pub fn sort_outliers(items: &mut [Arc<VideoOutlier>], sort_by: SortBy) {
                 .teardown_priority_score
                 .total_cmp(&a.teardown_priority_score),
             SortBy::OutlierMultiplier => b.outlier_multiplier.total_cmp(&a.outlier_multiplier),
+            SortBy::VelocityMultiplier => b
+                .effective_velocity_multiplier()
+                .total_cmp(&a.effective_velocity_multiplier()),
             SortBy::ViewsPerHour => b
                 .effective_views_per_hour()
                 .cmp(&a.effective_views_per_hour()),

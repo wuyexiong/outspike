@@ -719,6 +719,22 @@ pub fn analyze_channel_dna(input: ChannelDnaInput, now_utc: DateTime<Utc>) -> Ch
         item.median_views = median_views;
         item.recent_longform_count = sibling_summaries.len();
         item.outlier_multiplier = round2(item.views as f64 / safe_median);
+        let item_vph = if item.views == 0 {
+            0.0
+        } else {
+            item.views as f64
+                / item
+                    .effective_age_hours()
+                    .max(crate::scoring::MIN_VELOCITY_AGE_HOURS)
+        };
+        item.velocity_multiplier = crate::scoring::compute_velocity_multiplier(
+            &item.video_id,
+            item_vph,
+            &sibling_summaries,
+            MIN_LONGFORM_DURATION_SEC,
+            now_utc,
+            item.outlier_multiplier,
+        );
         item.views_to_subs = round2(item.views as f64 / safe_subs);
         item.is_consistent_winner = is_streak;
         item.effective_outlier_score =
@@ -895,6 +911,7 @@ mod tests {
             median_views: 0,
             recent_longform_count: 0,
             outlier_multiplier: 1.0,
+            velocity_multiplier: 1.0,
             views_to_subs: 1.0,
             is_consistent_winner: false,
             effective_outlier_score: 1.0,

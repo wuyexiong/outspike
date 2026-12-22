@@ -676,6 +676,8 @@ pub struct ObjectiveVideoMetrics {
     pub channel_median_views: u64,
     pub recent_longform_count: usize,
     pub outlier_multiplier: f64,
+    #[serde(default)]
+    pub velocity_multiplier: f64,
     pub views_to_subs: f64,
     pub views_per_hour: u64,
     pub views_per_day: u64,
@@ -1175,6 +1177,7 @@ pub fn build_source_dossier(
             channel_median_views: v.median_views,
             recent_longform_count: v.recent_longform_count,
             outlier_multiplier: round2(v.outlier_multiplier),
+            velocity_multiplier: round2(v.effective_velocity_multiplier()),
             views_to_subs: round2(v.views_to_subs),
             views_per_hour: v.effective_views_per_hour(),
             views_per_day: v.views_per_day,
@@ -1482,13 +1485,15 @@ fn render_single_fact_sheet_sections(
     );
     let _ = writeln!(
         out,
-        "- {}: {} ({} {}) | {}: {:.2}x | {}: {:.2}x",
+        "- {}: {} ({} {}) | {}: {:.2}x | {}: {:.2}x | {}: {:.2}x",
         locale.pick("Channel Median", "频道长片中位数"),
         format_compact_views(m.channel_median_views),
         m.recent_longform_count,
         locale.pick("uploads", "期样本"),
         locale.pick("Channel Multiplier", "频道异常倍数"),
         m.outlier_multiplier,
+        locale.pick("Velocity Multiplier", "相对流速倍数"),
+        m.velocity_multiplier,
         locale.pick("Views/Subs", "播粉比"),
         m.views_to_subs
     );
@@ -2113,6 +2118,7 @@ mod tests {
             median_views: 12_000,
             recent_longform_count: 15,
             outlier_multiplier: round2(views as f64 / 12_000.0),
+            velocity_multiplier: round2(views as f64 / 12_000.0),
             views_to_subs: round2(views as f64 / 8_400.0),
             is_consistent_winner: false,
             effective_outlier_score: 18.0,
@@ -2535,6 +2541,8 @@ Docs: https://cursor.com/?utm_source=yt
             pack_name: "Tech, AI & Coding".to_owned(),
             mode: RadarMode::FreshBreakout,
             days: 7,
+            search_order: crate::models::SearchOrder::ViewCount,
+            include_long: false,
             sort_by: SortBy::ViewsPerHour,
             from_cache: true,
             data_source: "cache_offline".to_owned(),

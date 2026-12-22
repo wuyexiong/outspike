@@ -73,6 +73,7 @@ fn sample_outlier(
         median_views: 5_000,
         recent_longform_count: 6,
         outlier_multiplier: mult,
+        velocity_multiplier: mult,
         views_to_subs: v2s,
         is_consistent_winner: false,
         effective_outlier_score: mult.max(v2s * 1.15),
@@ -2289,7 +2290,7 @@ fn short_window_published_after_and_fresh_breakout_funnel_unlock_caps() -> TestR
     assert_eq!(outlier_params.max_subs, 50_000);
     assert!((outlier_params.min_multiplier - 3.5).abs() < 0.01);
 
-    // Fresh Breakout 24h mode propagates days=1, unlimited subs, and >=1.5x multiplier
+    // Fresh Breakout 24h mode propagates days=1, unlimited subs, 0.0 multiplier, and ViewCount order
     let mut fresh_filters = RadarMode::FreshBreakout.default_filter_spec();
     fresh_filters.max_age_days = 1;
     let fresh_params =
@@ -2297,9 +2298,13 @@ fn short_window_published_after_and_fresh_breakout_funnel_unlock_caps() -> TestR
     assert_eq!(fresh_params.days, 1);
     assert_eq!(fresh_params.mine_days, 1);
     assert_eq!(fresh_params.max_subs, UNLIMITED_MAX_SUBS);
-    assert!((fresh_params.min_multiplier - 1.5).abs() < 0.01);
+    assert!(fresh_params.min_multiplier.abs() < 0.01);
+    assert_eq!(
+        fresh_params.search_order,
+        outspike_core::models::SearchOrder::ViewCount
+    );
 
-    // Offline 4-stage funnel proves 24h publishedAfter + unlimited subs + real <24h VPH
+    // Offline 4-stage funnel proves 24h publishedAfter + order=viewCount + unlimited subs + real <24h VPH
     let mut cache = MemoryApiCache::default();
     let search_key = build_api_cache_key(
         "search",
@@ -2311,7 +2316,7 @@ fn short_window_published_after_and_fresh_breakout_funnel_unlock_caps() -> TestR
             ("relevanceLanguage", "en"),
             ("publishedAfter", "2026-12-21T15:00:00Z"),
             ("maxResults", "50"),
-            ("order", "relevance"),
+            ("order", "viewCount"),
         ],
     );
     cache.entries.insert(
@@ -2513,10 +2518,11 @@ fn dual_mode_filters_vph_sorting_and_curated_ai_cs_app_startup_presets() {
     assert_eq!(outlier_hits.len(), 1);
     assert_eq!(outlier_hits[0].video_id, "v_outlier_small");
 
-    // Default Fresh Breakout mode (7d, unlimited subs, >= 1.5x, VPH sort) surfaces v_fresh_big
+    // Default Fresh Breakout mode (7d, unlimited subs, 0.0 unlimited mult, VPH sort) surfaces BOTH <7d fresh hits (including <1.5x cumulative v_fresh_mid!)
     let fresh_hits = apply_local_filters(&pool, &RadarMode::FreshBreakout.default_filter_spec());
-    assert_eq!(fresh_hits.len(), 1);
+    assert_eq!(fresh_hits.len(), 2);
     assert_eq!(fresh_hits[0].video_id, "v_fresh_big");
+    assert_eq!(fresh_hits[1].video_id, "v_fresh_mid");
 
     // Unlimited subs + unlimited mult + 24h window surfaces both <24h videos sorted by VPH
     let open_24h = FilterSpec {
@@ -3029,5 +3035,674 @@ fn watchlist_rss_fast_scan_spends_zero_quota_when_no_videos_in_window_and_deep_r
     assert_eq!(resolved.resolved[0].channel_id, "UC_QUIET_CH_000000000001");
     assert_eq!(resolved.resolved[0].group_name, "Indie Apps");
     assert_eq!(resolved.failed_inputs.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn step_5_1_search_order_cache_isolation_include_long_and_dual_layer_presets() -> TestResult {
+    use outspike_core::models::{
+        RadarMode, STAGE4_MAX_BASELINE_CHANNELS, SearchOrder, UNLIMITED_MAX_SUBS,
+    };
+    use outspike_core::niche_presets::{
+        contains_forbidden_emoji, effective_pack_for_mode, find_builtin_pack,
+        fresh_breakout_queries_for_pack,
+    };
+
+    assert_eq!(STAGE4_MAX_BASELINE_CHANNELS, 45);
+    assert_eq!(ScanParams::default().search_order, SearchOrder::Relevance);
+
+    // Legacy ScanParams JSON without `search_order` deserializes cleanly to Relevance
+    let legacy_params_json = r#"{
+        "days": 90,
+        "mine_days": 180,
+        "max_subs": 50000,
+        "min_views": 15000,
+        "min_multiplier": 3.5,
+        "min_views_to_subs": 3.0,
+        "min_duration_sec": 180,
+        "per_query": 50,
+        "include_long": false,
+        "lang": "en",
+        "allow_non_en": false,
+        "enforce_domain_anchor": true
+    }"#;
+    let parsed_legacy_params: ScanParams = serde_json::from_str(legacy_params_json)?;
+    assert_eq!(parsed_legacy_params.search_order, SearchOrder::Relevance);
+
+    // Built-in packs: Outlier uses dual-layer mixed queries; FreshBreakout uses 1..=3 word topic queries
+    for pack in builtin_niche_packs() {
+        assert_eq!(
+            pack.queries.len(),
+            6,
+            "expected 6 dual-layer mixed Outlier queries for {}",
+            pack.id
+        );
+        for q in &pack.queries {
+            assert!(!contains_forbidden_emoji(q));
+            assert!(q.split_whitespace().count() >= 3);
+        }
+
+        let fresh_qs =
+            fresh_breakout_queries_for_pack(&pack.id).ok_or("missing fresh breakout queries")?;
+        assert!(fresh_qs.len() >= 5);
+        for fq in fresh_qs {
+            assert!(!contains_forbidden_emoji(fq));
+            let wc = fq.split_whitespace().count();
+            assert!(
+                (1..=3).contains(&wc),
+                "FreshBreakout viewCount query `{fq}` in {} must be 1..=3 words (got {wc})",
+                pack.id
+            );
+        }
+
+        let eff_outlier = effective_pack_for_mode(&pack, RadarMode::Outlier);
+        assert_eq!(eff_outlier.queries, pack.queries);
+        let eff_fresh = effective_pack_for_mode(&pack, RadarMode::FreshBreakout);
+        assert_ne!(eff_fresh.queries, pack.queries);
+        assert_eq!(eff_fresh.queries.len(), fresh_qs.len());
+    }
+
+    // Custom Niche Pack falls back cleanly to its own `queries` in FreshBreakout mode
+    let custom_pack = NichePack {
+        id: "user_rust_gpu".to_owned(),
+        name_en: "Rust GPU".to_owned(),
+        name_zh: "Rust 图形渲染".to_owned(),
+        icon: "Code".to_owned(),
+        queries: vec![
+            "wgpu compute shader".to_owned(),
+            "gpui native ui".to_owned(),
+        ],
+        default_lang: "en".to_owned(),
+        default_max_subs: 30_000,
+        is_builtin: false,
+        sort_order: 120,
+    };
+    assert_eq!(
+        effective_pack_for_mode(&custom_pack, RadarMode::FreshBreakout).queries,
+        custom_pack.queries
+    );
+
+    let tech_pack = find_builtin_pack(PACK_TECH_AI).ok_or("tech_ai builtin")?;
+
+    // Outlier 7d keeps SearchOrder::Relevance; FreshBreakout <=14d uses ViewCount; FreshBreakout 30d uses Relevance
+    let mut outlier_7d_f = RadarMode::Outlier.default_filter_spec();
+    outlier_7d_f.max_age_days = 7;
+    let outlier_7d_p =
+        ScanParams::for_pack_with_mode(&tech_pack, RadarMode::Outlier, &outlier_7d_f, "en");
+    assert_eq!(outlier_7d_p.search_order, SearchOrder::Relevance);
+
+    for short_d in [1_u32, 5, 7, 14] {
+        let mut f = RadarMode::FreshBreakout.default_filter_spec();
+        f.max_age_days = short_d;
+        let p = ScanParams::for_pack_with_mode(&tech_pack, RadarMode::FreshBreakout, &f, "en");
+        assert_eq!(p.search_order, SearchOrder::ViewCount);
+        assert!(p.min_multiplier.abs() < 0.001);
+        assert_eq!(p.max_subs, UNLIMITED_MAX_SUBS);
+    }
+
+    let mut fresh_30d_f = RadarMode::FreshBreakout.default_filter_spec();
+    fresh_30d_f.max_age_days = 30;
+    fresh_30d_f.include_long = true;
+    let fresh_30d_p =
+        ScanParams::for_pack_with_mode(&tech_pack, RadarMode::FreshBreakout, &fresh_30d_f, "en");
+    assert_eq!(fresh_30d_p.search_order, SearchOrder::Relevance);
+    assert!(fresh_30d_p.include_long);
+
+    // Pack scan cache keys isolate SearchOrder and include_long while preserving legacy default key
+    let default_outlier_p = ScanParams::for_pack_with_mode(
+        &tech_pack,
+        RadarMode::Outlier,
+        &FilterSpec::default(),
+        "en",
+    );
+    assert_eq!(
+        default_outlier_p.pack_scan_cache_key(&tech_pack, RadarMode::Outlier, "en"),
+        "tech_ai"
+    );
+    let mut outlier_long_p = default_outlier_p.clone();
+    outlier_long_p.include_long = true;
+    let key_long = outlier_long_p.pack_scan_cache_key(&tech_pack, RadarMode::Outlier, "en");
+    assert!(key_long.ends_with(":long"));
+    assert_ne!(key_long, "tech_ai");
+
+    let mut fresh_vc = ScanParams::for_pack_with_mode(
+        &tech_pack,
+        RadarMode::FreshBreakout,
+        &RadarMode::FreshBreakout.default_filter_spec(),
+        "en",
+    );
+    let key_vc = fresh_vc.pack_scan_cache_key(&tech_pack, RadarMode::FreshBreakout, "en");
+    fresh_vc.search_order = SearchOrder::Relevance;
+    let key_rel = fresh_vc.pack_scan_cache_key(&tech_pack, RadarMode::FreshBreakout, "en");
+    assert_ne!(
+        key_vc, key_rel,
+        "pack_scan_cache_key must isolate relevance vs viewCount"
+    );
+
+    // API cache key isolation + include_long (>20min videoDuration=long) in 4-stage offline funnel
+    let now_utc = Utc
+        .with_ymd_and_hms(2026, 12, 22, 15, 0, 0)
+        .single()
+        .ok_or("valid timestamp")?;
+    let single_seed_pack = NichePack {
+        queries: vec!["ai coding".to_owned()],
+        ..tech_pack
+    };
+    let mut cache = MemoryApiCache::default();
+    let key_search_rel = build_api_cache_key(
+        "search",
+        &[
+            ("part", "id"),
+            ("q", "ai coding"),
+            ("type", "video"),
+            ("videoDuration", "medium"),
+            ("relevanceLanguage", "en"),
+            ("publishedAfter", "2026-12-15T00:00:00Z"),
+            ("maxResults", "50"),
+            ("order", "relevance"),
+        ],
+    );
+    let key_search_vc_med = build_api_cache_key(
+        "search",
+        &[
+            ("part", "id"),
+            ("q", "ai coding"),
+            ("type", "video"),
+            ("videoDuration", "medium"),
+            ("relevanceLanguage", "en"),
+            ("publishedAfter", "2026-12-15T00:00:00Z"),
+            ("maxResults", "50"),
+            ("order", "viewCount"),
+        ],
+    );
+    let key_search_vc_long = build_api_cache_key(
+        "search",
+        &[
+            ("part", "id"),
+            ("q", "ai coding"),
+            ("type", "video"),
+            ("videoDuration", "long"),
+            ("relevanceLanguage", "en"),
+            ("publishedAfter", "2026-12-15T00:00:00Z"),
+            ("maxResults", "50"),
+            ("order", "viewCount"),
+        ],
+    );
+    assert_ne!(key_search_rel, key_search_vc_med);
+    assert_ne!(key_search_vc_med, key_search_vc_long);
+
+    // Seed DIFFERENT video IDs under relevance vs viewCount medium vs viewCount long to prove zero cross-reads
+    cache.entries.insert(
+        key_search_rel,
+        r#"{"items":[{"id":{"videoId":"vid_rel_only"}}]}"#.to_owned(),
+    );
+    cache.entries.insert(
+        key_search_vc_med,
+        r#"{"items":[{"id":{"videoId":"vid_vc_med"}}]}"#.to_owned(),
+    );
+    cache.entries.insert(
+        key_search_vc_long,
+        r#"{"items":[{"id":{"videoId":"vid_vc_32m"}}]}"#.to_owned(),
+    );
+
+    let stage2_vc_key = build_api_cache_key(
+        "videos",
+        &[
+            ("part", "snippet,contentDetails,statistics"),
+            ("id", "vid_vc_med,vid_vc_32m"),
+        ],
+    );
+    cache.entries.insert(
+        stage2_vc_key,
+        r#"{
+            "items": [
+                {
+                    "id": "vid_vc_med",
+                    "snippet": {
+                        "publishedAt": "2026-12-22T09:00:00Z",
+                        "channelId": "UC_AI_STAGE5",
+                        "title": "AI Coding Agents Real Benchmark",
+                        "description": "Testing AI coding workflows.",
+                        "channelTitle": "Systems AI Lab",
+                        "defaultAudioLanguage": "en"
+                    },
+                    "contentDetails": {"duration": "PT12M00S"},
+                    "statistics": {"viewCount": "36000", "likeCount": "2100", "commentCount": "180"}
+                },
+                {
+                    "id": "vid_vc_32m",
+                    "snippet": {
+                        "publishedAt": "2026-12-21T15:00:00Z",
+                        "channelId": "UC_AI_STAGE5",
+                        "title": "Deep Software Engineering Architecture Breakdown",
+                        "description": "32-minute deep dive into compiler and LLM architecture.",
+                        "channelTitle": "Systems AI Lab",
+                        "defaultAudioLanguage": "en"
+                    },
+                    "contentDetails": {"duration": "PT32M15S"},
+                    "statistics": {"viewCount": "60000", "likeCount": "3900", "commentCount": "410"}
+                }
+            ]
+        }"#
+        .to_owned(),
+    );
+    cache.entries.insert(
+        build_api_cache_key(
+            "channels",
+            &[
+                ("part", "snippet,statistics,contentDetails"),
+                ("id", "UC_AI_STAGE5"),
+            ],
+        ),
+        r#"{
+            "items": [{
+                "id": "UC_AI_STAGE5",
+                "snippet": {"title": "Systems AI Lab", "customUrl": "@systemsailab"},
+                "statistics": {"subscriberCount": "350000", "hiddenSubscriberCount": false, "videoCount": "120"},
+                "contentDetails": {"relatedPlaylists": {"uploads": "UU_AI_STAGE5"}}
+            }]
+        }"#
+        .to_owned(),
+    );
+    cache.entries.insert(
+        build_api_cache_key(
+            "playlistItems",
+            &[
+                ("part", "contentDetails"),
+                ("playlistId", "UU_AI_STAGE5"),
+                ("maxResults", "15"),
+            ],
+        ),
+        r#"{
+            "items": [
+                {"contentDetails": {"videoId": "vid_vc_med"}},
+                {"contentDetails": {"videoId": "vid_vc_32m"}},
+                {"contentDetails": {"videoId": "vid_hist_1"}},
+                {"contentDetails": {"videoId": "vid_hist_2"}}
+            ]
+        }"#
+        .to_owned(),
+    );
+    cache.entries.insert(
+        build_api_cache_key(
+            "videos",
+            &[
+                ("part", "snippet,contentDetails,statistics"),
+                ("id", "vid_hist_1,vid_hist_2"),
+            ],
+        ),
+        r#"{
+            "items": [
+                {
+                    "id": "vid_hist_1",
+                    "snippet": {"publishedAt": "2026-11-27T15:00:00Z", "channelId": "UC_AI_STAGE5", "title": "Prior AI Video 1", "description": "AI", "channelTitle": "Systems AI Lab", "defaultAudioLanguage": "en"},
+                    "contentDetails": {"duration": "PT15M00S"},
+                    "statistics": {"viewCount": "120000", "likeCount": "5000", "commentCount": "300"}
+                },
+                {
+                    "id": "vid_hist_2",
+                    "snippet": {"publishedAt": "2026-11-27T15:00:00Z", "channelId": "UC_AI_STAGE5", "title": "Prior AI Video 2", "description": "AI", "channelTitle": "Systems AI Lab", "defaultAudioLanguage": "en"},
+                    "contentDetails": {"duration": "PT16M00S"},
+                    "statistics": {"viewCount": "120000", "likeCount": "4800", "commentCount": "290"}
+                }
+            ]
+        }"#
+        .to_owned(),
+    );
+
+    let mut fresh_long_filters = RadarMode::FreshBreakout.default_filter_spec();
+    fresh_long_filters.include_long = true;
+    let fresh_long_params = ScanParams::for_pack_with_mode(
+        &single_seed_pack,
+        RadarMode::FreshBreakout,
+        &fresh_long_filters,
+        "en",
+    );
+
+    let agent = build_proxied_agent("none")?;
+    let client = YouTubeApiClient::new(&agent, "fake-key")?;
+    let (hits, spends) = run_four_stage_funnel_with_client(
+        &client,
+        &single_seed_pack,
+        &fresh_long_params,
+        now_utc,
+        &mut cache,
+    )?;
+    assert_eq!(spends.len(), 0);
+    assert_eq!(hits.len(), 2);
+    // Must never cross-read `vid_rel_only` from the relevance cache entry!
+    assert!(hits.iter().all(|v| v.video_id != "vid_rel_only"));
+
+    // Verify <7d (6h old) high-VPH video (`36K` views vs `120K` cumulative median -> `0.30x` cumulative!)
+    // survives `min_multiplier = 0.0` AND receives high `velocity_multiplier`!
+    let hit_6h = hits
+        .iter()
+        .find(|v| v.video_id == "vid_vc_med")
+        .ok_or("6h fresh hit survived")?;
+    assert!((hit_6h.outlier_multiplier - 0.30).abs() < 0.02);
+    assert_eq!(hit_6h.views_per_hour, 6_000);
+    // Sibling baseline: vid_vc_32m (60K / 24h = 2500 VPH), vid_hist_1 (120K / 600h = 200 VPH), vid_hist_2 (200 VPH) -> median = 200 VPH -> 6000 / 200 = 30.0x!
+    assert!(
+        (hit_6h.velocity_multiplier - 30.0).abs() < 0.05,
+        "expected 30.0x velocity_multiplier, got {}",
+        hit_6h.velocity_multiplier
+    );
+
+    let hit_32m = hits
+        .iter()
+        .find(|v| v.video_id == "vid_vc_32m")
+        .ok_or(">20min long hit captured")?;
+    assert_eq!(hit_32m.duration_sec, 1_935);
+    assert!((hit_32m.velocity_multiplier - 12.5).abs() < 0.05);
+
+    // SortBy::VelocityMultiplier orders 30.0x ahead of 12.5x even though 32m video has higher cumulative views
+    let mut by_vel_mult = hits;
+    outspike_core::scoring::sort_outliers(&mut by_vel_mult, SortBy::VelocityMultiplier);
+    assert_eq!(by_vel_mult[0].video_id, "vid_vc_med");
+    assert_eq!(by_vel_mult[1].video_id, "vid_vc_32m");
+
+    Ok(())
+}
+
+#[test]
+fn step_5_1_legacy_outlier_deserialization_derives_velocity_multiplier_and_top_45_guardrail_caps_quota()
+-> TestResult {
+    use outspike_core::models::{
+        RadarMode, STAGE4_MAX_BASELINE_CHANNELS, SearchOrder, UNLIMITED_MAX_SUBS,
+    };
+
+    // 1. Legacy SQLite JSON without `velocity_multiplier` derives deterministic velocity multiplier from `recent_uploads`
+    let legacy_with_uploads_json = r#"{
+        "video_id": "vid_legacy_6h",
+        "url": "https://www.youtube.com/watch?v=vid_legacy_6h",
+        "title": "Legacy Cached Fresh Hit",
+        "description": "Cached before Step 5.1",
+        "channel_id": "UC_LEGACY_CH",
+        "channel_title": "Legacy AI",
+        "channel_handle": "@legacyai",
+        "channel_url": "https://www.youtube.com/@legacyai",
+        "published_at": "2026-12-20",
+        "age_days": 0.5,
+        "age_hours": 12.0,
+        "duration_sec": 780,
+        "duration_fmt": "13:00",
+        "views": 48000,
+        "likes": 2400,
+        "comments": 190,
+        "views_per_day": 96000,
+        "views_per_hour": 4000,
+        "thumbnail_url": "https://i.ytimg.com/vi/vid_legacy_6h/hqdefault.jpg",
+        "local_thumb_path": null,
+        "pack_id": "tech_ai",
+        "lane_label": "Tech, AI & Coding",
+        "matched_query": "ai coding",
+        "source_mode": "search",
+        "content_style": "teardown",
+        "subs": 200000,
+        "channel_video_count": 60,
+        "median_views": 96000,
+        "recent_longform_count": 3,
+        "outlier_multiplier": 0.5,
+        "views_to_subs": 0.24,
+        "is_consistent_winner": false,
+        "effective_outlier_score": 0.5,
+        "teardown_priority_score": 0.58,
+        "recent_uploads": [
+            {"video_id": "u_prev_1", "title": "Prev 1", "views": 96000, "duration_sec": 700, "published_at": "2026-12-01"},
+            {"video_id": "u_prev_2", "title": "Prev 2", "views": 96000, "duration_sec": 720, "published_at": "2026-12-01"}
+        ],
+        "is_bookmarked": true
+    }"#;
+    let hydrated: VideoOutlier = serde_json::from_str(legacy_with_uploads_json)?;
+    assert!(
+        hydrated.velocity_multiplier > 15.0,
+        "legacy JSON must derive high velocity_multiplier from recent_uploads (got {})",
+        hydrated.velocity_multiplier
+    );
+
+    // Legacy JSON with empty `recent_uploads` falls back cleanly to `outlier_multiplier`
+    let legacy_empty_uploads = legacy_with_uploads_json.replace(
+        r#""outlier_multiplier": 0.5"#,
+        r#""outlier_multiplier": 4.25"#,
+    );
+    let legacy_no_uploads: serde_json::Value = serde_json::from_str(&legacy_empty_uploads)?;
+    let mut obj = legacy_no_uploads;
+    if let Some(map) = obj.as_object_mut() {
+        map.insert("recent_uploads".to_owned(), serde_json::json!([]));
+    }
+    let hydrated_fallback: VideoOutlier = serde_json::from_value(obj)?;
+    assert!((hydrated_fallback.velocity_multiplier - 4.25).abs() < 0.01);
+
+    // 2. Stage 4 Top-45 High-VPH Channel Quota Guardrail under local mock HTTP server:
+    // 6 seeds (600 units) returning 60 distinct qualifying channels -> Stage 4 MUST cap playlistItems.list at 45 channels,
+    // locking total scan spend squarely inside ~650..=700 units and dropping only the 15 lowest-VPH tail channels!
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    let playlist_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let playlist_calls_srv = Arc::clone(&playlist_calls);
+
+    let server = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        while let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0_u8; 8_192];
+            let Ok(n) = stream.read(&mut buf) else {
+                break;
+            };
+            if n == 0 {
+                break;
+            }
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let first_line = req.lines().next().unwrap_or("");
+            if first_line.contains("/__stop__") {
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+                break;
+            }
+
+            let body = if first_line.contains("/youtube/v3/search?") {
+                assert!(
+                    first_line.contains("order=viewCount"),
+                    "FreshBreakout short window must pass order=viewCount: {first_line}"
+                );
+                // Extract seed index 0..6 from `q=seed_N` so each of the 6 seeds contributes 10 unique channels (60 total)
+                let seed_idx: usize = (0..6)
+                    .find(|i| first_line.contains(&format!("seed_{i}")))
+                    .unwrap_or(0);
+                let items: Vec<serde_json::Value> = (0..10)
+                    .map(|j| {
+                        let idx = seed_idx * 10 + j;
+                        serde_json::json!({ "id": { "videoId": format!("vid_c_{idx:02}") } })
+                    })
+                    .collect();
+                serde_json::json!({ "items": items }).to_string()
+            } else if first_line.contains("/youtube/v3/videos?") {
+                // Parse requested comma-separated (%2C) video IDs
+                let ids_param = first_line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .split("id=")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split('&')
+                    .next()
+                    .unwrap_or("");
+                let decoded = ids_param.replace("%2C", ",");
+                let items: Vec<serde_json::Value> = decoded
+                    .split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(|vid| {
+                        if let Some(num_s) = vid.strip_prefix("vid_c_") {
+                            let idx = num_s.parse::<u64>().unwrap_or(0);
+                            // Channel idx 0..60 gets increasing views `(idx + 1) * 10_000` published 5h ago -> VPH = (idx + 1) * 2_000
+                            let views = (idx + 1) * 10_000;
+                            serde_json::json!({
+                                "id": vid,
+                                "snippet": {
+                                    "publishedAt": "2026-12-22T10:00:00Z",
+                                    "channelId": format!("UC_GUARD_{idx:02}"),
+                                    "title": format!("AI Agent Architecture Breakdown #{idx}"),
+                                    "description": "AI agent developer benchmark",
+                                    "channelTitle": format!("AI Channel {idx}"),
+                                    "defaultAudioLanguage": "en"
+                                },
+                                "contentDetails": { "duration": "PT12M00S" },
+                                "statistics": {
+                                    "viewCount": views.to_string(),
+                                    "likeCount": (views / 20).to_string(),
+                                    "commentCount": "80"
+                                }
+                            })
+                        } else {
+                            // Historical baseline video (20 days old, 24,000 views -> 50 VPH)
+                            let cid_idx = vid
+                                .trim_start_matches("base1_")
+                                .trim_start_matches("base2_");
+                            serde_json::json!({
+                                "id": vid,
+                                "snippet": {
+                                    "publishedAt": "2026-12-02T15:00:00Z",
+                                    "channelId": format!("UC_GUARD_{cid_idx}"),
+                                    "title": "Historical AI Upload",
+                                    "description": "AI developer tool",
+                                    "channelTitle": format!("AI Channel {cid_idx}"),
+                                    "defaultAudioLanguage": "en"
+                                },
+                                "contentDetails": { "duration": "PT11M00S" },
+                                "statistics": {
+                                    "viewCount": "24000",
+                                    "likeCount": "1100",
+                                    "commentCount": "40"
+                                }
+                            })
+                        }
+                    })
+                    .collect();
+                serde_json::json!({ "items": items }).to_string()
+            } else if first_line.contains("/youtube/v3/channels?") {
+                let ids_param = first_line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .split("id=")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split('&')
+                    .next()
+                    .unwrap_or("");
+                let decoded = ids_param.replace("%2C", ",");
+                let items: Vec<serde_json::Value> = decoded
+                    .split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(|cid| {
+                        let suffix = cid.trim_start_matches("UC_GUARD_");
+                        serde_json::json!({
+                            "id": cid,
+                            "snippet": { "title": format!("AI Channel {suffix}"), "customUrl": format!("@aich{suffix}") },
+                            "statistics": { "subscriberCount": "180000", "hiddenSubscriberCount": false, "videoCount": "45" },
+                            "contentDetails": { "relatedPlaylists": { "uploads": format!("UU_GUARD_{suffix}") } }
+                        })
+                    })
+                    .collect();
+                serde_json::json!({ "items": items }).to_string()
+            } else if first_line.contains("/youtube/v3/playlistItems?") {
+                playlist_calls_srv.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let pl_param = first_line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("")
+                    .split("playlistId=")
+                    .nth(1)
+                    .unwrap_or("")
+                    .split('&')
+                    .next()
+                    .unwrap_or("");
+                let suffix = pl_param.trim_start_matches("UU_GUARD_");
+                serde_json::json!({
+                    "items": [
+                        { "contentDetails": { "videoId": format!("vid_c_{suffix}") } },
+                        { "contentDetails": { "videoId": format!("base1_{suffix}") } },
+                        { "contentDetails": { "videoId": format!("base2_{suffix}") } }
+                    ]
+                })
+                .to_string()
+            } else {
+                r#"{"items":[]}"#.to_owned()
+            };
+
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let api_base = format!("http://{addr}/youtube/v3");
+    let client = YouTubeApiClient::new(&agent, "TEST_KEY")?.with_base_url(&api_base);
+    let now_utc = Utc
+        .with_ymd_and_hms(2026, 12, 22, 15, 0, 0)
+        .single()
+        .ok_or("valid timestamp")?;
+
+    let six_seed_pack = NichePack {
+        id: PACK_TECH_AI.to_owned(),
+        name_en: "Tech, AI & Coding".to_owned(),
+        name_zh: "科技 AI 与开源工程".to_owned(),
+        icon: "Cpu".to_owned(),
+        queries: (0..6).map(|i| format!("seed_{i}")).collect(),
+        default_lang: "en".to_owned(),
+        default_max_subs: 50_000,
+        is_builtin: true,
+        sort_order: 20,
+    };
+    let fresh_params = ScanParams::for_pack_with_mode(
+        &six_seed_pack,
+        RadarMode::FreshBreakout,
+        &RadarMode::FreshBreakout.default_filter_spec(),
+        "en",
+    );
+    assert_eq!(fresh_params.search_order, SearchOrder::ViewCount);
+    assert_eq!(fresh_params.max_subs, UNLIMITED_MAX_SUBS);
+
+    let mut live_cache = MemoryApiCache::default();
+    let (outliers, spends) = run_four_stage_funnel_with_client(
+        &client,
+        &six_seed_pack,
+        &fresh_params,
+        now_utc,
+        &mut live_cache,
+    )?;
+
+    let _ = agent.get(&format!("http://{addr}/__stop__")).call();
+    let _ = server.join();
+
+    // Verify Top-45 channel guardrail strictly capped playlistItems.list at 45 calls and total spend to ~650..=700!
+    assert_eq!(
+        playlist_calls.load(std::sync::atomic::Ordering::Relaxed),
+        STAGE4_MAX_BASELINE_CHANNELS
+    );
+    let total_units: u32 = spends.iter().map(|s| s.units).sum();
+    assert!(
+        (645..=700).contains(&total_units),
+        "expected single unlimited FreshBreakout scan quota in 645..=700 units, got {total_units}"
+    );
+    assert_eq!(outliers.len(), 45);
+    // Lowest 15 VPH channels (`00..14`) were skipped; highest 45 VPH channels (`15..59`) all got verified medians!
+    for item in &outliers {
+        assert_eq!(item.median_views, 24_000);
+        assert!(item.velocity_multiplier >= 60.0);
+        let idx: usize = item
+            .video_id
+            .trim_start_matches("vid_c_")
+            .parse()
+            .unwrap_or(0);
+        assert!(
+            idx >= 15,
+            "expected tail channel #{idx} (<15) to be excluded by Top-45 high-VPH guardrail"
+        );
+    }
+
     Ok(())
 }

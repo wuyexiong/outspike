@@ -1030,6 +1030,7 @@ impl RadarGridView {
             || filters.max_age_days != defaults.max_age_days
             || filters.max_per_channel != defaults.max_per_channel
             || filters.style != defaults.style
+            || filters.include_long != defaults.include_long
             || filters.sort_by != defaults.sort_by
     }
 
@@ -1119,6 +1120,7 @@ impl RadarGridView {
     fn render_filter_bar(
         &self,
         radar_mode: RadarMode,
+        include_long: bool,
         locale: Locale,
         has_filter_overrides: bool,
         pal: &OutspikePalette,
@@ -1129,22 +1131,22 @@ impl RadarGridView {
         let sw = |w: f32| scaled_px(px(w), cx);
         let (subs_w, mult_w, lang_w, win_w, cap_w, style_w, sort_w) = match locale {
             Locale::En => (
-                sw(118.0),
-                sw(118.0),
-                sw(100.0),
-                sw(114.0),
-                sw(126.0),
+                sw(108.0),
+                sw(108.0),
+                sw(90.0),
+                sw(102.0),
+                sw(106.0),
+                sw(132.0),
                 sw(152.0),
-                sw(178.0),
             ),
             Locale::ZhCn => (
-                sw(128.0),
-                sw(128.0),
-                sw(116.0),
-                sw(124.0),
-                sw(134.0),
-                sw(156.0),
-                sw(182.0),
+                sw(112.0),
+                sw(112.0),
+                sw(100.0),
+                sw(108.0),
+                sw(112.0),
+                sw(138.0),
+                sw(158.0),
             ),
         };
 
@@ -1154,7 +1156,7 @@ impl RadarGridView {
             .flex_shrink_0()
             .flex_wrap()
             .items_center()
-            .gap_2()
+            .gap_1p5()
             .px_4()
             .py(px(8.0))
             .bg(pal.bg_panel)
@@ -1224,16 +1226,35 @@ impl RadarGridView {
                     .title_prefix(format!("{}: ", s.filter_style)),
             ))
             .child(
+                Button::new("btn-filter-include-long")
+                    .h(ctrl_h)
+                    .px(px(8.0))
+                    .when(include_long, Button::primary)
+                    .when(!include_long, Button::outline)
+                    .icon(IconName::Clock)
+                    .label(s.filter_include_long)
+                    .tooltip(locale.pick(
+                        "Include >20min deep long-form videos when scanning YouTube (queries both 4-20m and >20m)",
+                        "扫描时额外包含 >20 分钟深度长片（同时检索 4-20 分钟与 >20 分钟长视频）",
+                    ))
+                    .on_click(|_, _, cx| {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.set_include_long(!store.filters.include_long, cx);
+                        });
+                    }),
+            )
+            .child(
                 h_flex()
                     .ml_auto()
                     .flex_shrink_0()
                     .items_center()
-                    .gap_2()
+                    .gap_1p5()
                     .when(has_filter_overrides, |el| {
                         el.child(
                             Button::new("filter-bar-reset")
                                 .ghost()
                                 .h(ctrl_h)
+                                .px(px(8.0))
                                 .icon(IconName::RotateCw)
                                 .label(locale.pick("Reset", "重置"))
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -1254,6 +1275,7 @@ impl RadarGridView {
                     .child(
                         Button::new("btn-shadowbox-toggle")
                             .h(ctrl_h)
+                            .px(px(8.5))
                             .when(self.shadowbox_open, Button::primary)
                             .when(!self.shadowbox_open, Button::outline)
                             .icon(IconName::Image)
@@ -1270,6 +1292,7 @@ impl RadarGridView {
                         Button::new("btn-export-outliers")
                             .outline()
                             .h(ctrl_h)
+                            .px(px(8.5))
                             .icon(IconName::Download)
                             .label(locale.pick("Export", "导出"))
                             .dropdown_menu_with_anchor(
@@ -2871,6 +2894,7 @@ impl Render for RadarGridView {
         let (
             locale,
             radar_mode,
+            include_long,
             active_sort_by,
             outliers,
             selected_id,
@@ -2929,6 +2953,7 @@ impl Render for RadarGridView {
             (
                 store.locale,
                 store.radar_mode,
+                store.filters.include_long,
                 store.filters.sort_by,
                 store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
                 store
@@ -2960,9 +2985,18 @@ impl Render for RadarGridView {
         };
         let emphasize_vph = match active_nav {
             NavTarget::ChannelWatchlist => {
-                watchlist_sort == SortBy::ViewsPerHour || watchlist_window_days == Some(1)
+                matches!(
+                    watchlist_sort,
+                    SortBy::ViewsPerHour | SortBy::VelocityMultiplier
+                ) || watchlist_window_days == Some(1)
             }
-            _ => radar_mode == RadarMode::FreshBreakout || active_sort_by == SortBy::ViewsPerHour,
+            _ => {
+                radar_mode == RadarMode::FreshBreakout
+                    || matches!(
+                        active_sort_by,
+                        SortBy::ViewsPerHour | SortBy::VelocityMultiplier
+                    )
+            }
         };
 
         let show_watchlist_banner =
@@ -3029,7 +3063,14 @@ impl Render for RadarGridView {
             .size_full()
             .bg(pal.bg_app)
             .child(width_sensor)
-            .child(self.render_filter_bar(radar_mode, locale, has_filter_overrides, &pal, cx))
+            .child(self.render_filter_bar(
+                radar_mode,
+                include_long,
+                locale,
+                has_filter_overrides,
+                &pal,
+                cx,
+            ))
             .when(self.shadowbox_open, |el| {
                 el.child(self.render_shadowbox_bar(real_count, is_dark, locale, &pal, cx))
             })

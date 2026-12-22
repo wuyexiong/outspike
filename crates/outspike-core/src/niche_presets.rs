@@ -1,4 +1,4 @@
-use crate::models::NichePack;
+use crate::models::{NichePack, RadarMode};
 
 pub const PACK_INDIE_SAAS: &str = "indie_saas";
 pub const PACK_TECH_AI: &str = "tech_ai";
@@ -111,6 +111,10 @@ pub fn generate_custom_pack_id(name_en: &str, name_zh: &str, existing_ids: &[&st
 }
 
 /// Returns the 9 built-in creator Niche Packs defined in PRD Section 7.
+///
+/// Upgraded in Stage 5 / Step 5.1 to a dual-layer mixed ratio for `RadarMode::Outlier`
+/// (`order=relevance`): 3 high-purity packaging sentence hooks + 3 medium-granularity sub-niche
+/// topic terms per pack (strictly Zero-Emoji).
 pub fn builtin_niche_packs() -> Vec<NichePack> {
     vec![
         NichePack {
@@ -120,11 +124,11 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
             icon: "Rocket".to_owned(),
             queries: vec![
                 "how this simple app makes month".to_owned(),
-                "boring app makes month".to_owned(),
+                "boring app quietly makes month".to_owned(),
                 "we studied apps making".to_owned(),
-                "solo developer app million".to_owned(),
-                "app quietly makes month".to_owned(),
-                "micro saas makes month breakdown".to_owned(),
+                "micro saas revenue breakdown".to_owned(),
+                "indie app paywall onboarding".to_owned(),
+                "solo developer saas case study".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -138,11 +142,11 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
             icon: "Cpu".to_owned(),
             queries: vec![
                 "why developers are switching to".to_owned(),
-                "github repos blowing up".to_owned(),
                 "exposed the truth about vibe coding".to_owned(),
-                "open source makes millions".to_owned(),
-                "ai wrapper makes month breakdown".to_owned(),
                 "how this developer tool makes".to_owned(),
+                "ai coding agent workflow".to_owned(),
+                "open source github repo breakdown".to_owned(),
+                "local llm developer setup".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -155,12 +159,12 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
             name_zh: "商业法医与财经纪录".to_owned(),
             icon: "Briefcase".to_owned(),
             queries: vec![
-                "how make money even if".to_owned(),
                 "the hidden business model of".to_owned(),
                 "why actually loses money".to_owned(),
                 "quietly owns billion company".to_owned(),
-                "unit economics of app OR software".to_owned(),
-                "the real math behind startup".to_owned(),
+                "startup unit economics breakdown".to_owned(),
+                "pricing psychology case study".to_owned(),
+                "bootstrapped company business breakdown".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -175,9 +179,10 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
             queries: vec![
                 "how to actually become fluent in english".to_owned(),
                 "stop learning english like this".to_owned(),
-                "shadowing english method results".to_owned(),
                 "english speaking habit changed".to_owned(),
-                "comprehensible input language results".to_owned(),
+                "shadowing english pronunciation method".to_owned(),
+                "comprehensible input language routine".to_owned(),
+                "advanced english listening practice".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -192,9 +197,10 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
             queries: vec![
                 "things to know before visiting".to_owned(),
                 "most underrated city in".to_owned(),
-                "solo travel budget breakdown".to_owned(),
                 "tourist traps to avoid in".to_owned(),
-                "honest cost of living in".to_owned(),
+                "solo travel budget breakdown".to_owned(),
+                "digital nomad cost of living".to_owned(),
+                "backpacking itinerary honest guide".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -208,10 +214,11 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
             icon: "Bike".to_owned(),
             queries: vec![
                 "cycling gear i wish i bought sooner".to_owned(),
-                "cheap vs expensive road bike".to_owned(),
-                "bikepacking setup mistakes".to_owned(),
                 "why cyclists are switching to".to_owned(),
-                "gravel bike setup honest review".to_owned(),
+                "cheap vs expensive road bike".to_owned(),
+                "bikepacking setup gear list".to_owned(),
+                "gravel bike wheelset tire review".to_owned(),
+                "endurance road bike fit guide".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -224,11 +231,12 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
             name_zh: "宠物科普与萌宠生活".to_owned(),
             icon: "PawPrint".to_owned(),
             queries: vec![
-                "cat behavior explained".to_owned(),
                 "things dog owners do wrong".to_owned(),
-                "vet explains pet food".to_owned(),
-                "aquascape build from scratch".to_owned(),
                 "living with dog honest".to_owned(),
+                "what your cat is trying to tell you".to_owned(),
+                "cat behavior body language science".to_owned(),
+                "vet pet nutrition breakdown".to_owned(),
+                "planted aquascape build guide".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -243,9 +251,10 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
             queries: vec![
                 "million wishlists then the crash".to_owned(),
                 "why game failed after hype".to_owned(),
-                "months of solo game dev in minutes".to_owned(),
-                "the dark side of game".to_owned(),
                 "how this indie game sold copies".to_owned(),
+                "indie game steam launch postmortem".to_owned(),
+                "roguelike game design breakdown".to_owned(),
+                "solo game devlog architecture".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -261,8 +270,9 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "productivity system that actually works".to_owned(),
                 "boring habits changed my life".to_owned(),
                 "how i organize my entire life in".to_owned(),
-                "dopamine detox honest results".to_owned(),
-                "obsidian workflow that actually works".to_owned(),
+                "obsidian second brain workflow".to_owned(),
+                "deep work focus routine".to_owned(),
+                "plain text note taking system".to_owned(),
             ],
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
@@ -277,11 +287,11 @@ pub fn find_builtin_pack(pack_id: &str) -> Option<NichePack> {
     builtin_niche_packs().into_iter().find(|p| p.id == pack_id)
 }
 
-/// High-signal timely seed queries used when scanning built-in Niche Packs in
-/// `RadarMode::FreshBreakout` (`24h / 5d / 7d / 14d` short windows).
+/// High-recall 1--3 word topic queries tailored for `order=viewCount` short-window scans in
+/// `RadarMode::FreshBreakout` (`24h / 5d / 7d / 14d` across all 9 built-in Niche Packs).
 ///
-/// Optimized for AI, Computer Science, Indie Apps, Startups, and Business coverage while
-/// keeping `Outlier` mode's evergreen low-subscriber seed hooks untouched.
+/// Custom user-defined Niche Packs return `None` here and automatically fall back to their
+/// own `pack.queries` via [`resolve_queries_for_pack_mode`] / [`effective_pack_for_mode`].
 pub fn fresh_breakout_queries_for_pack(pack_id: &str) -> Option<&'static [&'static str]> {
     match pack_id {
         PACK_INDIE_SAAS => Some(FRESH_INDIE_SAAS_QUERIES),
@@ -297,73 +307,100 @@ pub fn fresh_breakout_queries_for_pack(pack_id: &str) -> Option<&'static [&'stat
     }
 }
 
+/// Resolves the effective seed queries for `pack` under `mode`, switching built-in packs to
+/// high-recall 1--3 word topic seeds in [`RadarMode::FreshBreakout`] while falling back cleanly
+/// to `pack.queries` for custom or unconfigured packs.
+pub fn resolve_queries_for_pack_mode(pack: &NichePack, mode: RadarMode) -> Vec<String> {
+    if mode == RadarMode::FreshBreakout
+        && pack.is_builtin
+        && let Some(fresh) = fresh_breakout_queries_for_pack(&pack.id)
+    {
+        return fresh.iter().map(|q| (*q).to_owned()).collect();
+    }
+    pack.queries.clone()
+}
+
+/// Returns a cloned [`NichePack`] with mode-resolved `queries` while preserving `id`, names,
+/// icon, language, and subscriber defaults so results merge into the same pack pool cleanly.
+pub fn effective_pack_for_mode(pack: &NichePack, mode: RadarMode) -> NichePack {
+    let mut resolved = pack.clone();
+    resolved.queries = resolve_queries_for_pack_mode(pack, mode);
+    resolved
+}
+
 const FRESH_INDIE_SAAS_QUERIES: &[&str] = &[
-    "built an app making money",
-    "indie app launch revenue breakdown",
-    "solo founder micro saas growth",
-    "mobile app store marketing strategy",
-    "how this app grew fast",
-    "bootstrapped saas founder story",
+    "micro saas",
+    "indie app",
+    "solo developer app",
+    "ios app revenue",
+    "saas founder",
+    "build an app",
 ];
 
 const FRESH_TECH_AI_QUERIES: &[&str] = &[
-    "ai coding agent workflow tested",
-    "new ai model benchmark breakdown",
-    "why developers are switching to",
-    "open source github project exploding",
-    "software engineering architecture explained",
-    "local ai OR mcp developer workflow",
+    "ai coding",
+    "ai agents",
+    "open source ai",
+    "llm benchmark",
+    "software engineering",
+    "developer tools",
 ];
 
 const FRESH_BIZ_FINANCE_QUERIES: &[&str] = &[
-    "startup business model breakdown",
-    "tech company strategy explained",
-    "why this company quietly makes millions",
-    "founder startup growth case study",
-    "pricing strategy unit economics explained",
-    "the real math behind startup",
+    "business model",
+    "startup breakdown",
+    "company economics",
+    "tech startup",
+    "pricing strategy",
+    "billion dollar company",
 ];
 
 const FRESH_ENGLISH_LANG_QUERIES: &[&str] = &[
-    "english fluency method that works",
-    "speak english naturally breakdown",
-    "language learning routine results",
-    "stop studying english like this",
+    "english fluency",
+    "speak english",
+    "language learning",
+    "english pronunciation",
+    "comprehensible input",
 ];
 
 const FRESH_TRAVEL_VLOG_QUERIES: &[&str] = &[
-    "honest travel guide before visiting",
-    "solo travel cost breakdown",
-    "underrated destination guide",
-    "travel mistakes to avoid",
+    "travel guide",
+    "solo travel",
+    "cost of living",
+    "underrated travel",
+    "travel budget",
 ];
 
 const FRESH_CYCLING_GEAR_QUERIES: &[&str] = &[
-    "road bike gear worth buying",
-    "gravel bike setup review",
-    "bikepacking gear breakdown",
-    "cycling tech review honest",
+    "road bike",
+    "gravel bike",
+    "bikepacking gear",
+    "cycling setup",
+    "cycling review",
 ];
 
 const FRESH_PETS_ANIMALS_QUERIES: &[&str] = &[
-    "vet explains pet behavior",
-    "cat behavior explained science",
-    "dog training mistakes explained",
-    "aquascape build step by step",
+    "cat behavior",
+    "dog training",
+    "vet explains",
+    "aquascape build",
+    "pet care",
 ];
 
 const FRESH_GAMING_DEV_QUERIES: &[&str] = &[
-    "indie game steam launch postmortem",
-    "why this game blew up",
-    "solo game devlog results",
-    "game design breakdown explained",
+    "indie game",
+    "game devlog",
+    "game design",
+    "steam launch",
+    "solo gamedev",
 ];
 
 const FRESH_PRODUCTIVITY_QUERIES: &[&str] = &[
-    "productivity workflow system explained",
-    "note taking system obsidian OR notion",
-    "deep work habits honest results",
-    "digital minimalism routine breakdown",
+    "productivity system",
+    "obsidian workflow",
+    "deep work",
+    "note taking",
+    "digital minimalism",
 ];
 
 /// Curated high-signal starter templates focused on AI, Computer Science, Mobile/Indie Apps,

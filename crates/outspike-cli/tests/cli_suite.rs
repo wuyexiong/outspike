@@ -69,6 +69,7 @@ fn make_video(id: &str, title: &str, views: u64, subs: u64, mult: f64, dur: u32)
         median_views: (views as f64 / mult.max(1.0)).round() as u64,
         recent_longform_count: 15,
         outlier_multiplier: mult,
+        velocity_multiplier: mult,
         views_to_subs: views as f64 / subs.max(1) as f64,
         is_consistent_winner: false,
         effective_outlier_score: mult,
@@ -893,7 +894,217 @@ Links:
     );
     let scan_md_str = String::from_utf8(scan_query_md.stdout)?;
     assert!(scan_md_str.contains("wlCLI000004"));
+    assert!(scan_md_str.contains("Vel Mult"));
     assert!(!contains_forbidden_emoji(&scan_md_str));
+
+    // B3. Step 5.1 `scan --mode fresh --days 14 --include-long` executes full 4-stage funnel via
+    // SQLite `api_cache` (`order=viewCount`, 1..=3 word fresh seeds, `medium` + `long` >20m videos,
+    // and emits `velocity_multiplier` in both JSON and Markdown!)
+    {
+        use chrono::Utc;
+        use outspike_core::niche_presets::fresh_breakout_queries_for_pack;
+        use outspike_core::youtube_api::build_api_cache_key;
+        use outspike_storage::db::put_api_cache_at;
+
+        let now_str = outspike_core::youtube_api::build_published_after_rfc3339(Utc::now(), 14);
+        let fresh_qs = fresh_breakout_queries_for_pack("tech_ai")
+            .ok_or_else(|| std::io::Error::other("missing fresh tech_ai queries"))?;
+        let put_ts = Utc::now().timestamp();
+
+        for (q_ix, q) in fresh_qs.iter().enumerate() {
+            for dur_bucket in ["medium", "long"] {
+                let s_key = build_api_cache_key(
+                    "search",
+                    &[
+                        ("part", "id"),
+                        ("q", q),
+                        ("type", "video"),
+                        ("videoDuration", dur_bucket),
+                        ("relevanceLanguage", "en"),
+                        ("publishedAfter", &now_str),
+                        ("maxResults", "50"),
+                        ("order", "viewCount"),
+                    ],
+                );
+                let payload = if q_ix == 0 && dur_bucket == "medium" {
+                    r#"{"items":[{"id":{"videoId":"cliS5Med001"}}]}"#
+                } else if q_ix == 0 && dur_bucket == "long" {
+                    r#"{"items":[{"id":{"videoId":"cliS5Lng002"}}]}"#
+                } else {
+                    r#"{"items":[]}"#
+                };
+                put_api_cache_at(&conn, &s_key, "search", payload, put_ts)?;
+            }
+        }
+
+        let six_hours_ago = (Utc::now() - chrono::Duration::hours(6))
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string();
+        let twenty_days_ago = (Utc::now() - chrono::Duration::days(20))
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string();
+
+        let v_stage2_key = build_api_cache_key(
+            "videos",
+            &[
+                ("part", "snippet,contentDetails,statistics"),
+                ("id", "cliS5Med001,cliS5Lng002"),
+            ],
+        );
+        let stage2_json = serde_json::json!({
+            "items": [
+                {
+                    "id": "cliS5Med001",
+                    "snippet": {
+                        "publishedAt": six_hours_ago,
+                        "channelId": "UC_CLI_S5_AI",
+                        "title": "AI Coding Agents Benchmark",
+                        "description": "Testing AI coding workflows.",
+                        "channelTitle": "CLI AI Lab",
+                        "defaultAudioLanguage": "en"
+                    },
+                    "contentDetails": {"duration": "PT14M00S"},
+                    "statistics": {"viewCount": "36000", "likeCount": "2100", "commentCount": "140"}
+                },
+                {
+                    "id": "cliS5Lng002",
+                    "snippet": {
+                        "publishedAt": six_hours_ago,
+                        "channelId": "UC_CLI_S5_AI",
+                        "title": "Deep Open Source AI Systems Breakdown",
+                        "description": "35-minute deep dive into open source AI.",
+                        "channelTitle": "CLI AI Lab",
+                        "defaultAudioLanguage": "en"
+                    },
+                    "contentDetails": {"duration": "PT35M20S"},
+                    "statistics": {"viewCount": "24000", "likeCount": "1600", "commentCount": "110"}
+                }
+            ]
+        })
+        .to_string();
+        put_api_cache_at(&conn, &v_stage2_key, "videos", &stage2_json, put_ts)?;
+
+        let ch_key = build_api_cache_key(
+            "channels",
+            &[
+                ("part", "snippet,statistics,contentDetails"),
+                ("id", "UC_CLI_S5_AI"),
+            ],
+        );
+        put_api_cache_at(
+            &conn,
+            &ch_key,
+            "channels",
+            r#"{"items":[{"id":"UC_CLI_S5_AI","snippet":{"title":"CLI AI Lab","customUrl":"@cliailab"},"statistics":{"subscriberCount":"280000","hiddenSubscriberCount":false,"videoCount":"80"},"contentDetails":{"relatedPlaylists":{"uploads":"UU_CLI_S5_AI"}}}]}"#,
+            put_ts,
+        )?;
+
+        let pl_key = build_api_cache_key(
+            "playlistItems",
+            &[
+                ("part", "contentDetails"),
+                ("playlistId", "UU_CLI_S5_AI"),
+                ("maxResults", "15"),
+            ],
+        );
+        put_api_cache_at(
+            &conn,
+            &pl_key,
+            "playlistItems",
+            r#"{"items":[{"contentDetails":{"videoId":"cliS5Med001"}},{"contentDetails":{"videoId":"cliS5Lng002"}},{"contentDetails":{"videoId":"cliS5Base01"}},{"contentDetails":{"videoId":"cliS5Base02"}}]}"#,
+            put_ts,
+        )?;
+
+        let base_v_key = build_api_cache_key(
+            "videos",
+            &[
+                ("part", "snippet,contentDetails,statistics"),
+                ("id", "cliS5Base01,cliS5Base02"),
+            ],
+        );
+        let base_json = serde_json::json!({
+            "items": [
+                {
+                    "id": "cliS5Base01",
+                    "snippet": {"publishedAt": twenty_days_ago, "channelId": "UC_CLI_S5_AI", "title": "Prior AI Upload 1", "description": "AI", "channelTitle": "CLI AI Lab", "defaultAudioLanguage": "en"},
+                    "contentDetails": {"duration": "PT12M00S"},
+                    "statistics": {"viewCount": "96000", "likeCount": "4000", "commentCount": "120"}
+                },
+                {
+                    "id": "cliS5Base02",
+                    "snippet": {"publishedAt": twenty_days_ago, "channelId": "UC_CLI_S5_AI", "title": "Prior AI Upload 2", "description": "AI", "channelTitle": "CLI AI Lab", "defaultAudioLanguage": "en"},
+                    "contentDetails": {"duration": "PT13M00S"},
+                    "statistics": {"viewCount": "96000", "likeCount": "3900", "commentCount": "110"}
+                }
+            ]
+        })
+        .to_string();
+        put_api_cache_at(&conn, &base_v_key, "videos", &base_json, put_ts)?;
+
+        let bin = env!("CARGO_BIN_EXE_outspike-cli");
+        let fresh_long_json = Command::new(bin)
+            .env("OUTSPIKE_CONFIG_DIR", &paths.config_dir)
+            .env("OUTSPIKE_DISABLE_KEYCHAIN", "1")
+            .env(
+                "OUTSPIKE_YOUTUBE_API_KEY",
+                "test-fake-key-for-cached-funnel",
+            )
+            .args([
+                "--proxy",
+                "none",
+                "scan",
+                "tech_ai",
+                "--days",
+                "14",
+                "--mode",
+                "fresh",
+                "--include-long",
+                "--json",
+            ])
+            .output()?;
+        assert!(
+            fresh_long_json.status.success(),
+            "scan --mode fresh --days 14 --include-long failed: {}",
+            String::from_utf8_lossy(&fresh_long_json.stderr)
+        );
+        let parsed_s5: ScanDiscoveryReport = serde_json::from_slice(&fresh_long_json.stdout)?;
+        assert_eq!(parsed_s5.mode, RadarMode::FreshBreakout);
+        assert_eq!(parsed_s5.days, 14);
+        assert_eq!(
+            parsed_s5.search_order,
+            outspike_core::models::SearchOrder::ViewCount
+        );
+        assert!(parsed_s5.include_long);
+        assert_eq!(parsed_s5.video_count, 2);
+        assert_eq!(parsed_s5.videos[0].video_id, "cliS5Med001");
+        assert_eq!(parsed_s5.videos[1].video_id, "cliS5Lng002");
+        assert_eq!(parsed_s5.videos[1].duration_sec, 2_120); // 35m20s > 20m!
+        // <7d video has 0.38x cumulative multiplier (<1.5x) yet survives and has ~30x velocity_multiplier!
+        assert!(parsed_s5.videos[0].outlier_multiplier < 1.0);
+        assert!(parsed_s5.videos[0].velocity_multiplier > 15.0);
+
+        // Subsequent `--md` call hits the exact `:long` + `:o_viewCount` pack cache with 0 API key!
+        let fresh_long_md = run_cli_bin(
+            &paths,
+            &[
+                "scan",
+                "tech_ai",
+                "--days",
+                "14",
+                "--mode",
+                "fresh",
+                "--include-long",
+                "--md",
+            ],
+        )?;
+        assert!(fresh_long_md.status.success());
+        let s5_md = String::from_utf8(fresh_long_md.stdout)?;
+        assert!(s5_md.contains("viewCount"));
+        assert!(s5_md.contains("incl. >20m"));
+        assert!(s5_md.contains("Vel Mult"));
+        assert!(s5_md.contains("cliS5Lng002"));
+        assert!(!contains_forbidden_emoji(&s5_md));
+    }
 
     // ── C. `dossier` tests (single + multi-source JSON & Markdown) ──
     let dos_single = run_cli_bin(

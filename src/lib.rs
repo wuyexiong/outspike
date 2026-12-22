@@ -458,6 +458,7 @@ mod tests {
             median_views: 4_200,
             recent_longform_count: 12,
             outlier_multiplier: mult,
+            velocity_multiplier: mult,
             views_to_subs: 42.0,
             is_consistent_winner: streak,
             effective_outlier_score: mult,

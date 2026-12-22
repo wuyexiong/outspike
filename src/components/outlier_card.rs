@@ -347,6 +347,7 @@ impl RenderOnce for OutlierCard {
         let vph_pill_id = ElementId::Name(format!("outlier-vph-pill-{}", item.video_id).into());
         let velocity_cell_id =
             ElementId::Name(format!("outlier-velocity-{}", item.video_id).into());
+        let vel_mult_id = ElementId::Name(format!("outlier-vel-mult-{}", item.video_id).into());
 
         let bookmark_radius = pill_radius(4.0, cx);
         let metrics_radius = control_radius(cx);
@@ -444,6 +445,7 @@ impl RenderOnce for OutlierCard {
         );
         let age_hours = item.effective_age_hours();
         let vph = item.effective_views_per_hour();
+        let vel_mult = item.effective_velocity_multiplier();
         let is_fresh_hot = item.is_fresh_hot_video();
         let show_vph_metric = is_fresh_hot || emphasize_vph;
         let age_text = format_age_label(age_hours, self.locale);
@@ -463,7 +465,21 @@ impl RenderOnce for OutlierCard {
                 pal.text,
             )
         };
+        let vel_mult_str = if vel_mult >= 100.0 {
+            format!("{vel_mult:.0}x")
+        } else {
+            format!("{vel_mult:.1}x")
+        };
+        let vel_mult_color = if is_fresh_hot && vel_mult >= 3.0 {
+            pal.hot
+        } else if vel_mult >= 2.0 {
+            pal.cyan
+        } else {
+            pal.text_sec
+        };
         let show_vph_overlay = layout.show_mined_pill && is_fresh_hot && vph > 0;
+        let show_vel_mult_overlay =
+            !show_vph_overlay && layout.show_mined_pill && emphasize_vph && vel_mult >= 2.0;
         let inset = layout.overlay_inset;
 
         v_flex()
@@ -525,8 +541,15 @@ impl RenderOnce for OutlierCard {
                                             MetricPill::vph_surge(vph).scale(layout.pill_scale),
                                         ))
                                     })
+                                    .when(show_vel_mult_overlay, |el| {
+                                        el.child(
+                                            MetricPill::velocity_mult(vel_mult)
+                                                .scale(layout.pill_scale),
+                                        )
+                                    })
                                     .when(
                                         !show_vph_overlay
+                                            && !show_vel_mult_overlay
                                             && layout.show_mined_pill
                                             && item.source_mode == SourceMode::Mined,
                                         |el| {
@@ -789,15 +812,46 @@ impl RenderOnce for OutlierCard {
                                     .test_support()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(render_metric_cell(
-                                        velocity_str,
-                                        velocity_label,
-                                        velocity_color,
-                                        layout.metric_val_size,
-                                        layout.metric_lbl_size,
-                                        mono_font,
-                                        &pal,
-                                    )),
+                                    .child(
+                                        v_flex()
+                                            .w_full()
+                                            .min_w_0()
+                                            .gap(px(1.5))
+                                            .child(
+                                                div()
+                                                    .font_family(mono_font.clone())
+                                                    .text_size(layout.metric_val_size)
+                                                    .font_bold()
+                                                    .text_color(velocity_color)
+                                                    .truncate()
+                                                    .child(velocity_str),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .w_full()
+                                                    .min_w_0()
+                                                    .items_center()
+                                                    .gap(px(3.5))
+                                                    .child(
+                                                        div()
+                                                            .text_size(layout.metric_lbl_size)
+                                                            .text_color(pal.text_muted)
+                                                            .truncate()
+                                                            .child(velocity_label),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .id(vel_mult_id)
+                                                            .test_support()
+                                                            .flex_shrink_0()
+                                                            .font_family(mono_font)
+                                                            .text_size(layout.metric_lbl_size)
+                                                            .font_bold()
+                                                            .text_color(vel_mult_color)
+                                                            .child(vel_mult_str),
+                                                    ),
+                                            ),
+                                    ),
                             ),
                     ),
             )
@@ -1194,6 +1248,7 @@ mod tests {
             median_views: 5_200,
             recent_longform_count: 12,
             outlier_multiplier: 80.7,
+            velocity_multiplier: 80.7,
             views_to_subs: 42.8,
             is_consistent_winner: false,
             effective_outlier_score: 80.7,

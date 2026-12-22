@@ -2,14 +2,15 @@ use crate::{
     CoreError, CoreResult,
     creator_lab::{ChannelDnaInput, ChannelDnaProfile, analyze_channel_dna},
     models::{
-        ChannelRecentUpload, HotComment, NichePack, ProxyPingReport, QuotaSpendEntry, ScanParams,
-        SourceMode, UNLIMITED_MAX_SUBS, VideoOutlier, WatchedChannel, WatchlistDurationMode,
+        ChannelRecentUpload, HIGH_SUBS_GUARDRAIL_THRESHOLD, HotComment, NichePack, ProxyPingReport,
+        QuotaSpendEntry, STAGE4_MAX_BASELINE_CHANNELS, ScanParams, SearchOrder, SourceMode,
+        UNLIMITED_MAX_SUBS, VideoOutlier, WatchedChannel, WatchlistDurationMode,
     },
     niche_presets::find_builtin_pack,
     scoring::{
         OutlierThresholds, check_on_topic_and_organic, classify_content_style,
-        compute_video_velocity, evaluate_outlier_metrics, format_duration, is_english_video,
-        parse_iso8601_duration, round2, sort_outliers,
+        compute_velocity_multiplier, compute_video_velocity, evaluate_outlier_metrics,
+        format_duration, is_english_video, parse_iso8601_duration, round2, sort_outliers,
     },
 };
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -723,6 +724,10 @@ impl<'a> YouTubeApiClient<'a> {
     }
 
     /// `search.list` (`part=id`, `maxResults<=50`, costs 100 units on cache miss).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Explicitly binds query, duration bucket, publishedAfter, language, cap, SearchOrder, and ApiCacheStore so cache keys isolate relevance vs viewCount."
+    )]
     pub fn search_list(
         &self,
         query: &str,
@@ -730,6 +735,7 @@ impl<'a> YouTubeApiClient<'a> {
         published_after_rfc3339: &str,
         lang: &str,
         max_results: u32,
+        search_order: SearchOrder,
         cache: &mut dyn ApiCacheStore,
     ) -> CoreResult<(Vec<String>, Option<QuotaSpendEntry>)> {
         let capped = max_results.clamp(1, 50).to_string();
@@ -748,7 +754,7 @@ impl<'a> YouTubeApiClient<'a> {
             ("relevanceLanguage", rel_lang),
             ("publishedAfter", published_after_rfc3339),
             ("maxResults", capped.as_str()),
-            ("order", "relevance"),
+            ("order", search_order.as_api_param()),
         ];
 
         let (raw, spend) = self.get_json_raw("search", &params, 100, cache)?;
@@ -1226,6 +1232,7 @@ pub fn run_four_stage_funnel_with_client_and_progress(
                 &published_after,
                 &params.lang,
                 params.per_query.min(50),
+                params.search_order,
                 cache,
             )?;
             if let Some(s) = spend {
@@ -1373,7 +1380,44 @@ pub fn run_four_stage_funnel_with_client_and_progress(
         return Ok((Vec::new(), spent_entries));
     }
 
+    // Stage 4 Top-N High-VPH Channel Smart Quota Guardrail (Step 5.1):
+    // When `max_subs` is unlimited or raised above the low-sub cap (`> 50K`), rank qualifying
+    // unique channels by their strongest Stage 2 candidate `(views_per_hour DESC, views DESC, cid ASC)`
+    // and cap Stage 4 `playlistItems.list(15)` baseline pulls to the Top 45 channels (~650--700 units total).
+    let enforce_top_channel_guardrail =
+        unlimited_subs || params.max_subs > HIGH_SUBS_GUARDRAIL_THRESHOLD;
     let mut qualifying_cids: Vec<String> = small_channels.keys().cloned().collect();
+    if enforce_top_channel_guardrail && qualifying_cids.len() > STAGE4_MAX_BASELINE_CHANNELS {
+        let mut best_signal_by_cid: HashMap<&str, (u64, u64)> =
+            HashMap::with_capacity(qualifying_cids.len());
+        for cand in candidates_by_vid.values() {
+            if small_channels.contains_key(&cand.channel_id) {
+                let entry = best_signal_by_cid
+                    .entry(cand.channel_id.as_str())
+                    .or_insert((0, 0));
+                if (cand.views_per_hour, cand.views) > *entry {
+                    *entry = (cand.views_per_hour, cand.views);
+                }
+            }
+        }
+        qualifying_cids.sort_by(|a, b| {
+            let (a_vph, a_views) = best_signal_by_cid
+                .get(a.as_str())
+                .copied()
+                .unwrap_or((0, 0));
+            let (b_vph, b_views) = best_signal_by_cid
+                .get(b.as_str())
+                .copied()
+                .unwrap_or((0, 0));
+            b_vph
+                .cmp(&a_vph)
+                .then_with(|| b_views.cmp(&a_views))
+                .then_with(|| a.cmp(b))
+        });
+        qualifying_cids.truncate(STAGE4_MAX_BASELINE_CHANNELS);
+        let retained_set: HashSet<&str> = qualifying_cids.iter().map(String::as_str).collect();
+        small_channels.retain(|cid, _| retained_set.contains(cid.as_str()));
+    }
     qualifying_cids.sort();
 
     // Stage 4: Fetch latest 15 uploads per qualifying small channel (true long-form median + 0-quota deep-mining)
@@ -1483,8 +1527,7 @@ pub fn run_four_stage_funnel_with_client_and_progress(
                     .snippet
                     .as_ref()
                     .and_then(|sn| sn.published_at.as_deref())
-                    .and_then(|s| s.get(..10))
-                    .unwrap_or("")
+                    .map_or("", str::trim)
                     .to_owned();
                 uploads.push(ChannelRecentUpload {
                     video_id: vid.clone(),
@@ -1543,6 +1586,19 @@ pub fn run_four_stage_funnel_with_client_and_progress(
         ) else {
             continue;
         };
+        let exact_cand_vph = if cand.views == 0 {
+            0.0
+        } else {
+            cand.views as f64 / cand.age_hours.max(crate::scoring::MIN_VELOCITY_AGE_HOURS)
+        };
+        let velocity_multiplier = compute_velocity_multiplier(
+            &cand.video_id,
+            exact_cand_vph,
+            &recent_uploads,
+            params.min_duration_sec,
+            now_utc,
+            metrics.outlier_multiplier,
+        );
 
         outliers.push(Arc::new(VideoOutlier {
             video_id: cand.video_id,
@@ -1575,6 +1631,7 @@ pub fn run_four_stage_funnel_with_client_and_progress(
             median_views: metrics.median_views,
             recent_longform_count: metrics.recent_longform_count,
             outlier_multiplier: metrics.outlier_multiplier,
+            velocity_multiplier,
             views_to_subs: metrics.views_to_subs,
             is_consistent_winner: metrics.is_consistent_winner,
             effective_outlier_score: metrics.effective_outlier_score,
@@ -1888,8 +1945,7 @@ fn build_direct_upload_summaries(
                 .snippet
                 .as_ref()
                 .and_then(|sn| sn.published_at.as_deref())
-                .and_then(|s| s.get(..10))
-                .unwrap_or("")
+                .map_or("", str::trim)
                 .to_owned();
             uploads.push(ChannelRecentUpload {
                 video_id: vid.clone(),
@@ -1908,6 +1964,7 @@ fn assemble_direct_outlier(
     ch_meta: &DirectChannelMeta,
     recent_uploads: Vec<ChannelRecentUpload>,
     min_baseline_dur: u32,
+    now_utc: DateTime<Utc>,
 ) -> Arc<VideoOutlier> {
     let content_style = classify_content_style(&cand.title);
     let thresholds = OutlierThresholds {
@@ -1932,6 +1989,19 @@ fn assemble_direct_outlier(
         effective_outlier_score: 1.0,
         teardown_priority_score: 1.0,
     });
+    let exact_cand_vph = if cand.views == 0 {
+        0.0
+    } else {
+        cand.views as f64 / cand.age_hours.max(crate::scoring::MIN_VELOCITY_AGE_HOURS)
+    };
+    let velocity_multiplier = compute_velocity_multiplier(
+        &cand.video_id,
+        exact_cand_vph,
+        &recent_uploads,
+        min_baseline_dur,
+        now_utc,
+        metrics.outlier_multiplier,
+    );
 
     Arc::new(VideoOutlier {
         video_id: cand.video_id,
@@ -1968,6 +2038,7 @@ fn assemble_direct_outlier(
         median_views: metrics.median_views,
         recent_longform_count: metrics.recent_longform_count,
         outlier_multiplier: metrics.outlier_multiplier,
+        velocity_multiplier,
         views_to_subs: metrics.views_to_subs,
         is_consistent_winner: metrics.is_consistent_winner,
         effective_outlier_score: metrics.effective_outlier_score,
@@ -2077,7 +2148,8 @@ pub fn inspect_single_video_with_client(
         180
     };
 
-    let outlier = assemble_direct_outlier(cand, &ch_meta, recent_uploads, min_baseline_dur);
+    let outlier =
+        assemble_direct_outlier(cand, &ch_meta, recent_uploads, min_baseline_dur, now_utc);
     Ok((outlier, spends))
 }
 
@@ -2204,6 +2276,7 @@ pub fn scout_channel_uploads_with_client(
             &ch_meta,
             recent_uploads.clone(),
             min_dur,
+            now_utc,
         ));
     }
 
@@ -2342,6 +2415,7 @@ pub fn fetch_channel_dna_profile_with_client(
                     median_views: 0,
                     recent_longform_count: 0,
                     outlier_multiplier: 1.0,
+                    velocity_multiplier: 1.0,
                     views_to_subs: 0.0,
                     is_consistent_winner: false,
                     effective_outlier_score: 1.0,
@@ -2851,6 +2925,20 @@ pub fn fast_scan_watchlist_rss_with_client(
                 effective_outlier_score
             };
 
+            let exact_cand_vph = if cand.views == 0 {
+                0.0
+            } else {
+                cand.views as f64 / cand.age_hours.max(crate::scoring::MIN_VELOCITY_AGE_HOURS)
+            };
+            let velocity_multiplier = compute_velocity_multiplier(
+                &cand.video_id,
+                exact_cand_vph,
+                &recent_summaries,
+                duration_mode.min_duration_sec().max(1),
+                now_utc,
+                outlier_multiplier,
+            );
+
             recent_outliers.push(Arc::new(VideoOutlier {
                 video_id: cand.video_id,
                 url: cand.url,
@@ -2886,6 +2974,7 @@ pub fn fast_scan_watchlist_rss_with_client(
                 median_views: effective_median,
                 recent_longform_count: recent_summaries.len(),
                 outlier_multiplier,
+                velocity_multiplier,
                 views_to_subs,
                 is_consistent_winner,
                 effective_outlier_score,
@@ -3079,6 +3168,7 @@ pub fn refresh_watchlist_channels_with_client(
                 meta,
                 recent_summaries.clone(),
                 min_baseline_dur,
+                now_utc,
             ));
         }
     }

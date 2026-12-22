@@ -187,7 +187,8 @@ pub fn build_upload_chart_bars(video: &VideoOutlier, locale: Locale) -> Vec<Uplo
             let tooltip_header = if u.published_at.is_empty() {
                 u.title
             } else {
-                format!("[{}] {}", u.published_at, u.title)
+                let short_date = u.published_at.get(..10).unwrap_or(&u.published_at);
+                format!("[{short_date}] {}", u.title)
             };
             UploadBarDatum {
                 slot_label: format!("#{}", ix + 1).into(),
@@ -2123,6 +2124,31 @@ impl InspectorView {
                         None,
                         rt,
                     ))
+                    .child({
+                        let vel_mult = video.effective_velocity_multiplier();
+                        let vph = video.effective_views_per_hour();
+                        let is_fresh = video.is_fresh_hot_video();
+                        div()
+                            .id("inspector-velocity-multiplier-row")
+                            .test_support()
+                            .w_full()
+                            .child(Self::render_kv_metric_row(
+                                locale.pick("Velocity Multiplier", "相对流速倍数"),
+                                format!(
+                                    "{vel_mult:.1}x ({}/{} {})",
+                                    format_compact_views(vph),
+                                    locale.pick("hr", "时"),
+                                    locale.pick("vs 15-upload VPH", "对比近15期流速")
+                                ),
+                                if is_fresh || vel_mult >= 3.0 {
+                                    pal.hot
+                                } else {
+                                    pal.cyan
+                                },
+                                None,
+                                rt,
+                            ))
+                    })
                     .child(Self::render_kv_metric_row(
                         locale.pick("Views / Subs Ratio", "播粉比 (播放/订阅)"),
                         format!(
@@ -5856,6 +5882,7 @@ mod tests {
             median_views: 7_660,
             recent_longform_count: 15,
             outlier_multiplier: 246.7,
+            velocity_multiplier: 246.7,
             views_to_subs: 180.0,
             is_consistent_winner: false,
             effective_outlier_score: 246.7,
