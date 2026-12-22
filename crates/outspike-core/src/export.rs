@@ -225,7 +225,7 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
 }
 
 /// Builds a sanitized, collision-resistant filename such as `outspike-indie_saas-20261218-005512.csv`.
-pub fn build_export_filename(scope: &str, format: ExportFormat, timestamp_tag: &str) -> String {
+pub fn build_scoped_export_filename(scope: &str, extension: &str, timestamp_tag: &str) -> String {
     let mut clean_scope = String::with_capacity(scope.len());
     let mut prev_sep = true;
     for ch in scope.trim().chars() {
@@ -249,8 +249,20 @@ pub fn build_export_filename(scope: &str, format: ExportFormat, timestamp_tag: &
         }
     }
 
-    format!(
-        "outspike-{clean_scope}-{timestamp_tag}.{}",
-        format.extension()
-    )
+    let clean_ext = extension
+        .trim()
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    let ext = if clean_ext.is_empty() {
+        "txt"
+    } else {
+        clean_ext.as_str()
+    };
+
+    format!("outspike-{clean_scope}-{timestamp_tag}.{ext}")
+}
+
+/// Builds a sanitized, collision-resistant filename for tabular outlier list exports.
+pub fn build_export_filename(scope: &str, format: ExportFormat, timestamp_tag: &str) -> String {
+    build_scoped_export_filename(scope, format.extension(), timestamp_tag)
 }

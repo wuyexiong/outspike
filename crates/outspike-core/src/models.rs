@@ -605,3 +605,85 @@ pub struct ProxyPingReport {
     pub http_status: u16,
     pub resolved_via: String,
 }
+
+/// Canonical platform identifier reserved across models (`StoryBlueprint`, `SwipeAtom`) for future adapters.
+pub const PLATFORM_YOUTUBE: &str = "youtube";
+
+fn default_platform_youtube() -> String {
+    PLATFORM_YOUTUBE.to_owned()
+}
+
+/// Structured category for reusable creator building blocks stored in `swipe_atoms`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwipeAtomKind {
+    Hook,
+    TitleFormula,
+    ThumbnailFrame,
+    PeakClip,
+}
+
+impl SwipeAtomKind {
+    pub const ALL: [Self; 4] = [
+        Self::Hook,
+        Self::TitleFormula,
+        Self::ThumbnailFrame,
+        Self::PeakClip,
+    ];
+
+    pub const fn as_code(self) -> &'static str {
+        match self {
+            Self::Hook => "hook",
+            Self::TitleFormula => "title_formula",
+            Self::ThumbnailFrame => "thumbnail_frame",
+            Self::PeakClip => "peak_clip",
+        }
+    }
+
+    pub fn try_from_code(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "hook" => Some(Self::Hook),
+            "title_formula" | "title" => Some(Self::TitleFormula),
+            "thumbnail_frame" | "thumbnail" | "cover" => Some(Self::ThumbnailFrame),
+            "peak_clip" | "peak" | "clip" => Some(Self::PeakClip),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Hook => locale.pick("Opening Hook", "黄金开场钩子"),
+            Self::TitleFormula => locale.pick("Title Formula", "标题填空母版"),
+            Self::ThumbnailFrame => locale.pick("Thumbnail Frame", "封面视觉骨架"),
+            Self::PeakClip => locale.pick("Retention Peak Clip", "高留存波峰片段"),
+        }
+    }
+}
+
+/// Atomic reusable viral building block persisted in `swipe_atoms` (multi-platform ready via `platform`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SwipeAtom {
+    pub id: String,
+    #[serde(default = "default_platform_youtube")]
+    pub platform: String,
+    pub atom_kind: SwipeAtomKind,
+    #[serde(default)]
+    pub source_video_id: Option<String>,
+    #[serde(default)]
+    pub source_channel: Option<String>,
+    #[serde(default)]
+    pub niche_pack_id: Option<String>,
+    #[serde(default)]
+    pub start_sec: Option<f64>,
+    #[serde(default)]
+    pub end_sec: Option<f64>,
+    pub title_or_template: String,
+    pub content_body: String,
+    #[serde(default)]
+    pub takeaway_note: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub outlier_multiplier: Option<f64>,
+    pub created_at_unix: i64,
+}

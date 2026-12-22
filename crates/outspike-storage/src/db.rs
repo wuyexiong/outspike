@@ -2,12 +2,13 @@ use crate::{StorageError, StorageResult};
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::America::Los_Angeles;
 use outspike_core::{
+    briefing::StudyNoteSearchHit,
     creator_lab::{BreakoutInflection, ChannelCohortContrast, ChannelDnaProfile, SeriesCluster},
     forensics::{CommentInsights, VideoChapter},
     models::{
-        HotComment, NichePack, QuotaSpendEntry, QuotaStatus, RecentLookup, RecentLookupKind,
-        StudyWorkflowStatus, TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote,
-        WatchedChannel,
+        HotComment, NichePack, PLATFORM_YOUTUBE, QuotaSpendEntry, QuotaStatus, RecentLookup,
+        RecentLookupKind, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, TeardownMaterials,
+        TranscriptSegment, VideoOutlier, VideoStudyNote, WatchedChannel,
     },
     niche_presets::{builtin_niche_packs, contains_forbidden_emoji},
     retention::{
@@ -126,6 +127,24 @@ CREATE TABLE IF NOT EXISTS recent_lookups (
     last_used_unix      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_unix DESC);
+
+CREATE TABLE IF NOT EXISTS swipe_atoms (
+    id                  TEXT PRIMARY KEY,
+    platform            TEXT NOT NULL DEFAULT 'youtube',
+    atom_kind           TEXT NOT NULL,
+    source_video_id     TEXT,
+    source_channel      TEXT,
+    niche_pack_id       TEXT,
+    start_sec           REAL,
+    end_sec             REAL,
+    title_or_template   TEXT NOT NULL,
+    content_body        TEXT NOT NULL,
+    takeaway_note       TEXT NOT NULL DEFAULT '',
+    tags_json           TEXT NOT NULL DEFAULT '[]',
+    outlier_multiplier  REAL,
+    created_at_unix     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_swipe_atoms_kind ON swipe_atoms(atom_kind, created_at_unix DESC);
 ";
 
 /// Opens an on-disk SQLite connection with `WAL` concurrency pragmas, creates all 6 PRD tables,
@@ -1577,4 +1596,381 @@ pub fn delete_video_forensics_ext(conn: &Connection, video_id: &str) -> StorageR
         params![video_id],
     )?;
     Ok(removed > 0)
+}
+
+// ── Single-Record Cache Lookups & Atomic Swipe Library (`swipe_atoms`, Step 2.3) ──
+
+/// Persists or updates a single cached [`VideoOutlier`] in `saved_outliers`,
+/// preserving any existing user `is_bookmarked` flag.
+pub fn save_cached_outlier(conn: &Connection, outlier: &VideoOutlier) -> StorageResult<()> {
+    let vid = outlier.video_id.trim();
+    if vid.is_empty() {
+        return Err(StorageError::Validation(
+            "Cached outlier video_id must not be empty".to_owned(),
+        ));
+    }
+    let payload_json = serde_json::to_string(outlier)?;
+    let now_unix = Utc::now().timestamp();
+    let bookmarked_int = i64::from(outlier.is_bookmarked);
+    conn.execute(
+        "INSERT INTO saved_outliers (
+            video_id, channel_id, payload_json, is_bookmarked, last_pack_id, updated_at_unix
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(video_id) DO UPDATE SET
+            channel_id = excluded.channel_id,
+            payload_json = excluded.payload_json,
+            is_bookmarked = MAX(saved_outliers.is_bookmarked, excluded.is_bookmarked),
+            last_pack_id = excluded.last_pack_id,
+            updated_at_unix = excluded.updated_at_unix",
+        params![
+            vid,
+            outlier.channel_id,
+            payload_json,
+            bookmarked_int,
+            outlier.pack_id,
+            now_unix,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Loads a single cached [`VideoOutlier`] by `video_id` from `saved_outliers`,
+/// falling back to any cached `channel_dna_profiles.recent_uploads_json` entry.
+pub fn get_cached_outlier_by_id(
+    conn: &Connection,
+    video_id: &str,
+) -> StorageResult<Option<Arc<VideoOutlier>>> {
+    let clean_id = video_id.trim();
+    if clean_id.is_empty() {
+        return Ok(None);
+    }
+
+    let direct: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT payload_json, is_bookmarked FROM saved_outliers WHERE video_id = ?1",
+            params![clean_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((raw, bookmarked_int)) = direct {
+        let mut parsed: VideoOutlier = serde_json::from_str(&raw)?;
+        parsed.is_bookmarked = bookmarked_int != 0;
+        return Ok(Some(Arc::new(parsed)));
+    }
+
+    // Fallback: search cached Creator Lab uploads so videos discovered via `channel` work offline too.
+    let profiles = list_channel_dna_profiles(conn)?;
+    for prof in profiles {
+        if let Some(found) = prof
+            .recent_uploads
+            .into_iter()
+            .find(|u| u.video_id == clean_id)
+        {
+            return Ok(Some(Arc::new(found)));
+        }
+    }
+    Ok(None)
+}
+
+/// Finds a cached Creator Lab [`ChannelDnaProfile`] by exact `channel_id` or case-insensitive `@handle`.
+pub fn find_channel_dna_profile_by_handle_or_id(
+    conn: &Connection,
+    raw_ref: &str,
+) -> StorageResult<Option<ChannelDnaProfile>> {
+    let trimmed = raw_ref.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if let Some(direct) = get_channel_dna_profile(conn, trimmed)? {
+        return Ok(Some(direct));
+    }
+
+    let handle_norm = if trimmed.starts_with('@') {
+        trimmed.to_ascii_lowercase()
+    } else {
+        format!("@{}", trimmed.to_ascii_lowercase())
+    };
+    let mut stmt = conn.prepare(
+        "SELECT channel_id, channel_handle, channel_title, is_self_channel,
+                subs, sample_count, median_views,
+                contrast_json, series_clusters, inflection_video_id, recent_uploads_json,
+                last_synced_unix, updated_at_unix
+         FROM channel_dna_profiles
+         WHERE LOWER(channel_handle) = ?1 OR LOWER(channel_id) = ?2
+         LIMIT 1",
+    )?;
+    let mut found = stmt
+        .query_row(
+            params![handle_norm, trimmed.to_ascii_lowercase()],
+            map_channel_dna_row,
+        )
+        .optional()?;
+    if let Some(ref mut prof) = found {
+        sync_bookmark_flags(conn, &mut prof.recent_uploads)?;
+    }
+    Ok(found)
+}
+
+/// Inserts or updates a reusable viral building block in `swipe_atoms`.
+pub fn upsert_swipe_atom(conn: &Connection, atom: &SwipeAtom) -> StorageResult<()> {
+    let id = atom.id.trim();
+    if id.is_empty() {
+        return Err(StorageError::Validation(
+            "swipe_atoms id must not be empty".to_owned(),
+        ));
+    }
+    let title = atom.title_or_template.trim();
+    if title.is_empty() {
+        return Err(StorageError::Validation(
+            "swipe_atoms title_or_template must not be empty".to_owned(),
+        ));
+    }
+    if contains_forbidden_emoji(title)
+        || contains_forbidden_emoji(&atom.content_body)
+        || contains_forbidden_emoji(&atom.takeaway_note)
+        || atom.tags.iter().any(|t| contains_forbidden_emoji(t))
+    {
+        return Err(StorageError::Validation(
+            "Unicode Emoji characters are prohibited by Zero-Emoji policy".to_owned(),
+        ));
+    }
+
+    let platform = if atom.platform.trim().is_empty() {
+        PLATFORM_YOUTUBE
+    } else {
+        atom.platform.trim()
+    };
+    let clean_tags: Vec<String> = atom
+        .tags
+        .iter()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let tags_json = serde_json::to_string(&clean_tags)?;
+    let created_at = if atom.created_at_unix > 0 {
+        atom.created_at_unix
+    } else {
+        Utc::now().timestamp()
+    };
+
+    conn.execute(
+        "INSERT INTO swipe_atoms (
+            id, platform, atom_kind, source_video_id, source_channel, niche_pack_id,
+            start_sec, end_sec, title_or_template, content_body, takeaway_note,
+            tags_json, outlier_multiplier, created_at_unix
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+         ON CONFLICT(id) DO UPDATE SET
+            platform = excluded.platform,
+            atom_kind = excluded.atom_kind,
+            source_video_id = excluded.source_video_id,
+            source_channel = excluded.source_channel,
+            niche_pack_id = excluded.niche_pack_id,
+            start_sec = excluded.start_sec,
+            end_sec = excluded.end_sec,
+            title_or_template = excluded.title_or_template,
+            content_body = excluded.content_body,
+            takeaway_note = excluded.takeaway_note,
+            tags_json = excluded.tags_json,
+            outlier_multiplier = excluded.outlier_multiplier,
+            created_at_unix = excluded.created_at_unix",
+        params![
+            id,
+            platform,
+            atom.atom_kind.as_code(),
+            atom.source_video_id,
+            atom.source_channel,
+            atom.niche_pack_id,
+            atom.start_sec,
+            atom.end_sec,
+            title,
+            atom.content_body,
+            atom.takeaway_note.trim(),
+            tags_json,
+            atom.outlier_multiplier,
+            created_at,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Deletes a single atom from `swipe_atoms`. Returns `true` if a row was removed.
+pub fn delete_swipe_atom(conn: &Connection, id: &str) -> StorageResult<bool> {
+    let removed = conn.execute("DELETE FROM swipe_atoms WHERE id = ?1", params![id])?;
+    Ok(removed > 0)
+}
+
+fn matches_tag_filter(tags: &[String], needle: Option<&str>) -> bool {
+    let Some(raw) = needle.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    let lower = raw.to_lowercase();
+    tags.iter().any(|t| t.to_lowercase() == lower)
+}
+
+fn contains_ci(haystack: &str, needle_lower: &str) -> bool {
+    haystack.to_lowercase().contains(needle_lower)
+}
+
+/// Searches local `swipe_atoms` by optional `kind`, exact case-insensitive `tag`, and free-text `query`.
+pub fn search_swipe_atoms(
+    conn: &Connection,
+    kind: Option<SwipeAtomKind>,
+    tag: Option<&str>,
+    query: Option<&str>,
+    limit: usize,
+) -> StorageResult<Vec<SwipeAtom>> {
+    let cap = limit.max(1);
+    let mut stmt = conn.prepare(
+        "SELECT id, platform, atom_kind, source_video_id, source_channel, niche_pack_id,
+                start_sec, end_sec, title_or_template, content_body, takeaway_note,
+                tags_json, outlier_multiplier, created_at_unix
+         FROM swipe_atoms
+         WHERE (?1 IS NULL OR atom_kind = ?1)
+         ORDER BY created_at_unix DESC, id ASC",
+    )?;
+    let kind_param: Option<&str> = kind.map(SwipeAtomKind::as_code);
+    let rows = stmt.query_map(params![kind_param], |r| {
+        let kind_raw: String = r.get(2)?;
+        let tags_raw: String = r.get(11)?;
+        let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+        Ok(SwipeAtom {
+            id: r.get(0)?,
+            platform: r.get(1)?,
+            atom_kind: SwipeAtomKind::try_from_code(&kind_raw).unwrap_or(SwipeAtomKind::Hook),
+            source_video_id: r.get(3)?,
+            source_channel: r.get(4)?,
+            niche_pack_id: r.get(5)?,
+            start_sec: r.get(6)?,
+            end_sec: r.get(7)?,
+            title_or_template: r.get(8)?,
+            content_body: r.get(9)?,
+            takeaway_note: r.get(10)?,
+            tags,
+            outlier_multiplier: r.get(12)?,
+            created_at_unix: r.get(13)?,
+        })
+    })?;
+
+    let query_lower = query
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let mut results = Vec::new();
+    for row in rows {
+        let atom = row?;
+        if !matches_tag_filter(&atom.tags, tag) {
+            continue;
+        }
+        if let Some(ref q) = query_lower {
+            let matched = contains_ci(&atom.title_or_template, q)
+                || contains_ci(&atom.content_body, q)
+                || contains_ci(&atom.takeaway_note, q)
+                || atom
+                    .source_video_id
+                    .as_deref()
+                    .is_some_and(|v| contains_ci(v, q))
+                || atom
+                    .source_channel
+                    .as_deref()
+                    .is_some_and(|c| contains_ci(c, q))
+                || atom.tags.iter().any(|t| contains_ci(t, q));
+            if !matched {
+                continue;
+            }
+        }
+        results.push(atom);
+        if results.len() >= cap {
+            break;
+        }
+    }
+    Ok(results)
+}
+
+/// Searches local `video_study_notes` (enriched with cached `saved_outliers` metadata)
+/// by optional workflow `status`, exact case-insensitive `tag`, and free-text `query`.
+pub fn search_video_study_notes(
+    conn: &Connection,
+    status: Option<StudyWorkflowStatus>,
+    tag: Option<&str>,
+    query: Option<&str>,
+    limit: usize,
+) -> StorageResult<Vec<StudyNoteSearchHit>> {
+    let cap = limit.max(1);
+    let mut stmt = conn.prepare(
+        "SELECT n.video_id, n.workflow_status, n.takeaway_note, n.tags_json, n.updated_at_unix,
+                o.payload_json
+         FROM video_study_notes n
+         LEFT JOIN saved_outliers o ON o.video_id = n.video_id
+         WHERE (?1 IS NULL OR n.workflow_status = ?1)
+         ORDER BY n.updated_at_unix DESC, n.video_id ASC",
+    )?;
+    let status_param: Option<&str> = status.map(StudyWorkflowStatus::as_code);
+    let rows = stmt.query_map(params![status_param], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, i64>(4)?,
+            r.get::<_, Option<String>>(5)?,
+        ))
+    })?;
+
+    let query_lower = query
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let mut hits = Vec::new();
+    for row in rows {
+        let (video_id, status_raw, takeaway_note, tags_raw, updated_at_unix, payload_opt) = row?;
+        let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+        if !matches_tag_filter(&tags, tag) {
+            continue;
+        }
+
+        let outlier_opt: Option<VideoOutlier> = payload_opt
+            .as_deref()
+            .and_then(|raw| serde_json::from_str(raw).ok());
+        let hit = StudyNoteSearchHit {
+            platform: PLATFORM_YOUTUBE.to_owned(),
+            video_id,
+            workflow_status: StudyWorkflowStatus::from_code(&status_raw),
+            takeaway_note,
+            tags,
+            updated_at_unix,
+            video_title: outlier_opt.as_ref().map(|o| o.title.clone()),
+            channel_title: outlier_opt.as_ref().map(|o| o.channel_title.clone()),
+            channel_handle: outlier_opt.as_ref().map(|o| o.channel_handle.clone()),
+            url: outlier_opt.as_ref().map(|o| o.url.clone()),
+            outlier_multiplier: outlier_opt.as_ref().map(|o| o.outlier_multiplier),
+            views: outlier_opt.as_ref().map(|o| o.views),
+        };
+
+        if let Some(ref q) = query_lower {
+            let matched = contains_ci(&hit.video_id, q)
+                || contains_ci(&hit.takeaway_note, q)
+                || hit.tags.iter().any(|t| contains_ci(t, q))
+                || hit
+                    .video_title
+                    .as_deref()
+                    .is_some_and(|t| contains_ci(t, q))
+                || hit
+                    .channel_title
+                    .as_deref()
+                    .is_some_and(|c| contains_ci(c, q))
+                || hit
+                    .channel_handle
+                    .as_deref()
+                    .is_some_and(|h| contains_ci(h, q));
+            if !matched {
+                continue;
+            }
+        }
+
+        hits.push(hit);
+        if hits.len() >= cap {
+            break;
+        }
+    }
+    Ok(hits)
 }

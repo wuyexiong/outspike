@@ -1050,3 +1050,161 @@ fn video_forensics_ext_crud_nullable_degradation_and_cache_clear_preservation_wo
     assert!(get_video_forensics_ext(&conn, "vid_no_heatmap")?.is_none());
     Ok(())
 }
+
+#[test]
+fn swipe_atoms_study_notes_search_cached_lookups_and_text_exports_work() -> TestResult {
+    use outspike_core::{
+        creator_lab::{ChannelDnaInput, analyze_channel_dna},
+        models::{StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, VideoStudyNote},
+    };
+    use outspike_storage::{
+        db::{
+            delete_swipe_atom, find_channel_dna_profile_by_handle_or_id, get_cached_outlier_by_id,
+            open_in_memory_db, save_cached_outlier, search_swipe_atoms, search_video_study_notes,
+            upsert_channel_dna_profile, upsert_swipe_atom, upsert_video_study_note,
+        },
+        exporter::{write_text_export_file, write_text_export_to_path},
+    };
+
+    let conn = open_in_memory_db()?;
+
+    // 1. Single-video save & lookup preserves bookmark flag
+    let v1 = make_test_outlier(
+        "vid_cli_a01",
+        "UC_CLI_ALPHA",
+        "https://i.ytimg.com/vi/vid_cli_a01/hqdefault.jpg",
+    );
+    save_cached_outlier(&conn, &v1)?;
+    outspike_storage::db::set_outlier_bookmarked(&conn, &v1, true)?;
+    save_cached_outlier(&conn, &v1)?; // must preserve is_bookmarked = true
+    let loaded_v1 = get_cached_outlier_by_id(&conn, "vid_cli_a01")?.ok_or("cached v1")?;
+    assert!(loaded_v1.is_bookmarked);
+
+    // 2. Channel DNA lookup by case-insensitive handle AND fallback lookup for recent upload video
+    let v_lab = make_test_outlier(
+        "vid_lab_only",
+        "UC_LAB_CHAN",
+        "https://i.ytimg.com/vi/vid_lab_only/hqdefault.jpg",
+    );
+    let dna = analyze_channel_dna(
+        ChannelDnaInput {
+            channel_id: "UC_LAB_CHAN".to_owned(),
+            channel_handle: "@LabMaster".to_owned(),
+            channel_title: "Lab Master".to_owned(),
+            channel_url: "https://www.youtube.com/@LabMaster".to_owned(),
+            channel_published_at: Some("2025-11-01".to_owned()),
+            subs: 14_000,
+            video_count: 15,
+            is_self_channel: false,
+            raw_uploads: vec![(*v_lab).clone()],
+        },
+        chrono::Utc::now(),
+    );
+    upsert_channel_dna_profile(&conn, &dna)?;
+    let by_handle =
+        find_channel_dna_profile_by_handle_or_id(&conn, "@labmaster")?.ok_or("found by handle")?;
+    assert_eq!(by_handle.channel_id, "UC_LAB_CHAN");
+    let from_lab_video =
+        get_cached_outlier_by_id(&conn, "vid_lab_only")?.ok_or("found from lab recent_uploads")?;
+    assert_eq!(from_lab_video.channel_id, "UC_LAB_CHAN");
+
+    // 3. swipe_atoms CRUD + Zero-Emoji validation + kind/tag/query search
+    let atom_hook = SwipeAtom {
+        id: "atom_hook_1".to_owned(),
+        platform: "youtube".to_owned(),
+        atom_kind: SwipeAtomKind::Hook,
+        source_video_id: Some("vid_cli_a01".to_owned()),
+        source_channel: Some("@alpha".to_owned()),
+        niche_pack_id: Some("indie_saas".to_owned()),
+        start_sec: Some(0.0),
+        end_sec: Some(22.0),
+        title_or_template: "Zero-Ad Revenue Reveal Hook".to_owned(),
+        content_body: "This boring invoice app made $48K last month without a single ad."
+            .to_owned(),
+        takeaway_note: "Open with exact dollar proof in first 8 seconds".to_owned(),
+        tags: vec!["SaaS".to_owned(), "hook".to_owned()],
+        outlier_multiplier: Some(42.5),
+        created_at_unix: 1_766_000_100,
+    };
+    let atom_title = SwipeAtom {
+        id: "atom_title_1".to_owned(),
+        platform: "youtube".to_owned(),
+        atom_kind: SwipeAtomKind::TitleFormula,
+        source_video_id: Some("vid_cli_a01".to_owned()),
+        source_channel: Some("@alpha".to_owned()),
+        niche_pack_id: Some("indie_saas".to_owned()),
+        start_sec: None,
+        end_sec: None,
+        title_or_template: "How This Boring [App] Makes $[X]/Month".to_owned(),
+        content_body: "Works best with a stark contrast thumbnail.".to_owned(),
+        takeaway_note: "Avoid repeating dollar figure in thumbnail".to_owned(),
+        tags: vec!["packaging".to_owned()],
+        outlier_multiplier: Some(42.5),
+        created_at_unix: 1_766_000_200,
+    };
+    upsert_swipe_atom(&conn, &atom_hook)?;
+    upsert_swipe_atom(&conn, &atom_title)?;
+
+    // Rejects forbidden emoji cleanly
+    let mut bad_atom = atom_hook.clone();
+    bad_atom.id = "atom_bad".to_owned();
+    bad_atom.title_or_template = format!("Bad {}", char::from_u32(0x1F680).unwrap_or('?'));
+    assert!(matches!(
+        upsert_swipe_atom(&conn, &bad_atom),
+        Err(StorageError::Validation(_))
+    ));
+
+    let hooks = search_swipe_atoms(
+        &conn,
+        Some(SwipeAtomKind::Hook),
+        Some("saas"),
+        Some("invoice"),
+        20,
+    )?;
+    assert_eq!(hooks.len(), 1);
+    assert_eq!(hooks[0].id, "atom_hook_1");
+    assert_eq!(hooks[0].platform, "youtube");
+
+    let all_atoms = search_swipe_atoms(&conn, None, None, None, 20)?;
+    assert_eq!(all_atoms.len(), 2);
+    assert!(delete_swipe_atom(&conn, "atom_title_1")?);
+    assert_eq!(search_swipe_atoms(&conn, None, None, None, 20)?.len(), 1);
+
+    // 4. video_study_notes search joins cached outlier title & filters by status/tag/query
+    upsert_video_study_note(
+        &conn,
+        &VideoStudyNote {
+            video_id: "vid_cli_a01".to_owned(),
+            workflow_status: StudyWorkflowStatus::Adaptable,
+            takeaway_note: "Use exact pricing breakdown in Act 2".to_owned(),
+            tags: vec!["pricing".to_owned(), "SaaS".to_owned()],
+            updated_at_unix: 1_766_000_300,
+        },
+    )?;
+    let note_hits = search_video_study_notes(
+        &conn,
+        Some(StudyWorkflowStatus::Adaptable),
+        Some("PRICING"),
+        Some("breakdown"),
+        20,
+    )?;
+    assert_eq!(note_hits.len(), 1);
+    assert_eq!(note_hits[0].video_id, "vid_cli_a01");
+    assert!(note_hits[0].video_title.is_some());
+    assert_eq!(
+        search_video_study_notes(&conn, Some(StudyWorkflowStatus::Produced), None, None, 20)?.len(),
+        0
+    );
+
+    // 5. Generic Markdown/JSON text exporter handles collisions cleanly
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+    let md1 = write_text_export_file(&paths, "compare", "md", "# Brief 1\n")?;
+    let md2 = write_text_export_file(&paths, "compare", "md", "# Brief 2\n")?;
+    assert_ne!(md1, md2);
+    assert_eq!(std::fs::read_to_string(&md1)?, "# Brief 1\n");
+    let explicit = temp.path().join("custom").join("brief.md");
+    write_text_export_to_path(&explicit, "# Explicit\n")?;
+    assert_eq!(std::fs::read_to_string(&explicit)?, "# Explicit\n");
+    Ok(())
+}
