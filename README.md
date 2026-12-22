@@ -102,6 +102,8 @@ What Outspike gives you out of the box:
       <ul>
         <li><b>Dual-track scoring</b> catches both single-video <code>3.5x--500x+</code> mega-spikes and young <b>STREAK</b> winners maintaining surging views-to-subs ratios across 4+ uploads</li>
         <li><b>Zero-extra-quota deep-mining (<code>MINED</code>)</b> surfaces hidden sibling hits while auditing each channel's last 15 long-form uploads</li>
+        <li><b>Creator Lab, Watchlist Weekly Radar &amp; My Channel</b>: click any tracked creator or paste <code>@handle</code> in <code>Cmd+K</code> to run a 3-unit 50-upload DNA audit (excluding Shorts, <code>&lt;7d</code> cold-start, and paid ads) with <code>Top 20% vs Bottom 20%</code> contrast, repeatable series clusters, contemporary breakout inflection detection, a 20-cover Packaging Wall, active Watchlist refresh, and <code>My Channel</code> side-by-side benchmarking</li>
+        <li><b>Recent Lookups &amp; 1-Click Pack Promotion</b>: automatic last-20 <code>Cmd+K</code> history for <code>0</code>-quota recall within 24h cache, plus <code>+ Save as Pack</code> to promote winning ad-hoc keyword blitzes directly into custom sidebar Niche Packs</li>
         <li><b>24-hour SQLite WAL cache</b> re-filters by subs, multiplier, window, language, per-channel cap, style, or sort in <code>&lt;1 ms</code> at <code>0</code> quota</li>
         <li><b>1-click clean export</b> to Downloads as UTF-8 JSON (<code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code>) or Excel-ready UTF-8 BOM CSV (<code>Cmd+E</code> / <code>Ctrl+E</code>)</li>
       </ul>
@@ -236,9 +238,9 @@ What Outspike gives you out of the box:
 
 | Shortcut (macOS / Win & Linux) | Action |
 | :--- | :--- |
-| `Cmd+K` / `Ctrl+K` | Focus Topbar Quick Search (type to filter locally; `Enter` for keyword blitz, or paste any YouTube video URL/ID or `@handle` for direct teardown/channel scout) |
+| `Cmd+K` / `Ctrl+K` | Focus Topbar Quick Search (type to filter locally; `Enter` for keyword blitz with 1-click `+ Save as Pack`, paste any YouTube video URL/ID for direct teardown, or paste `@handle` / `UC...` to launch Creator Lab; last 20 lookups saved in Recent Lookups) |
 | `Cmd+N` / `Ctrl+N` | Open Custom Niche Pack Builder |
-| `Cmd+R` / `Ctrl+R` | Force-refresh active Niche Pack or custom search |
+| `Cmd+R` / `Ctrl+R` | Force-refresh active Niche Pack, Watchlist Weekly Radar, Creator Lab 50-upload profile, or custom search |
 | `Cmd+E` / `Ctrl+E` | Export currently filtered outlier list as Excel-ready UTF-8 BOM CSV to Downloads |
 | `Cmd+Shift+E` / `Ctrl+Shift+E` | Export currently filtered outlier list as UTF-8 JSON to Downloads |
 | `Cmd+,` / `Ctrl+,` | Open Preferences (General &amp; Network + Appearance &amp; Icon with live preview and atomic Cancel rollback) |

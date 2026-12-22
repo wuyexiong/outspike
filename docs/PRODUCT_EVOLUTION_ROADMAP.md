@@ -235,15 +235,12 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
 
 ### Stage 2：补齐“学优秀作者”、`Cmd+K` 归宿闭环、真实留存曲线与下游生产闭环
 
-- **Step 2.1 -- Creator Lab、Watchlist 主动拉新、`Cmd+K` 归宿闭环与 `My Channel` 对标**
-  - **补齐 `Cmd+K` 三类探索的“后续在哪看”信息架构闭环（Stage 1 实机验收反馈）**：
-    - 落地 `recent_lookups` 表（保留最近 20 条未收藏视频 / 频道 / 关键词直查记录），在顶栏或侧边栏提供轻量 **「最近直拆 / 搜索历史」** 入口，24h 缓存内 0 配额一键回看，彻底告别一次性体验；
-    - 升级 **Watchlist 频道卡片为可点击入口**：点击任意关注作者直接进入其 **Creator Lab 专属频道页**（豁免 50K 发现上限），让通过 `@handle` 发现的好作者拥有永久常驻页面；
-    - 在关键词突击扫描横幅右侧新增 **「+ 存为赛道包」** 一键转正按钮，直接把跑出好结果的临时关键词固化为左侧自定义赛道包。
-  - 落地 `channel_dna_profiles` 表与单作者近 50 期长片清洗管线；
-  - 实现 `Top 20% vs Bottom 20%` 控制变量对照、固定栏目/标题模板聚类、新锐频道当代破圈拐点计算；
-  - 升级 Watchlist 支持一键主动刷新关注作者近期新作周报（按流速/倍数排序）；
-  - 在 UI 侧上线轻量 **Creator Lab 视图**（含近 20 期封面视觉墙与对照摘要卡片）及 `My Channel` 个人频道绑定对标。
+- **[DONE] Step 2.1 -- Creator Lab、Watchlist 主动拉新、`Cmd+K` 归宿闭环与 `My Channel` 对标**
+  - 已补齐 `Cmd+K` 三类探索归宿闭环：`recent_lookups` 表与左侧「最近直拆 / 历史」视图（保留近 20 条，24h 缓存 0 配额一键回看）、Watchlist 频道卡片点击直达 Creator Lab 专属页（豁免 50K 发现上限），以及关键词突击横幅 `+ 存为赛道包` 一键转正并迁移已命中视频；
+  - 已落地 `channel_dna_profiles` 表与单作者近 50 期长片清洗管线（剔除 `<180s` Shorts、`<7d` 冷启动与 `<0.15%` 疑似买量，并在 UI 透明呈现清洗明细）；
+  - 已实现 `Top 20% vs Bottom 20%` 控制变量对照（`>= 10` 期成熟长片）、EN/CJK 可复用栏目与标题母版聚类、以及新锐频道（`<= 50K` 订、12 个月内）当代破圈拐点作定位；
+  - 已升级 Watchlist 一键主动巡检关注作者近期新作周报（批量省配额拉取、更新实时订阅与中位数、支持 `全部 / 近30天周报 / 近7天新作` 与 `日均流速 / 频道倍数` 切换）；
+  - 已上线 `CreatorLabView`（含 `BoundedImageCache` 管理的近 20 期封面视觉墙、排序切换与对照矩阵）、Inspector 一键跳转「作者档案」以及侧边栏/设置双入口 `My Channel` 个人频道绑定对标。
 - **Step 2.2 -- `Most Replayed` 留存波峰与轻量参考信号**
   - 实现单视频按需懒加载解析器：双路径 `Most Replayed` 热力曲线 + Top 3 留存波峰绑定逐字稿、可选 `SponsorBlock`、Storyboard 规格解析、本地 `PacingTelemetry` 参考统计；
   - 落地 `video_forensics_ext` 持久化缓存（覆盖无热力图/网络失败优雅降级测试）；

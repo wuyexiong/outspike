@@ -102,6 +102,8 @@ Outspike 开箱即提供：
       <ul>
         <li><b>双轨捕获引擎</b>：同时锁定单条飙升 <code>3.5x--500x+</code> 的单点王炸，以及刚起号连续 4 期以上高播粉比的 <b>STREAK</b> 连爆新号</li>
         <li><b>0 额外搜索配额顺藤摸瓜（<code>MINED</code>）</b>：在核验频道近 15 期长片作品时，顺带收割该频道同期隐藏爆款</li>
+        <li><b>Creator Lab 作者实验室、关注作者周报与「我的频道」对标</b>：点击任意关注作者或用 <code>Cmd+K</code> 粘贴 <code>@handle</code>，仅耗 <code>3 点</code> 配额清洗近 50 期长片，自动生成 <code>Top 20% vs Bottom 20%</code> 控制变量对照、固定栏目/标题母版聚类、新锐破圈拐点作、近 20 期封面视觉墙、一键刷新关注作者 7--30 天新作周报，以及绑定「我的频道」自动横向对标</li>
+        <li><b>最近直拆历史与一键转正赛道包</b>：自动留存最近 20 条 <code>Cmd+K</code> 视频/频道/关键词直查记录（24h 缓存内 0 配额一键回看），关键词突击横幅支持 <code>+ 存为赛道包</code> 一键固化至左侧栏</li>
         <li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，<code>0</code> 配额消耗</li>
         <li><b>一键干净导出</b>：按 <code>Cmd+E</code> / <code>Ctrl+E</code> 直出 Windows Excel 零乱码 UTF-8 BOM CSV，或 <code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code> 导出 UTF-8 JSON</li>
       </ul>
@@ -236,9 +238,9 @@ Outspike 开箱即提供：
 
 | 快捷键 (macOS / Win & Linux) | 功能说明 |
 | :--- | :--- |
-| `Cmd+K` / `Ctrl+K` | 聚焦顶栏搜索框（输入即时本地过滤；按 `Enter` 发起关键词突击扫描，或直接粘贴任意 YouTube 视频链接 / ID / `@handle` 秒拆入库） |
+| `Cmd+K` / `Ctrl+K` | 聚焦顶栏搜索框（输入即时本地过滤；按 `Enter` 发起关键词突击扫描并支持 `+ 存为赛道包`，粘贴视频链接 / ID 直达拆解，或粘贴 `@handle` / `UC...` 直达 Creator Lab；最近 20 条记录自动存入「最近直拆 / 历史」） |
 | `Cmd+N` / `Ctrl+N` | 打开自定义赛道包可视化编辑器 |
-| `Cmd+R` / `Ctrl+R` | 强制刷新并重新扫描当前赛道包或突击关键词 |
+| `Cmd+R` / `Ctrl+R` | 强制刷新当前赛道包、关注作者周报、Creator Lab 近 50 期档案或突击关键词 |
 | `Cmd+E` / `Ctrl+E` | 一键导出当前筛选结果为 Windows Excel 友好 UTF-8 BOM CSV 至下载目录 |
 | `Cmd+Shift+E` / `Ctrl+Shift+E` | 一键导出当前筛选结果为 UTF-8 JSON 至下载目录 |
 | `Cmd+,` / `Ctrl+,` | 打开双页偏好设置工作台（通用与网络 + 外观与图标，支持全量实时预览与取消一键回滚） |
