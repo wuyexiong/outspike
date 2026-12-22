@@ -1,6 +1,6 @@
 # Outspike v2.0 产品与数据挖掘演进路线图 (Creator-First Execution Roadmap)
 
-> **文档状态**：Rev 2.1 -- Stage 1--3 已全部完成，Stage 4 已规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
+> **文档状态**：Rev 2.2 -- Stage 1--3 与 Stage 4 / Step 4.1 已完成，Step 4.2--4.3 待推进（代码与测试仍以 `HEAD` 为权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
 > **架构基线**：严格继承 `AGENTS.md`、`docs/PRD.md` 与 `docs/GPUI_ARCHITECTURE_SPEC.md` 工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、BYOK 零月费、100% 本地优先）
 
@@ -287,10 +287,10 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
 
 ### Stage 4：全时效最新爆款发现、分组频道热榜与工具无关情报管线
 
-- **Step 4.1 -- 小时级飙升度量（`VPH`）与双模式全时效赛道雷达（`outspike-core` + `src/`）**
-  - 在 `outspike-core` 为 `VideoOutlier` 增加向后兼容的 `age_hours` 与 `views_per_hour (VPH)`（保留 `<24h` 真实发布小时数，修复 `.max(1.0)` 天数截断对最新爆款的失真），并在 `SortBy` 新增 `ViewsPerHour` 与 `TotalViews`；
-  - 赛道扫描参数与中栏筛选栏补齐 **`24h / 5d / 7d / 14d`** 短周期窗口并透传至 YouTube API `publishedAfter`，放开订阅上限选项（支持 `<= 100K` / `不限`）与倍数下限选项（支持 `>= 1.5x` / `不限`）；
-  - 在中栏工作台落地「**低粉黑马** vs **最新爆款**」一键双模式预设切换（保留各自独立参数，互不破坏低粉模式纯度），补齐 AI / 计算机 / App / 创业 / 商业方向的高信噪比预置或模板包，补齐核心单测与 `#[gpui_kit::test]` 无头 UI 回归测试。
+- **[DONE] Step 4.1 -- 小时级飙升度量（`VPH`）与双模式全时效赛道雷达（`outspike-core` + `src/`）**
+  - 已在 `outspike-core` 为 `VideoOutlier` 增加向后兼容的 `age_hours` 与 `views_per_hour (VPH)`（`#[serde(default)]` 兼容旧 SQLite `saved_outliers` / `pack_outliers` 缓存，自动从 `age_days` / `published_at` / `views_per_day` 合理回退），通过 `compute_video_velocity` 修复 `<24h` 新片被 `age_days.max(1.0)` 压平流速的失真，并在 `SortBy` 补齐 `ViewsPerHour`（连同既有 `TotalViews`）与双语排序文案；
+  - 已放开短周期扫描与本地筛选窗口（新增 `24h / 5d / 7d / 14d`，其中 `24h` 保留滚动小时精度透传至 YouTube API `publishedAfter`），支持放开订阅上限（`<= 100K` / `不限`）与倍数下限（`>= 1.5x` / `不限`），并在 `niche_presets.rs` 补齐面向 AI / 计算机 / App / 创业 / 商业的高信噪比 Fresh Breakout 种子词、领域锚点与 5 套新建赛道包一键模板（严守 Zero-Emoji 与 `OutspikeIcons` 三点同步）；
+  - 已在桌面端中栏落地「**低粉黑马（Outlier）** vs **最新爆款（Fresh Breakout）**」一键双模式切换器（各自独立保留筛选参数，默认低粉模式纯度与现有 `.id(...)` 布局契约 100% 保持不变），在卡片与右侧拆解台展示 `VPH` 并对 `<48h` 新热片高亮小时增速；已补齐核心单测、SQLite 兼容测试与 `#[gpui_kit::test]` 无头 UI 回归测试。
 - **Step 4.2 -- 分组垂直频道热点雷达与 0 配额 RSS 今日快扫（`outspike-core` + `outspike-storage` + `src/`）**
   - 在 `outspike-storage` 为 `watched_channels` 幂等迁移 `group_name` 列并补齐分组改名、按组查询与频道列表批量导入/导出（TXT / JSON `@handle` 与 URL 解析）；
   - 在 `outspike-core` 实现 YouTube 官方频道 RSS（`feeds/videos.xml?channel_id=...`，0 配额，走现有三级代理 `ureq 3` + 严格 HTTP 状态检查）探测 + `videos.list` 批量查询的「今日极速快扫」通道，同时将深度同步的单频道 `playlistItems.list` 拉取上限扩至 `50` 条（仍仅 1 点/频道），支持可选时长策略（`>=180s` / `>=60s` / `全部`）；

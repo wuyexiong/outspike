@@ -100,6 +100,7 @@ What Outspike gives you out of the box:
     <td width="48%">
       <b>Four-stage low-quota outlier funnel</b>
       <ul>
+        <li><b>Dual-mode Outlier vs Fresh Breakout radar &amp; hourly VPH</b>: toggle between <b>Outlier</b> (<code>&lt;= 50K</code> subs, <code>&gt;= 3.5x</code> median, low-sub purity) and <b>Fresh Breakout</b> (<code>24h / 5d / 7d / 14d</code> short windows propagated straight to YouTube API <code>publishedAfter</code>, unlocked <code>&lt;= 100K</code> / <code>Any</code> subs, <code>&gt;= 1.5x</code> / <code>Any</code> multiplier, and <code>VPH Velocity</code> / <code>Total Views</code> sorting) with independent per-mode filter memory and live <code>&lt;48h</code> hourly surge highlights on cards and in the Inspector</li>
         <li><b>Dual-track scoring</b> catches both single-video <code>3.5x--500x+</code> mega-spikes and young <b>STREAK</b> winners maintaining surging views-to-subs ratios across 4+ uploads</li>
         <li><b>Zero-extra-quota deep-mining (<code>MINED</code>)</b> surfaces hidden sibling hits while auditing each channel's last 15 long-form uploads</li>
         <li><b>Creator Lab, Watchlist Weekly Radar &amp; My Channel</b>: click any tracked creator or paste <code>@handle</code> in <code>Cmd+K</code> to run a 3-unit 50-upload DNA audit (excluding Shorts, <code>&lt;7d</code> cold-start, and paid ads) with <code>Top 20% vs Bottom 20%</code> contrast, repeatable series clusters, contemporary breakout inflection detection, a 20-cover Packaging Wall, active Watchlist refresh, and <code>My Channel</code> side-by-side benchmarking</li>
@@ -210,7 +211,7 @@ What Outspike gives you out of the box:
       <b>9 Built-in Verticals + Custom Pack Builder</b>
       <ul>
         <li>Ships with 9 ready-to-scout creator verticals plus <code>Cmd+K</code> / <code>Ctrl+K</code> universal keyword blitz for any topic worldwide</li>
-        <li>Create, edit, or clone custom packs (<code>Cmd+N</code> / <code>Ctrl+N</code>) with a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), bilingual names, seed phrases, default language, and subscriber cap</li>
+        <li>Create, edit, or clone custom packs (<code>Cmd+N</code> / <code>Ctrl+N</code>) with a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), 5 one-click high-SNR starter templates (AI Agents, CS &amp; Systems, Mobile &amp; Indie Apps, Startups &amp; Solo Founders, Business Models), bilingual names, seed phrases, default language, and subscriber cap</li>
         <li>Instant zero-reload <b>EN / 简体中文</b> UI &amp; Prompt Studio language switching (<code>Cmd+L</code> / <code>Ctrl+L</code>)</li>
       </ul>
     </td>

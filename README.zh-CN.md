@@ -100,6 +100,7 @@ Outspike 开箱即提供：
     <td width="48%">
       <b>四步省配额黑马漏斗</b>
       <ul>
+        <li><b>双模式全时效雷达与小时级增速（VPH）</b>：中栏一键切换<b>「低粉黑马」</b>（默认 <code>&lt;= 50K</code> 订阅、<code>&gt;= 3.5x</code> 倍数，保持低粉纯度）与<b>「最新爆款」</b>（<code>24h / 5d / 7d / 14d</code> 短窗直通 YouTube API <code>publishedAfter</code>、放开 <code>&lt;= 100K / 不限</code> 订阅与 <code>&gt;= 1.5x / 不限</code> 倍数、按 <code>小时飙升 VPH / 单条总播放量</code> 排序），两套模式独立保存筛选状态，卡片与拆解台对 <code>&lt;48h</code> 新热片高亮展示小时增速</li>
         <li><b>双轨捕获引擎</b>：同时锁定单条飙升 <code>3.5x--500x+</code> 的单点王炸，以及刚起号连续 4 期以上高播粉比的 <b>STREAK</b> 连爆新号</li>
         <li><b>0 额外搜索配额顺藤摸瓜（<code>MINED</code>）</b>：在核验频道近 15 期长片作品时，顺带收割该频道同期隐藏爆款</li>
         <li><b>Creator Lab 作者实验室、关注作者周报与「我的频道」对标</b>：点击任意关注作者或用 <code>Cmd+K</code> 粘贴 <code>@handle</code>，仅耗 <code>3 点</code> 配额清洗近 50 期长片，自动生成 <code>Top 20% vs Bottom 20%</code> 控制变量对照、固定栏目/标题母版聚类、新锐破圈拐点作、近 20 期封面视觉墙、一键刷新关注作者 7--30 天新作周报，以及绑定「我的频道」自动横向对标</li>
@@ -210,7 +211,7 @@ Outspike 开箱即提供：
       <b>9 大内置赛道 + 自定义赛道包编辑器</b>
       <ul>
         <li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li>
-        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范），自由配置中英名称、种子句式、默认语种与订阅上限</li>
+        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范）、5 套面向 AI / 计算机 / 独立 App / 创业 / 商业的高信噪比一键模板，自由配置中英名称、种子句式、默认语种与订阅上限</li>
         <li>内置 <b>EN / 简体中文</b> 界面与 AI 拆解指令零刷新瞬切（<code>Cmd+L</code> / <code>Ctrl+L</code>）</li>
       </ul>
     </td>
