@@ -1,6 +1,6 @@
 # Outspike v2.0 产品与数据挖掘演进路线图 (Creator-First Execution Roadmap)
 
-> **文档状态**：Rev 2.2 -- Stage 1--3 与 Stage 4 / Step 4.1 已完成，Step 4.2--4.3 待推进（代码与测试仍以 `HEAD` 为权威基线）  
+> **文档状态**：Rev 2.3 -- Stage 1--3 与 Stage 4 / Step 4.1--4.2 已完成，Step 4.3 待推进（代码与测试仍以 `HEAD` 为权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
 > **架构基线**：严格继承 `AGENTS.md`、`docs/PRD.md` 与 `docs/GPUI_ARCHITECTURE_SPEC.md` 工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、BYOK 零月费、100% 本地优先）
 
@@ -291,10 +291,10 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已在 `outspike-core` 为 `VideoOutlier` 增加向后兼容的 `age_hours` 与 `views_per_hour (VPH)`（`#[serde(default)]` 兼容旧 SQLite `saved_outliers` / `pack_outliers` 缓存，自动从 `age_days` / `published_at` / `views_per_day` 合理回退），通过 `compute_video_velocity` 修复 `<24h` 新片被 `age_days.max(1.0)` 压平流速的失真，并在 `SortBy` 补齐 `ViewsPerHour`（连同既有 `TotalViews`）与双语排序文案；
   - 已放开短周期扫描与本地筛选窗口（新增 `24h / 5d / 7d / 14d`，其中 `24h` 保留滚动小时精度透传至 YouTube API `publishedAfter`），支持放开订阅上限（`<= 100K` / `不限`）与倍数下限（`>= 1.5x` / `不限`），并在 `niche_presets.rs` 补齐面向 AI / 计算机 / App / 创业 / 商业的高信噪比 Fresh Breakout 种子词、领域锚点与 5 套新建赛道包一键模板（严守 Zero-Emoji 与 `OutspikeIcons` 三点同步）；
   - 已在桌面端中栏落地「**低粉黑马（Outlier）** vs **最新爆款（Fresh Breakout）**」一键双模式切换器（各自独立保留筛选参数，默认低粉模式纯度与现有 `.id(...)` 布局契约 100% 保持不变），在卡片与右侧拆解台展示 `VPH` 并对 `<48h` 新热片高亮小时增速；已补齐核心单测、SQLite 兼容测试与 `#[gpui_kit::test]` 无头 UI 回归测试。
-- **Step 4.2 -- 分组垂直频道热点雷达与 0 配额 RSS 今日快扫（`outspike-core` + `outspike-storage` + `src/`）**
-  - 在 `outspike-storage` 为 `watched_channels` 幂等迁移 `group_name` 列并补齐分组改名、按组查询与频道列表批量导入/导出（TXT / JSON `@handle` 与 URL 解析）；
-  - 在 `outspike-core` 实现 YouTube 官方频道 RSS（`feeds/videos.xml?channel_id=...`，0 配额，走现有三级代理 `ureq 3` + 严格 HTTP 状态检查）探测 + `videos.list` 批量查询的「今日极速快扫」通道，同时将深度同步的单频道 `playlistItems.list` 拉取上限扩至 `50` 条（仍仅 1 点/频道），支持可选时长策略（`>=180s` / `>=60s` / `全部`）；
-  - 升级 Watchlist 顶部控制条：支持频道分组筛选标签、**`今日(24h) / 5日 / 7日 / 30日 / 全部`** 时间窗、**`VPH / 日均流速 / 频道倍数 / 总播放量`** 排序、时长模式开关，以及「RSS 今日快扫（极省配额）」与「深度强刷」双触发入口，补齐本地 mock HTTP 测试与无头 UI 回归测试。
+- **[DONE] Step 4.2 -- 分组垂直频道热点雷达与 0 配额 RSS 今日快扫（`outspike-core` + `outspike-storage` + `src/`）**
+  - 已在 `outspike-storage` 对 `watched_channels` 表落地基于 `PRAGMA table_info` 的幂等迁移（`group_name TEXT NOT NULL DEFAULT ''` 与索引 `idx_watched_channels_group`），补齐单频道分组更新、批量分组重命名、按组查询、批量原子入库以及 `watchlist_io` TXT / JSON 频道清单解析与无损导入导出（兼容 `@handle`、`channel/UC...` 链接、`[Group]` 分段与 JSON 分组格式）；
+  - 已在 `outspike-core` 实现 YouTube 官方频道 RSS（`https://www.youtube.com/feeds/videos.xml?channel_id=...`，0 配额，复用三级代理 `ureq 3`，严格校验 HTTP `200..300` 与 Atom `<feed` 载荷，单频道 429/5xx/超时优雅降级不污染）探测最新视频 ID，并按需时间窗预过滤后批量调用 `videos.list`（50 条 = 1 点，无新片 0 点）核算实时播放量、`VPH` 与频道倍数；同时将深度刷新通道 `playlistItems.list` 上限扩至 `50` 条/频道（仍仅 1 点/频道），并落地可配置时长模式枚举 `WatchlistDurationMode`（`LongformOnly >=180s` / `IncludeShortClips >=60s` / `All`）；
+  - 已升级桌面端 Watchlist 顶部控制栏：频道分组切换胶囊、编辑分组与批量导入/导出 `BC-07` 合规弹窗、`今日(24h) / 5日 / 7日 / 30日 / 全部` 5 档时间窗、`VPH 小时飙升 / 日均流速 / 频道倍数 / 总播放量` 4 档排序、3 档时长开关，以及「RSS 今日快扫（极省配额）」与「深度强刷」双入口；已补齐本地 `TcpListener` mock HTTP、SQLite 迁移与 `#[gpui_kit::test]` 无头 UI 回归测试。
 - **Step 4.3 -- 工具无关「原始素材档案（Source Dossier）」与完备 Headless CLI（`outspike-core` + `crates/outspike-cli` + `src/`）**
   - 在 `outspike-core` 落地工具无关的 `SourceDossier` 构建器与渲染器（MD / JSON）：纯客观汇总硬指标（含 `VPH`）、从简介提取的**工具/产品/参考外链清单**、官方章节、全量分章逐字稿、`Most Replayed` 留存波峰原话及评论区观众追问矿脉（支持单片与 `2--5` 片跨源融合，零特定下游话术绑架）；
   - 在 `crates/outspike-cli` 补齐发现与导出命令：`watchlist hot --days 1|5|7|30 [--group ...] [--rss-fast | --refresh] [--json | --md]`、`scan <query-or-pack> --days 1|5|7|30 [--mode outlier|fresh] [--json | --md]` 与 `dossier <id...> [--json | --md]`；
