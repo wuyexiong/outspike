@@ -342,6 +342,7 @@ impl CreatorLabView {
             channel_handle: profile.channel_handle.clone(),
             subs: profile.subs,
             median_views: profile.median_views,
+            group_name: String::new(),
             added_at_unix: chrono::Utc::now().timestamp(),
         };
 

@@ -306,6 +306,7 @@ fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestRes
         channel_handle: "@roughcutpete".to_owned(),
         subs: 10_500,
         median_views: 7_660,
+        group_name: String::new(),
         added_at_unix: scan_dt.timestamp(),
     };
     upsert_watched_channel(&conn, &watched)?;
@@ -1292,6 +1293,229 @@ fn legacy_sqlite_cached_outliers_without_vph_fields_hydrate_with_fallbacks() -> 
     assert!((pack_cached[0].age_hours - 120.0).abs() < 0.01);
     assert_eq!(pack_cached[0].views_per_hour, 1_000);
     assert!(pack_cached[0].is_bookmarked);
+
+    Ok(())
+}
+
+#[test]
+fn watched_channels_group_migration_is_idempotent_and_group_crud_works() -> TestResult {
+    use outspike_storage::db::{
+        init_connection, list_watched_channels_by_group, list_watchlist_groups,
+        rename_watchlist_group, update_watched_channel_group, upsert_watched_channels_batch,
+    };
+
+    // 1. Construct a legacy v1.0 SQLite DB where `watched_channels` has NO `group_name` column
+    let conn = rusqlite::Connection::open_in_memory()?;
+    conn.execute_batch(
+        "CREATE TABLE watched_channels (
+            channel_id       TEXT PRIMARY KEY,
+            channel_title    TEXT NOT NULL,
+            channel_handle   TEXT NOT NULL,
+            subs             INTEGER NOT NULL,
+            median_views     INTEGER NOT NULL,
+            added_at_unix    INTEGER NOT NULL
+        );
+        INSERT INTO watched_channels (channel_id, channel_title, channel_handle, subs, median_views, added_at_unix)
+        VALUES ('UC_LEGACY_CH_00000000001', 'Legacy Creator', '@legacycreator', 12000, 5400, 1765000000);",
+    )?;
+
+    // Run `init_connection` twice to verify PRAGMA table_info migration & index creation are idempotent
+    init_connection(&conn)?;
+    init_connection(&conn)?;
+
+    let mut cols = Vec::new();
+    {
+        let mut stmt = conn.prepare("PRAGMA table_info(watched_channels)")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
+        for r in rows {
+            cols.push(r?);
+        }
+    }
+    assert!(cols.iter().any(|c| c == "group_name"));
+
+    let idx_exists: Option<String> = conn
+        .query_row(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_watched_channels_group'",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    assert_eq!(idx_exists.as_deref(), Some("idx_watched_channels_group"));
+
+    // Legacy row reads back cleanly with default empty group_name
+    let all_initial = list_watched_channels(&conn)?;
+    assert_eq!(all_initial.len(), 1);
+    assert_eq!(all_initial[0].channel_id, "UC_LEGACY_CH_00000000001");
+    assert_eq!(all_initial[0].group_name, "");
+
+    // 2. Group assignment, batch upsert preservation, group listing, and batch rename
+    assert!(update_watched_channel_group(
+        &conn,
+        "UC_LEGACY_CH_00000000001",
+        "AI & Dev"
+    )?);
+    let batch_added = upsert_watched_channels_batch(
+        &conn,
+        &[
+            // Re-importing lightweight stub for existing channel must NOT clobber richer subs/median/group
+            WatchedChannel {
+                channel_id: "UC_LEGACY_CH_00000000001".to_owned(),
+                channel_title: "UC_LEGACY_CH_00000000001".to_owned(),
+                channel_handle: "UC_LEGACY_CH_00000000001".to_owned(),
+                subs: 0,
+                median_views: 0,
+                group_name: String::new(),
+                added_at_unix: 1_765_000_100,
+            },
+            WatchedChannel {
+                channel_id: "UC_INDIE_CH__00000000002".to_owned(),
+                channel_title: "Indie Maker".to_owned(),
+                channel_handle: "@indiemaker".to_owned(),
+                subs: 24_000,
+                median_views: 9_800,
+                group_name: "Indie Apps".to_owned(),
+                added_at_unix: 1_765_000_200,
+            },
+            WatchedChannel {
+                channel_id: "UC_UNGRP_CH__00000000003".to_owned(),
+                channel_title: "General Biz".to_owned(),
+                channel_handle: "@generalbiz".to_owned(),
+                subs: 18_000,
+                median_views: 7_200,
+                group_name: String::new(),
+                added_at_unix: 1_765_000_300,
+            },
+        ],
+    )?;
+    assert_eq!(batch_added, 3);
+
+    let ai_group = list_watched_channels_by_group(&conn, "AI & Dev")?;
+    assert_eq!(ai_group.len(), 1);
+    assert_eq!(ai_group[0].channel_title, "Legacy Creator");
+    assert_eq!(ai_group[0].subs, 12_000);
+
+    let ungrouped = list_watched_channels_by_group(&conn, "")?;
+    assert_eq!(ungrouped.len(), 1);
+    assert_eq!(ungrouped[0].channel_id, "UC_UNGRP_CH__00000000003");
+
+    let groups = list_watchlist_groups(&conn)?;
+    assert_eq!(
+        groups,
+        vec![("AI & Dev".to_owned(), 1), ("Indie Apps".to_owned(), 1)]
+    );
+
+    assert_eq!(rename_watchlist_group(&conn, "AI & Dev", "AI Coding")?, 1);
+    assert_eq!(list_watched_channels_by_group(&conn, "AI Coding")?.len(), 1);
+    assert_eq!(list_watched_channels_by_group(&conn, "AI & Dev")?.len(), 0);
+
+    // Zero-Emoji guard rejects Unicode emoji in group name
+    let rocket = char::from_u32(0x1F680).unwrap_or('?');
+    let bad_group = format!("AI {rocket}");
+    assert!(update_watched_channel_group(&conn, "UC_LEGACY_CH_00000000001", &bad_group).is_err());
+
+    Ok(())
+}
+
+#[test]
+fn watchlist_txt_and_json_batch_import_export_round_trip_cleanly() -> TestResult {
+    use outspike_core::youtube_api::ChannelLookupRef;
+    use outspike_storage::watchlist_io::{
+        parse_watchlist_import_text, serialize_watchlist_json, serialize_watchlist_txt,
+    };
+
+    // 1. TXT parsing: handles, URLs, channel/UC... URLs, section headers, inline groups, comments & dedup
+    let raw_txt = "\
+# Personal benchmark list
+https://www.youtube.com/channel/UC1234567890123456789012
+@Fireship | AI & Dev
+
+[Indie Apps]
+https://www.youtube.com/@marc_lou/videos
+https://youtube.com/channel/UCabcdefghijklmnopqrstuv/featured
+@fireship
+not-a-valid-channel-line
+";
+    let parsed_txt = parse_watchlist_import_text(raw_txt, "Default Group")?;
+    assert_eq!(parsed_txt.entries.len(), 4);
+    assert_eq!(parsed_txt.skipped_lines, vec!["not-a-valid-channel-line"]);
+    assert_eq!(
+        parsed_txt.entries[0].lookup,
+        ChannelLookupRef::Id("UC1234567890123456789012".to_owned())
+    );
+    assert_eq!(parsed_txt.entries[0].group_name, "Default Group");
+    assert_eq!(
+        parsed_txt.entries[1].lookup,
+        ChannelLookupRef::Handle("@Fireship".to_owned())
+    );
+    assert_eq!(parsed_txt.entries[1].group_name, "AI & Dev");
+    assert_eq!(
+        parsed_txt.entries[2].lookup,
+        ChannelLookupRef::Handle("@marc_lou".to_owned())
+    );
+    assert_eq!(parsed_txt.entries[2].group_name, "Indie Apps");
+    assert_eq!(
+        parsed_txt.entries[3].lookup,
+        ChannelLookupRef::Id("UCabcdefghijklmnopqrstuv".to_owned())
+    );
+    assert_eq!(parsed_txt.entries[3].group_name, "Indie Apps");
+
+    // 2. TXT & JSON serialization round-trip
+    let sample_channels = vec![
+        WatchedChannel {
+            channel_id: "UC1234567890123456789012".to_owned(),
+            channel_title: "Ungrouped Creator".to_owned(),
+            channel_handle: "@ungroupeddev".to_owned(),
+            subs: 15_000,
+            median_views: 8_000,
+            group_name: String::new(),
+            added_at_unix: 1_765_000_000,
+        },
+        WatchedChannel {
+            channel_id: "UCabcdefghijklmnopqrstuv".to_owned(),
+            channel_title: "AI Breakdown".to_owned(),
+            channel_handle: "UCabcdefghijklmnopqrstuv".to_owned(),
+            subs: 42_000,
+            median_views: 19_000,
+            group_name: "AI & Dev".to_owned(),
+            added_at_unix: 1_765_000_010,
+        },
+    ];
+
+    let exported_txt = serialize_watchlist_txt(&sample_channels);
+    assert!(exported_txt.contains("https://www.youtube.com/@ungroupeddev"));
+    assert!(exported_txt.contains("[AI & Dev]"));
+    assert!(exported_txt.contains("https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv"));
+    let reparsed_txt = parse_watchlist_import_text(&exported_txt, "")?;
+    assert_eq!(reparsed_txt.entries.len(), 2);
+    assert_eq!(reparsed_txt.entries[0].group_name, "");
+    assert_eq!(reparsed_txt.entries[1].group_name, "AI & Dev");
+
+    let exported_json = serialize_watchlist_json(&sample_channels)?;
+    let reparsed_json = parse_watchlist_import_text(&exported_json, "")?;
+    assert_eq!(reparsed_json.entries.len(), 2);
+    let direct_restored = reparsed_json.entries[1]
+        .to_direct_watched_channel(1_765_000_999)
+        .ok_or("expected direct UC channel")?;
+    assert_eq!(direct_restored.channel_id, "UCabcdefghijklmnopqrstuv");
+    assert_eq!(direct_restored.channel_title, "AI Breakdown");
+    assert_eq!(direct_restored.subs, 42_000);
+    assert_eq!(direct_restored.median_views, 19_000);
+    assert_eq!(direct_restored.group_name, "AI & Dev");
+
+    // 3. JSON `groups` wrapper format
+    let grouped_json = r#"{
+        "groups": {
+            "Business": ["@hormozi", "https://www.youtube.com/channel/UC1234567890123456789012"]
+        }
+    }"#;
+    let parsed_grouped = parse_watchlist_import_text(grouped_json, "")?;
+    assert_eq!(parsed_grouped.entries.len(), 2);
+    assert!(
+        parsed_grouped
+            .entries
+            .iter()
+            .all(|e| e.group_name == "Business")
+    );
 
     Ok(())
 }

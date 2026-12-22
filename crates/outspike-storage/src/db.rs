@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS watched_channels (
     channel_handle   TEXT NOT NULL,
     subs             INTEGER NOT NULL,
     median_views     INTEGER NOT NULL,
+    group_name       TEXT NOT NULL DEFAULT '',
     added_at_unix    INTEGER NOT NULL
 );
 
@@ -167,7 +168,8 @@ pub fn open_in_memory_db() -> StorageResult<Connection> {
     Ok(conn)
 }
 
-/// Applies WAL/busy_timeout pragmas, initializes schema, and idempotently seeds built-in packs.
+/// Applies WAL/busy_timeout pragmas, initializes schema, runs idempotent column migrations,
+/// and idempotently seeds built-in packs.
 pub fn init_connection(conn: &Connection) -> StorageResult<()> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
@@ -176,7 +178,34 @@ pub fn init_connection(conn: &Connection) -> StorageResult<()> {
          PRAGMA foreign_keys = ON;",
     )?;
     conn.execute_batch(SCHEMA_SQL)?;
+    migrate_watched_channels_group_column(conn)?;
     seed_builtin_niche_packs(conn)?;
+    Ok(())
+}
+
+/// Idempotently migrates legacy `watched_channels` tables via `PRAGMA table_info` to ensure
+/// `group_name TEXT NOT NULL DEFAULT ''` and `idx_watched_channels_group` exist.
+pub fn migrate_watched_channels_group_column(conn: &Connection) -> StorageResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(watched_channels)")?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let mut has_group_name = false;
+    for col in columns {
+        if col?.eq_ignore_ascii_case("group_name") {
+            has_group_name = true;
+            break;
+        }
+    }
+    if !has_group_name {
+        conn.execute(
+            "ALTER TABLE watched_channels ADD COLUMN group_name TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
+    }
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_watched_channels_group
+         ON watched_channels(group_name, added_at_unix DESC)",
+        [],
+    )?;
     Ok(())
 }
 
@@ -792,7 +821,31 @@ pub fn clear_transient_scan_cache(conn: &Connection) -> StorageResult<usize> {
     Ok(removed_api + removed_unbookmarked)
 }
 
-// ── Watchlist (`watched_channels`) CRUD ──
+// ── Watchlist (`watched_channels`) CRUD & Group Management ──
+
+fn validate_watchlist_group_name(raw: &str) -> StorageResult<String> {
+    let trimmed = raw.trim();
+    if contains_forbidden_emoji(trimmed) {
+        return Err(StorageError::Validation(
+            "Watchlist group name must not contain Unicode emoji (Zero-Emoji policy).".to_owned(),
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn map_watched_channel_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WatchedChannel> {
+    let subs_i64: i64 = r.get(3)?;
+    let median_i64: i64 = r.get(4)?;
+    Ok(WatchedChannel {
+        channel_id: r.get(0)?,
+        channel_title: r.get(1)?,
+        channel_handle: r.get(2)?,
+        subs: u64::try_from(subs_i64.max(0)).unwrap_or(0),
+        median_views: u64::try_from(median_i64.max(0)).unwrap_or(0),
+        group_name: r.get(5)?,
+        added_at_unix: r.get(6)?,
+    })
+}
 
 pub fn upsert_watched_channel(conn: &Connection, channel: &WatchedChannel) -> StorageResult<()> {
     if channel.channel_id.trim().is_empty() {
@@ -800,15 +853,17 @@ pub fn upsert_watched_channel(conn: &Connection, channel: &WatchedChannel) -> St
             "Watched channel ID must not be empty".to_owned(),
         ));
     }
+    let clean_group = validate_watchlist_group_name(&channel.group_name)?;
     conn.execute(
         "INSERT INTO watched_channels (
-            channel_id, channel_title, channel_handle, subs, median_views, added_at_unix
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT(channel_id) DO UPDATE SET
             channel_title = excluded.channel_title,
             channel_handle = excluded.channel_handle,
             subs = excluded.subs,
             median_views = excluded.median_views,
+            group_name = excluded.group_name,
             added_at_unix = excluded.added_at_unix",
         params![
             channel.channel_id,
@@ -816,10 +871,120 @@ pub fn upsert_watched_channel(conn: &Connection, channel: &WatchedChannel) -> St
             channel.channel_handle,
             i64::try_from(channel.subs).unwrap_or(i64::MAX),
             i64::try_from(channel.median_views).unwrap_or(i64::MAX),
+            clean_group,
             channel.added_at_unix,
         ],
     )?;
     Ok(())
+}
+
+/// Atomically batch-imports Watchlist channels while preserving existing non-empty group labels
+/// and richer channel stats (`subs` / `median_views` / title) when importing lightweight stubs.
+pub fn upsert_watched_channels_batch(
+    conn: &Connection,
+    channels: &[WatchedChannel],
+) -> StorageResult<usize> {
+    if channels.is_empty() {
+        return Ok(0);
+    }
+    conn.execute_batch("SAVEPOINT sp_watchlist_batch;")?;
+    let mut written = 0usize;
+    let res: StorageResult<()> = (|| {
+        for channel in channels {
+            if channel.channel_id.trim().is_empty() {
+                return Err(StorageError::Validation(
+                    "Watched channel ID must not be empty".to_owned(),
+                ));
+            }
+            let clean_group = validate_watchlist_group_name(&channel.group_name)?;
+            conn.execute(
+                "INSERT INTO watched_channels (
+                    channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(channel_id) DO UPDATE SET
+                    channel_title = CASE
+                        WHEN excluded.channel_title != '' AND excluded.channel_title != excluded.channel_id
+                        THEN excluded.channel_title
+                        ELSE watched_channels.channel_title
+                    END,
+                    channel_handle = CASE
+                        WHEN excluded.channel_handle != '' AND excluded.channel_handle != excluded.channel_id
+                        THEN excluded.channel_handle
+                        ELSE watched_channels.channel_handle
+                    END,
+                    subs = CASE
+                        WHEN excluded.subs > 0 THEN excluded.subs
+                        ELSE watched_channels.subs
+                    END,
+                    median_views = CASE
+                        WHEN excluded.median_views > 0 THEN excluded.median_views
+                        ELSE watched_channels.median_views
+                    END,
+                    group_name = CASE
+                        WHEN excluded.group_name != '' THEN excluded.group_name
+                        ELSE watched_channels.group_name
+                    END",
+                params![
+                    channel.channel_id,
+                    channel.channel_title,
+                    channel.channel_handle,
+                    i64::try_from(channel.subs).unwrap_or(i64::MAX),
+                    i64::try_from(channel.median_views).unwrap_or(i64::MAX),
+                    clean_group,
+                    channel.added_at_unix,
+                ],
+            )?;
+            written += 1;
+        }
+        Ok(())
+    })();
+
+    match res {
+        Ok(()) => {
+            conn.execute_batch("RELEASE SAVEPOINT sp_watchlist_batch;")?;
+            Ok(written)
+        }
+        Err(err) => {
+            let _ = conn.execute_batch(
+                "ROLLBACK TO SAVEPOINT sp_watchlist_batch; RELEASE SAVEPOINT sp_watchlist_batch;",
+            );
+            Err(err)
+        }
+    }
+}
+
+/// Updates a single tracked channel's `group_name` (empty string resets to Ungrouped).
+pub fn update_watched_channel_group(
+    conn: &Connection,
+    channel_id: &str,
+    group_name: &str,
+) -> StorageResult<bool> {
+    let clean_group = validate_watchlist_group_name(group_name)?;
+    let changed = conn.execute(
+        "UPDATE watched_channels SET group_name = ?1 WHERE channel_id = ?2",
+        params![clean_group, channel_id.trim()],
+    )?;
+    Ok(changed > 0)
+}
+
+/// Renames an existing Watchlist group across all member channels (empty `new_group` ungroups them).
+pub fn rename_watchlist_group(
+    conn: &Connection,
+    old_group: &str,
+    new_group: &str,
+) -> StorageResult<usize> {
+    let clean_old = old_group.trim();
+    if clean_old.is_empty() {
+        return Err(StorageError::Validation(
+            "Source group name must not be empty".to_owned(),
+        ));
+    }
+    let clean_new = validate_watchlist_group_name(new_group)?;
+    let changed = conn.execute(
+        "UPDATE watched_channels SET group_name = ?1 WHERE group_name = ?2",
+        params![clean_new, clean_old],
+    )?;
+    Ok(changed)
 }
 
 pub fn remove_watched_channel(conn: &Connection, channel_id: &str) -> StorageResult<bool> {
@@ -843,21 +1008,50 @@ pub fn is_channel_watched(conn: &Connection, channel_id: &str) -> StorageResult<
 
 pub fn list_watched_channels(conn: &Connection) -> StorageResult<Vec<WatchedChannel>> {
     let mut stmt = conn.prepare(
-        "SELECT channel_id, channel_title, channel_handle, subs, median_views, added_at_unix
+        "SELECT channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
          FROM watched_channels
          ORDER BY added_at_unix DESC, channel_id ASC",
     )?;
+    let rows = stmt.query_map([], map_watched_channel_row)?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+/// Lists tracked Watchlist channels belonging to an exact `group_name` (`""` for Ungrouped).
+pub fn list_watched_channels_by_group(
+    conn: &Connection,
+    group_name: &str,
+) -> StorageResult<Vec<WatchedChannel>> {
+    let mut stmt = conn.prepare(
+        "SELECT channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
+         FROM watched_channels
+         WHERE group_name = ?1
+         ORDER BY added_at_unix DESC, channel_id ASC",
+    )?;
+    let rows = stmt.query_map(params![group_name.trim()], map_watched_channel_row)?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+/// Lists all non-empty Watchlist group names along with their channel counts.
+pub fn list_watchlist_groups(conn: &Connection) -> StorageResult<Vec<(String, usize)>> {
+    let mut stmt = conn.prepare(
+        "SELECT group_name, COUNT(*)
+         FROM watched_channels
+         WHERE group_name != ''
+         GROUP BY group_name
+         ORDER BY LOWER(group_name) ASC, group_name ASC",
+    )?;
     let rows = stmt.query_map([], |r| {
-        let subs_i64: i64 = r.get(3)?;
-        let median_i64: i64 = r.get(4)?;
-        Ok(WatchedChannel {
-            channel_id: r.get(0)?,
-            channel_title: r.get(1)?,
-            channel_handle: r.get(2)?,
-            subs: u64::try_from(subs_i64.max(0)).unwrap_or(0),
-            median_views: u64::try_from(median_i64.max(0)).unwrap_or(0),
-            added_at_unix: r.get(5)?,
-        })
+        let name: String = r.get(0)?;
+        let cnt: i64 = r.get(1)?;
+        Ok((name, usize::try_from(cnt.max(0)).unwrap_or(0)))
     })?;
     let mut out = Vec::new();
     for r in rows {

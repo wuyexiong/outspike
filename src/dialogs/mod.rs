@@ -1,9 +1,14 @@
 pub mod pack_editor_dialog;
 pub mod settings_dialog;
 pub mod swipe_atom_dialog;
+pub mod watchlist_dialog;
 
 pub use pack_editor_dialog::{
     PackEditorFormView, open_pack_editor_dialog, open_pack_editor_dialog_with_handle,
 };
 pub use settings_dialog::open_settings_dialog;
 pub use swipe_atom_dialog::{SwipeAtomEditorFormView, open_swipe_atom_dialog};
+pub use watchlist_dialog::{
+    WatchlistGroupEditorFormView, WatchlistImportFormView, open_watchlist_group_dialog,
+    open_watchlist_import_dialog,
+};

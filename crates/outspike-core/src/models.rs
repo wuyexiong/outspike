@@ -670,6 +670,69 @@ impl QuotaStatus {
     }
 }
 
+/// Duration filtering policy for Channel Watchlist active refresh, RSS fast scan, and local display.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchlistDurationMode {
+    /// Traditional long-form uploads only (`>= 180s`, excludes `#shorts`).
+    #[default]
+    LongformOnly,
+    /// Keeps 1--3 minute breaking news, demos, and product launches (`>= 60s`, excludes `#shorts`).
+    IncludeShortClips,
+    /// Keeps every video length including YouTube Shorts (`>= 0s`).
+    All,
+}
+
+impl WatchlistDurationMode {
+    pub const ALL: [Self; 3] = [Self::LongformOnly, Self::IncludeShortClips, Self::All];
+
+    pub const fn as_code(self) -> &'static str {
+        match self {
+            Self::LongformOnly => "longform_only",
+            Self::IncludeShortClips => "include_short_clips",
+            Self::All => "all",
+        }
+    }
+
+    pub fn from_code(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "include_short_clips" | "clips" | "60s" => Self::IncludeShortClips,
+            "all" | "shorts" => Self::All,
+            _ => Self::LongformOnly,
+        }
+    }
+
+    pub const fn min_duration_sec(self) -> u32 {
+        match self {
+            Self::LongformOnly => 180,
+            Self::IncludeShortClips => 60,
+            Self::All => 0,
+        }
+    }
+
+    pub const fn allow_shorts_tag(self) -> bool {
+        matches!(self, Self::All)
+    }
+
+    pub fn matches_video(self, duration_sec: u32, title: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::LongformOnly | Self::IncludeShortClips => {
+                duration_sec >= self.min_duration_sec()
+                    && !title.to_ascii_lowercase().contains("#shorts")
+            }
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::LongformOnly => locale.pick("Longform >=3m", "仅长片 >=3分"),
+            Self::IncludeShortClips => locale.pick("Clips >=1m", "含短片 >=1分"),
+            Self::All => locale.pick("All incl. Shorts", "全部含 Shorts"),
+        }
+    }
+}
+
 /// Tracked dark-horse channel stored in the user's Watchlist.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WatchedChannel {
@@ -678,7 +741,16 @@ pub struct WatchedChannel {
     pub channel_handle: String,
     pub subs: u64,
     pub median_views: u64,
+    #[serde(default)]
+    pub group_name: String,
     pub added_at_unix: i64,
+}
+
+impl WatchedChannel {
+    /// Returns the trimmed Watchlist group name (`""` indicates Ungrouped).
+    pub fn normalized_group(&self) -> &str {
+        self.group_name.trim()
+    }
 }
 
 /// Top audience comment fetched on demand via `commentThreads.list` (1 quota unit).

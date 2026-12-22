@@ -1656,15 +1656,23 @@ fn creator_lab_dna_fetch_and_watchlist_active_refresh_work_over_http() -> TestRe
         channel_handle: "@emerginglab".to_owned(),
         subs: 10_000,
         median_views: 5_000,
+        group_name: "AI & Dev".to_owned(),
         added_at_unix: 1_760_000_000,
     }];
-    let (refreshed, wl_spends) =
-        refresh_watchlist_channels_with_client(&client, &watched, 15, now_utc, &mut cache_b)?;
+    let (refreshed, wl_spends) = refresh_watchlist_channels_with_client(
+        &client,
+        &watched,
+        15,
+        outspike_core::models::WatchlistDurationMode::LongformOnly,
+        now_utc,
+        &mut cache_b,
+    )?;
     let _ = server.join();
 
     assert_eq!(wl_spends.iter().map(|s| s.units).sum::<u32>(), 3);
     assert_eq!(refreshed.updated_channels.len(), 1);
     assert_eq!(refreshed.updated_channels[0].subs, 18_500);
+    assert_eq!(refreshed.updated_channels[0].group_name, "AI & Dev");
     assert!(refreshed.updated_channels[0].median_views > 5_000);
     assert_eq!(refreshed.recent_outliers.len(), 11);
     // `fresh_vid_01` (48K views / 3d = 16,000/day) ranks #1 by views_per_day!
@@ -2576,4 +2584,450 @@ fn dual_mode_filters_vph_sorting_and_curated_ai_cs_app_startup_presets() {
             assert!(!contains_forbidden_emoji(q));
         }
     }
+}
+
+#[test]
+fn channel_rss_xml_parser_handles_entities_cdata_and_deduplication() {
+    use outspike_core::youtube_api::parse_channel_rss_xml;
+
+    let sample_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <title>AI Builder Channel</title>
+  <entry>
+    <id>yt:video:vidFresh001</id>
+    <yt:videoId>vidFresh001</yt:videoId>
+    <yt:channelId>UC_AI_BUILDER_0000000001</yt:channelId>
+    <title>Claude &amp; Rust: It&#39;s &quot;10x&quot; Faster</title>
+    <published>2026-12-22T06:00:00+00:00</published>
+  </entry>
+  <entry>
+    <id>yt:video:vidFresh001</id>
+    <yt:videoId>vidFresh001</yt:videoId>
+    <yt:channelId>UC_AI_BUILDER_0000000001</yt:channelId>
+    <title>Duplicate Entry Ignored</title>
+    <published>2026-12-22T06:00:00+00:00</published>
+  </entry>
+  <entry>
+    <id>yt:video:vidClip0002</id>
+    <title><![CDATA[2-Min Launch Demo <Live>]]></title>
+    <published>2026-12-22T09:00:00Z</published>
+  </entry>
+</feed>"#;
+
+    let parsed = parse_channel_rss_xml(sample_xml, "UC_FALLBACK_000000000001");
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[0].video_id, "vidFresh001");
+    assert_eq!(parsed[0].channel_id, "UC_AI_BUILDER_0000000001");
+    assert_eq!(parsed[0].title, "Claude & Rust: It's \"10x\" Faster");
+    assert_eq!(parsed[0].published_at, "2026-12-22T06:00:00+00:00");
+
+    assert_eq!(parsed[1].video_id, "vidClip0002");
+    assert_eq!(parsed[1].channel_id, "UC_FALLBACK_000000000001");
+    assert_eq!(parsed[1].title, "2-Min Launch Demo <Live>");
+}
+
+#[test]
+fn watchlist_rss_fast_scan_merges_videos_degrades_429_timeout_and_respects_duration_modes()
+-> TestResult {
+    use outspike_core::models::{WatchedChannel, WatchlistDurationMode};
+    use outspike_core::youtube_api::fast_scan_watchlist_rss_with_client;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::time::Duration;
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    let rss_good = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <title>AI Radar</title>
+  <entry>
+    <yt:videoId>vidLongform</yt:videoId>
+    <yt:channelId>UC_RSS_GOOD_000000000001</yt:channelId>
+    <title>Building Local Agents in Rust</title>
+    <published>2026-12-22T00:00:00Z</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidClip090s</yt:videoId>
+    <yt:channelId>UC_RSS_GOOD_000000000001</yt:channelId>
+    <title>90-Second Model Release Demo</title>
+    <published>2026-12-22T06:00:00Z</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidShort30s</yt:videoId>
+    <yt:channelId>UC_RSS_GOOD_000000000001</yt:channelId>
+    <title>Quick Trick #shorts</title>
+    <published>2026-12-22T08:00:00Z</published>
+  </entry>
+  <entry>
+    <yt:videoId>vidStale10d</yt:videoId>
+    <yt:channelId>UC_RSS_GOOD_000000000001</yt:channelId>
+    <title>Old Video Outside 24h Window</title>
+    <published>2026-12-10T10:00:00Z</published>
+  </entry>
+</feed>"#
+        .to_owned();
+
+    let videos_body = r#"{"items":[
+        {"id":"vidLongform","snippet":{"publishedAt":"2026-12-22T00:00:00Z","channelId":"UC_RSS_GOOD_000000000001","title":"Building Local Agents in Rust","description":"","channelTitle":"AI Radar"},"contentDetails":{"duration":"PT14M10S"},"statistics":{"viewCount":"48000","likeCount":"2400","commentCount":"180"}},
+        {"id":"vidClip090s","snippet":{"publishedAt":"2026-12-22T06:00:00Z","channelId":"UC_RSS_GOOD_000000000001","title":"90-Second Model Release Demo","description":"","channelTitle":"AI Radar"},"contentDetails":{"duration":"PT1M30S"},"statistics":{"viewCount":"36000","likeCount":"1800","commentCount":"95"}},
+        {"id":"vidShort30s","snippet":{"publishedAt":"2026-12-22T08:00:00Z","channelId":"UC_RSS_GOOD_000000000001","title":"Quick Trick #shorts","description":"","channelTitle":"AI Radar"},"contentDetails":{"duration":"PT30S"},"statistics":{"viewCount":"24000","likeCount":"1200","commentCount":"40"}}
+    ]}"#
+    .to_owned();
+
+    let videos_calls = Arc::new(AtomicUsize::new(0));
+    let saw_stale_id = Arc::new(AtomicUsize::new(0));
+    let videos_calls_srv = Arc::clone(&videos_calls);
+    let saw_stale_srv = Arc::clone(&saw_stale_id);
+
+    // 3 runs x (4 RSS probes + 1 videos.list) = 15 HTTP requests
+    let server = std::thread::spawn(move || {
+        let mut workers = Vec::new();
+        for _ in 0..15 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let rss_good = rss_good.clone();
+                let videos_body = videos_body.clone();
+                let videos_calls_srv = Arc::clone(&videos_calls_srv);
+                let saw_stale_srv = Arc::clone(&saw_stale_srv);
+                workers.push(std::thread::spawn(move || {
+                    let mut buf = [0_u8; 4096];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let first_line = req.lines().next().unwrap_or("");
+
+                    if first_line.contains("UC_RSS_SLOW_000000000004") {
+                        std::thread::sleep(Duration::from_millis(650));
+                        return;
+                    }
+
+                    let (status_line, content_type, body) = if first_line
+                        .contains("UC_RSS_GOOD_000000000001")
+                    {
+                        ("200 OK", "application/atom+xml", rss_good)
+                    } else if first_line.contains("UC_RSS_429__000000000002") {
+                        (
+                            "429 Too Many Requests",
+                            "text/plain",
+                            "rate limited".to_owned(),
+                        )
+                    } else if first_line.contains("UC_RSS_503__000000000003") {
+                        (
+                            "503 Service Unavailable",
+                            "text/plain",
+                            "upstream unavailable".to_owned(),
+                        )
+                    } else if first_line.contains("/videos?") {
+                        videos_calls_srv.fetch_add(1, Ordering::Relaxed);
+                        if first_line.contains("vidStale10d") {
+                            saw_stale_srv.fetch_add(1, Ordering::Relaxed);
+                        }
+                        ("200 OK", "application/json", videos_body)
+                    } else {
+                        ("404 Not Found", "text/plain", "not found".to_owned())
+                    };
+
+                    let resp = format!(
+                        "HTTP/1.1 {status_line}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.flush();
+                }));
+            }
+        }
+        for handle in workers {
+            let _ = handle.join();
+        }
+    });
+
+    let rss_agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_millis(250)))
+        .build()
+        .new_agent();
+    let api_agent = build_proxied_agent("none")?;
+    let api_base = format!("http://{addr}/youtube/v3");
+    let rss_base = format!("http://{addr}/feeds/videos.xml");
+    let client = YouTubeApiClient::new(&api_agent, "TEST_KEY")?.with_base_url(&api_base);
+    let now_utc = chrono::DateTime::parse_from_rfc3339("2026-12-22T12:00:00Z")?.with_timezone(&Utc);
+
+    let watched = vec![
+        WatchedChannel {
+            channel_id: "UC_RSS_GOOD_000000000001".to_owned(),
+            channel_title: "AI Radar".to_owned(),
+            channel_handle: "@airadar".to_owned(),
+            subs: 20_000,
+            median_views: 10_000,
+            group_name: "AI & Dev".to_owned(),
+            added_at_unix: 1_765_000_000,
+        },
+        WatchedChannel {
+            channel_id: "UC_RSS_429__000000000002".to_owned(),
+            channel_title: "Rate Limited Creator".to_owned(),
+            channel_handle: "@ratelimited".to_owned(),
+            subs: 12_000,
+            median_views: 6_000,
+            group_name: "AI & Dev".to_owned(),
+            added_at_unix: 1_765_000_000,
+        },
+        WatchedChannel {
+            channel_id: "UC_RSS_503__000000000003".to_owned(),
+            channel_title: "Flaky Server Creator".to_owned(),
+            channel_handle: "@flaky".to_owned(),
+            subs: 8_000,
+            median_views: 4_000,
+            group_name: "AI & Dev".to_owned(),
+            added_at_unix: 1_765_000_000,
+        },
+        WatchedChannel {
+            channel_id: "UC_RSS_SLOW_000000000004".to_owned(),
+            channel_title: "Timeout Creator".to_owned(),
+            channel_handle: "@timeout".to_owned(),
+            subs: 9_000,
+            median_views: 5_000,
+            group_name: "AI & Dev".to_owned(),
+            added_at_unix: 1_765_000_000,
+        },
+    ];
+
+    // Run 1: LongformOnly (>=180s), Today (24h) -> only vidLongform survives, 1 unit spent (RSS = 0 quota)
+    let mut cache1 = MemoryApiCache::default();
+    let (res_lf, spends_lf) = fast_scan_watchlist_rss_with_client(
+        &client,
+        &rss_agent,
+        &rss_base,
+        &watched,
+        WatchlistDurationMode::LongformOnly,
+        Some(1),
+        now_utc,
+        &mut cache1,
+    )?;
+    assert_eq!(res_lf.rss_probed_channels, 1);
+    assert_eq!(res_lf.rss_failed_channels.len(), 3);
+    assert!(
+        res_lf
+            .rss_failed_channels
+            .iter()
+            .any(|f| f.channel_id == "UC_RSS_429__000000000002" && f.error.contains("429"))
+    );
+    assert!(
+        res_lf
+            .rss_failed_channels
+            .iter()
+            .any(|f| f.channel_id == "UC_RSS_503__000000000003" && f.error.contains("503"))
+    );
+    assert!(
+        res_lf
+            .rss_failed_channels
+            .iter()
+            .any(|f| f.channel_id == "UC_RSS_SLOW_000000000004")
+    );
+    assert_eq!(spends_lf.iter().map(|s| s.units).sum::<u32>(), 1);
+    assert_eq!(spends_lf[0].endpoint, "videos");
+    assert_eq!(res_lf.recent_outliers.len(), 1);
+    assert_eq!(res_lf.recent_outliers[0].video_id, "vidLongform");
+    // 48,000 views / 12h = 4,000 VPH; 48,000 / 10,000 stored median = 4.8x
+    assert_eq!(res_lf.recent_outliers[0].views_per_hour, 4_000);
+    assert!((res_lf.recent_outliers[0].outlier_multiplier - 4.8).abs() < 0.01);
+    assert!(
+        res_lf
+            .updated_channels
+            .iter()
+            .all(|c| c.group_name == "AI & Dev")
+    );
+
+    // Run 2: IncludeShortClips (>=60s) keeps 90s demo clip (36K / 6h = 6,000 VPH, #1!) + 14m longform, drops 30s #shorts
+    let mut cache2 = MemoryApiCache::default();
+    let (res_clips, spends_clips) = fast_scan_watchlist_rss_with_client(
+        &client,
+        &rss_agent,
+        &rss_base,
+        &watched,
+        WatchlistDurationMode::IncludeShortClips,
+        Some(1),
+        now_utc,
+        &mut cache2,
+    )?;
+    assert_eq!(spends_clips.iter().map(|s| s.units).sum::<u32>(), 1);
+    assert_eq!(res_clips.recent_outliers.len(), 2);
+    assert_eq!(res_clips.recent_outliers[0].video_id, "vidClip090s");
+    assert_eq!(res_clips.recent_outliers[0].views_per_hour, 6_000);
+    assert!((res_clips.recent_outliers[0].outlier_multiplier - 3.6).abs() < 0.01);
+    assert_eq!(res_clips.recent_outliers[1].video_id, "vidLongform");
+
+    // Run 3: All includes 30s #shorts too (24K / 4h = 6,000 VPH)
+    let mut cache3 = MemoryApiCache::default();
+    let (res_all, _) = fast_scan_watchlist_rss_with_client(
+        &client,
+        &rss_agent,
+        &rss_base,
+        &watched,
+        WatchlistDurationMode::All,
+        Some(1),
+        now_utc,
+        &mut cache3,
+    )?;
+    assert_eq!(res_all.recent_outliers.len(), 3);
+
+    let _ = server.join();
+    assert_eq!(videos_calls.load(Ordering::Relaxed), 3);
+    assert_eq!(
+        saw_stale_id.load(Ordering::Relaxed),
+        0,
+        "stale >24h RSS entries must be filtered before querying videos.list"
+    );
+    Ok(())
+}
+
+#[test]
+fn watchlist_rss_fast_scan_spends_zero_quota_when_no_videos_in_window_and_deep_refresh_uses_50_limit()
+-> TestResult {
+    use outspike_core::models::{WatchedChannel, WatchlistDurationMode};
+    use outspike_core::youtube_api::{
+        ChannelLookupRef, fast_scan_watchlist_rss_with_client,
+        refresh_watchlist_channels_with_client, resolve_channels_for_watchlist_with_client,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    let stale_rss = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <title>Quiet Channel</title>
+  <entry>
+    <yt:videoId>vidOld00001</yt:videoId>
+    <yt:channelId>UC_QUIET_CH_000000000001</yt:channelId>
+    <title>Old Tutorial</title>
+    <published>2026-11-01T10:00:00Z</published>
+  </entry>
+</feed>"#
+        .to_owned();
+
+    let channel_body = r#"{"items":[{"id":"UC_QUIET_CH_000000000001","snippet":{"title":"Quiet Lab","customUrl":"@quietlab","publishedAt":"2025-01-01T00:00:00Z"},"statistics":{"subscriberCount":"14000","hiddenSubscriberCount":false,"videoCount":"60"},"contentDetails":{"relatedPlaylists":{"uploads":"UU_QUIET_CH_000000000001"}}}]}"#.to_owned();
+    let playlist_body = r#"{"items":[{"contentDetails":{"videoId":"vidClip90s1"}},{"contentDetails":{"videoId":"vidLong900s"}}]}"#.to_owned();
+    let videos_body = r#"{"items":[
+        {"id":"vidClip90s1","snippet":{"publishedAt":"2026-12-21T12:00:00Z","channelId":"UC_QUIET_CH_000000000001","title":"90s Product Update","description":"","channelTitle":"Quiet Lab"},"contentDetails":{"duration":"PT1M30S"},"statistics":{"viewCount":"15000","likeCount":"900","commentCount":"40"}},
+        {"id":"vidLong900s","snippet":{"publishedAt":"2026-12-20T12:00:00Z","channelId":"UC_QUIET_CH_000000000001","title":"Deep System Walkthrough","description":"","channelTitle":"Quiet Lab"},"contentDetails":{"duration":"PT15M00S"},"statistics":{"viewCount":"22000","likeCount":"1200","commentCount":"80"}}
+    ]}"#
+    .to_owned();
+
+    let saw_max_results_50 = Arc::new(AtomicUsize::new(0));
+    let saw_max_50_srv = Arc::clone(&saw_max_results_50);
+
+    // 1 RSS probe (0 videos.list) + 3 deep refresh calls + 2 batch resolve calls (id + handle) = 6 requests
+    let server = std::thread::spawn(move || {
+        for _ in 0..6 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+
+                let (ct, body) = if first_line.contains("/feeds/videos.xml") {
+                    ("application/atom+xml", stale_rss.clone())
+                } else if first_line.contains("/playlistItems?") {
+                    if first_line.contains("maxResults=50") {
+                        saw_max_50_srv.fetch_add(1, Ordering::Relaxed);
+                    }
+                    ("application/json", playlist_body.clone())
+                } else if first_line.contains("/videos?") {
+                    ("application/json", videos_body.clone())
+                } else if first_line.contains("/channels?") && first_line.contains("missing") {
+                    ("application/json", r#"{"items":[]}"#.to_owned())
+                } else {
+                    ("application/json", channel_body.clone())
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let api_base = format!("http://{addr}/youtube/v3");
+    let rss_base = format!("http://{addr}/feeds/videos.xml");
+    let client = YouTubeApiClient::new(&agent, "TEST_KEY")?.with_base_url(&api_base);
+    let now_utc = chrono::DateTime::parse_from_rfc3339("2026-12-22T12:00:00Z")?.with_timezone(&Utc);
+
+    let watched = vec![WatchedChannel {
+        channel_id: "UC_QUIET_CH_000000000001".to_owned(),
+        channel_title: "Quiet Lab".to_owned(),
+        channel_handle: "@quietlab".to_owned(),
+        subs: 14_000,
+        median_views: 8_000,
+        group_name: "Indie Apps".to_owned(),
+        added_at_unix: 1_765_000_000,
+    }];
+
+    // 1. RSS probe finds only stale video -> skips videos.list completely (0 API quota!)
+    let mut cache_rss = MemoryApiCache::default();
+    let (rss_res, rss_spends) = fast_scan_watchlist_rss_with_client(
+        &client,
+        &agent,
+        &rss_base,
+        &watched,
+        WatchlistDurationMode::IncludeShortClips,
+        Some(1),
+        now_utc,
+        &mut cache_rss,
+    )?;
+    assert_eq!(rss_res.rss_probed_channels, 1);
+    assert_eq!(rss_res.rss_failed_channels.len(), 0);
+    assert_eq!(rss_res.recent_outliers.len(), 0);
+    assert!(
+        rss_spends.is_empty(),
+        "RSS fast scan must spend 0 YouTube API quota when no entries fall in window"
+    );
+
+    // 2. Deep refresh requests maxResults=50 (1 unit/ch), preserves group_name, and keeps 90s clip under IncludeShortClips
+    let mut cache_deep = MemoryApiCache::default();
+    let (deep_res, deep_spends) = refresh_watchlist_channels_with_client(
+        &client,
+        &watched,
+        50,
+        WatchlistDurationMode::IncludeShortClips,
+        now_utc,
+        &mut cache_deep,
+    )?;
+    assert_eq!(deep_spends.iter().map(|s| s.units).sum::<u32>(), 3);
+    assert_eq!(deep_res.updated_channels[0].group_name, "Indie Apps");
+    assert_eq!(deep_res.recent_outliers.len(), 2);
+
+    // 3. Batch channel resolver resolves valid UC... IDs and gracefully records missing handles
+    let mut cache_batch = MemoryApiCache::default();
+    let (resolved, batch_spends) = resolve_channels_for_watchlist_with_client(
+        &client,
+        &[
+            (
+                ChannelLookupRef::Id("UC_QUIET_CH_000000000001".to_owned()),
+                "Indie Apps".to_owned(),
+            ),
+            (
+                ChannelLookupRef::Handle("@missinghandle".to_owned()),
+                "Indie Apps".to_owned(),
+            ),
+        ],
+        now_utc,
+        &mut cache_batch,
+    )?;
+    let _ = server.join();
+
+    assert_eq!(saw_max_results_50.load(Ordering::Relaxed), 1);
+    assert_eq!(batch_spends.iter().map(|s| s.units).sum::<u32>(), 2);
+    assert_eq!(resolved.resolved.len(), 1);
+    assert_eq!(resolved.resolved[0].channel_id, "UC_QUIET_CH_000000000001");
+    assert_eq!(resolved.resolved[0].group_name, "Indie Apps");
+    assert_eq!(resolved.failed_inputs.len(), 1);
+    Ok(())
 }

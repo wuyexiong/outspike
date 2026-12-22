@@ -2672,6 +2672,7 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
                     channel_handle: "@emergingpeer".to_owned(),
                     subs: 16_000,
                     median_views: peer_profile.median_views,
+                    group_name: String::new(),
                     added_at_unix: now.timestamp(),
                 },
                 cx,
@@ -4524,4 +4525,391 @@ fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highli
         window.render_frame(cx);
     });
     assert!(step_dual_mode.is_ok());
+}
+
+#[gpui_kit::test]
+fn watchlist_groups_windows_sorts_duration_and_bc07_dialogs_work(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use outspike::dialogs::{open_watchlist_group_dialog, open_watchlist_import_dialog};
+    use outspike_core::models::{WatchedChannel, WatchlistDurationMode};
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, _paths, window, _ws) = mount_isolated_workspace(cx);
+
+    let now_unix = chrono::Utc::now().timestamp();
+
+    // Seed 3 tracked channels across 2 named groups + 1 Ungrouped, and 5 videos covering:
+    // - 6h longform (highest VPH), 8h 90s clip (IncludeShortClips), 10h 35s #shorts (All),
+    // - 3d longform (highest multiplier), 20d longform (highest total views)
+    let mut v_today_lf = (*make_fixture_outlier(
+        "wl_v_today_lf",
+        "Today AI Agent Launch Breakdown",
+        "UC_WL_AI_000000000000001",
+        PACK_TECH_AI,
+        30_000,
+        60_000,
+        6.0,
+    ))
+    .clone();
+    v_today_lf.age_hours = 6.0;
+    v_today_lf.age_days = 0.25;
+    v_today_lf.duration_sec = 720;
+    v_today_lf.duration_fmt = "12:00".to_owned();
+    v_today_lf.views_per_hour = 10_000;
+    v_today_lf.views_per_day = 240_000;
+
+    let mut v_today_clip = (*make_fixture_outlier(
+        "wl_v_today_clip",
+        "90-Second Local Model Demo",
+        "UC_WL_AI_000000000000001",
+        PACK_TECH_AI,
+        30_000,
+        24_000,
+        2.4,
+    ))
+    .clone();
+    v_today_clip.age_hours = 8.0;
+    v_today_clip.age_days = 0.33;
+    v_today_clip.duration_sec = 90;
+    v_today_clip.duration_fmt = "01:30".to_owned();
+    v_today_clip.views_per_hour = 3_000;
+    v_today_clip.views_per_day = 72_000;
+
+    let mut v_today_short = (*make_fixture_outlier(
+        "wl_v_today_short",
+        "Fast Coding Tip #shorts",
+        "UC_WL_AI_000000000000001",
+        PACK_TECH_AI,
+        30_000,
+        15_000,
+        1.5,
+    ))
+    .clone();
+    v_today_short.age_hours = 10.0;
+    v_today_short.age_days = 0.42;
+    v_today_short.duration_sec = 35;
+    v_today_short.duration_fmt = "00:35".to_owned();
+    v_today_short.views_per_hour = 1_500;
+    v_today_short.views_per_day = 36_000;
+
+    let mut v_3d_indie = (*make_fixture_outlier(
+        "wl_v_3d_indie",
+        "Solo App Hit $40K MRR in 5 Days",
+        "UC_WL_INDIE_000000000002",
+        PACK_INDIE_SAAS,
+        18_000,
+        144_000,
+        28.8,
+    ))
+    .clone();
+    v_3d_indie.age_hours = 72.0;
+    v_3d_indie.age_days = 3.0;
+    v_3d_indie.duration_sec = 840;
+    v_3d_indie.duration_fmt = "14:00".to_owned();
+    v_3d_indie.views_per_hour = 2_000;
+    v_3d_indie.views_per_day = 48_000;
+
+    let mut v_20d_ungrp = (*make_fixture_outlier(
+        "wl_v_20d_ungrp",
+        "Deep Business Teardown Documentary",
+        "UC_WL_UNGRP_000000000003",
+        PACK_TECH_AI,
+        80_000,
+        500_000,
+        12.5,
+    ))
+    .clone();
+    v_20d_ungrp.age_hours = 480.0;
+    v_20d_ungrp.age_days = 20.0;
+    v_20d_ungrp.duration_sec = 1_200;
+    v_20d_ungrp.duration_fmt = "20:00".to_owned();
+    v_20d_ungrp.views_per_hour = 1_042;
+    v_20d_ungrp.views_per_day = 25_000;
+
+    let res = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_auto_network_fetch(false);
+            store.seed_test_outliers(
+                &[
+                    Arc::new(v_today_lf),
+                    Arc::new(v_today_clip),
+                    Arc::new(v_today_short),
+                    Arc::new(v_3d_indie),
+                    Arc::new(v_20d_ungrp),
+                ],
+                cx,
+            );
+            store.toggle_watch_channel_entry(
+                WatchedChannel {
+                    channel_id: "UC_WL_AI_000000000000001".to_owned(),
+                    channel_title: "AI Scout".to_owned(),
+                    channel_handle: "@aiscout".to_owned(),
+                    subs: 30_000,
+                    median_views: 10_000,
+                    group_name: "AI & Dev".to_owned(),
+                    added_at_unix: now_unix,
+                },
+                cx,
+            );
+            store.toggle_watch_channel_entry(
+                WatchedChannel {
+                    channel_id: "UC_WL_INDIE_000000000002".to_owned(),
+                    channel_title: "Indie Revenue".to_owned(),
+                    channel_handle: "@indierev".to_owned(),
+                    subs: 18_000,
+                    median_views: 5_000,
+                    group_name: "Indie Apps".to_owned(),
+                    added_at_unix: now_unix + 1,
+                },
+                cx,
+            );
+            store.toggle_watch_channel_entry(
+                WatchedChannel {
+                    channel_id: "UC_WL_UNGRP_000000000003".to_owned(),
+                    channel_title: "Biz Case".to_owned(),
+                    channel_handle: "@bizcase".to_owned(),
+                    subs: 80_000,
+                    median_views: 40_000,
+                    group_name: String::new(),
+                    added_at_unix: now_unix + 2,
+                },
+                cx,
+            );
+            store.select_discover_nav(NavTarget::ChannelWatchlist, cx);
+        });
+        window.render_frame(cx);
+
+        // 1. Verify header controls: dual refresh buttons, group pills, 5 windows, 4 sorts, 3 duration modes
+        assert!(window.find("watchlist-header-banner").visible());
+        assert!(window.find("btn-watchlist-rss-fast").visible());
+        assert!(window.find("btn-refresh-watchlist").visible());
+        assert!(window.find("btn-watchlist-manage-groups").visible());
+        assert!(window.find("btn-watchlist-import-export").visible());
+        assert!(window.find("wl-group-all").visible());
+        assert!(window.find("wl-group-item-0").visible());
+        assert!(window.find("wl-group-item-1").visible());
+        assert!(window.find("wl-group-ungrouped").visible());
+        assert!(window.find("wl-win-1d").visible());
+        assert!(window.find("wl-win-5d").visible());
+        assert!(window.find("wl-win-7d").visible());
+        assert!(window.find("wl-win-30d").visible());
+        assert!(window.find("wl-win-all").visible());
+        assert!(window.find("wl-sort-vph").visible());
+        assert!(window.find("wl-sort-velocity").visible());
+        assert!(window.find("wl-sort-mult").visible());
+        assert!(window.find("wl-sort-views").visible());
+        assert!(window.find("wl-dur-longform").visible());
+        assert!(window.find("wl-dur-clips").visible());
+        assert!(window.find("wl-dur-all").visible());
+
+        // Default LongformOnly excludes 90s clip & 35s Short -> 3 longform videos visible
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            3
+        );
+
+        // 2. Duration mode toggle: Clips >=1m brings in 90s demo; All brings in 35s #shorts
+        window.click("wl-dur-clips", cx);
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(
+                store.watchlist_duration_mode,
+                WatchlistDurationMode::IncludeShortClips
+            );
+            assert_eq!(store.visible_outliers.len(), 4);
+        }
+        window.click("wl-dur-all", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            5
+        );
+        window.click("wl-dur-longform", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            3
+        );
+
+        // 3. Time window pills: Today (24h) -> 1, 5d -> 2, 30d -> 3
+        window.click("wl-win-1d", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            1
+        );
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers[0].video_id,
+            "wl_v_today_lf"
+        );
+        window.click("wl-win-5d", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            2
+        );
+        window.click("wl-win-all", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            3
+        );
+
+        // 4. Sort pills: VPH -> wl_v_today_lf, Multiplier -> wl_v_3d_indie, TotalViews -> wl_v_20d_ungrp
+        window.click("wl-sort-vph", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers[0].video_id,
+            "wl_v_today_lf"
+        );
+        window.click("wl-sort-mult", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers[0].video_id,
+            "wl_v_3d_indie"
+        );
+        window.click("wl-sort-views", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers[0].video_id,
+            "wl_v_20d_ungrp"
+        );
+
+        // 5. Group filter pills scope both tracked cards and visible videos
+        window.click("wl-group-item-0", cx); // "AI & Dev"
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .watchlist_group_filter
+                .as_deref(),
+            Some("AI & Dev")
+        );
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            1
+        );
+        assert!(window.find("watch-card-UC_WL_AI_000000000000001").visible());
+        assert_eq!(
+            window.find_all("watch-card-UC_WL_INDIE_000000000002").len(),
+            0
+        );
+
+        window.click("wl-group-ungrouped", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers[0].video_id,
+            "wl_v_20d_ungrp"
+        );
+        window.click("wl-group-all", cx);
+        window.render_frame(cx);
+
+        // 6. BC-07 Group Editor dialog: InputState persists across redraws and saves group assignment + rename
+        let grp_form = open_watchlist_group_dialog(Some("UC_WL_UNGRP_000000000003"), window, cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        let grp_input_entity = grp_form.read(cx).group_input_state().clone();
+        let grp_input_ptr = grp_input_entity.entity_id();
+        grp_input_entity.update(cx, |inp, cx| {
+            inp.set_value("Business Deep Dives".to_owned(), window, cx);
+        });
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(
+            grp_form.read(cx).group_input_state().entity_id(),
+            grp_input_ptr,
+            "BC-07: InputState must not be recreated across dialog redraws"
+        );
+        window.click("wl-grp-save", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+        assert_eq!(
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .watched_channels
+                .iter()
+                .find(|c| c.channel_id == "UC_WL_UNGRP_000000000003")
+                .map(|c| c.group_name.as_str()),
+            Some("Business Deep Dives")
+        );
+
+        // 6b. Batch rename an existing group inside the BC-07 Group Editor dialog
+        let rename_form = open_watchlist_group_dialog(None, window, cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        let rename_input_entity = rename_form.read(cx).rename_input_state().clone();
+        rename_input_entity.update(cx, |inp, cx| {
+            inp.set_value("AI Engineering".to_owned(), window, cx);
+        });
+        window.render_frame(cx);
+        window.click("wl-grp-rename-apply", cx);
+        window.render_frame(cx);
+        window.click("wl-grp-cancel", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+        assert_eq!(
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .watched_channels
+                .iter()
+                .find(|c| c.channel_id == "UC_WL_AI_000000000000001")
+                .map(|c| c.group_name.as_str()),
+            Some("AI Engineering")
+        );
+
+        // 7. BC-07 Batch Import/Export dialog: TextareaState persists across redraws and imports UC... offline at 0 quota
+        let imp_form = open_watchlist_import_dialog("AI & Dev".to_owned(), window, cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        let payload_entity = imp_form.read(cx).payload_input_state().clone();
+        let payload_ptr = payload_entity.entity_id();
+        payload_entity.update(cx, |inp, cx| {
+            inp.set_value(
+                "[Systems Rust]\nhttps://www.youtube.com/channel/UC9999999999999999999999\n"
+                    .to_owned(),
+                window,
+                cx,
+            );
+        });
+        imp_form.update(
+            cx,
+            outspike::dialogs::WatchlistImportFormView::refresh_live_preview,
+        );
+        window.render_frame(cx);
+        window.render_frame(cx);
+        assert_eq!(
+            imp_form.read(cx).payload_input_state().entity_id(),
+            payload_ptr,
+            "BC-07: TextareaState must not be recreated across dialog redraws"
+        );
+        assert_eq!(imp_form.read(cx).parsed_count(), 1);
+        window.click("wl-imp-submit", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            let imported = store
+                .watched_channels
+                .iter()
+                .find(|c| c.channel_id == "UC9999999999999999999999");
+            assert!(imported.is_some());
+            assert_eq!(
+                imported.map(|c| c.group_name.as_str()),
+                Some("Systems Rust")
+            );
+        }
+
+        // 8. Bilingual rendering check (En <-> ZhCn) on upgraded Watchlist banner
+        GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+        window.render_frame(cx);
+        assert!(window.find("btn-watchlist-rss-fast").visible());
+        GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+        window.render_frame(cx);
+    });
+    assert!(res.is_ok());
 }

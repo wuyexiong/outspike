@@ -1,7 +1,9 @@
 use crate::actions::{ExportCsv, ExportJson};
 use crate::assets::parse_pack_icon;
 use crate::components::{CardLayoutMetrics, OutlierCard, ShadowBoxDraft, ShadowBoxDraftCard};
-use crate::dialogs::open_settings_dialog;
+use crate::dialogs::{
+    open_settings_dialog, open_watchlist_group_dialog, open_watchlist_import_dialog,
+};
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
 use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, StoreEvent};
 use crate::theme::{
@@ -35,7 +37,7 @@ use outspike_core::{
     i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
     models::{
         ContentStyle, FilterSpec, RadarMode, SortBy, StudyWorkflowStatus, UNLIMITED_MAX_SUBS,
-        VideoOutlier, WatchedChannel,
+        VideoOutlier, WatchedChannel, WatchlistDurationMode,
     },
     scoring::format_compact_views,
 };
@@ -53,6 +55,18 @@ const GRID_PAD_X: f32 = 32.0;
 enum GridSlot {
     Real(Arc<VideoOutlier>),
     Draft(ShadowBoxDraft),
+}
+
+struct WatchlistBannerProps<'a> {
+    watched_all: &'a [WatchedChannel],
+    group_filter: Option<&'a str>,
+    named_groups: &'a [(String, usize)],
+    ungrouped_count: usize,
+    window_days: Option<u32>,
+    sort_by: SortBy,
+    duration_mode: WatchlistDurationMode,
+    refreshing: bool,
+    rss_refreshing: bool,
 }
 
 fn splitmix64(mut x: u64) -> u64 {
@@ -1302,30 +1316,88 @@ impl RadarGridView {
     }
 
     fn render_watchlist_banner(
-        watched: &[WatchedChannel],
-        window_days: Option<u32>,
-        sort_by: SortBy,
-        refreshing: bool,
+        props: &WatchlistBannerProps<'_>,
         locale: Locale,
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let watched_all = props.watched_all;
+        let group_filter = props.group_filter;
+        let named_groups = props.named_groups;
+        let ungrouped_count = props.ungrouped_count;
+        let window_days = props.window_days;
+        let sort_by = props.sort_by;
+        let duration_mode = props.duration_mode;
+        let refreshing = props.refreshing;
+        let rss_refreshing = props.rss_refreshing;
         let r_ctrl = control_radius(cx);
+        let r_pill = pill_radius(4.0, cx);
         let fs_hdr = scaled_f32(11.5, cx);
+        let fs_label = scaled_f32(10.6, cx);
         let fs_title = scaled_f32(12.0, cx);
         let fs_sub = scaled_f32(10.5, cx);
-        let window_opts: [(Option<u32>, &'static str, &'static str); 3] = [
-            (None, "wl-win-all", locale.pick("All", "全部")),
+
+        let visible_watched: Vec<&WatchedChannel> = watched_all
+            .iter()
+            .filter(|ch| match group_filter {
+                None => true,
+                Some(target) => ch.normalized_group() == target.trim(),
+            })
+            .collect();
+
+        let default_import_group = group_filter
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+            .unwrap_or("")
+            .to_owned();
+
+        let window_opts: [(Option<u32>, &'static str, &'static str); 5] = [
             (
-                Some(30),
-                "wl-win-30d",
-                locale.pick("30d Weekly", "近30天周报"),
+                Some(1),
+                "wl-win-1d",
+                locale.pick("Today (24h)", "今日(24h)"),
             ),
-            (Some(7), "wl-win-7d", locale.pick("7d Fresh", "近7天新作")),
+            (Some(5), "wl-win-5d", locale.pick("5d", "5日")),
+            (Some(7), "wl-win-7d", locale.pick("7d", "7日")),
+            (Some(30), "wl-win-30d", locale.pick("30d", "30日")),
+            (None, "wl-win-all", locale.pick("All", "全部")),
         ];
+
+        let sort_opts: [(SortBy, &'static str, &'static str); 4] = [
+            (
+                SortBy::ViewsPerHour,
+                "wl-sort-vph",
+                locale.pick("VPH Surge", "VPH 小时飙升"),
+            ),
+            (
+                SortBy::ViewsPerDay,
+                "wl-sort-velocity",
+                locale.pick("Daily Velocity", "日均流速"),
+            ),
+            (
+                SortBy::OutlierMultiplier,
+                "wl-sort-mult",
+                locale.pick("Multiplier", "频道倍数"),
+            ),
+            (
+                SortBy::TotalViews,
+                "wl-sort-views",
+                locale.pick("Total Views", "总播放量"),
+            ),
+        ];
+
+        let duration_opts: [(WatchlistDurationMode, &'static str); 3] = [
+            (WatchlistDurationMode::LongformOnly, "wl-dur-longform"),
+            (WatchlistDurationMode::IncludeShortClips, "wl-dur-clips"),
+            (WatchlistDurationMode::All, "wl-dur-all"),
+        ];
+
+        let any_syncing = refreshing || rss_refreshing;
+        let show_ungrouped_pill = ungrouped_count > 0 && !named_groups.is_empty();
 
         v_flex()
             .id("watchlist-header-banner")
+            .test_support()
             .w_full()
             .flex_shrink_0()
             .gap_2()
@@ -1334,6 +1406,7 @@ impl RadarGridView {
             .bg(pal.bg_panel)
             .border_b_1()
             .border_color(pal.border)
+            // Row 1: Header + Group/Import management + Dual Refresh Triggers (RSS 0-Quota vs Deep 50/ch)
             .child(
                 h_flex()
                     .w_full()
@@ -1349,21 +1422,185 @@ impl RadarGridView {
                             .font_bold()
                             .text_color(pal.text_sec)
                             .child(Icon::new(IconName::Eye).size(px(13.0)))
-                            .child(format!(
-                                "{} ({}) · {}",
-                                locale.pick("TRACKED BENCHMARK CHANNELS", "已追踪的对标频道库"),
-                                watched.len(),
-                                locale.pick(
-                                    "Click any creator for Creator Lab",
-                                    "点击任意作者进入 Creator Lab 专属页"
+                            .child(if visible_watched.len() == watched_all.len() {
+                                format!(
+                                    "{} ({}) · {}",
+                                    locale.pick("TRACKED BENCHMARK CHANNELS", "分组垂直频道热点雷达"),
+                                    watched_all.len(),
+                                    locale.pick(
+                                        "Click any creator for Creator Lab",
+                                        "点击任意作者进入 Creator Lab"
+                                    )
                                 )
-                            )),
+                            } else {
+                                format!(
+                                    "{} ({}/{})",
+                                    locale.pick("TRACKED BENCHMARK CHANNELS", "分组垂直频道热点雷达"),
+                                    visible_watched.len(),
+                                    watched_all.len()
+                                )
+                            }),
                     )
                     .child(
                         h_flex()
                             .items_center()
                             .flex_wrap()
                             .gap_1p5()
+                            .child(
+                                Button::new("btn-watchlist-manage-groups")
+                                    .outline()
+                                    .xsmall()
+                                    .icon(IconName::Tag)
+                                    .label(locale.pick("Edit Groups", "编辑分组"))
+                                    .on_click(|_, window, cx| {
+                                        if !window.has_active_dialog(cx) {
+                                            open_watchlist_group_dialog(None, window, cx);
+                                        }
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-watchlist-import-export")
+                                    .outline()
+                                    .xsmall()
+                                    .icon(IconName::FolderOpen)
+                                    .label(locale.pick("Import / Export", "批量导入"))
+                                    .on_click(move |_, window, cx| {
+                                        if !window.has_active_dialog(cx) {
+                                            open_watchlist_import_dialog(
+                                                default_import_group.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                        }
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-watchlist-rss-fast")
+                                    .primary()
+                                    .xsmall()
+                                    .icon(IconName::Zap)
+                                    .loading(rss_refreshing)
+                                    .disabled(any_syncing && !rss_refreshing)
+                                    .label(locale.pick(
+                                        "RSS Fast Scan (Low Quota)",
+                                        "RSS 今日快扫（极省配额）",
+                                    ))
+                                    .tooltip(locale.pick(
+                                        "Probes official YouTube channel RSS feeds at 0 quota, then batch-fetches live views & VPH via videos.list (1 unit / 50 videos).",
+                                        "0 配额探测 YouTube 官方频道 RSS 最新视频，再批量查询实时播放量与 VPH（50 条仅 1 点配额）。",
+                                    ))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.fast_scan_watchlist_rss_now(cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-refresh-watchlist")
+                                    .outline()
+                                    .xsmall()
+                                    .icon(IconName::RefreshCw)
+                                    .loading(refreshing)
+                                    .disabled(any_syncing && !refreshing)
+                                    .label(locale.pick("Deep Refresh", "深度强刷"))
+                                    .tooltip(locale.pick(
+                                        "Pulls up to 50 uploads per channel via playlistItems.list (1 unit/ch) and refreshes live subscriber & median baselines.",
+                                        "绕过 24h 缓存，单频道深度拉取最新 50 期视频（仍仅 1 点/频道）并刷新订阅与中位数基线。",
+                                    ))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.refresh_watchlist_now(true, cx);
+                                        });
+                                    }),
+                            ),
+                    ),
+            )
+            // Row 2: Channel Group Filter Pills
+            .child(
+                h_flex()
+                    .id("watchlist-group-pills")
+                    .test_support()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .text_size(fs_label)
+                            .font_semibold()
+                            .text_color(pal.text_muted)
+                            .child(locale.pick("Group:", "分组：")),
+                    )
+                    .child(
+                        Button::new("wl-group-all")
+                            .xsmall()
+                            .when(group_filter.is_none(), Button::primary)
+                            .when(group_filter.is_some(), Button::outline)
+                            .label(format!(
+                                "{} ({})",
+                                locale.pick("All Groups", "全部频道"),
+                                watched_all.len()
+                            ))
+                            .on_click(|_, _, cx| {
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.set_watchlist_group_filter(None, cx);
+                                });
+                            }),
+                    )
+                    .children(named_groups.iter().enumerate().map(|(idx, (name, cnt))| {
+                        let active = group_filter == Some(name.as_str());
+                        let target_group = name.clone();
+                        Button::new(SharedString::from(format!("wl-group-item-{idx}")))
+                            .xsmall()
+                            .when(active, Button::primary)
+                            .when(!active, Button::outline)
+                            .label(format!("{name} ({cnt})"))
+                            .on_click(move |_, _, cx| {
+                                let g = target_group.clone();
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.set_watchlist_group_filter(Some(g), cx);
+                                });
+                            })
+                    }))
+                    .when(show_ungrouped_pill, |el| {
+                        let active = group_filter == Some("");
+                        el.child(
+                            Button::new("wl-group-ungrouped")
+                                .xsmall()
+                                .when(active, Button::primary)
+                                .when(!active, Button::outline)
+                                .label(format!(
+                                    "{} ({ungrouped_count})",
+                                    locale.pick("Ungrouped", "未分组")
+                                ))
+                                .on_click(|_, _, cx| {
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.set_watchlist_group_filter(Some(String::new()), cx);
+                                    });
+                                }),
+                        )
+                    }),
+            )
+            // Row 3: Recency Window (Today 24h / 5d / 7d / 30d / All) + Sort (VPH / Velocity / Mult / Views) + Duration Mode
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2p5()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_size(fs_label)
+                                    .font_semibold()
+                                    .text_color(pal.text_muted)
+                                    .mr_0p5()
+                                    .child(locale.pick("Window:", "窗口：")),
+                            )
                             .children(window_opts.into_iter().map(|(win_opt, btn_id, label)| {
                                 let active = window_days == win_opt;
                                 Button::new(btn_id)
@@ -1376,53 +1613,73 @@ impl RadarGridView {
                                             store.set_watchlist_window(win_opt, cx);
                                         });
                                     })
-                            }))
+                            })),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_1()
                             .child(
-                                Button::new("wl-sort-velocity")
-                                    .xsmall()
-                                    .when(sort_by == SortBy::ViewsPerDay, Button::primary)
-                                    .when(sort_by != SortBy::ViewsPerDay, Button::outline)
-                                    .label(locale.pick("Velocity", "日均流速"))
-                                    .on_click(|_, _, cx| {
-                                        GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.set_watchlist_sort(SortBy::ViewsPerDay, cx);
-                                        });
-                                    }),
+                                div()
+                                    .text_size(fs_label)
+                                    .font_semibold()
+                                    .text_color(pal.text_muted)
+                                    .mr_0p5()
+                                    .child(locale.pick("Sort:", "排序：")),
                             )
-                            .child(
-                                Button::new("wl-sort-mult")
+                            .children(sort_opts.into_iter().map(|(sort_opt, btn_id, label)| {
+                                let active = sort_by == sort_opt;
+                                Button::new(btn_id)
                                     .xsmall()
-                                    .when(sort_by == SortBy::OutlierMultiplier, Button::primary)
-                                    .when(sort_by != SortBy::OutlierMultiplier, Button::outline)
-                                    .label(locale.pick("Multiplier", "频道倍数"))
-                                    .on_click(|_, _, cx| {
+                                    .when(active, Button::primary)
+                                    .when(!active, Button::outline)
+                                    .label(label)
+                                    .on_click(move |_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.set_watchlist_sort(SortBy::OutlierMultiplier, cx);
+                                            store.set_watchlist_sort(sort_opt, cx);
                                         });
-                                    }),
+                                    })
+                            })),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_size(fs_label)
+                                    .font_semibold()
+                                    .text_color(pal.text_muted)
+                                    .mr_0p5()
+                                    .child(locale.pick("Length:", "时长：")),
                             )
-                            .child(
-                                Button::new("btn-refresh-watchlist")
-                                    .primary()
+                            .children(duration_opts.into_iter().map(|(dur_opt, btn_id)| {
+                                let active = duration_mode == dur_opt;
+                                Button::new(btn_id)
                                     .xsmall()
-                                    .icon(IconName::RefreshCw)
-                                    .loading(refreshing)
-                                    .label(locale.pick("Refresh Watchlist", "刷新关注作者"))
-                                    .on_click(|_, _, cx| {
+                                    .when(active, Button::primary)
+                                    .when(!active, Button::outline)
+                                    .label(dur_opt.label(locale))
+                                    .on_click(move |_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.refresh_watchlist_now(false, cx);
+                                            store.set_watchlist_duration_mode(dur_opt, cx);
                                         });
-                                    }),
-                            ),
+                                    })
+                            })),
                     ),
             )
+            // Row 4: Tracked Channel Chips (filtered by active group)
             .child(
                 h_flex()
                     .flex_wrap()
                     .gap_2()
-                    .children(watched.iter().map(|ch| {
+                    .children(visible_watched.into_iter().map(|ch| {
                         let cid_lab = ch.channel_id.clone();
+                        let cid_group = ch.channel_id.clone();
                         let cid_remove = ch.channel_id.clone();
+                        let group_badge = ch.normalized_group().to_owned();
                         let channel_url = if ch.channel_handle.starts_with('@') {
                             format!("https://www.youtube.com/{}", ch.channel_handle)
                         } else {
@@ -1434,7 +1691,7 @@ impl RadarGridView {
                             ))
                             .test_support()
                             .items_center()
-                            .gap_2()
+                            .gap_1p5()
                             .px(px(9.0))
                             .py(px(5.0))
                             .rounded(r_ctrl)
@@ -1462,6 +1719,19 @@ impl RadarGridView {
                                                     .text_color(pal.text)
                                                     .child(ch.channel_title.clone()),
                                             )
+                                            .when(!group_badge.is_empty(), |el| {
+                                                el.child(
+                                                    div()
+                                                        .px(px(5.0))
+                                                        .py(px(1.0))
+                                                        .rounded(r_pill)
+                                                        .bg(pal.accent_soft)
+                                                        .text_size(scaled_f32(9.6, cx))
+                                                        .font_semibold()
+                                                        .text_color(pal.accent)
+                                                        .child(group_badge),
+                                                )
+                                            })
                                             .child(
                                                 div()
                                                     .text_size(scaled_f32(9.8, cx))
@@ -1481,6 +1751,29 @@ impl RadarGridView {
                                             ),
                                         ),
                                     ),
+                            )
+                            .child(
+                                Button::new(SharedString::from(format!(
+                                    "edit-group-watch-{}",
+                                    ch.channel_id
+                                )))
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::Tag)
+                                .tooltip(locale.pick("Edit channel group", "编辑频道分组"))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    if !window.has_active_dialog(cx) {
+                                        open_watchlist_group_dialog(
+                                            Some(cid_group.as_str()),
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                }),
                             )
                             .child(
                                 Button::new(SharedString::from(format!(
@@ -2098,6 +2391,8 @@ impl RadarGridView {
             saved_total,
             watchlist_total,
             watchlist_window_days,
+            watchlist_has_group_filter,
+            watchlist_duration_mode,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let (pack_info, pack_cached) = match &store.active_nav {
@@ -2120,6 +2415,8 @@ impl RadarGridView {
                 store.saved_bookmarks_count(),
                 store.watchlist_count(),
                 store.watchlist_window_days,
+                store.watchlist_group_filter.is_some(),
+                store.watchlist_duration_mode,
             )
         };
 
@@ -2283,9 +2580,13 @@ impl RadarGridView {
         let show_wl_all_cta = !scanning
             && matches!(active_nav, NavTarget::ChannelWatchlist)
             && watchlist_total > 0
-            && watchlist_window_days.is_some();
+            && (watchlist_window_days.is_some()
+                || watchlist_has_group_filter
+                || watchlist_duration_mode != WatchlistDurationMode::All);
         let show_wl_refresh_cta =
             !scanning && matches!(active_nav, NavTarget::ChannelWatchlist) && watchlist_total > 0;
+        let show_wl_import_cta =
+            !scanning && matches!(active_nav, NavTarget::ChannelWatchlist) && watchlist_total == 0;
         let show_settings_cta = !scanning && !has_api_key && scoped_cached_count == 0;
         let show_scout_cta = !scanning
             && has_api_key
@@ -2364,16 +2665,49 @@ impl RadarGridView {
                                         }),
                                 )
                             })
-                            .when(show_wl_refresh_cta, |el| {
+                            .when(show_wl_import_cta, |el| {
                                 el.child(
-                                    Button::new("empty-wl-refresh")
+                                    Button::new("empty-wl-import")
                                         .primary()
                                         .h(cta_h)
-                                        .icon(IconName::RefreshCw)
-                                        .label(locale.pick("Refresh Watchlist", "刷新关注作者"))
+                                        .icon(IconName::FolderOpen)
+                                        .label(locale.pick(
+                                            "Batch Import Channels (TXT / JSON)",
+                                            "批量导入频道清单（TXT / JSON）",
+                                        ))
+                                        .on_click(|_, window, cx| {
+                                            if !window.has_active_dialog(cx) {
+                                                open_watchlist_import_dialog(
+                                                    String::new(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        }),
+                                )
+                            })
+                            .when(show_wl_refresh_cta, |el| {
+                                el.child(
+                                    Button::new("empty-wl-rss-fast")
+                                        .primary()
+                                        .h(cta_h)
+                                        .icon(IconName::Zap)
+                                        .label(locale.pick("RSS Fast Scan", "RSS 今日快扫"))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
-                                                store.refresh_watchlist_now(false, cx);
+                                                store.fast_scan_watchlist_rss_now(cx);
+                                            });
+                                        }),
+                                )
+                                .child(
+                                    Button::new("empty-wl-refresh")
+                                        .outline()
+                                        .h(cta_h)
+                                        .icon(IconName::RefreshCw)
+                                        .label(locale.pick("Deep Refresh", "深度强刷"))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                store.refresh_watchlist_now(true, cx);
                                             });
                                         }),
                                 )
@@ -2387,6 +2721,11 @@ impl RadarGridView {
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.set_watchlist_window(None, cx);
+                                                store.set_watchlist_group_filter(None, cx);
+                                                store.set_watchlist_duration_mode(
+                                                    WatchlistDurationMode::All,
+                                                    cx,
+                                                );
                                             });
                                         }),
                                 )
@@ -2450,9 +2789,14 @@ impl Render for RadarGridView {
             selected_id,
             active_nav,
             watched_channels,
+            watchlist_group_filter,
+            watchlist_named_groups,
+            watchlist_ungrouped_count,
             watchlist_window_days,
             watchlist_sort,
+            watchlist_duration_mode,
             watchlist_refreshing,
+            watchlist_rss_refreshing,
             active_custom_query,
             active_direct_banner,
             direct_channel_watched,
@@ -2494,6 +2838,7 @@ impl Render for RadarGridView {
                 .collect();
             let cmp_videos = store.compare_selected_videos();
             let cmp_set: HashSet<String> = store.compare_selected_ids.iter().cloned().collect();
+            let (wl_named_groups, wl_ungrouped_cnt) = store.watchlist_groups_summary();
             (
                 store.locale,
                 store.radar_mode,
@@ -2505,9 +2850,14 @@ impl Render for RadarGridView {
                     .map(|v| SharedString::from(v.video_id.clone())),
                 store.active_nav.clone(),
                 store.watched_channels.clone(),
+                store.watchlist_group_filter.clone(),
+                wl_named_groups,
+                wl_ungrouped_cnt,
                 store.watchlist_window_days,
                 store.watchlist_sort,
+                store.watchlist_duration_mode,
                 store.watchlist_refreshing,
+                store.watchlist_rss_refreshing,
                 store.active_custom_query.clone(),
                 store.active_direct_banner.clone(),
                 direct_watched,
@@ -2521,8 +2871,12 @@ impl Render for RadarGridView {
                 insp_w,
             )
         };
-        let emphasize_vph =
-            radar_mode == RadarMode::FreshBreakout || active_sort_by == SortBy::ViewsPerHour;
+        let emphasize_vph = match active_nav {
+            NavTarget::ChannelWatchlist => {
+                watchlist_sort == SortBy::ViewsPerHour || watchlist_window_days == Some(1)
+            }
+            _ => radar_mode == RadarMode::FreshBreakout || active_sort_by == SortBy::ViewsPerHour,
+        };
 
         let show_watchlist_banner =
             matches!(active_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
@@ -2660,6 +3014,7 @@ impl Render for RadarGridView {
                             channel_handle: channel_handle.to_string(),
                             subs,
                             median_views,
+                            group_name: String::new(),
                             added_at_unix: chrono::Utc::now().timestamp(),
                         };
                         let open_url = channel_url.to_string();
@@ -2832,15 +3187,18 @@ impl Render for RadarGridView {
                 )
             })
             .when(show_watchlist_banner, |el| {
-                el.child(Self::render_watchlist_banner(
-                    &watched_channels,
-                    watchlist_window_days,
-                    watchlist_sort,
-                    watchlist_refreshing,
-                    locale,
-                    &pal,
-                    cx,
-                ))
+                let props = WatchlistBannerProps {
+                    watched_all: &watched_channels,
+                    group_filter: watchlist_group_filter.as_deref(),
+                    named_groups: &watchlist_named_groups,
+                    ungrouped_count: watchlist_ungrouped_count,
+                    window_days: watchlist_window_days,
+                    sort_by: watchlist_sort,
+                    duration_mode: watchlist_duration_mode,
+                    refreshing: watchlist_refreshing,
+                    rss_refreshing: watchlist_rss_refreshing,
+                };
+                el.child(Self::render_watchlist_banner(&props, locale, &pal, cx))
             })
             .when(show_saved_banner, |el| {
                 el.child(Self::render_saved_workflow_banner(

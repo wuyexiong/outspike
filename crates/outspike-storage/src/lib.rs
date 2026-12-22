@@ -7,6 +7,7 @@ pub mod paths;
 pub mod secrets;
 pub mod settings;
 pub mod thumb_cache;
+pub mod watchlist_io;
 
 use thiserror::Error;
 
