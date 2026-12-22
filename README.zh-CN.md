@@ -106,6 +106,8 @@ Outspike 开箱即提供：
         <li><b>最近直拆历史与一键转正赛道包</b>：自动留存最近 20 条 <code>Cmd+K</code> 视频/频道/关键词直查记录（24h 缓存内 0 配额一键回看），关键词突击横幅支持 <code>+ 存为赛道包</code> 一键固化至左侧栏</li>
         <li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，<code>0</code> 配额消耗</li>
         <li><b>多片横向对比选题简报（勾选 2--5 条 · 0 额外配额）</b>：在中栏卡片直接勾选 <code>2--5</code> 条同主题爆款，顶部浮现轻量对比行动条，一键复制横向对比简报（Markdown）或 <b>AI 差异化定题指令</b>，或直出 <code>.md</code> / <code>.json</code> 至下载目录（自动复用 SQLite 已缓存的逐字稿、热评、章节与 <code>Most Replayed</code> 留存波峰）</li>
+        <li><b>180px 信息流封面 × 标题盲测沙盒（Feed Shadow-Boxing）</b>：在筛选栏点击「盲测草稿」，载入本地 PNG/JPG/WebP 封面草图（经 <code>BoundedImageCache</code> 限流下采样，零显存泄漏）并输入 1--2 个候选标题，将草稿随机混排进同赛道真实爆款网格，支持一键洗牌换位、<code>180px</code> 手机小图切换、「盲测伪装」隐藏草稿标记以及一键明暗主题对照</li>
+        <li><b>原子级爆款元件库（Atomic Swipe Library）</b>：按 4 类积木（<code>黄金开场钩子 / 标题填空母版 / 封面视觉骨架 / 高留存波峰片段</code>）、标签或关键词秒搜复盘沉淀，支持封面骨架缩略图预览、0 配额跳回原片、以及与 <code>outspike-cli atoms search</code> 共享 SQLite 的干净单向 <code>.md</code> / <code>.json</code> 导出</li>
         <li><b>一键干净导出</b>：按 <code>Cmd+E</code> / <code>Ctrl+E</code> 直出 Windows Excel 零乱码 UTF-8 BOM CSV，或 <code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code> 导出 UTF-8 JSON</li>
       </ul>
     </td>
@@ -133,7 +135,8 @@ Outspike 开箱即提供：
       <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 钩子逐字稿、真实留存波峰与 AI 指令工作台</b>
       <ul>
         <li><b>官方章节骨架与 0 配额逐字稿</b>：零请求解析简介官方 Chapters，零配额提取时间轴字幕（含本地 <code>yt-dlp</code> 静默兜底），高亮切分 <code>00:00 - 00:45</code> 钩子区并支持关键词或 <code>+-15s</code> 时间戳检索</li>
-        <li><b>Most Replayed 真实留存波峰与轻量客观参考（单视频懒加载 · 0 配额）</b>：双路径解析 YouTube <code>Most Replayed</code> 热力曲线（<code>macroMarkersListEntity</code> + <code>heatMarkerRenderer</code>），自动将 Top 3 回看波峰与原片口播、章节名和评论时间戳绑定落盘 SQLite（<code>video_forensics_ext</code>），同步解析 Storyboard 预览规格、可选 <code>SponsorBlock</code> 干货占比与离线 <code>PacingTelemetry</code>（英文 <code>WPM</code> / 中文 <code>字/分</code> 与前 15 秒 Click-to-Hook 兑现速览），无数据时平滑降级零报错</li>
+        <li><b>渐进式留存曲线与 Storyboard 悬停联动条（单视频懒加载 · 0 配额）</b>：双路径解析 YouTube <code>Most Replayed</code> 热力曲线（<code>macroMarkersListEntity</code> + <code>heatMarkerRenderer</code>），在字幕页绘制 40 槽交互式留存条（叠加官方章节刻度与评论时间戳热点），鼠标悬停按需裁切展示对应 YouTube Storyboard 画面帧（<code>BoundedImageCache</code> 严格限流），点击直跳对应逐字稿；同步绑定 Top 3 回看波峰、可选 <code>SponsorBlock</code> 干货占比与离线 <code>PacingTelemetry</code>（英文 <code>WPM</code> / 中文 <code>字/分</code> 与前 15 秒 Click-to-Hook 兑现速览）</li>
+        <li><b>拆解台一键剪藏原子元件</b>：在右侧拆解台、黄金开场区、留存波峰卡片及联动条预览区一键剪藏开头钩子、自动挖空标题母版、封面视觉骨架与高留存波峰片段至本地原子爆款元件库</li>
         <li><b>4 套全量双语 AI 拆解指令模板</b>：自动打包 15 期硬指标、官方章节、<code>Most Replayed</code> 波峰原话、节奏参考、评论信号矿脉、个人复盘笔记与完整按章节分段逐字稿（支持 <code>完整逐字稿 / 精简 12K</code> 自由切换）</li>
         <li>一键复制 Markdown 档案，直接粘贴至 <b>Claude / ChatGPT / Gemini / Cursor / Antigravity</b> 开箱深拆</li>
       </ul>

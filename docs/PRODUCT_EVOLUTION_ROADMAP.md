@@ -252,14 +252,16 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已在桌面端中栏卡片落地 `2--5` 条勾选控件（保持 16:9 封面尺寸与既有布局测试 100% 不变）及顶部轻量对比行动条，支持 0 额外配额一键复制 Markdown 简报 / AI 差异化定题指令，以及一键导出 `.md` / `.json` 至下载目录；
   - （Local MCP 按路线图后置，待 CLI JSON/Markdown 契约在实战工作流跑稳后薄包一层 `stdio` Server）。
 
-### Stage 3：包装实战沙盒与长期素材资产收割
+### Stage 3：包装实战沙盒与长期素材资产收割（已完成 `[DONE]`）
 
-- **Step 3.1 -- `180px` 信息流封面 × 标题盲测沙盒**
-  - 中栏新增 `Test My Draft` 本地封面图选择 + 候选标题输入，随机混排进真实高倍爆款网格，支持一键洗牌、明暗主题切换与 `180px` 紧凑视角校验（严格通过 `BoundedImageCache` 加载缩略图，零纹理泄漏）。
-- **Step 3.2 -- 右栏渐进式留存与 Storyboard 悬停联动条**
-  - 在右侧拆解台 `Transcript` 顶部绘制 120Hz `Most Replayed` 热度曲线与章节/评论刻度（严守 `Zero-Green` 语义色），悬停即时展示对应 Storyboard 预览帧与评论锚点气泡，点击联动跳转逐字稿。
-- **Step 3.3 -- 原子级爆款元件库（Atomic Swipe Library）**
-  - 落地 `swipe_atoms` 表与四类原子元件（`hook / title_formula / thumbnail_frame / peak_clip`）的一键剪藏、标签检索与干净单向 Markdown / JSON 导出，补齐 `#[gpui_kit::test]` 无头 UI 回归测试。
+- **[DONE] Step 3.1 -- `180px` 信息流封面 × 标题盲测沙盒**
+  - 已在中栏工作台落地 `Test My Draft / 盲测草稿` 沙盒控制条：支持通过系统原生文件选择器导入本地 PNG/JPG/WebP 封面草图（绑定 `RadarGridView` 的 `BoundedImageCache`，换图/清除即时回收 GPU 纹理零泄漏）、输入 1--2 个候选标题做同屏 A/B 盲测，并支持确定性洗牌换位、`180px` 手机小图固定宽网格（`178x100` 16:9 比例）、`Blind Mask` 盲测伪装以及一键明暗主题切换；已补齐单元与 `#[gpui_kit::test]` 无头 UI 回归测试。
+- **[DONE] Step 3.2 -- 右栏渐进式留存与 Storyboard 悬停联动条**
+  - 已在 `outspike-storage` 扩展 Storyboard 雪碧图磁盘缓存路径与三级代理懒拉取，并在 `src/image_cache.rs` 落地后台线程按坐标精确裁切帧与独立限流 `BoundedImageCache::storyboard_frames()`；
+  - 已将右侧拆解台 `Script` 标签顶部的留存区升级为 40 槽 120Hz 渐进式留存曲线 + 官方章节刻度 + 评论时间戳热点联动条（严守 `Zero-Green` 语义色），悬停即按需展示 Storyboard 对应画面帧、章节、口播原话与评论锚点，点击联动跳转下方逐字稿；已补齐裁切单测与无头 UI 测试。
+- **[DONE] Step 3.3 -- 原子级爆款元件库（Atomic Swipe Library）**
+  - 已在 `outspike-core` 补齐标题自动挖空母版生成器（`suggest_title_formula_template`）与元件 ID 生成器，在 `AppStore` 完成 `swipe_atoms` 冷启动水合、增删改查、0 配额原片回跳及 `.md` / `.json` 下载导出；
+  - 已落地独立中心视图 `SwipeLibraryView`（含 4 类元件筛选、标签胶囊、关键词检索、封面骨架缩略图 `BoundedImageCache` 预览、二次确认删除及干净单向导出）、`BC-07` 合规剪藏/编辑弹窗 `SwipeAtomEditorFormView`，以及右侧拆解台头部下拉、黄金开场区、留存波峰行与联动条预览 4 处一键剪藏入口，并补齐完整 `#[gpui_kit::test]` 无头 UI 回归测试。
 
 ### Deferred Backlog（明确后置，不挤占主线三阶段）
 - Watchlist 缩略图 `dHash` 改版历史留痕（`packaging_snapshots`）与可选自托管 Cloudflare Worker；
