@@ -105,6 +105,7 @@ Outspike 开箱即提供：
         <li><b>0 额外搜索配额顺藤摸瓜（<code>MINED</code>）</b>：在核验频道近 15 期长片作品时，顺带收割该频道同期隐藏爆款</li>
         <li><b>Creator Lab 作者实验室、内置 80 精选频道种子库、0 配额 RSS 快扫、信噪比健康诊断与「我的频道」对标</b>：点击任意关注作者或用 <code>Cmd+K</code> 粘贴 <code>@handle</code>，仅耗 <code>3 点</code> 配额生成近 50 期长片档案（<code>Top 20% vs Bottom 20%</code> 控制变量对照、固定栏目聚类、破圈拐点、近 20 期封面视觉墙及「我的频道」对标）；Watchlist 导入弹窗内置编译期零外部路径依赖的<b>「5 大主题组 / 80 个核验精选频道种子包」</b>（<code>AI &amp; Agents</code>、<code>CS &amp; Systems</code>、<code>Indie App &amp; SaaS</code>、<code>Startups &amp; Founders</code>、<code>Business &amp; Tech Forensics</code>，按组勾选一键去重导入且保留用户已改名分组与已有统计基线），同时支持自定义 TXT / JSON 清单导入导出、从中栏视频卡片或多选对比栏<b>一键去重批量加入观察分组</b>，以及基于本地缓存的 <code>0</code> 配额<b>频道信噪比健康徽章</b>（<code>停更 &gt;90天</code>、<code>Shorts &gt;=60%</code>、<code>低有机互动</code>，拒绝 0--100 黑盒打分）；提供 <code>今日(24h) / 5日 / 7日 / 30日 / 全部</code> 时间窗、<code>VPH 小时飙升 / 日均流速 / 频道倍数 / 总播放量</code> 排序、时长模式切换（<code>&gt;=3分</code> / <code>&gt;=1分</code> / <code>全部含 Shorts</code>），以及<b>「RSS 今日快扫」</b>（0 配额官方频道 RSS 探测、429/超时优雅降级 + 批量 <code>videos.list</code> 50 条仅 1 点）与<b>「深度强刷」</b>（单频道扩至 50 期仍仅 1 点）双通道</li>
         <li><b>最近直拆历史与一键转正赛道包</b>：自动留存最近 20 条 <code>Cmd+K</code> 视频/频道/关键词直查记录（24h 缓存内 0 配额一键回看），关键词突击横幅支持 <code>+ 存为赛道包</code> 一键固化至左侧栏</li>
+        <li><b>模式语境提示条、扫描前配额透明预估与「封面墙 / 紧凑热榜」120Hz 双视图</b>：筛选栏下方内置极紧凑单行状态条，明确区分「<code>90d 低粉合并池</code>」本地过滤态与「<code>最新 24h/5d/7d 实扫结果</code>」精确快照态，实时显示缓存新鲜度与本次扫描预估配额（如 <code>~660 点 &middot; 剩余 9,340 点</code> 或 <code>0 点缓存命中</code>）并提供一键「按当前模式/窗口实扫」行动入口；支持在 16:9 <b>封面墙 Grid</b> 与 120Hz 虚拟化<b>紧凑热榜 Table</b> 间一键切换，单屏同屏对比 15--20 条视频的微缩封面（严格绑定 <code>BoundedImageCache</code> 零显存泄漏）、标题/频道、<code>VPH</code>、相对流速倍数、频道倍数、总播放、频道订阅与发布小时数（支持表头点击本地排序、点击行联动右侧拆解台、勾选对比与收藏）</li>
         <li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，<code>0</code> 配额消耗</li>
         <li><b>多片横向对比选题简报、批量归入观察分组与跨源原始素材档案（勾选 2--5 条 · 0 额外配额）</b>：在中栏卡片直接勾选 <code>2--5</code> 条同主题爆款，顶部浮现轻量对比行动条，支持将所选视频所属频道自动去重并一键批量归入已有或新建观察分组，一键复制横向对比简报（Markdown）或 <b>AI 差异化定题指令</b>、导出 <code>.md</code> / <code>.json</code>，或一键复制/导出严格<b>工具无关跨源原始素材档案（<code>outspike.source_dossier.v1</code>）</b>，纯客观汇总对比指标（含 VPH 与倍数）、简介清洗去重产品/工具/代码库外链、共享观众痛点、留存波峰与分章全量逐字稿</li>
         <li><b>180px 信息流封面 × 标题盲测沙盒（Feed Shadow-Boxing）</b>：在筛选栏点击「盲测草稿」，载入本地 PNG/JPG/WebP 封面草图（经 <code>BoundedImageCache</code> 限流下采样，零显存泄漏）并输入 1--2 个候选标题，将草稿随机混排进同赛道真实爆款网格，支持一键洗牌换位、<code>180px</code> 手机小图切换、「盲测伪装」隐藏草稿标记以及一键明暗主题对照</li>
@@ -212,7 +213,7 @@ Outspike 开箱即提供：
       <b>9 大内置赛道 + 自定义赛道包编辑器</b>
       <ul>
         <li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li>
-        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范）、5 套面向 AI / 计算机 / 独立 App / 创业 / 商业的高信噪比一键模板，自由配置中英名称、种子句式、默认语种与订阅上限</li>
+        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范）、5 套面向 AI / 计算机 / 独立 App / 创业 / 商业的高信噪比一键模板、<b>单条种子词一键启用/暂停切换与实时扫描配额预估</b>（精细控制每日配额而不丢失原词），自由配置中英名称、默认语种与订阅上限</li>
         <li>内置 <b>EN / 简体中文</b> 界面与 AI 拆解指令零刷新瞬切（<code>Cmd+L</code> / <code>Ctrl+L</code>）</li>
       </ul>
     </td>

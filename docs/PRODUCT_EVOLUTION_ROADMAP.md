@@ -1,6 +1,6 @@
 # Outspike v2.0 产品与数据挖掘演进路线图 (Creator-First Execution Roadmap)
 
-> **文档状态**：Rev 2.7 -- Stage 1--4 全部完成（`[DONE]`），Stage 5 / Step 5.1--5.2 完成（`[DONE]`），Step 5.3 规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
+> **文档状态**：Rev 2.8 -- Stage 1--5 全部完成（`[DONE]`）（代码与测试仍以 `HEAD` 为权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
 > **架构基线**：严格继承 `AGENTS.md`、`docs/PRD.md` 与 `docs/GPUI_ARCHITECTURE_SPEC.md` 工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、BYOK 零月费、100% 本地优先）
 
@@ -320,7 +320,7 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已在 `crates/outspike-cli` 补齐发现层与素材导出子命令：`watchlist hot --days 1|5|7|30 [--group ...] [--duration long|short|all] [--sort vph|velocity|mult|views] [--rss-fast | --refresh | --offline] [--json | --md]`、`scan <query-or-pack> --days 1|5|7|30 [--mode outlier|fresh] [--refresh | --offline] [--json | --md]` 与 `dossier <video-id-or-url...> [--refresh | --offline] [--json | --md]`，与桌面端共享 SQLite 缓存键与加密密钥库（零 GPUI、零 Tokio、纯净 `stdout`、规范 `ExitCode`）；
   - 已在桌面端右侧法医拆解台（`inspector-source-dossier-strip`）与中栏多片对比行动条（`compare-dossier-row`）补齐 0 额外配额「复制/导出原始素材档案（MD / JSON）」一键入口（保持所有既有按钮与 `.id(...)` 测试选择器 100% 不变），并补齐核心单测、CLI 集成测试、`#[gpui_kit::test]` 无头 UI 回归测试及双语 `README` 文档同步。
 
-### Stage 5：数据挖掘准确率跃升与产品形态精雕（进行中）
+### Stage 5：数据挖掘准确率跃升与产品形态精雕（已完成 `[DONE]`）
 
 - **[DONE] Step 5.1 -- 双引擎精准检索（`viewCount` 短窗、相对流速倍数、混合种子词与配额护栏）（`outspike-core` + `crates/outspike-cli` + `src/`）**
   - 已在 `outspike-core` 为 `ScanParams` 增加向后兼容的 `#[serde(default)] pub search_order: SearchOrder`（`Relevance` / `ViewCount`，默认 `Relevance`）并透传至 `youtube_api::search_list` 与双层缓存键（`api_cache` + `pack_outliers:*`，严格隔离 `relevance` / `viewCount` 与 `include_long`）：`低粉黑马` 维持 `order=relevance`，`最新爆款` 在 `<= 14d` 短窗自动切换 `order=viewCount` 直捞真实播放 Top 50 长片；
@@ -331,10 +331,10 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已在 `crates/outspike-core/src/watchlist.rs` 通过 `include_str!` 编译期零路径依赖嵌入 [curated_watchlist_channels.json](curated_watchlist_channels.json)（5 大主题分组、80 个覆盖大小号与官方源的高信噪比核验频道，严格通过 Zero-Emoji 校验），并在 `outspike-storage::watchlist_io` 落地按分组筛选转 `WatchlistImportEntry` 及不破坏用户已改名分组与已有 `subs / median_views` 基线的合并去重引擎（支持离线/未配 Key 先行落库并在首次联网 RSS 快扫/深度强刷/Creator Lab 时无缝升级 `@handle` 为永久 `UC...` ID）；
   - 已升级桌面端 Watchlist「批量导入 / 导出」`BC-07` 合规弹窗（`wl-seed-catalog-section`），支持 5 大精选种子分组勾选预览与一键归组导入，与 Step 4.2 的 0 配额官方 RSS 快扫形成每日无关键词盲区的热点雷达；
   - 已在中栏视频卡片操作区（`outlier-wl-*`）与多选对比行动条（`compare-action-bar` -> `btn-compare-add-watchlist`）落地 `BC-07` 合规「批量加入 Watchlist 分组」入口（自动跨片去重合并频道、支持选已有分组/推荐分组或输入新分组并校验 Zero-Emoji），并在 Watchlist 顶部频道筹码渲染 0 配额纯函数信噪比健康徽章与证据 Tooltip（`Dormant >90d` 长期停更、`ShortsHeavy >=60%` 高占比 Shorts、`LowOrganicEngagement` 疑似低有机互动/买量，零 0--100 黑盒打分，严守 Zero-Green 配色与 `OutspikeIcons` 注册约束）；已补齐核心单测、存储单测、`#[gpui_kit::test]` 无头 UI 测试及双语 `README` 同步。
-- **Step 5.3 -- 发现工作台产品形态升级（模式语境引导、配额透明预估与紧凑榜单视图）（`src/`）**
-  - 在中栏筛选栏下方落地极紧凑的模式语境与缓存新鲜度提示条（清晰标注当前池的数据来源模式、时间窗与缓存状态，并配一键「按当前模式/窗口实扫」及扫描前预估配额提示，如 `~660 点` / `0 点缓存命中`）；
-  - 在自定义赛道包编辑器支持单条种子词启停切换与实时配额估算；
-  - 在中栏新增「**封面墙 Grid** vs **紧凑热榜 Table**」120Hz 虚拟化视图切换（微缩封面严格绑定 `BoundedImageCache`，单屏速扫 15--20 条的 `VPH / 相对流速倍数 / 频道倍数 / 总播 / 订阅 / 发布小时数`，严守 Zero-Green 与既有 `.id(...)` 测试契约），同步更新双语 `README`。
+- **[DONE] Step 5.3 -- 发现工作台产品形态升级（模式语境引导、配额透明预估与紧凑榜单视图）（`outspike-core` + `outspike-storage` + `src/`）**
+  - 已在 `outspike-core` 为 `NichePack` 扩展向后兼容的 `#[serde(default)] pub disabled_queries: Vec<String>`（及 `outspike-storage` `niche_packs.disabled_queries_json` `PRAGMA table_info` 幂等迁移），支持对赛道包内单条种子词单独启用/暂停而不丢失原词，并在 4 阶段漏斗与 `pack_scan_cache_key` 活跃词指纹计算中严格剔除已暂停种子词；同步落地纯函数扫描配额预估器 `estimate_pack_scan_quota`（综合启用种子词数、`include_long`、`Outlier / FreshBreakout` 模式、Top-45 高 VPH 频道护栏、SQLite 缓存命中与美西今日剩余配额，精准输出 `~660 点 · 剩余 9,340 点` 或 `0 点缓存命中`）；
+  - 已在中栏筛选栏下方落地极紧凑单行模式语境与缓存新鲜度状态条（`radar-mode-context-bar`），明确区分「`90d 低粉合并池`」本地过滤态与「`最新 24h/5d/7d 实扫结果`」精确快照态，实时呈现缓存新鲜度、活跃种子词配比、预估扫描配额及一键「按当前模式/窗口实扫 / 加载缓存 / 强制重扫」行动按钮（`btn-context-scan-mode`）；同步升级 `BC-07` 合规赛道包编辑器（`PackEditorFormView`），支持单条种子词点击启停切换（`pack-seed-toggle-*`）与实时配额估算预览（`pack-editor-quota-preview`）；
+  - 已在中栏落地「**封面墙 Grid** vs **紧凑热榜 Table**」120Hz 虚拟化双视图切换（`radar-view-switcher` -> `outlier-radar-table`），单屏同屏展示 15--20 条视频的微缩封面（严格通过 `img(...).image_cache(&cache)` 绑定 `BoundedImageCache`，零裸 `gpui::img` 显存泄漏）、标题与频道、`VPH`、`velocity_multiplier`、频道倍数、总播放、频道订阅与发布小时数（支持表头点击本地排序、点击行联动右侧拆解台、勾选对比与收藏，严守 Zero-Green、`OutspikeIcons` 注册、1120px 最小窗口宽度无溢出及全部既有 `.id(...)` 测试契约），并补齐核心/存储单测、`#[gpui_kit::test]` 无头 UI 回归测试、真实 GPU 首帧冒烟及双语 `README` 同步。
 
 ### Deferred Backlog（明确后置，不挤占主线五阶段）
 - 老视频历史播放量每日快照差分增量榜（`video_view_snapshots`，仅在明确需要“历史旧片今日翻红”时单独引入）；
