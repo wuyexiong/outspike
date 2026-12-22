@@ -3,12 +3,17 @@ use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use chrono_tz::America::Los_Angeles;
 use outspike_core::{
     creator_lab::{BreakoutInflection, ChannelCohortContrast, ChannelDnaProfile, SeriesCluster},
+    forensics::{CommentInsights, VideoChapter},
     models::{
         HotComment, NichePack, QuotaSpendEntry, QuotaStatus, RecentLookup, RecentLookupKind,
         StudyWorkflowStatus, TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote,
         WatchedChannel,
     },
     niche_presets::{builtin_niche_packs, contains_forbidden_emoji},
+    retention::{
+        HeatmapCurve, PacingTelemetry, ProductionHintKind, SponsorSegment, StoryboardSpec,
+        VideoForensicsExt,
+    },
     youtube_api::ApiCacheStore,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -82,6 +87,18 @@ CREATE TABLE IF NOT EXISTS video_study_notes (
     updated_at_unix  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_study_notes_status ON video_study_notes(workflow_status, updated_at_unix DESC);
+
+CREATE TABLE IF NOT EXISTS video_forensics_ext (
+    video_id            TEXT PRIMARY KEY,
+    chapters_json       TEXT,
+    comment_insights    TEXT,
+    heatmap_json        TEXT,
+    storyboard_spec     TEXT,
+    sponsor_segments    TEXT,
+    pacing_json         TEXT,
+    production_hints    TEXT,
+    fetched_at_unix     INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS channel_dna_profiles (
     channel_id          TEXT PRIMARY KEY,
@@ -1387,4 +1404,177 @@ pub fn delete_recent_lookup(conn: &Connection, lookup_key: &str) -> StorageResul
 pub fn clear_recent_lookups(conn: &Connection) -> StorageResult<usize> {
     let removed = conn.execute("DELETE FROM recent_lookups", [])?;
     Ok(removed)
+}
+
+// ── Single-Video Extended Forensics Cache (`video_forensics_ext`) CRUD (Step 2.2) ──
+
+/// Persists or updates a video's lazy-loaded extended forensics bundle (`Most Replayed` heatmap,
+/// Storyboard spec, optional `SponsorBlock` segments, offline `PacingTelemetry`, and production hints).
+pub fn upsert_video_forensics_ext(conn: &Connection, ext: &VideoForensicsExt) -> StorageResult<()> {
+    let vid = ext.video_id.trim();
+    if vid.is_empty() {
+        return Err(StorageError::Validation(
+            "video_forensics_ext video_id must not be empty".to_owned(),
+        ));
+    }
+
+    let chapters_json: Option<String> = if ext.chapters.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&ext.chapters)?)
+    };
+    let comment_insights_json: Option<String> = if ext.comment_insights.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&ext.comment_insights)?)
+    };
+    let heatmap_json: Option<String> = ext
+        .heatmap
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    let storyboard_json: Option<String> = ext
+        .storyboard
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    let sponsor_json: Option<String> = if ext.sponsor_segments.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&ext.sponsor_segments)?)
+    };
+    let pacing_json: Option<String> = ext.pacing.as_ref().map(serde_json::to_string).transpose()?;
+    let hints_json: Option<String> = if ext.production_hints.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&ext.production_hints)?)
+    };
+    let fetched_at = if ext.fetched_at_unix > 0 {
+        ext.fetched_at_unix
+    } else {
+        Utc::now().timestamp()
+    };
+
+    conn.execute(
+        "INSERT INTO video_forensics_ext (
+            video_id, chapters_json, comment_insights, heatmap_json,
+            storyboard_spec, sponsor_segments, pacing_json, production_hints,
+            fetched_at_unix
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(video_id) DO UPDATE SET
+            chapters_json = excluded.chapters_json,
+            comment_insights = excluded.comment_insights,
+            heatmap_json = excluded.heatmap_json,
+            storyboard_spec = excluded.storyboard_spec,
+            sponsor_segments = excluded.sponsor_segments,
+            pacing_json = excluded.pacing_json,
+            production_hints = excluded.production_hints,
+            fetched_at_unix = excluded.fetched_at_unix",
+        params![
+            vid,
+            chapters_json,
+            comment_insights_json,
+            heatmap_json,
+            storyboard_json,
+            sponsor_json,
+            pacing_json,
+            hints_json,
+            fetched_at,
+        ],
+    )?;
+    Ok(())
+}
+
+struct RawForensicsExtRow {
+    chapters: Option<String>,
+    comment_insights: Option<String>,
+    heatmap: Option<String>,
+    storyboard: Option<String>,
+    sponsor_segments: Option<String>,
+    pacing: Option<String>,
+    production_hints: Option<String>,
+    fetched_at_unix: i64,
+}
+
+/// Loads a cached `VideoForensicsExt` record from SQLite (`None` if never probed/saved).
+pub fn get_video_forensics_ext(
+    conn: &Connection,
+    video_id: &str,
+) -> StorageResult<Option<VideoForensicsExt>> {
+    let row = conn
+        .query_row(
+            "SELECT chapters_json, comment_insights, heatmap_json,
+                    storyboard_spec, sponsor_segments, pacing_json, production_hints,
+                    fetched_at_unix
+             FROM video_forensics_ext
+             WHERE video_id = ?1",
+            params![video_id],
+            |r| {
+                Ok(RawForensicsExtRow {
+                    chapters: r.get(0)?,
+                    comment_insights: r.get(1)?,
+                    heatmap: r.get(2)?,
+                    storyboard: r.get(3)?,
+                    sponsor_segments: r.get(4)?,
+                    pacing: r.get(5)?,
+                    production_hints: r.get(6)?,
+                    fetched_at_unix: r.get(7)?,
+                })
+            },
+        )
+        .optional()?;
+
+    let Some(raw) = row else {
+        return Ok(None);
+    };
+
+    let chapters: Vec<VideoChapter> = match raw.chapters {
+        Some(text) if !text.trim().is_empty() => serde_json::from_str(&text)?,
+        _ => Vec::new(),
+    };
+    let comment_insights: CommentInsights = match raw.comment_insights {
+        Some(text) if !text.trim().is_empty() => serde_json::from_str(&text)?,
+        _ => CommentInsights::default(),
+    };
+    let heatmap: Option<HeatmapCurve> = match raw.heatmap {
+        Some(text) if !text.trim().is_empty() => Some(serde_json::from_str(&text)?),
+        _ => None,
+    };
+    let storyboard: Option<StoryboardSpec> = match raw.storyboard {
+        Some(text) if !text.trim().is_empty() => Some(serde_json::from_str(&text)?),
+        _ => None,
+    };
+    let sponsor_segments: Vec<SponsorSegment> = match raw.sponsor_segments {
+        Some(text) if !text.trim().is_empty() => serde_json::from_str(&text)?,
+        _ => Vec::new(),
+    };
+    let pacing: Option<PacingTelemetry> = match raw.pacing {
+        Some(text) if !text.trim().is_empty() => Some(serde_json::from_str(&text)?),
+        _ => None,
+    };
+    let production_hints: Vec<ProductionHintKind> = match raw.production_hints {
+        Some(text) if !text.trim().is_empty() => serde_json::from_str(&text)?,
+        _ => Vec::new(),
+    };
+
+    Ok(Some(VideoForensicsExt {
+        video_id: video_id.to_owned(),
+        chapters,
+        comment_insights,
+        heatmap,
+        storyboard,
+        sponsor_segments,
+        pacing,
+        production_hints,
+        fetched_at_unix: raw.fetched_at_unix,
+    }))
+}
+
+/// Deletes a cached `video_forensics_ext` row. Returns `true` if a row existed and was deleted.
+pub fn delete_video_forensics_ext(conn: &Connection, video_id: &str) -> StorageResult<bool> {
+    let removed = conn.execute(
+        "DELETE FROM video_forensics_ext WHERE video_id = ?1",
+        params![video_id],
+    )?;
+    Ok(removed > 0)
 }

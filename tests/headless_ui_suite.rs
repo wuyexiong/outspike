@@ -2829,3 +2829,289 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
             .any(|p| !p.is_builtin && p.name_en == "rust desktop")
     );
 }
+
+#[gpui_kit::test]
+fn step22_retention_peaks_pacing_sponsorblock_degradation_and_prompt_injection_work(
+    cx: &mut TestAppContext,
+) {
+    use outspike::views::InspectorTab;
+    use outspike_core::{
+        forensics::{extract_comment_insights, parse_description_chapters},
+        models::{HotComment, TranscriptSegment},
+        retention::{
+            HeatmapBucket, HeatmapCurve, HeatmapSource, ProductionHintKind, RetentionPeakWindow,
+            SponsorSegment, StoryboardLevel, StoryboardSpec, VideoForensicsExt,
+            compute_pacing_telemetry,
+        },
+    };
+    use outspike_storage::db::{open_db, upsert_video_forensics_ext};
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_tmp, paths, window, workspace) = mount_isolated_workspace(cx);
+
+    let mut vid_a = (*make_fixture_outlier(
+        "vid_ret_ui_1",
+        "Why One $294 Fee Triggered an FTC Case Breakdown",
+        "UC_RET_UI",
+        "biz_finance",
+        8_400,
+        420_000,
+        52.0,
+    ))
+    .clone();
+    vid_a.duration_sec = 900;
+    vid_a.duration_fmt = "15:00".to_owned();
+    vid_a.description = "0:00 Hook\n02:30 Fee Math\n06:00 Smoking Gun\n11:00 Playbook".to_owned();
+
+    let mut vid_b = (*make_fixture_outlier(
+        "vid_ret_ui_2",
+        "Fresh Upload Without Heatmap Yet",
+        "UC_RET_UI",
+        "biz_finance",
+        8_400,
+        140_000,
+        18.0,
+    ))
+    .clone();
+    vid_b.duration_sec = 600;
+    vid_b.duration_fmt = "10:00".to_owned();
+    vid_b.description = "0:00 Intro\n03:00 Core Evidence\n07:30 Wrap Up".to_owned();
+
+    let transcript_a = vec![
+        TranscriptSegment::new(
+            0.0,
+            10.0,
+            "He clicked cancel and saw a $294.80 penalty fee immediately.",
+        ),
+        TranscriptSegment::new(
+            365.0,
+            12.0,
+            "UI_PEAK_VERBATIM: Internal renewal churn jumped 3.8x after the popup.",
+        ),
+    ];
+    let comments_a = vec![HotComment {
+        comment_id: "c_ui_1".to_owned(),
+        author: "IndieSam".to_owned(),
+        text: "Replayed 06:08 twice, that churn chart is unreal.".to_owned(),
+        like_count: 820,
+        reply_count: 11,
+        published_at: "2026-12-12".to_owned(),
+    }];
+    let chapters_a = parse_description_chapters(&vid_a.description, Some(vid_a.duration_sec));
+    let insights_a = extract_comment_insights(&comments_a, Some(vid_a.duration_sec));
+    let pacing_a = compute_pacing_telemetry(&transcript_a);
+
+    let full_forensics = VideoForensicsExt {
+        video_id: vid_a.video_id.clone(),
+        chapters: chapters_a,
+        comment_insights: insights_a,
+        heatmap: Some(HeatmapCurve {
+            source: HeatmapSource::MacroMarkersListEntity,
+            buckets: (0..20_u32)
+                .map(|i| HeatmapBucket {
+                    start_sec: f64::from(i * 45),
+                    duration_sec: 45.0,
+                    intensity: if i == 8 {
+                        1.0
+                    } else if i == 3 {
+                        0.82
+                    } else {
+                        0.24
+                    },
+                })
+                .collect(),
+            peak_windows: vec![RetentionPeakWindow {
+                rank: 1,
+                start_sec: 360.0,
+                end_sec: 405.0,
+                peak_sec: 370.0,
+                peak_intensity: 1.0,
+                chapter_title: Some("Smoking Gun".to_owned()),
+                transcript_excerpt: Some(
+                    "UI_PEAK_VERBATIM: Internal renewal churn jumped 3.8x after the popup."
+                        .to_owned(),
+                ),
+                comment_anchor_sec: Some(368),
+                comment_anchor_mentions: 1,
+                comment_anchor_likes: 820,
+            }],
+        }),
+        storyboard: Some(StoryboardSpec {
+            base_url: "https://i.ytimg.com/sb/vid_ret_ui_1/L$L/$N.jpg".to_owned(),
+            levels: vec![StoryboardLevel {
+                level_index: 2,
+                frame_width: 160,
+                frame_height: 90,
+                frame_count: 100,
+                cols: 5,
+                rows: 5,
+                interval_ms: 9_000,
+                name_template: "M$M".to_owned(),
+                sigh: "rs$UI".to_owned(),
+            }],
+        }),
+        sponsor_segments: vec![SponsorSegment {
+            uuid: "sb_ui_1".to_owned(),
+            category: "sponsor".to_owned(),
+            start_sec: 180.0,
+            end_sec: 225.0,
+            votes: 6,
+            video_duration_sec: Some(900.0),
+        }],
+        pacing: pacing_a.clone(),
+        production_hints: vec![
+            ProductionHintKind::CaseStudyOrDataDeck,
+            ProductionHintKind::ChapterStructured,
+        ],
+        fetched_at_unix: 1_765_000_000,
+    };
+
+    // Pre-seed vid_b into isolated SQLite `video_forensics_ext` to prove 0-network SQLite hydration
+    {
+        let conn = open_db(&paths.sqlite_db_path()).unwrap_or_else(|e| panic!("open db: {e}"));
+        let cached_b = VideoForensicsExt {
+            video_id: vid_b.video_id.clone(),
+            chapters: parse_description_chapters(&vid_b.description, Some(vid_b.duration_sec)),
+            heatmap: None,
+            storyboard: None,
+            sponsor_segments: Vec::new(),
+            pacing: None,
+            production_hints: vec![ProductionHintKind::TalkingHeadOrEssay],
+            fetched_at_unix: 1_765_000_123,
+            ..VideoForensicsExt::default()
+        };
+        upsert_video_forensics_ext(&conn, &cached_b)
+            .unwrap_or_else(|e| panic!("seed video_forensics_ext: {e}"));
+    }
+
+    let arc_a = Arc::new(vid_a);
+    let arc_b = Arc::new(vid_b);
+
+    let step = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&[Arc::clone(&arc_a), Arc::clone(&arc_b)], cx);
+            store.seed_test_materials(
+                &arc_a.video_id,
+                Some(comments_a.clone()),
+                Some(transcript_a.clone()),
+                cx,
+            );
+            store.seed_test_forensics(full_forensics.clone(), true, cx);
+        });
+
+        let inspector = workspace.read(cx).inspector_view().clone();
+        inspector.update(cx, |view, cx| {
+            view.switch_tab(InspectorTab::Script, window, cx);
+        });
+        window.render_frame(cx);
+
+        // 1. Script tab renders Retention Peaks card, sparkline, peak row, pacing card, SponsorBlock, and hints
+        assert!(window.find("inspector-retention-peaks-card").visible());
+        assert!(window.find("inspector-heatmap-sparkline").visible());
+        assert!(window.find("retention-peak-row-vid_ret_ui_1-0").visible());
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "inspector-pacing-reference-card",
+            cx,
+        );
+        assert!(window.find("inspector-pacing-reference-card").visible());
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "inspector-sponsorblock-strip",
+            cx,
+        );
+        assert!(window.find("inspector-sponsorblock-strip").visible());
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "inspector-production-hints-row",
+            cx,
+        );
+        assert!(window.find("inspector-production-hints-row").visible());
+
+        // 2. Prompt tab shows Retention Peaks evidence pill and injects peak quote + pacing + SponsorBlock
+        inspector.update(cx, |view, cx| {
+            view.switch_tab(InspectorTab::Prompt, window, cx);
+        });
+        window.render_frame(cx);
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "prompt-evidence-retention-peaks",
+            cx,
+        );
+        assert!(window.find("prompt-evidence-retention-peaks").visible());
+        let prompt = inspector.read(cx).build_current_forensic_prompt(cx);
+        assert!(prompt.contains("UI_PEAK_VERBATIM"));
+        assert!(prompt.contains("Smoking Gun"));
+        assert!(prompt.contains("WPM"));
+        assert!(prompt.contains("95.0%"));
+        assert!(prompt.contains("$294.80 penalty fee"));
+
+        // 3. Graceful degradation (watch page unavailable / no heatmap, no SponsorBlock) preserves offline pacing
+        let degraded_ext = VideoForensicsExt {
+            video_id: arc_a.video_id.clone(),
+            pacing: pacing_a,
+            production_hints: vec![ProductionHintKind::CaseStudyOrDataDeck],
+            fetched_at_unix: 1_765_000_500,
+            ..VideoForensicsExt::default()
+        };
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_forensics_degraded(Some(degraded_ext), "HTTP 429 rate limited", cx);
+        });
+        inspector.update(cx, |view, cx| {
+            view.switch_tab(InspectorTab::Script, window, cx);
+        });
+        window.render_frame(cx);
+
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "inspector-retention-fallback-notice",
+            cx,
+        );
+        assert!(window.find("inspector-retention-fallback-notice").visible());
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "inspector-pacing-reference-card",
+            cx,
+        );
+        assert!(window.find("inspector-pacing-reference-card").visible());
+        assert!(window.try_find("inspector-sponsorblock-strip").is_none());
+        let degraded_prompt = inspector.read(cx).build_current_forensic_prompt(cx);
+        assert!(!degraded_prompt.contains("Most Replayed Retention Peaks"));
+        assert!(!degraded_prompt.contains("SponsorBlock"));
+        assert!(degraded_prompt.contains("UI_PEAK_VERBATIM"));
+        assert!(degraded_prompt.contains("WPM"));
+
+        // 4. Selecting vid_b hydrates cached video_forensics_ext from isolated SQLite with 0 network
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.select_video(Some(Arc::clone(&arc_b)), cx);
+        });
+    });
+    assert!(step.is_ok());
+
+    cx.run_until_parked();
+    let verify_b = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let store = cx.global::<GlobalStore>().read(cx);
+        assert_eq!(
+            store.forensics_state,
+            outspike::states::ForensicsLoadState::Loaded {
+                from_cache: true,
+                has_heatmap: false,
+            }
+        );
+        assert_eq!(
+            store.active_forensics.as_ref().map(|f| f.video_id.as_str()),
+            Some("vid_ret_ui_2")
+        );
+        assert!(window.find("inspector-retention-fallback-notice").visible());
+    });
+    assert!(verify_b.is_ok());
+}

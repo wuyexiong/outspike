@@ -7,6 +7,7 @@ pub mod i18n;
 pub mod models;
 pub mod niche_presets;
 pub mod prompt_builder;
+pub mod retention;
 pub mod scoring;
 pub mod transcript;
 pub mod youtube_api;

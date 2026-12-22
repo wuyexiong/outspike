@@ -488,29 +488,12 @@ fn ensure_json3_url(base_url: &str) -> String {
     }
 }
 
-fn fetch_transcript_pure_rust(
+fn fetch_transcript_from_watch_html(
     agent: &Agent,
-    video_id: &str,
+    html: &str,
     preferred_lang: &str,
 ) -> CoreResult<Vec<TranscriptSegment>> {
-    let watch_url = format!("https://www.youtube.com/watch?v={video_id}&hl=en");
-    let resp = agent
-        .get(&watch_url)
-        .header("Accept-Language", "en-US,en;q=0.9")
-        .call()
-        .map_err(|e| CoreError::Http {
-            endpoint: "watch_html".to_owned(),
-            message: e.to_string(),
-        })?;
-    let html = resp
-        .into_body()
-        .read_to_string()
-        .map_err(|e| CoreError::Http {
-            endpoint: "watch_html".to_owned(),
-            message: e.to_string(),
-        })?;
-
-    let tracks = extract_caption_tracks_from_html(&html)?;
+    let tracks = extract_caption_tracks_from_html(html)?;
     let chosen = choose_best_caption_track(&tracks, preferred_lang).ok_or_else(|| {
         CoreError::TranscriptUnavailable("No matching caption track available".to_owned())
     })?;
@@ -553,6 +536,14 @@ fn fetch_transcript_pure_rust(
     } else {
         parse_timedtext_xml(&xml_body)
     }
+}
+
+/// Combined outcome from a single YouTube watch-page fetch so callers can reuse the HTML
+/// for `Most Replayed` heatmap and Storyboard parsing without issuing a second request.
+pub struct TranscriptWithWatchHtml {
+    pub transcript: CoreResult<Vec<TranscriptSegment>>,
+    pub watch_html: Option<String>,
+    pub watch_page_error: Option<String>,
 }
 
 /// Maps Outspike's `proxy_setting` into the `--proxy <val>` argument for `yt-dlp`:
@@ -673,16 +664,32 @@ fn run_yt_dlp_in_dir(
     ))
 }
 
-/// Zero-quota YouTube timeline transcript extractor:
-/// Attempts pure-Rust `captionTracks` / `timedtext` (JSON3 + XML) first, with optional local `yt-dlp` fallback.
-pub fn fetch_video_transcript(
+/// Zero-quota YouTube timeline transcript extractor that also returns the raw watch HTML
+/// when fetched so Step 2.2 retention/storyboard extraction avoids a duplicate YouTube HTTP request.
+pub fn fetch_video_transcript_with_watch_html(
     agent: &Agent,
     video_id: &str,
     preferred_lang: &str,
     proxy_setting: &str,
     allow_yt_dlp_fallback: bool,
-) -> CoreResult<Vec<TranscriptSegment>> {
-    match fetch_transcript_pure_rust(agent, video_id, preferred_lang) {
+) -> TranscriptWithWatchHtml {
+    let (watch_html, watch_page_error, primary_res) =
+        match crate::retention::fetch_watch_page_html_from_base(
+            agent,
+            crate::retention::YOUTUBE_WATCH_BASE,
+            video_id,
+        ) {
+            Ok(html) => {
+                let parsed = fetch_transcript_from_watch_html(agent, &html, preferred_lang);
+                (Some(html), None, parsed)
+            }
+            Err(err) => {
+                let err_msg = err.to_string();
+                (None, Some(err_msg), Err(err))
+            }
+        };
+
+    let transcript = match primary_res {
         Ok(segments) => Ok(segments),
         Err(primary_err) => {
             if allow_yt_dlp_fallback {
@@ -692,5 +699,30 @@ pub fn fetch_video_transcript(
                 Err(primary_err)
             }
         }
+    };
+
+    TranscriptWithWatchHtml {
+        transcript,
+        watch_html,
+        watch_page_error,
     }
+}
+
+/// Zero-quota YouTube timeline transcript extractor:
+/// Attempts pure-Rust `captionTracks` / `timedtext` (JSON3 + XML) first, with optional local `yt-dlp` fallback.
+pub fn fetch_video_transcript(
+    agent: &Agent,
+    video_id: &str,
+    preferred_lang: &str,
+    proxy_setting: &str,
+    allow_yt_dlp_fallback: bool,
+) -> CoreResult<Vec<TranscriptSegment>> {
+    fetch_video_transcript_with_watch_html(
+        agent,
+        video_id,
+        preferred_lang,
+        proxy_setting,
+        allow_yt_dlp_fallback,
+    )
+    .transcript
 }

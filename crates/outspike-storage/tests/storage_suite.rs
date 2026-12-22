@@ -904,3 +904,149 @@ fn channel_dna_profiles_and_recent_lookups_crud_enforce_self_uniqueness_and_20_c
     assert_eq!(list_recent_lookups(&conn, 20)?.len(), 0);
     Ok(())
 }
+
+#[test]
+fn video_forensics_ext_crud_nullable_degradation_and_cache_clear_preservation_work() -> TestResult {
+    use outspike_core::{
+        forensics::{CommentInsights, VideoChapter},
+        retention::{
+            HeatmapBucket, HeatmapCurve, HeatmapSource, PaceUnit, PacingTelemetry,
+            ProductionHintKind, RetentionPeakWindow, SponsorSegment, StoryboardLevel,
+            StoryboardSpec, VideoForensicsExt,
+        },
+    };
+    use outspike_storage::db::{
+        clear_transient_scan_cache, delete_video_forensics_ext, get_video_forensics_ext,
+        open_in_memory_db, upsert_video_forensics_ext,
+    };
+
+    let conn = open_in_memory_db()?;
+
+    // 1. Validation rejects empty video_id
+    let invalid = VideoForensicsExt {
+        video_id: "   ".to_owned(),
+        fetched_at_unix: 1_765_000_000,
+        ..VideoForensicsExt::default()
+    };
+    assert!(upsert_video_forensics_ext(&conn, &invalid).is_err());
+
+    // 2. Full extended forensics round-trip
+    let full = VideoForensicsExt {
+        video_id: "vid_forensics_full".to_owned(),
+        chapters: vec![
+            VideoChapter {
+                start_sec: 0,
+                end_sec: Some(120),
+                title: "Opening Hook".to_owned(),
+            },
+            VideoChapter {
+                start_sec: 120,
+                end_sec: Some(600),
+                title: "Deep Breakdown".to_owned(),
+            },
+        ],
+        comment_insights: CommentInsights::default(),
+        heatmap: Some(HeatmapCurve {
+            source: HeatmapSource::MacroMarkersListEntity,
+            buckets: vec![
+                HeatmapBucket {
+                    start_sec: 0.0,
+                    duration_sec: 60.0,
+                    intensity: 0.35,
+                },
+                HeatmapBucket {
+                    start_sec: 60.0,
+                    duration_sec: 60.0,
+                    intensity: 1.0,
+                },
+            ],
+            peak_windows: vec![RetentionPeakWindow {
+                rank: 1,
+                start_sec: 60.0,
+                end_sec: 120.0,
+                peak_sec: 90.0,
+                peak_intensity: 1.0,
+                chapter_title: Some("Opening Hook".to_owned()),
+                transcript_excerpt: Some("Here is the verified smoking gun figure.".to_owned()),
+                comment_anchor_sec: Some(92),
+                comment_anchor_mentions: 3,
+                comment_anchor_likes: 1_450,
+            }],
+        }),
+        storyboard: Some(StoryboardSpec {
+            base_url: "https://i.ytimg.com/sb/vid_forensics_full/L$L/$N.jpg".to_owned(),
+            levels: vec![StoryboardLevel {
+                level_index: 2,
+                frame_width: 160,
+                frame_height: 90,
+                frame_count: 100,
+                cols: 5,
+                rows: 5,
+                interval_ms: 6_000,
+                name_template: "M$M".to_owned(),
+                sigh: "rs$SIG".to_owned(),
+            }],
+        }),
+        sponsor_segments: vec![SponsorSegment {
+            uuid: "sb_uuid_1".to_owned(),
+            category: "sponsor".to_owned(),
+            start_sec: 210.0,
+            end_sec: 265.0,
+            votes: 7,
+            video_duration_sec: Some(600.0),
+        }],
+        pacing: Some(PacingTelemetry {
+            unit: PaceUnit::WordsPerMin,
+            hook_pace: 172.0,
+            body_pace: 151.0,
+            overall_pace: 155.0,
+            hook_to_body_pace_ratio: Some(1.14),
+            opening_15s_units: 42,
+            opening_15s_excerpt: "Opening 15 seconds validate the title promise.".to_owned(),
+            numeric_evidence_count: 11,
+            numeric_density_per_min: 2.2,
+            pause_count: 4,
+            avg_gap_sec: 0.65,
+            spoken_duration_sec: 300.0,
+            segment_count: 45,
+        }),
+        production_hints: vec![
+            ProductionHintKind::CaseStudyOrDataDeck,
+            ProductionHintKind::ChapterStructured,
+        ],
+        fetched_at_unix: 1_765_111_222,
+    };
+
+    upsert_video_forensics_ext(&conn, &full)?;
+    let loaded = get_video_forensics_ext(&conn, "vid_forensics_full")?.ok_or("full cached")?;
+    assert_eq!(loaded, full);
+
+    // 3. Gracefully degraded row (no heatmap, no storyboard, no SponsorBlock) stores NULLs cleanly
+    let degraded = VideoForensicsExt {
+        video_id: "vid_no_heatmap".to_owned(),
+        chapters: full.chapters.clone(),
+        comment_insights: CommentInsights::default(),
+        heatmap: None,
+        storyboard: None,
+        sponsor_segments: Vec::new(),
+        pacing: None,
+        production_hints: vec![ProductionHintKind::TalkingHeadOrEssay],
+        fetched_at_unix: 1_765_222_333,
+    };
+    upsert_video_forensics_ext(&conn, &degraded)?;
+    let loaded_deg = get_video_forensics_ext(&conn, "vid_no_heatmap")?.ok_or("degraded cached")?;
+    assert_eq!(loaded_deg, degraded);
+    assert!(loaded_deg.heatmap.is_none());
+    assert_eq!(loaded_deg.sponsor_segments.len(), 0);
+
+    // 4. Clearing transient scan cache preserves offline video_forensics_ext cache rows
+    let _ = clear_transient_scan_cache(&conn)?;
+    assert!(get_video_forensics_ext(&conn, "vid_forensics_full")?.is_some());
+    assert!(get_video_forensics_ext(&conn, "vid_no_heatmap")?.is_some());
+
+    // 5. Explicit delete removes row cleanly
+    assert!(delete_video_forensics_ext(&conn, "vid_no_heatmap")?);
+    assert!(!delete_video_forensics_ext(&conn, "vid_no_heatmap")?);
+    assert!(get_video_forensics_ext(&conn, "vid_no_heatmap")?.is_none());
+    Ok(())
+}

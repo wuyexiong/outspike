@@ -8,6 +8,10 @@ use crate::{
         HotComment, PromptTemplateKind, TeardownMaterials, TranscriptSegment, VideoOutlier,
         VideoStudyNote,
     },
+    retention::{
+        PacingTelemetry, VideoForensicsExt, bind_retention_peaks, compute_pacing_telemetry,
+        extract_production_hints, summarize_sponsor_segments,
+    },
     scoring::{format_compact_views, format_duration},
     transcript::partition_golden_hook,
 };
@@ -41,6 +45,7 @@ impl TranscriptBudget {
 pub struct PromptContext<'a> {
     pub outlier: &'a VideoOutlier,
     pub materials: Option<&'a TeardownMaterials>,
+    pub forensics: Option<&'a VideoForensicsExt>,
     pub target_niche: Option<&'a str>,
     pub study_note: Option<&'a VideoStudyNote>,
     pub locale: Locale,
@@ -52,6 +57,7 @@ impl<'a> PromptContext<'a> {
         Self {
             outlier,
             materials: None,
+            forensics: None,
             target_niche: None,
             study_note: None,
             locale,
@@ -62,6 +68,12 @@ impl<'a> PromptContext<'a> {
     #[must_use]
     pub const fn with_materials(mut self, materials: &'a TeardownMaterials) -> Self {
         self.materials = Some(materials);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_forensics(mut self, forensics: &'a VideoForensicsExt) -> Self {
+        self.forensics = Some(forensics);
         self
     }
 
@@ -328,6 +340,162 @@ fn format_comment_insights_section(
     buf
 }
 
+fn format_retention_and_reference_section(
+    forensics: Option<&VideoForensicsExt>,
+    transcript: &[TranscriptSegment],
+    chapters: &[VideoChapter],
+    comment_insights: &CommentInsights,
+    video_duration_sec: u32,
+    locale: Locale,
+) -> String {
+    let mut buf = String::new();
+
+    // 1. Most Replayed Top 3 Retention Peak Windows (cross-bound on the fly to latest transcript/comments)
+    if let Some(ext) = forensics
+        && let Some(ref raw_curve) = ext.heatmap
+        && !raw_curve.peak_windows.is_empty()
+    {
+        let mut bound_curve = raw_curve.clone();
+        bind_retention_peaks(&mut bound_curve, transcript, chapters, comment_insights);
+
+        let _ = writeln!(
+            buf,
+            "\n## {}",
+            locale.pick(
+                "Most Replayed Retention Peaks (Top 3 Verified Replay Hotspots)",
+                "Most Replayed 真实留存波峰（Top 3 高频回看原话）"
+            )
+        );
+        for peak in &bound_curve.peak_windows {
+            let chapter_suffix = peak.chapter_title.as_deref().map_or_else(String::new, |t| {
+                format!(" | {}: {t}", locale.pick("Chapter", "所属章节"))
+            });
+            let _ = writeln!(
+                buf,
+                "{}. [{}] ({}: {}, {} {}%{} )",
+                peak.rank,
+                peak.time_range_label(),
+                locale.pick("Peak", "波峰"),
+                peak.peak_timestamp_label(),
+                locale.pick("Intensity", "回看强度"),
+                peak.intensity_pct(),
+                chapter_suffix,
+            );
+            if let Some(ref excerpt) = peak.transcript_excerpt
+                && !excerpt.trim().is_empty()
+            {
+                let _ = writeln!(
+                    buf,
+                    "   - {}: \"{}\"",
+                    locale.pick("Replayed spoken line", "波峰原片口播"),
+                    excerpt.trim()
+                );
+            }
+            if let Some(anchor_sec) = peak.comment_anchor_sec {
+                let _ = writeln!(
+                    buf,
+                    "   - {}: [{}] ({} {}, {} {})",
+                    locale.pick("Comment corroboration", "评论区时间戳印证"),
+                    format_duration(anchor_sec),
+                    peak.comment_anchor_mentions,
+                    locale.pick("mentions", "条提及"),
+                    format_compact_views(peak.comment_anchor_likes),
+                    locale.pick("likes", "赞")
+                );
+            }
+        }
+    }
+
+    // 2. Neutral Offline PacingTelemetry + Click-to-Hook Opening 15s + Optional SponsorBlock
+    let pacing_owned: Option<PacingTelemetry> = forensics
+        .and_then(|f| f.pacing.clone())
+        .or_else(|| compute_pacing_telemetry(transcript));
+    let sponsor_summary =
+        forensics.and_then(|f| summarize_sponsor_segments(&f.sponsor_segments, video_duration_sec));
+
+    if pacing_owned.is_some() || sponsor_summary.is_some() {
+        let _ = writeln!(
+            buf,
+            "\n## {}",
+            locale.pick(
+                "Retention Pacing & Optional Signals (Neutral Reference, Not a Score)",
+                "节奏参考指标与辅助信号（客观中性参考，非优劣打分）"
+            )
+        );
+        if let Some(ref p) = pacing_owned {
+            let unit_lbl = p.unit.short_label(locale);
+            let ratio_str = p.hook_to_body_pace_ratio.map_or_else(String::new, |r| {
+                format!(
+                    " ({}: {r:.2}x)",
+                    locale.pick("Hook/Body ratio", "钩子/正片语速比")
+                )
+            });
+            let _ = writeln!(
+                buf,
+                "- {}: {} {} {} | {} {} {}{}",
+                locale.pick("Speaking Pace", "口播语速"),
+                locale.pick("00:00-00:45 Hook", "前45秒钩子"),
+                p.hook_pace as u64,
+                unit_lbl,
+                locale.pick("00:45+ Body", "正片"),
+                p.body_pace as u64,
+                unit_lbl,
+                ratio_str
+            );
+            let _ = writeln!(
+                buf,
+                "- {}: {} {} ({:.1} / min) | {}: {:.2}s ({} {} >= 1.5s)",
+                locale.pick("Numeric Evidence Density", "数字实证密度"),
+                p.numeric_evidence_count,
+                locale.pick("concrete figures", "处具体数字"),
+                p.numeric_density_per_min,
+                locale.pick("Avg Pause Gap", "平均停顿间隔"),
+                p.avg_gap_sec,
+                p.pause_count,
+                locale.pick("pauses", "次停顿")
+            );
+            if !p.opening_15s_excerpt.trim().is_empty() {
+                let _ = writeln!(
+                    buf,
+                    "- {}: \"{}\" ({} {})",
+                    locale.pick(
+                        "00:00-00:15 Click-to-Hook Delivery",
+                        "前15秒标题承诺兑现原话"
+                    ),
+                    p.opening_15s_excerpt.trim(),
+                    p.opening_15s_units,
+                    locale.pick("units", "字词")
+                );
+            }
+        }
+        if let Some(ref sb) = sponsor_summary {
+            let cut_in = sb
+                .first_sponsor_timestamp_label()
+                .unwrap_or_else(|| "-".to_owned());
+            let ratio_txt = sb
+                .effective_content_ratio_pct
+                .map_or_else(|| "-".to_owned(), |pct| format!("{pct:.1}%"));
+            let _ = writeln!(
+                buf,
+                "- {}: {} {} | {} {} ({:.0}s) | {}: {}",
+                locale.pick(
+                    "SponsorBlock Community Markers",
+                    "SponsorBlock 恰饭/跳过段标注"
+                ),
+                locale.pick("First cut-in at", "首次切入"),
+                cut_in,
+                sb.segment_count,
+                locale.pick("marked segments", "段标注"),
+                sb.total_skippable_sec,
+                locale.pick("Effective content ratio", "有效干货时长占比"),
+                ratio_txt
+            );
+        }
+    }
+
+    buf
+}
+
 fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
     let v = ctx.outlier;
     let loc = ctx.locale;
@@ -443,6 +611,36 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
         );
     }
 
+    let comments_slice: &[HotComment] = ctx.materials.map_or(&[], |m| m.comments.as_slice());
+    let transcript_slice: &[TranscriptSegment] =
+        ctx.materials.map_or(&[], |m| m.transcript.as_slice());
+
+    let chapters = {
+        let parsed = parse_description_chapters(&v.description, Some(v.duration_sec));
+        if parsed.is_empty() {
+            ctx.forensics.map_or_else(Vec::new, |f| f.chapters.clone())
+        } else {
+            parsed
+        }
+    };
+
+    let prod_hints = ctx
+        .forensics
+        .filter(|f| !f.production_hints.is_empty())
+        .map_or_else(
+            || extract_production_hints(v, &chapters, transcript_slice),
+            |f| f.production_hints.clone(),
+        );
+    if !prod_hints.is_empty() {
+        let labels: Vec<&str> = prod_hints.iter().map(|h| h.label(loc)).collect();
+        let _ = writeln!(
+            buf,
+            "- {}: {}",
+            loc.pick("Production Format Hints", "制作形态提示标签"),
+            labels.join(" · ")
+        );
+    }
+
     if let Some(note) = ctx.study_note
         && !note.takeaway_note.trim().is_empty()
     {
@@ -455,7 +653,6 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
         );
     }
 
-    let chapters = parse_description_chapters(&v.description, Some(v.duration_sec));
     if !chapters.is_empty() {
         let _ = writeln!(
             buf,
@@ -468,10 +665,19 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
         );
     }
 
-    let comments_slice: &[HotComment] = ctx.materials.map_or(&[], |m| m.comments.as_slice());
-    let transcript_slice: &[TranscriptSegment] =
-        ctx.materials.map_or(&[], |m| m.transcript.as_slice());
     let comment_insights = extract_comment_insights(comments_slice, Some(v.duration_sec));
+
+    let retention_block = format_retention_and_reference_section(
+        ctx.forensics,
+        transcript_slice,
+        &chapters,
+        &comment_insights,
+        v.duration_sec,
+        loc,
+    );
+    if !retention_block.is_empty() {
+        buf.push_str(&retention_block);
+    }
 
     let _ = writeln!(
         buf,
@@ -512,7 +718,7 @@ pub fn build_forensic_prompt(kind: PromptTemplateKind, ctx: &PromptContext<'_>) 
              ## Required Forensic Deliverables\n\
              1. **Algorithmic Breakout Root Cause**: Identify the exact market/psychological demand validated by this topic that allowed a small channel to pierce cold-start recommendation pools.\n\
              2. **Packaging Synergy (Title x Thumbnail)**: Explain how the title and visual composition create an immediate curiosity gap without repeating words.\n\
-             3. **Full-Arc Retention & Chapter Architecture**: Dissect both the 00:00 - 00:45 click-confirmation hook AND the full-video mid-roll pivots, chapter pacing, timestamp hotspots, and payoff/CTA across the entire transcript.\n\
+             3. **Full-Arc Retention & Chapter Architecture**: Dissect the 00:00 - 00:15 Click-to-Hook promise confirmation, the 00:00 - 00:45 opening hook, AND the full-video mid-roll pivots, `Most Replayed` peak moments (when available), chapter pacing, timestamp hotspots, and payoff/CTA across the entire transcript.\n\
              4. **Audience Resonance & Unmet Demand Goldmine**: Use the extracted viewer timestamp hotspots, follow-up requests, questions, and debates to pinpoint what triggered peak reactions and what gaps remain unanswered for a superior follow-up video.\n\
              5. **Replicable Playbook**: Distill a concrete, reusable topic + packaging + act-by-act narrative intent blueprint tailored for {target_niche}.\n",
             mult = ctx.outlier.outlier_multiplier,
@@ -525,7 +731,7 @@ pub fn build_forensic_prompt(kind: PromptTemplateKind, ctx: &PromptContext<'_>) 
              ## 必须输出的五步法医拆解报告\n\
              1. **冷启动破圈底层归因**：该选题切中了哪一个高密度认知盲区、利益痛点或反常识冲突，使其在无粉丝基数的情况下打穿首页推荐池？\n\
              2. **外包装点击协同（封面 x 标题）**：标题与封面视觉锚点是如何分工制造“好奇心缺口”而非机械复读的？\n\
-             3. **全片留存与章节叙事骨架**：结合 `00:00 - 00:45` 钩子、官方章节与完整正片逐字稿，拆解作者如何兑现首屏点击预期、在中段设置反转与证据升级、并在结尾完成情绪闭环与 CTA。\n\
+             3. **全片留存与章节叙事骨架**：结合前 15 秒 Click-to-Hook 标题承诺兑现、`00:00 - 00:45` 钩子、`Most Replayed` 高频回看波峰原话（如有）、官方章节与完整正片逐字稿，拆解作者如何在中段设置反转与证据升级、并在结尾完成情绪闭环与 CTA。\n\
              4. **评论区共鸣点与下期选题矿脉**：结合上方自动提炼的“时间戳共鸣热点”与“观众追问/遗漏争议”，精准定位全场最炸瞬间以及观众尚未被满足的痛点（直接转化为下一期超越原片的差异化切角）。\n\
              5. **可复用爆款母版公式**：提炼一套可直接迁移到【{target_niche}】的“选题句式 + 封面构图 + 分幕叙事意图”执行清单。\n",
             mult = ctx.outlier.outlier_multiplier,

@@ -7,6 +7,7 @@ use outspike_core::{
     CoreError,
     creator_lab::ChannelDnaProfile,
     export::{ExportFormat, build_export_filename},
+    forensics::{extract_comment_insights, parse_description_chapters},
     i18n::{Locale, PRIMARY_MOD},
     models::{
         FilterSpec, HotComment, NichePack, QuotaStatus, RecentLookup, RecentLookupKind, ScanParams,
@@ -17,8 +18,13 @@ use outspike_core::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
         generate_custom_pack_id,
     },
+    retention::{
+        VideoForensicsExt, bind_retention_peaks, build_video_forensics_ext,
+        compute_pacing_telemetry, extract_production_hints, extract_watch_page_signals_from_html,
+        fetch_sponsor_segments, fetch_video_forensics_ext,
+    },
     scoring::{apply_local_filters, format_compact_views, sort_outliers},
-    transcript::fetch_video_transcript,
+    transcript::fetch_video_transcript_with_watch_html,
     youtube_api::{
         ChannelLookupRef, ChannelScoutResult, NoopApiCache, QuickSearchTarget, ScanStage,
         WatchlistRefreshResult, YouTubeApiClient, build_proxied_agent, fetch_channel_dna_profile,
@@ -32,13 +38,14 @@ use outspike_storage::{
         CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, SqliteApiCache,
         clear_recent_lookups, clear_transient_scan_cache, commit_scan_results,
         delete_custom_niche_pack, delete_recent_lookup, get_channel_dna_profile,
-        list_all_cached_outliers, list_all_video_study_notes, list_bookmarked_outliers,
-        list_channel_dna_profiles, list_niche_packs, list_recent_lookups, list_watched_channels,
-        load_cached_pack_outliers, load_cached_teardown_record, open_db, purge_expired_api_cache,
-        read_today_pt_quota, record_quota_spend_at, remove_watched_channel,
-        reset_builtin_niche_packs, save_hot_comments, save_transcript, set_outlier_bookmarked,
-        set_self_channel_dna_flag, upsert_channel_dna_profile, upsert_custom_niche_pack,
-        upsert_recent_lookup, upsert_video_study_note, upsert_watched_channel,
+        get_video_forensics_ext, list_all_cached_outliers, list_all_video_study_notes,
+        list_bookmarked_outliers, list_channel_dna_profiles, list_niche_packs, list_recent_lookups,
+        list_watched_channels, load_cached_pack_outliers, load_cached_teardown_record, open_db,
+        purge_expired_api_cache, read_today_pt_quota, record_quota_spend_at,
+        remove_watched_channel, reset_builtin_niche_packs, save_hot_comments, save_transcript,
+        set_outlier_bookmarked, set_self_channel_dna_flag, upsert_channel_dna_profile,
+        upsert_custom_niche_pack, upsert_recent_lookup, upsert_video_forensics_ext,
+        upsert_video_study_note, upsert_watched_channel,
     },
     exporter::{write_outlier_export_file, write_outlier_export_to_path},
     paths::AppPaths,
@@ -102,6 +109,9 @@ pub enum StoreEvent {
     VideoSelected(Option<Arc<VideoOutlier>>),
     OpenInspectorRequested,
     MaterialsLoaded {
+        video_id: SharedString,
+    },
+    ForensicsLoaded {
         video_id: SharedString,
     },
     StudyNoteUpdated {
@@ -208,6 +218,20 @@ pub enum TranscriptLoadState {
     },
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ForensicsLoadState {
+    #[default]
+    NotLoaded,
+    Loading,
+    Loaded {
+        from_cache: bool,
+        has_heatmap: bool,
+    },
+    Degraded {
+        reason: SharedString,
+    },
+}
+
 enum HotCommentsJobOutcome {
     Loaded {
         comments: Vec<HotComment>,
@@ -218,12 +242,27 @@ enum HotCommentsJobOutcome {
     MissingApiKey,
 }
 
+enum ForensicsJobOutcome {
+    Loaded {
+        forensics: Box<VideoForensicsExt>,
+        from_cache: bool,
+    },
+    Degraded {
+        offline_forensics: Box<VideoForensicsExt>,
+        reason: String,
+    },
+}
+
 enum TranscriptJobOutcome {
     Loaded {
         segments: Vec<TranscriptSegment>,
         from_cache: bool,
+        forensics: Option<ForensicsJobOutcome>,
     },
-    Unavailable(String),
+    Unavailable {
+        reason: String,
+        forensics: Option<ForensicsJobOutcome>,
+    },
 }
 
 pub struct AppStore {
@@ -263,8 +302,10 @@ pub struct AppStore {
     pub last_source_was_cache: bool,
     pub selected_video: Option<Arc<VideoOutlier>>,
     pub active_materials: Option<Arc<TeardownMaterials>>,
+    pub active_forensics: Option<Arc<VideoForensicsExt>>,
     pub comments_state: CommentsLoadState,
     pub transcript_state: TranscriptLoadState,
+    pub forensics_state: ForensicsLoadState,
     pub materials_revision: u64,
     pub quota: QuotaStatus,
     pub last_export_path: Option<std::path::PathBuf>,
@@ -364,8 +405,10 @@ impl AppStore {
             last_source_was_cache: false,
             selected_video: None,
             active_materials: None,
+            active_forensics: None,
             comments_state: CommentsLoadState::NotLoaded,
             transcript_state: TranscriptLoadState::NotLoaded,
+            forensics_state: ForensicsLoadState::NotLoaded,
             materials_revision: 0,
             quota: QuotaStatus::default(),
             last_export_path: None,
@@ -569,6 +612,53 @@ impl AppStore {
         self.materials_revision = self.materials_revision.wrapping_add(1);
         cx.emit(StoreEvent::MaterialsLoaded {
             video_id: video_id.to_owned().into(),
+        });
+        cx.notify();
+    }
+
+    /// Seeds synthetic Step 2.2 extended forensics (`Most Replayed`, Storyboard, SponsorBlock,
+    /// `PacingTelemetry`, production hints) into `AppStore` for unit and headless UI tests.
+    pub fn seed_test_forensics(
+        &mut self,
+        forensics: VideoForensicsExt,
+        from_cache: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        let vid = forensics.video_id.clone();
+        self.forensics_state = ForensicsLoadState::Loaded {
+            from_cache,
+            has_heatmap: forensics.heatmap.is_some(),
+        };
+        self.active_forensics = Some(Arc::new(forensics));
+        self.materials_revision = self.materials_revision.wrapping_add(1);
+        cx.emit(StoreEvent::ForensicsLoaded {
+            video_id: vid.into(),
+        });
+        cx.notify();
+    }
+
+    /// Seeds a gracefully degraded Step 2.2 forensics state (e.g. network 429 or watch HTML error)
+    /// while preserving any offline local signals (`PacingTelemetry`, chapters, production hints).
+    pub fn seed_test_forensics_degraded(
+        &mut self,
+        offline_forensics: Option<VideoForensicsExt>,
+        reason: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        let vid = offline_forensics
+            .as_ref()
+            .map(|f| f.video_id.clone())
+            .or_else(|| self.selected_video.as_ref().map(|v| v.video_id.clone()))
+            .unwrap_or_default();
+        self.forensics_state = ForensicsLoadState::Degraded {
+            reason: reason.into(),
+        };
+        self.active_forensics = offline_forensics.map(Arc::new);
+        self.materials_revision = self.materials_revision.wrapping_add(1);
+        cx.emit(StoreEvent::ForensicsLoaded {
+            video_id: vid.into(),
         });
         cx.notify();
     }
@@ -2621,8 +2711,10 @@ impl AppStore {
     fn apply_selected_video(&mut self, outlier: Option<Arc<VideoOutlier>>, cx: &mut Context<Self>) {
         self.selected_video.clone_from(&outlier);
         self.active_materials = None;
+        self.active_forensics = None;
         self.comments_state = CommentsLoadState::NotLoaded;
         self.transcript_state = TranscriptLoadState::NotLoaded;
+        self.forensics_state = ForensicsLoadState::NotLoaded;
         self.materials_generation = self.materials_generation.wrapping_add(1);
         self.materials_revision = self.materials_revision.wrapping_add(1);
         let generation = self.materials_generation;
@@ -2641,12 +2733,12 @@ impl AppStore {
         let auto_fetch_network = self.auto_network_fetch;
 
         cx.spawn(async move |this, cx| {
-            let (cached_rec, hydrated_thumb) = cx
+            let (cached_rec, cached_forensics, hydrated_thumb) = cx
                 .background_executor()
                 .spawn(async move {
-                    let rec = read_cached_teardown_record_blocking(&paths, &video_id)
-                        .ok()
-                        .flatten();
+                    let (rec, forensics) =
+                        read_cached_teardown_and_forensics_blocking(&paths, &video_id)
+                            .unwrap_or((None, None));
                     let thumb = if needs_thumb && !thumb_url.trim().is_empty() {
                         build_proxied_agent(&proxy_uri).ok().and_then(|agent| {
                             fetch_or_cache_thumbnail(
@@ -2660,7 +2752,7 @@ impl AppStore {
                     } else {
                         None
                     };
-                    (rec, thumb)
+                    (rec, forensics, thumb)
                 })
                 .await;
 
@@ -2668,10 +2760,10 @@ impl AppStore {
                 if store.materials_generation != generation {
                     return;
                 }
-                let Some(current_vid) = store.selected_video.as_ref().map(|v| v.video_id.clone())
-                else {
+                let Some(current_video) = store.selected_video.clone() else {
                     return;
                 };
+                let current_vid = current_video.video_id.clone();
 
                 if let Some(local_path) = hydrated_thumb {
                     store.attach_hydrated_thumbnail(&current_vid, local_path, cx);
@@ -2702,17 +2794,37 @@ impl AppStore {
                 {
                     store.active_materials = Some(Arc::new(TeardownMaterials {
                         video_id: current_vid.clone(),
-                        comments,
-                        transcript,
+                        comments: comments.clone(),
+                        transcript: transcript.clone(),
                         fetched_at_unix,
                     }));
                     store.materials_revision = store.materials_revision.wrapping_add(1);
                     cx.emit(StoreEvent::MaterialsLoaded {
-                        video_id: current_vid.into(),
+                        video_id: current_vid.clone().into(),
+                    });
+                }
+
+                if let Some(mut ext) = cached_forensics {
+                    reconcile_forensics_with_materials(
+                        &mut ext,
+                        &current_video,
+                        &comments,
+                        &transcript,
+                    );
+                    let has_heatmap = ext.heatmap.is_some();
+                    store.active_forensics = Some(Arc::new(ext));
+                    store.forensics_state = ForensicsLoadState::Loaded {
+                        from_cache: true,
+                        has_heatmap,
+                    };
+                    store.materials_revision = store.materials_revision.wrapping_add(1);
+                    cx.emit(StoreEvent::ForensicsLoaded {
+                        video_id: current_vid.clone().into(),
                     });
                 }
 
                 // Zero-quota background transcript extraction when not yet cached in SQLite
+                // (piggybacks Most Replayed + Storyboard parsing onto that same single watch-page GET).
                 if !has_cached_transcript && auto_fetch_network {
                     store.fetch_transcript_for_selected(false, cx);
                 }
@@ -2831,10 +2943,40 @@ impl AppStore {
                             .map_or_else(Vec::new, |m| m.transcript.clone());
                         store.active_materials = Some(Arc::new(TeardownMaterials {
                             video_id: current_vid.clone(),
-                            comments,
-                            transcript: existing_transcript,
+                            comments: comments.clone(),
+                            transcript: existing_transcript.clone(),
                             fetched_at_unix: Utc::now().timestamp(),
                         }));
+
+                        // Re-bind cached retention peaks against newly arrived comment timestamps
+                        if let Some(ref current_video) = store.selected_video
+                            && let Some(ref existing_ext) = store.active_forensics
+                            && existing_ext.video_id == current_vid
+                        {
+                            let mut updated_ext = (**existing_ext).clone();
+                            reconcile_forensics_with_materials(
+                                &mut updated_ext,
+                                current_video,
+                                &comments,
+                                &existing_transcript,
+                            );
+                            let should_persist =
+                                matches!(store.forensics_state, ForensicsLoadState::Loaded { .. });
+                            let ext_for_disk = updated_ext.clone();
+                            store.active_forensics = Some(Arc::new(updated_ext));
+                            if should_persist {
+                                let paths_bg = store.paths.clone();
+                                cx.background_executor()
+                                    .spawn(async move {
+                                        if let Ok(conn) = open_db(&paths_bg.sqlite_db_path()) {
+                                            let _ =
+                                                upsert_video_forensics_ext(&conn, &ext_for_disk);
+                                        }
+                                    })
+                                    .detach();
+                            }
+                        }
+
                         store.materials_revision = store.materials_revision.wrapping_add(1);
                         cx.emit(StoreEvent::QuotaUpdated(quota));
                         cx.emit(StoreEvent::MaterialsLoaded {
@@ -2858,8 +3000,43 @@ impl AppStore {
         .detach();
     }
 
+    fn apply_forensics_job_outcome(
+        &mut self,
+        video_id: &str,
+        outcome: ForensicsJobOutcome,
+        cx: &mut Context<Self>,
+    ) {
+        match outcome {
+            ForensicsJobOutcome::Loaded {
+                forensics,
+                from_cache,
+            } => {
+                let has_heatmap = forensics.heatmap.is_some();
+                self.forensics_state = ForensicsLoadState::Loaded {
+                    from_cache,
+                    has_heatmap,
+                };
+                self.active_forensics = Some(Arc::new(*forensics));
+            }
+            ForensicsJobOutcome::Degraded {
+                offline_forensics,
+                reason,
+            } => {
+                self.forensics_state = ForensicsLoadState::Degraded {
+                    reason: reason.into(),
+                };
+                self.active_forensics = Some(Arc::new(*offline_forensics));
+            }
+        }
+        self.materials_revision = self.materials_revision.wrapping_add(1);
+        cx.emit(StoreEvent::ForensicsLoaded {
+            video_id: video_id.to_owned().into(),
+        });
+    }
+
     /// Zero-quota background timeline transcript extraction (`00:00 - 00:45` Golden Hook auto-isolated)
-    /// with SQLite `teardown_materials` caching and clean degradation when a video lacks open captions.
+    /// with SQLite `teardown_materials` caching and single-request watch-page `Most Replayed` /
+    /// Storyboard extraction into `video_forensics_ext`.
     pub fn fetch_transcript_for_selected(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
         let Some(video) = self.selected_video.clone() else {
             return;
@@ -2873,11 +3050,23 @@ impl AppStore {
 
         let paths = self.paths.clone();
         let generation = self.materials_generation;
-        let video_id = video.video_id.clone();
         let proxy_uri = self.proxy_uri.to_string();
         let preferred_lang = self.search_lang.to_string();
+        let existing_comments = self
+            .active_materials
+            .as_ref()
+            .filter(|m| m.video_id == video.video_id)
+            .map_or_else(Vec::new, |m| m.comments.clone());
+        let also_extract_forensics = force_refresh
+            || matches!(
+                self.forensics_state,
+                ForensicsLoadState::NotLoaded | ForensicsLoadState::Degraded { .. }
+            );
 
         self.transcript_state = TranscriptLoadState::Extracting;
+        if also_extract_forensics {
+            self.forensics_state = ForensicsLoadState::Loading;
+        }
         cx.notify();
 
         cx.spawn(async move |this, cx| {
@@ -2886,10 +3075,12 @@ impl AppStore {
                 .spawn(async move {
                     execute_transcript_job(
                         &paths,
-                        &video_id,
+                        &video,
+                        &existing_comments,
                         &preferred_lang,
                         &proxy_uri,
                         force_refresh,
+                        also_extract_forensics,
                     )
                 })
                 .await;
@@ -2907,6 +3098,7 @@ impl AppStore {
                     Ok(TranscriptJobOutcome::Loaded {
                         segments,
                         from_cache,
+                        forensics,
                     }) => {
                         store.transcript_state = TranscriptLoadState::Loaded { from_cache };
                         let existing_comments = store
@@ -2921,17 +3113,99 @@ impl AppStore {
                         }));
                         store.materials_revision = store.materials_revision.wrapping_add(1);
                         cx.emit(StoreEvent::MaterialsLoaded {
-                            video_id: current_vid.into(),
+                            video_id: current_vid.clone().into(),
                         });
+                        if let Some(f_out) = forensics {
+                            store.apply_forensics_job_outcome(&current_vid, f_out, cx);
+                        }
                     }
-                    Ok(TranscriptJobOutcome::Unavailable(reason)) => {
+                    Ok(TranscriptJobOutcome::Unavailable { reason, forensics }) => {
                         // Friendly silent degradation (no error toast; Prompt Studio still works cleanly)
                         store.transcript_state = TranscriptLoadState::Unavailable {
                             reason: reason.into(),
                         };
+                        if let Some(f_out) = forensics {
+                            store.apply_forensics_job_outcome(&current_vid, f_out, cx);
+                        } else if matches!(store.forensics_state, ForensicsLoadState::Loading) {
+                            store.forensics_state = ForensicsLoadState::NotLoaded;
+                        }
                     }
                     Err(err) => {
                         store.transcript_state = TranscriptLoadState::Unavailable {
+                            reason: format!("{err:#}").into(),
+                        };
+                        if matches!(store.forensics_state, ForensicsLoadState::Loading) {
+                            store.forensics_state = ForensicsLoadState::Degraded {
+                                reason: format!("{err:#}").into(),
+                            };
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Lazy single-video fetcher for `Most Replayed` heatmap, Storyboard spec, optional `SponsorBlock`,
+    /// offline `PacingTelemetry`, and production hints (0 YouTube Data API quota, persisted in
+    /// SQLite `video_forensics_ext`). Strictly single-video on demand -- never called during list scans.
+    pub fn fetch_forensics_for_selected(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        let Some(video) = self.selected_video.clone() else {
+            return;
+        };
+        if matches!(self.forensics_state, ForensicsLoadState::Loading) {
+            return;
+        }
+        if !force_refresh && matches!(self.forensics_state, ForensicsLoadState::Loaded { .. }) {
+            return;
+        }
+
+        let paths = self.paths.clone();
+        let generation = self.materials_generation;
+        let proxy_uri = self.proxy_uri.to_string();
+        let (comments, transcript) = self
+            .active_materials
+            .as_ref()
+            .filter(|m| m.video_id == video.video_id)
+            .map_or_else(
+                || (Vec::new(), Vec::new()),
+                |m| (m.comments.clone(), m.transcript.clone()),
+            );
+
+        self.forensics_state = ForensicsLoadState::Loading;
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    execute_forensics_job(
+                        &paths,
+                        &video,
+                        &comments,
+                        &transcript,
+                        &proxy_uri,
+                        force_refresh,
+                    )
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                if store.materials_generation != generation {
+                    return;
+                }
+                let Some(current_vid) = store.selected_video.as_ref().map(|v| v.video_id.clone())
+                else {
+                    return;
+                };
+
+                match outcome {
+                    Ok(job_outcome) => {
+                        store.apply_forensics_job_outcome(&current_vid, job_outcome, cx);
+                    }
+                    Err(err) => {
+                        store.forensics_state = ForensicsLoadState::Degraded {
                             reason: format!("{err:#}").into(),
                         };
                     }
@@ -4050,16 +4324,41 @@ pub fn clear_all_local_caches_blocking(paths: &AppPaths) -> anyhow::Result<u64> 
     ))
 }
 
-fn read_cached_teardown_record_blocking(
+fn reconcile_forensics_with_materials(
+    ext: &mut VideoForensicsExt,
+    video: &VideoOutlier,
+    comments: &[HotComment],
+    transcript: &[TranscriptSegment],
+) {
+    if ext.chapters.is_empty() {
+        ext.chapters = parse_description_chapters(&video.description, Some(video.duration_sec));
+    }
+    if !comments.is_empty() {
+        ext.comment_insights = extract_comment_insights(comments, Some(video.duration_sec));
+    }
+    if !transcript.is_empty() {
+        ext.pacing = compute_pacing_telemetry(transcript);
+    }
+    if ext.production_hints.is_empty() {
+        ext.production_hints = extract_production_hints(video, &ext.chapters, transcript);
+    }
+    if let Some(ref mut curve) = ext.heatmap {
+        bind_retention_peaks(curve, transcript, &ext.chapters, &ext.comment_insights);
+    }
+}
+
+fn read_cached_teardown_and_forensics_blocking(
     paths: &AppPaths,
     video_id: &str,
-) -> anyhow::Result<Option<CachedTeardownRecord>> {
+) -> anyhow::Result<(Option<CachedTeardownRecord>, Option<VideoForensicsExt>)> {
     let db_path = paths.sqlite_db_path();
     if !db_path.exists() {
-        return Ok(None);
+        return Ok((None, None));
     }
     let conn = open_db(&db_path)?;
-    Ok(load_cached_teardown_record(&conn, video_id)?)
+    let rec = load_cached_teardown_record(&conn, video_id)?;
+    let forensics = get_video_forensics_ext(&conn, video_id)?;
+    Ok((rec, forensics))
 }
 
 fn execute_hot_comments_job(
@@ -4125,39 +4424,149 @@ fn execute_hot_comments_job(
 
 fn execute_transcript_job(
     paths: &AppPaths,
-    video_id: &str,
+    video: &VideoOutlier,
+    comments: &[HotComment],
     preferred_lang: &str,
     proxy_uri: &str,
     force_refresh: bool,
+    also_extract_forensics: bool,
 ) -> anyhow::Result<TranscriptJobOutcome> {
     paths.ensure_dirs()?;
     let db_path = paths.sqlite_db_path();
     let conn = open_db(&db_path)?;
 
     if !force_refresh
-        && let Some(rec) = load_cached_teardown_record(&conn, video_id)?
+        && let Some(rec) = load_cached_teardown_record(&conn, &video.video_id)?
         && let Some(cached_transcript) = rec.transcript
         && !cached_transcript.is_empty()
     {
+        let cached_forensics = if also_extract_forensics {
+            get_video_forensics_ext(&conn, &video.video_id)?.map(|mut ext| {
+                reconcile_forensics_with_materials(&mut ext, video, comments, &cached_transcript);
+                ForensicsJobOutcome::Loaded {
+                    forensics: Box::new(ext),
+                    from_cache: true,
+                }
+            })
+        } else {
+            None
+        };
         return Ok(TranscriptJobOutcome::Loaded {
             segments: cached_transcript,
+            from_cache: true,
+            forensics: cached_forensics,
+        });
+    }
+
+    let agent = build_proxied_agent(proxy_uri)?;
+    let bundle = fetch_video_transcript_with_watch_html(
+        &agent,
+        &video.video_id,
+        preferred_lang,
+        proxy_uri,
+        true,
+    );
+
+    let resolved_segments = match &bundle.transcript {
+        Ok(segs) if !segs.is_empty() => {
+            save_transcript(&conn, &video.video_id, segs)?;
+            segs.as_slice()
+        }
+        _ => &[],
+    };
+
+    let forensics_outcome = if also_extract_forensics {
+        if let Some(ref html) = bundle.watch_html {
+            let signals = extract_watch_page_signals_from_html(html, Some(video.duration_sec));
+            let sponsor_segments = fetch_sponsor_segments(&agent, &video.video_id);
+            let ext = build_video_forensics_ext(
+                video,
+                comments,
+                resolved_segments,
+                Some(signals),
+                sponsor_segments,
+                Utc::now().timestamp(),
+            );
+            upsert_video_forensics_ext(&conn, &ext)?;
+            Some(ForensicsJobOutcome::Loaded {
+                forensics: Box::new(ext),
+                from_cache: false,
+            })
+        } else {
+            let offline = build_video_forensics_ext(
+                video,
+                comments,
+                resolved_segments,
+                None,
+                Vec::new(),
+                Utc::now().timestamp(),
+            );
+            Some(ForensicsJobOutcome::Degraded {
+                offline_forensics: Box::new(offline),
+                reason: bundle
+                    .watch_page_error
+                    .unwrap_or_else(|| "Watch page unavailable".to_owned()),
+            })
+        }
+    } else {
+        None
+    };
+
+    match bundle.transcript {
+        Ok(segments) if !segments.is_empty() => Ok(TranscriptJobOutcome::Loaded {
+            segments,
+            from_cache: false,
+            forensics: forensics_outcome,
+        }),
+        Ok(_) => Ok(TranscriptJobOutcome::Unavailable {
+            reason: "Video caption track contained zero spoken lines.".to_owned(),
+            forensics: forensics_outcome,
+        }),
+        Err(CoreError::TranscriptUnavailable(msg)) => Ok(TranscriptJobOutcome::Unavailable {
+            reason: msg,
+            forensics: forensics_outcome,
+        }),
+        Err(err) => Ok(TranscriptJobOutcome::Unavailable {
+            reason: err.to_string(),
+            forensics: forensics_outcome,
+        }),
+    }
+}
+
+fn execute_forensics_job(
+    paths: &AppPaths,
+    video: &VideoOutlier,
+    comments: &[HotComment],
+    transcript: &[TranscriptSegment],
+    proxy_uri: &str,
+    force_refresh: bool,
+) -> anyhow::Result<ForensicsJobOutcome> {
+    paths.ensure_dirs()?;
+    let db_path = paths.sqlite_db_path();
+    let conn = open_db(&db_path)?;
+
+    if !force_refresh && let Some(mut cached) = get_video_forensics_ext(&conn, &video.video_id)? {
+        reconcile_forensics_with_materials(&mut cached, video, comments, transcript);
+        return Ok(ForensicsJobOutcome::Loaded {
+            forensics: Box::new(cached),
             from_cache: true,
         });
     }
 
     let agent = build_proxied_agent(proxy_uri)?;
-    match fetch_video_transcript(&agent, video_id, preferred_lang, proxy_uri, true) {
-        Ok(segments) if !segments.is_empty() => {
-            save_transcript(&conn, video_id, &segments)?;
-            Ok(TranscriptJobOutcome::Loaded {
-                segments,
-                from_cache: false,
-            })
-        }
-        Ok(_) => Ok(TranscriptJobOutcome::Unavailable(
-            "Video caption track contained zero spoken lines.".to_owned(),
-        )),
-        Err(CoreError::TranscriptUnavailable(msg)) => Ok(TranscriptJobOutcome::Unavailable(msg)),
-        Err(err) => Ok(TranscriptJobOutcome::Unavailable(err.to_string())),
+    let report = fetch_video_forensics_ext(&agent, video, comments, transcript);
+    if report.watch_page_fetched {
+        upsert_video_forensics_ext(&conn, &report.forensics)?;
+        Ok(ForensicsJobOutcome::Loaded {
+            forensics: Box::new(report.forensics),
+            from_cache: false,
+        })
+    } else {
+        Ok(ForensicsJobOutcome::Degraded {
+            offline_forensics: Box::new(report.forensics),
+            reason: report
+                .watch_page_error
+                .unwrap_or_else(|| "Watch page unavailable".to_owned()),
+        })
     }
 }

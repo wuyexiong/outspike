@@ -2,7 +2,9 @@ use crate::actions::ToggleInspector;
 use crate::components::resolve_youtube_channel_url;
 use crate::dialogs::open_settings_dialog;
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
-use crate::states::{CommentsLoadState, GlobalStore, StoreEvent, TranscriptLoadState};
+use crate::states::{
+    CommentsLoadState, ForensicsLoadState, GlobalStore, StoreEvent, TranscriptLoadState,
+};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, INSPECTOR_DEFAULT_WIDTH, OutspikePalette, PANEL_HEADER_HEIGHT,
     PRIMARY_CTA_HEIGHT, card_radius, control_radius, fixed_height_input, full_width_select_box,
@@ -42,6 +44,10 @@ use outspike_core::{
         TeardownMaterials, TranscriptSegment, VideoOutlier,
     },
     prompt_builder::{PromptContext, TranscriptBudget, build_forensic_prompt},
+    retention::{
+        VideoForensicsExt, bind_retention_peaks, compute_pacing_telemetry,
+        extract_production_hints, summarize_sponsor_segments,
+    },
     scoring::{format_compact_views, format_duration},
 };
 use std::fmt::Write as _;
@@ -246,6 +252,15 @@ fn escape_markdown_literal(raw: &str) -> String {
     out
 }
 
+struct InspectorVideoSnapshot<'a> {
+    video: &'a VideoOutlier,
+    materials: Option<&'a TeardownMaterials>,
+    forensics: Option<&'a VideoForensicsExt>,
+    comments_state: &'a CommentsLoadState,
+    transcript_state: &'a TranscriptLoadState,
+    forensics_state: &'a ForensicsLoadState,
+}
+
 struct InspectorRenderTheme<'a> {
     locale: Locale,
     has_api_key: bool,
@@ -389,6 +404,7 @@ impl InspectorView {
                     cx.notify();
                 }
                 StoreEvent::MaterialsLoaded { .. }
+                | StoreEvent::ForensicsLoaded { .. }
                 | StoreEvent::OutliersUpdated
                 | StoreEvent::QuotaUpdated(_)
                 | StoreEvent::ThemeChanged(_)
@@ -681,6 +697,11 @@ impl InspectorView {
             && mats.video_id == video.video_id
         {
             prompt_ctx = prompt_ctx.with_materials(mats.as_ref());
+        }
+        if let Some(ref ext) = store.active_forensics
+            && ext.video_id == video.video_id
+        {
+            prompt_ctx = prompt_ctx.with_forensics(ext.as_ref());
         }
         if let Some(note) = store.study_note_for(&video.video_id) {
             prompt_ctx = prompt_ctx.with_study_note(note);
@@ -1310,7 +1331,13 @@ impl InspectorView {
             )
     }
 
-    fn render_math_tab(video: &VideoOutlier, rt: &InspectorRenderTheme<'_>) -> impl IntoElement {
+    fn render_math_tab(
+        video: &VideoOutlier,
+        materials: Option<&TeardownMaterials>,
+        forensics: Option<&VideoForensicsExt>,
+        rt: &InspectorRenderTheme<'_>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let locale = rt.locale;
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
@@ -1538,7 +1565,86 @@ impl InspectorView {
                         pal.cyan,
                         Some(copy_seed_el),
                         rt,
-                    )),
+                    ))
+                    .when_some(
+                        forensics
+                            .and_then(|f| f.heatmap.as_ref())
+                            .and_then(|h| h.peak_windows.first())
+                            .cloned(),
+                        |el, peak1| {
+                            let jump_btn = Button::new("btn-math-jump-retention")
+                                .ghost()
+                                .xsmall()
+                                .label(locale.pick("Script ->", "看原话 ->"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.switch_tab(InspectorTab::Script, window, cx);
+                                }))
+                                .into_any_element();
+                            el.child(Self::render_kv_metric_row(
+                                locale.pick("Most Replayed #1", "真实留存波峰 #1"),
+                                format!(
+                                    "[{}] ({}%)",
+                                    peak1.time_range_label(),
+                                    peak1.intensity_pct()
+                                ),
+                                pal.hot,
+                                Some(jump_btn),
+                                rt,
+                            ))
+                        },
+                    )
+                    .when_some(
+                        forensics.and_then(|f| {
+                            summarize_sponsor_segments(&f.sponsor_segments, video.duration_sec)
+                        }),
+                        |el, sb| {
+                            let cut_in = sb
+                                .first_sponsor_timestamp_label()
+                                .unwrap_or_else(|| "-".to_owned());
+                            let ratio_str = sb
+                                .effective_content_ratio_pct
+                                .map_or_else(|| "-".to_owned(), |pct| format!("{pct:.1}%"));
+                            el.child(Self::render_kv_metric_row(
+                                locale.pick("SponsorBlock Purity", "SponsorBlock 干货占比"),
+                                format!("{ratio_str} ({} {cut_in})", locale.pick("cut-in", "切入")),
+                                pal.cyan,
+                                None,
+                                rt,
+                            ))
+                        },
+                    )
+                    .map(|el| {
+                        let chapters = {
+                            let parsed = parse_description_chapters(
+                                &video.description,
+                                Some(video.duration_sec),
+                            );
+                            if parsed.is_empty() {
+                                forensics.map_or_else(Vec::new, |f| f.chapters.clone())
+                            } else {
+                                parsed
+                            }
+                        };
+                        let transcript = materials.map_or(&[][..], |m| m.transcript.as_slice());
+                        let hints = forensics
+                            .filter(|f| !f.production_hints.is_empty())
+                            .map_or_else(
+                                || extract_production_hints(video, &chapters, transcript),
+                                |f| f.production_hints.clone(),
+                            );
+                        if hints.is_empty() {
+                            el
+                        } else {
+                            let labels: Vec<&str> = hints.iter().map(|h| h.label(locale)).collect();
+                            el.child(Self::render_kv_metric_row(
+                                locale.pick("Format Hints", "制作形态参考"),
+                                labels.join(" · "),
+                                pal.text_sec,
+                                None,
+                                rt,
+                            ))
+                        }
+                    }),
             )
     }
 
@@ -2319,19 +2425,770 @@ impl InspectorView {
             }))
     }
 
-    fn render_script_tab(
-        &self,
-        video: &VideoOutlier,
-        transcript_state: &TranscriptLoadState,
-        materials: Option<&TeardownMaterials>,
+    fn render_retention_peaks_card(
+        snap: &InspectorVideoSnapshot<'_>,
+        chapters: &[VideoChapter],
+        comment_insights: &CommentInsights,
+        transcript_loaded: bool,
         rt: &InspectorRenderTheme<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let video = snap.video;
+        let forensics_state = snap.forensics_state;
+        let forensics = snap.forensics;
+        let transcript: &[TranscriptSegment] =
+            snap.materials.map_or(&[], |m| m.transcript.as_slice());
+        let locale = rt.locale;
+        let mono_font = rt.mono_font.clone();
+        let pal = rt.pal;
+
+        let badge_label: Option<&'static str> = match forensics_state {
+            ForensicsLoadState::Loaded {
+                from_cache: true, ..
+            } => Some(locale.pick("SQLite Cached · 0 Quota", "SQLite 离线秒读 · 0 配额")),
+            ForensicsLoadState::Loaded {
+                from_cache: false, ..
+            } => Some(locale.pick("Fetched · 0 Quota", "已提取落盘 · 0 配额")),
+            ForensicsLoadState::Degraded { .. } => {
+                Some(locale.pick("Offline Fallback", "已离线降级"))
+            }
+            _ => None,
+        };
+        let show_refresh = matches!(
+            forensics_state,
+            ForensicsLoadState::Loaded { .. } | ForensicsLoadState::Degraded { .. }
+        );
+
+        let body: gpui_kit::AnyElement = match forensics_state {
+            ForensicsLoadState::Loading => h_flex()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .p_2()
+                .rounded(rt.r_box(6.0))
+                .bg(pal.bg_app)
+                .child(Spinner::new().xsmall())
+                .child(
+                    div()
+                        .text_size(rt.fs(11.4))
+                        .text_color(pal.text_sec)
+                        .child(locale.pick(
+                            "Loading Most Replayed retention peaks & Storyboard metadata (0 quota)...",
+                            "正在懒加载 Most Replayed 留存波峰与 Storyboard 规格（0 API 配额）...",
+                        )),
+                )
+                .into_any_element(),
+
+            ForensicsLoadState::NotLoaded => v_flex()
+                .w_full()
+                .gap_2()
+                .p_2p5()
+                .rounded(rt.r_box(6.0))
+                .bg(pal.bg_app)
+                .border_1()
+                .border_color(pal.border)
+                .child(
+                    div()
+                        .text_size(rt.fs(11.4))
+                        .line_height(relative(1.4))
+                        .text_color(pal.text_sec)
+                        .child(locale.pick(
+                            "On-demand single-video probe for YouTube's Most Replayed heatmap (Top 3 replay peaks bound to script), Storyboard sprite spec, and optional SponsorBlock.",
+                            "单视频按需懒加载 YouTube Most Replayed 真实回看热力曲线（自动绑定 Top 3 波峰原话）、Storyboard 预览规格与可选 SponsorBlock 标注（0 API 配额）。",
+                        )),
+                )
+                .child(
+                    Button::new("btn-fetch-forensics")
+                        .outline()
+                        .xsmall()
+                        .icon(IconName::Activity)
+                        .label(locale.pick(
+                            "Fetch Retention Peaks & Signals (0 Quota)",
+                            "按需提取真实留存波峰与信号 (0 配额)",
+                        ))
+                        .on_click(|_, _, cx| {
+                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                store.fetch_forensics_for_selected(false, cx);
+                            });
+                        }),
+                )
+                .into_any_element(),
+
+            ForensicsLoadState::Loaded {
+                has_heatmap: true, ..
+            } => {
+                if let Some(raw_curve) = forensics.and_then(|f| f.heatmap.as_ref())
+                    && !raw_curve.buckets.is_empty()
+                {
+                    let mut curve = raw_curve.clone();
+                    bind_retention_peaks(&mut curve, transcript, chapters, comment_insights);
+
+                    // Compact 32-bar visual sparkline preview (strictly Zero-Green tokens)
+                    let total_buckets = curve.buckets.len();
+                    let bar_count = total_buckets.min(32);
+                    let mut spark_vals = Vec::with_capacity(bar_count);
+                    for ix in 0..bar_count {
+                        let lo = (ix * total_buckets) / bar_count;
+                        let hi = (((ix + 1) * total_buckets) / bar_count)
+                            .max(lo + 1)
+                            .min(total_buckets);
+                        let peak_i = curve.buckets[lo..hi]
+                            .iter()
+                            .map(|b| b.intensity)
+                            .fold(0.0_f64, f64::max);
+                        spark_vals.push(peak_i);
+                    }
+
+                    let storyboard_meta = forensics
+                        .and_then(|f| f.storyboard.as_ref())
+                        .and_then(|sb| sb.best_level())
+                        .map(|lvl| {
+                            format!(
+                                "Storyboard {}x{} ({}f)",
+                                lvl.frame_width, lvl.frame_height, lvl.frame_count
+                            )
+                        });
+
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(
+                            v_flex()
+                                .id("inspector-heatmap-sparkline")
+                                .test_support()
+                                .w_full()
+                                .gap_1()
+                                .p_2()
+                                .rounded(rt.r_box(6.0))
+                                .bg(pal.bg_app)
+                                .border_1()
+                                .border_color(pal.border)
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .h(px(26.0))
+                                        .items_end()
+                                        .gap(px(1.5))
+                                        .children(spark_vals.into_iter().map(|val| {
+                                            let bar_h = ((val as f32) * 22.0).clamp(2.0, 22.0);
+                                            let bar_col = if val >= 0.80 {
+                                                pal.hot
+                                            } else if val >= 0.50 {
+                                                pal.cyan
+                                            } else {
+                                                pal.bar_base
+                                            };
+                                            div()
+                                                .flex_1()
+                                                .h(px(bar_h.round()))
+                                                .rounded_t(px(1.5))
+                                                .bg(bar_col)
+                                        })),
+                                )
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .justify_between()
+                                        .font_family(mono_font.clone())
+                                        .text_size(rt.fs(9.6))
+                                        .text_color(pal.text_muted)
+                                        .child("00:00")
+                                        .when_some(storyboard_meta, gpui_kit::ParentElement::child)
+                                        .child(video.duration_fmt.clone()),
+                                ),
+                        )
+                        .children(curve.peak_windows.iter().enumerate().map(|(ix, peak)| {
+                            let rank_color = match peak.rank {
+                                1 => pal.hot,
+                                2 => pal.accent,
+                                _ => pal.cyan,
+                            };
+                            let range_lbl = peak.time_range_label();
+                            let jump_ts = peak.peak_timestamp_label();
+                            let row_id = SharedString::from(format!(
+                                "retention-peak-row-{}-{ix}",
+                                video.video_id
+                            ));
+                            let copy_id = SharedString::from(format!(
+                                "copy-retention-peak-{}-{ix}",
+                                video.video_id
+                            ));
+                            let copy_val = match peak.transcript_excerpt.as_deref() {
+                                Some(q) if !q.trim().is_empty() => format!(
+                                    "#{} [{}] ({}%): {}",
+                                    peak.rank,
+                                    range_lbl,
+                                    peak.intensity_pct(),
+                                    q.trim()
+                                ),
+                                _ => format!(
+                                    "#{} [{}] ({}%)",
+                                    peak.rank,
+                                    range_lbl,
+                                    peak.intensity_pct()
+                                ),
+                            };
+                            let copy_fallback = copy_val.clone();
+
+                            v_flex()
+                                .id(row_id)
+                                .test_support()
+                                .w_full()
+                                .gap_1()
+                                .p_2()
+                                .rounded(rt.r_box(6.0))
+                                .bg(pal.bg_app)
+                                .border_1()
+                                .border_color(pal.border)
+                                .child(
+                                    h_flex()
+                                        .w_full()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_1p5()
+                                        .child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .min_w_0()
+                                                .flex_1()
+                                                .flex_wrap()
+                                                .child(
+                                                    div()
+                                                        .px(px(5.0))
+                                                        .py(px(1.0))
+                                                        .rounded(rt.r_pill(4.0))
+                                                        .bg(pal.bg_elevated)
+                                                        .border_1()
+                                                        .border_color(rank_color)
+                                                        .font_family(mono_font.clone())
+                                                        .text_size(rt.fs(9.8))
+                                                        .font_bold()
+                                                        .text_color(rank_color)
+                                                        .child(format!("#{}", peak.rank)),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id(SharedString::from(format!(
+                                                            "retention-peak-jump-{}-{ix}",
+                                                            video.video_id
+                                                        )))
+                                                        .px(px(5.5))
+                                                        .py(px(1.0))
+                                                        .rounded(rt.r_pill(4.0))
+                                                        .bg(pal.bg_elevated)
+                                                        .cursor_pointer()
+                                                        .hover(|s| s.text_color(pal.accent))
+                                                        .font_family(mono_font.clone())
+                                                        .text_size(rt.fs(10.2))
+                                                        .font_semibold()
+                                                        .text_color(pal.cyan)
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                if transcript_loaded {
+                                                                    this.jump_to_script_timestamp(
+                                                                        &jump_ts, window, cx,
+                                                                    );
+                                                                } else {
+                                                                    cx.write_to_clipboard(
+                                                                        ClipboardItem::new_string(
+                                                                            copy_fallback.clone(),
+                                                                        ),
+                                                                    );
+                                                                    window.push_notification(
+                                                                        (
+                                                                            NotificationType::Success,
+                                                                            locale.pick(
+                                                                                "Retention peak copied",
+                                                                                "已复制留存波峰时间窗",
+                                                                            ),
+                                                                        ),
+                                                                        cx,
+                                                                    );
+                                                                }
+                                                            },
+                                                        ))
+                                                        .child(format!("[{range_lbl}]")),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .font_family(mono_font.clone())
+                                                        .text_size(rt.fs(10.0))
+                                                        .font_bold()
+                                                        .text_color(pal.text_sec)
+                                                        .child(format!("{}%", peak.intensity_pct())),
+                                                )
+                                                .when_some(
+                                                    peak.comment_anchor_sec,
+                                                    |el, _anchor_sec| {
+                                                        el.child(
+                                                            div()
+                                                                .font_family(mono_font.clone())
+                                                                .text_size(rt.fs(9.6))
+                                                                .text_color(pal.cyan)
+                                                                .child(format!(
+                                                                    "x{} · {}",
+                                                                    peak.comment_anchor_mentions,
+                                                                    format_compact_views(
+                                                                        peak.comment_anchor_likes
+                                                                    )
+                                                                )),
+                                                        )
+                                                    },
+                                                )
+                                                .when_some(
+                                                    peak.chapter_title.clone(),
+                                                    |el, ch_title| {
+                                                        el.child(
+                                                            div()
+                                                                .min_w_0()
+                                                                .text_size(rt.fs(10.0))
+                                                                .text_color(pal.text_muted)
+                                                                .truncate()
+                                                                .child(ch_title),
+                                                        )
+                                                    },
+                                                ),
+                                        )
+                                        .child(Clipboard::new(copy_id).value(copy_val)),
+                                )
+                                .when_some(peak.transcript_excerpt.clone(), |el, quote| {
+                                    el.child(
+                                        div()
+                                            .w_full()
+                                            .text_size(rt.fs(11.4))
+                                            .line_height(relative(1.4))
+                                            .text_color(pal.text)
+                                            .child(format!("\"{quote}\"")),
+                                    )
+                                })
+                        }))
+                        .into_any_element()
+                } else {
+                    div().into_any_element()
+                }
+            }
+
+            ForensicsLoadState::Loaded {
+                has_heatmap: false, ..
+            }
+            | ForensicsLoadState::Degraded { .. } => {
+                let degraded_reason = match forensics_state {
+                    ForensicsLoadState::Degraded { reason } if !reason.is_empty() => {
+                        Some(reason.clone())
+                    }
+                    _ => None,
+                };
+                v_flex()
+                    .id("inspector-retention-fallback-notice")
+                    .test_support()
+                    .w_full()
+                    .gap_1p5()
+                    .p_2p5()
+                    .rounded(rt.r_box(6.0))
+                    .bg(pal.bg_app)
+                    .border_1()
+                    .border_color(pal.border)
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_size(rt.fs(11.4))
+                            .font_semibold()
+                            .text_color(pal.text_sec)
+                            .child(Icon::new(IconName::Info).size(px(12.5)))
+                            .child(locale.pick(
+                                "Official Most Replayed curve unavailable on this video",
+                                "该视频暂未生成官方 Most Replayed 热力曲线",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_size(rt.fs(10.8))
+                            .line_height(relative(1.4))
+                            .text_color(pal.text_muted)
+                            .child(locale.pick(
+                                "Gracefully falling back to official chapters & comment timestamp hotspots (common on newer or smaller-volume uploads).",
+                                "已平滑降级：请参考官方章节与评论区时间戳共鸣热点（新片或播放量较小的视频常见此情况）。",
+                            )),
+                    )
+                    .when_some(degraded_reason, |el, msg| {
+                        el.child(
+                            div()
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(10.0))
+                                .text_color(pal.text_muted)
+                                .truncate()
+                                .child(msg),
+                        )
+                    })
+                    .into_any_element()
+            }
+        };
+
+        v_flex()
+            .id("inspector-retention-peaks-card")
+            .test_support()
+            .w_full()
+            .gap_2()
+            .p_3()
+            .rounded(rt.r_box(8.0))
+            .bg(pal.bg_elevated)
+            .border_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .min_w_0()
+                            .font_family(mono_font.clone())
+                            .text_size(rt.fs(10.5))
+                            .font_bold()
+                            .text_color(pal.text)
+                            .child(
+                                Icon::new(IconName::Flame)
+                                    .size(px(12.5))
+                                    .text_color(pal.hot),
+                            )
+                            .child(locale.pick("MOST REPLAYED PEAKS", "真实留存波峰 (TOP 3)")),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1()
+                            .flex_shrink_0()
+                            .when_some(badge_label, |el, lbl| {
+                                el.child(
+                                    div()
+                                        .font_family(mono_font)
+                                        .text_size(rt.fs(9.8))
+                                        .text_color(pal.text_muted)
+                                        .child(lbl),
+                                )
+                            })
+                            .when(show_refresh, |el| {
+                                el.child(
+                                    Button::new("btn-refresh-forensics")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::RefreshCw)
+                                        .tooltip(locale.pick(
+                                            "Refresh Most Replayed & Storyboard (0 Quota)",
+                                            "重新拉取留存曲线与预览规格 (0 配额)",
+                                        ))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                store.fetch_forensics_for_selected(true, cx);
+                                            });
+                                        }),
+                                )
+                            }),
+                    ),
+            )
+            .child(body)
+    }
+
+    fn render_pacing_and_signals_card(
+        video: &VideoOutlier,
+        forensics: Option<&VideoForensicsExt>,
+        transcript: &[TranscriptSegment],
+        chapters: &[VideoChapter],
+        rt: &InspectorRenderTheme<'_>,
+    ) -> Option<impl IntoElement> {
+        let locale = rt.locale;
+        let mono_font = rt.mono_font.clone();
+        let pal = rt.pal;
+
+        let pacing = forensics
+            .and_then(|f| f.pacing.clone())
+            .or_else(|| compute_pacing_telemetry(transcript));
+        let sponsor_summary = forensics
+            .and_then(|f| summarize_sponsor_segments(&f.sponsor_segments, video.duration_sec));
+        let prod_hints = forensics
+            .filter(|f| !f.production_hints.is_empty())
+            .map_or_else(
+                || extract_production_hints(video, chapters, transcript),
+                |f| f.production_hints.clone(),
+            );
+
+        if pacing.is_none() && sponsor_summary.is_none() && prod_hints.is_empty() {
+            return None;
+        }
+
+        Some(
+            v_flex()
+                .id("inspector-pacing-reference-card")
+                .test_support()
+                .w_full()
+                .gap_2()
+                .p_3()
+                .rounded(rt.r_box(8.0))
+                .bg(pal.bg_elevated)
+                .border_1()
+                .border_color(pal.border)
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1p5()
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(10.5))
+                                .font_bold()
+                                .text_color(pal.text)
+                                .child(
+                                    Icon::new(IconName::Activity)
+                                        .size(px(12.5))
+                                        .text_color(pal.cyan),
+                                )
+                                .child(
+                                    locale.pick("PACING & FORMAT REFERENCE", "节奏与制作形态参考"),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(9.6))
+                                .text_color(pal.text_muted)
+                                .child(locale.pick("Neutral · Not a Score", "客观参考 · 非打分")),
+                        ),
+                )
+                .when_some(pacing, |el, p| {
+                    let unit_lbl = p.unit.short_label(locale);
+                    el.child(
+                        h_flex()
+                            .w_full()
+                            .gap_1p5()
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .p_2()
+                                    .rounded(rt.r_box(6.0))
+                                    .bg(pal.bg_app)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .child(
+                                        div()
+                                            .text_size(rt.fs(9.8))
+                                            .text_color(pal.text_muted)
+                                            .child(locale.pick("0-45s Hook", "前45秒语速")),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(mono_font.clone())
+                                            .text_size(rt.fs(11.6))
+                                            .font_bold()
+                                            .text_color(pal.cyan)
+                                            .truncate()
+                                            .child(format!("{} {unit_lbl}", p.hook_pace as u64)),
+                                    ),
+                            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .p_2()
+                                    .rounded(rt.r_box(6.0))
+                                    .bg(pal.bg_app)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .child(
+                                        div()
+                                            .text_size(rt.fs(9.8))
+                                            .text_color(pal.text_muted)
+                                            .child(locale.pick("0:45+ Body", "正片语速")),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(mono_font.clone())
+                                            .text_size(rt.fs(11.6))
+                                            .font_bold()
+                                            .text_color(pal.text)
+                                            .truncate()
+                                            .child(format!("{} {unit_lbl}", p.body_pace as u64)),
+                                    ),
+                            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .p_2()
+                                    .rounded(rt.r_box(6.0))
+                                    .bg(pal.bg_app)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .child(
+                                        div()
+                                            .text_size(rt.fs(9.8))
+                                            .text_color(pal.text_muted)
+                                            .child(locale.pick("Proof / Gap", "实证 / 停顿")),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(mono_font.clone())
+                                            .text_size(rt.fs(11.2))
+                                            .font_bold()
+                                            .text_color(pal.text_sec)
+                                            .truncate()
+                                            .child(format!(
+                                                "{:.1}/m · {:.1}s",
+                                                p.numeric_density_per_min, p.avg_gap_sec
+                                            )),
+                                    ),
+                            ),
+                    )
+                    .when(!p.opening_15s_excerpt.trim().is_empty(), |inner| {
+                        inner.child(
+                            v_flex()
+                                .w_full()
+                                .gap_0p5()
+                                .px_2()
+                                .py_1p5()
+                                .rounded(rt.r_box(6.0))
+                                .bg(pal.bg_app)
+                                .border_1()
+                                .border_color(pal.border)
+                                .child(
+                                    div()
+                                        .font_family(mono_font.clone())
+                                        .text_size(rt.fs(9.6))
+                                        .font_semibold()
+                                        .text_color(pal.text_muted)
+                                        .child(locale.pick(
+                                            "00:00 - 00:15 CLICK-TO-HOOK CHECK",
+                                            "前 15 秒标题承诺兑现速览",
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(rt.fs(11.0))
+                                        .line_height(relative(1.38))
+                                        .text_color(pal.text_sec)
+                                        .child(format!("\"{}\"", p.opening_15s_excerpt.trim())),
+                                ),
+                        )
+                    })
+                })
+                .when_some(sponsor_summary, |el, sb| {
+                    let cut_in = sb
+                        .first_sponsor_timestamp_label()
+                        .unwrap_or_else(|| "-".to_owned());
+                    let ratio_txt = sb
+                        .effective_content_ratio_pct
+                        .map_or_else(|| "-".to_owned(), |pct| format!("{pct:.1}%"));
+                    el.child(
+                        h_flex()
+                            .id("inspector-sponsorblock-strip")
+                            .test_support()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_2()
+                            .py_1p5()
+                            .rounded(rt.r_box(6.0))
+                            .bg(pal.bg_app)
+                            .border_1()
+                            .border_color(pal.streak_bg)
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .min_w_0()
+                                    .text_size(rt.fs(10.6))
+                                    .font_semibold()
+                                    .text_color(pal.text)
+                                    .child(
+                                        Icon::new(IconName::ShieldCheck)
+                                            .size(px(12.0))
+                                            .text_color(pal.streak_bg),
+                                    )
+                                    .child(format!(
+                                        "SponsorBlock · {} {cut_in} ({:.0}s)",
+                                        locale.pick("cut-in", "首次切入"),
+                                        sb.total_skippable_sec
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .font_family(mono_font.clone())
+                                    .text_size(rt.fs(10.4))
+                                    .font_bold()
+                                    .text_color(pal.cyan)
+                                    .child(format!(
+                                        "{} {ratio_txt}",
+                                        locale.pick("Effective", "干货占比")
+                                    )),
+                            ),
+                    )
+                })
+                .when(!prod_hints.is_empty(), |el| {
+                    el.child(
+                        h_flex()
+                            .id("inspector-production-hints-row")
+                            .test_support()
+                            .w_full()
+                            .flex_wrap()
+                            .gap_1()
+                            .children(prod_hints.into_iter().map(|hint| {
+                                div()
+                                    .px(px(6.5))
+                                    .py(px(1.5))
+                                    .rounded(rt.r_pill(4.5))
+                                    .bg(pal.bg_app)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .text_size(rt.fs(10.0))
+                                    .text_color(pal.text_sec)
+                                    .child(hint.label(locale))
+                            })),
+                    )
+                }),
+        )
+    }
+
+    fn render_script_tab(
+        &self,
+        snap: &InspectorVideoSnapshot<'_>,
+        rt: &InspectorRenderTheme<'_>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let video = snap.video;
+        let transcript_state = snap.transcript_state;
+        let materials = snap.materials;
+        let forensics = snap.forensics;
         let locale = rt.locale;
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
         let s = locale.strings();
-        let chapters = parse_description_chapters(&video.description, Some(video.duration_sec));
+        let chapters = {
+            let parsed = parse_description_chapters(&video.description, Some(video.duration_sec));
+            if parsed.is_empty() {
+                forensics.map_or_else(Vec::new, |f| f.chapters.clone())
+            } else {
+                parsed
+            }
+        };
+        let comments_slice: &[HotComment] = materials.map_or(&[], |m| m.comments.as_slice());
+        let comment_insights = extract_comment_insights(comments_slice, Some(video.duration_sec));
+        let transcript_slice: &[TranscriptSegment] =
+            materials.map_or(&[], |m| m.transcript.as_slice());
 
         match transcript_state {
             TranscriptLoadState::Extracting => v_flex()
@@ -2357,6 +3214,24 @@ impl InspectorView {
                 .w_full()
                 .gap_3()
                 .p_3p5()
+                .child(Self::render_retention_peaks_card(
+                    snap,
+                    &chapters,
+                    &comment_insights,
+                    false,
+                    rt,
+                    cx,
+                ))
+                .when_some(
+                    Self::render_pacing_and_signals_card(
+                        video,
+                        forensics,
+                        transcript_slice,
+                        &chapters,
+                        rt,
+                    ),
+                    gpui_kit::ParentElement::child,
+                )
                 .when(!chapters.is_empty(), |el| {
                     el.child(Self::render_chapters_card(
                         &video.video_id,
@@ -2419,6 +3294,24 @@ impl InspectorView {
                 .w_full()
                 .gap_3()
                 .p_3p5()
+                .child(Self::render_retention_peaks_card(
+                    snap,
+                    &chapters,
+                    &comment_insights,
+                    false,
+                    rt,
+                    cx,
+                ))
+                .when_some(
+                    Self::render_pacing_and_signals_card(
+                        video,
+                        forensics,
+                        transcript_slice,
+                        &chapters,
+                        rt,
+                    ),
+                    gpui_kit::ParentElement::child,
+                )
                 .when(!chapters.is_empty(), |el| {
                     el.child(Self::render_chapters_card(
                         &video.video_id,
@@ -2506,8 +3399,7 @@ impl InspectorView {
                 .into_any_element(),
 
             TranscriptLoadState::Loaded { from_cache } => {
-                let segments: &[TranscriptSegment] =
-                    materials.map_or(&[], |m| m.transcript.as_slice());
+                let segments: &[TranscriptSegment] = transcript_slice;
                 let filter_kw = self.transcript_filter_input.read(cx).value();
                 let (hook_segs, full_segs) =
                     filter_transcript_segments(segments, filter_kw.as_ref());
@@ -2602,6 +3494,20 @@ impl InspectorView {
                                         locale.pick("Extracted · 0 Quota", "已提取落盘 · 0 配额")
                                     }),
                             ),
+                    )
+                    .child(Self::render_retention_peaks_card(
+                        snap,
+                        &chapters,
+                        &comment_insights,
+                        true,
+                        rt,
+                        cx,
+                    ))
+                    .when_some(
+                        Self::render_pacing_and_signals_card(
+                            video, forensics, segments, &chapters, rt,
+                        ),
+                        gpui_kit::ParentElement::child,
                     )
                     .when(!chapters.is_empty(), |el| {
                         el.child(Self::render_chapters_card(
@@ -2740,13 +3646,16 @@ impl InspectorView {
 
     fn render_prompt_tab(
         &self,
-        video: &VideoOutlier,
-        comments_state: &CommentsLoadState,
-        transcript_state: &TranscriptLoadState,
-        materials: Option<&TeardownMaterials>,
+        snap: &InspectorVideoSnapshot<'_>,
         rt: &InspectorRenderTheme<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let video = snap.video;
+        let comments_state = snap.comments_state;
+        let transcript_state = snap.transcript_state;
+        let forensics_state = snap.forensics_state;
+        let materials = snap.materials;
+        let forensics = snap.forensics;
         let has_api_key = rt.has_api_key;
         let locale = rt.locale;
         let mono_font = rt.mono_font.clone();
@@ -2758,14 +3667,27 @@ impl InspectorView {
         let comments_loading = matches!(comments_state, CommentsLoadState::Loading);
         let transcript_ready =
             matches!(transcript_state, TranscriptLoadState::Loaded { .. }) && transcript_cnt > 0;
-        let chapters_cnt =
-            parse_description_chapters(&video.description, Some(video.duration_sec)).len();
+        let chapters_cnt = {
+            let parsed = parse_description_chapters(&video.description, Some(video.duration_sec));
+            if parsed.is_empty() {
+                forensics.map_or(0, |f| f.chapters.len())
+            } else {
+                parsed.len()
+            }
+        };
         let comment_insights = extract_comment_insights(
             materials.map_or(&[], |m| m.comments.as_slice()),
             Some(video.duration_sec),
         );
         let signal_cnt =
             comment_insights.timestamp_anchors.len() + comment_insights.demand_signals.len();
+        let retention_peak_cnt = forensics
+            .and_then(|f| f.heatmap.as_ref())
+            .map_or(0, |h| h.peak_windows.len());
+        let forensics_loading = matches!(forensics_state, ForensicsLoadState::Loading);
+        let forensics_not_loaded = matches!(forensics_state, ForensicsLoadState::NotLoaded);
+        let has_pacing = forensics.and_then(|f| f.pacing.as_ref()).is_some() || transcript_ready;
+        let has_sponsor = forensics.is_some_and(|f| !f.sponsor_segments.is_empty());
         let budget = self.transcript_budget;
 
         v_flex()
@@ -2979,6 +3901,86 @@ impl InspectorView {
                                     locale.pick("Comment Signals", "评论矿脉")
                                 )),
                         )
+                    })
+                    .when(retention_peak_cnt > 0, |el| {
+                        el.child(
+                            h_flex()
+                                .id("prompt-evidence-retention-peaks")
+                                .test_support()
+                                .items_center()
+                                .gap_1()
+                                .px(px(7.0))
+                                .py(px(2.5))
+                                .rounded(rt.r_pill(4.5))
+                                .bg(pal.bg_elevated)
+                                .border_1()
+                                .border_color(pal.border)
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(10.0))
+                                .text_color(pal.text_sec)
+                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.hot))
+                                .child(format!(
+                                    "{} ({retention_peak_cnt})",
+                                    locale.pick("Retention Peaks", "留存波峰")
+                                )),
+                        )
+                    })
+                    .when(
+                        retention_peak_cnt == 0 && (forensics_not_loaded || forensics_loading),
+                        |el| {
+                            el.child(
+                                Button::new("prompt-quick-load-forensics")
+                                    .outline()
+                                    .xsmall()
+                                    .loading(forensics_loading)
+                                    .icon(IconName::Flame)
+                                    .label(locale.pick(
+                                        "+ Load Retention (0 Quota)",
+                                        "+ 提取留存波峰 (0配额)",
+                                    ))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.fetch_forensics_for_selected(false, cx);
+                                        });
+                                    }),
+                            )
+                        },
+                    )
+                    .when(has_pacing, |el| {
+                        el.child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .px(px(7.0))
+                                .py(px(2.5))
+                                .rounded(rt.r_pill(4.5))
+                                .bg(pal.bg_elevated)
+                                .border_1()
+                                .border_color(pal.border)
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(10.0))
+                                .text_color(pal.text_sec)
+                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.cyan))
+                                .child(locale.pick("Pacing Ref", "语速参考")),
+                        )
+                    })
+                    .when(has_sponsor, |el| {
+                        el.child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .px(px(7.0))
+                                .py(px(2.5))
+                                .rounded(rt.r_pill(4.5))
+                                .bg(pal.bg_elevated)
+                                .border_1()
+                                .border_color(pal.border)
+                                .font_family(mono_font.clone())
+                                .text_size(rt.fs(10.0))
+                                .text_color(pal.text_sec)
+                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.streak_bg))
+                                .child("SponsorBlock"),
+                        )
                     }),
             )
             .child(
@@ -3168,8 +4170,10 @@ impl Render for InspectorView {
             has_api_key,
             selected,
             active_materials,
+            active_forensics,
             comments_state,
             transcript_state,
+            forensics_state,
             is_watched,
             study_status,
         ) = {
@@ -3186,8 +4190,10 @@ impl Render for InspectorView {
                 store.has_api_key,
                 sel,
                 store.active_materials.clone(),
+                store.active_forensics.clone(),
                 store.comments_state.clone(),
                 store.transcript_state.clone(),
+                store.forensics_state.clone(),
                 watched,
                 st,
             )
@@ -3303,6 +4309,9 @@ impl Render for InspectorView {
                     let mats_for_vid = active_materials
                         .as_deref()
                         .filter(|m| m.video_id == video.video_id);
+                    let forensics_for_vid = active_forensics
+                        .as_deref()
+                        .filter(|f| f.video_id == video.video_id);
                     let rt = InspectorRenderTheme {
                         locale,
                         has_api_key,
@@ -3313,10 +4322,24 @@ impl Render for InspectorView {
                         r_card,
                     };
 
+                    let snap = InspectorVideoSnapshot {
+                        video: &video,
+                        materials: mats_for_vid,
+                        forensics: forensics_for_vid,
+                        comments_state: &comments_state,
+                        transcript_state: &transcript_state,
+                        forensics_state: &forensics_state,
+                    };
+
                     let active_tab_body = match self.active_tab {
-                        InspectorTab::Math => {
-                            Self::render_math_tab(&video, &rt).into_any_element()
-                        }
+                        InspectorTab::Math => Self::render_math_tab(
+                            &video,
+                            mats_for_vid,
+                            forensics_for_vid,
+                            &rt,
+                            cx,
+                        )
+                        .into_any_element(),
                         InspectorTab::HotComments => Self::render_hot_comments_tab(
                             &video,
                             &comments_state,
@@ -3325,25 +4348,12 @@ impl Render for InspectorView {
                             cx,
                         )
                         .into_any_element(),
-                        InspectorTab::Script => self
-                            .render_script_tab(
-                                &video,
-                                &transcript_state,
-                                mats_for_vid,
-                                &rt,
-                                cx,
-                            )
-                            .into_any_element(),
-                        InspectorTab::Prompt => self
-                            .render_prompt_tab(
-                                &video,
-                                &comments_state,
-                                &transcript_state,
-                                mats_for_vid,
-                                &rt,
-                                cx,
-                            )
-                            .into_any_element(),
+                        InspectorTab::Script => {
+                            self.render_script_tab(&snap, &rt, cx).into_any_element()
+                        }
+                        InspectorTab::Prompt => {
+                            self.render_prompt_tab(&snap, &rt, cx).into_any_element()
+                        }
                     };
 
                     let is_tabs_pinned = self.is_tab_bar_pinned();
