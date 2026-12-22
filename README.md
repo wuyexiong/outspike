@@ -100,7 +100,7 @@ What Outspike gives you out of the box:
     <td width="48%">
       <b>Four-stage low-quota outlier funnel</b>
       <ul>
-        <li><b>Dual-mode Outlier vs Fresh Breakout radar &amp; hourly VPH</b>: toggle between <b>Outlier</b> (<code>&lt;= 50K</code> subs, <code>&gt;= 3.5x</code> median, low-sub purity) and <b>Fresh Breakout</b> (<code>24h / 5d / 7d / 14d</code> short windows propagated straight to YouTube API <code>publishedAfter</code>, unlocked <code>&lt;= 100K</code> / <code>Any</code> subs, <code>&gt;= 1.5x</code> / <code>Any</code> multiplier, and <code>VPH Velocity</code> / <code>Total Views</code> sorting) with independent per-mode filter memory and live <code>&lt;48h</code> hourly surge highlights on cards and in the Inspector</li>
+        <li><b>Dual-engine Outlier vs Fresh Breakout radar, VPH &amp; Velocity Multiplier</b>: toggle between <b>Outlier</b> (<code>order=relevance</code> + dual-layer packaging hooks &amp; sub-niche seeds, <code>&lt;= 50K</code> subs, <code>&gt;= 3.5x</code> median) and <b>Fresh Breakout</b> (<code>24h / 5d / 7d / 14d</code> short windows propagated straight to YouTube API <code>publishedAfter</code> with <code>order=viewCount</code> + high-recall 1--3 word topic seeds, default <code>Any (0.0)</code> cumulative multiplier so <code>&lt;7d</code> high-VPH surges are never dropped before maturing, optional <code>&gt;20m</code> deep long-form search toggle, and a <b>Top-45 High-VPH Channel Quota Guardrail</b> locking unlimited-sub scans to <code>~650--700</code> units); computes both cumulative <code>Outlier Multiplier</code> and relative <b>Velocity Multiplier</b> (<code>VPH</code> vs recent 15-upload median velocity) across cards, Inspector, exports, and sorting</li>
         <li><b>Dual-track scoring</b> catches both single-video <code>3.5x--500x+</code> mega-spikes and young <b>STREAK</b> winners maintaining surging views-to-subs ratios across 4+ uploads</li>
         <li><b>Zero-extra-quota deep-mining (<code>MINED</code>)</b> surfaces hidden sibling hits while auditing each channel's last 15 long-form uploads</li>
         <li><b>Creator Lab, Grouped Watchlist Hot Radar, 0-Quota RSS Fast Scan &amp; My Channel</b>: click any tracked creator or paste <code>@handle</code> in <code>Cmd+K</code> to run a 3-unit 50-upload DNA audit (<code>Top 20% vs Bottom 20%</code> contrast, repeatable series clusters, breakout inflection, 20-cover Packaging Wall, and <code>My Channel</code> benchmarking); organize tracked channels into custom vertical groups with TXT / JSON batch import &amp; export (<code>@handle</code> and <code>channel/UC...</code> URLs), filter across <code>Today (24h) / 5d / 7d / 30d / All</code>, sort by <code>VPH Surge / Daily Velocity / Multiplier / Total Views</code>, choose duration mode (<code>&gt;=3m</code> / <code>&gt;=1m</code> / <code>All incl. Shorts</code>), and trigger either <b>RSS Fast Scan</b> (<code>0</code>-quota official channel Atom RSS probe with graceful 429/timeout degradation + batched <code>videos.list</code> at <code>1</code> unit per 50 videos) or <b>Deep Refresh</b> (up to <code>50</code> uploads/channel at <code>1</code> unit/channel)</li>
@@ -226,15 +226,15 @@ What Outspike gives you out of the box:
 
 | Pack ID | Lucide Icon | Niche Pack | Creator Scenarios | Sample High-Intent Seed Phrases |
 | :--- | :--- | :--- | :--- | :--- |
-| `indie_saas` | `Rocket` | **Indie SaaS & Apps** | Solo founders, Micro-SaaS, mobile apps | `how this simple app makes month`, `boring app makes month`, `solo developer app million` |
-| `tech_ai` | `Cpu` | **Tech, AI & Coding** | AI tool reviews, open-source repos, engineering | `why developers are switching to`, `github repos blowing up`, `open source makes millions` |
-| `biz_finance` | `Briefcase` | **Business & Forensics** | Company teardowns, unit economics, finance | `the hidden business model of`, `why actually loses money`, `quietly owns billion company` |
-| `english_lang` | `Languages` | **English & Languages** | Spoken fluency, shadowing, language acquisition | `how to actually become fluent in english`, `shadowing english method results` |
-| `travel_vlog` | `Compass` | **Travel & Cinematic** | Destination guides, solo travel budgets, filmmaking | `things to know before visiting`, `most underrated city in`, `solo travel budget breakdown` |
-| `cycling_gear` | `Bike` | **Cycling & Outdoors** | Road/gravel cycling, bikepacking, ultralight gear | `cycling gear i wish i bought sooner`, `cheap vs expensive road bike`, `bikepacking setup mistakes` |
-| `pets_animals` | `PawPrint` | **Pets & Animals** | Feline/canine behavior, vet nutrition, aquascaping | `cat behavior explained`, `things dog owners do wrong`, `vet explains pet food`, `aquascape build` |
-| `gaming_dev` | `Gamepad2` | **Gaming & Indie Dev** | Game design essays, Steam postmortems, devlogs | `million wishlists then the crash`, `why game failed after hype`, `months of solo game dev` |
-| `productivity` | `Layers` | **Productivity & Life** | Second-brain workflows (Obsidian/Notion), habits | `productivity system that actually works`, `boring habits changed my life`, `obsidian workflow` |
+| `indie_saas` | `Rocket` | **Indie SaaS & Apps** | Solo founders, Micro-SaaS, mobile apps | `how this simple app makes month`, `micro saas revenue breakdown`, `indie app paywall onboarding` |
+| `tech_ai` | `Cpu` | **Tech, AI & Coding** | AI tool reviews, open-source repos, engineering | `why developers are switching to`, `ai coding agent workflow`, `open source github repo breakdown` |
+| `biz_finance` | `Briefcase` | **Business & Forensics** | Company teardowns, unit economics, finance | `the hidden business model of`, `startup unit economics breakdown`, `pricing psychology case study` |
+| `english_lang` | `Languages` | **English & Languages** | Spoken fluency, shadowing, language acquisition | `how to actually become fluent in english`, `shadowing english pronunciation method` |
+| `travel_vlog` | `Compass` | **Travel & Cinematic** | Destination guides, solo travel budgets, filmmaking | `things to know before visiting`, `solo travel budget breakdown`, `digital nomad cost of living` |
+| `cycling_gear` | `Bike` | **Cycling & Outdoors** | Road/gravel cycling, bikepacking, ultralight gear | `cycling gear i wish i bought sooner`, `bikepacking setup gear list`, `gravel bike wheelset tire review` |
+| `pets_animals` | `PawPrint` | **Pets & Animals** | Feline/canine behavior, vet nutrition, aquascaping | `things dog owners do wrong`, `cat behavior body language science`, `planted aquascape build guide` |
+| `gaming_dev` | `Gamepad2` | **Gaming & Indie Dev** | Game design essays, Steam postmortems, devlogs | `million wishlists then the crash`, `indie game steam launch postmortem`, `roguelike game design breakdown` |
+| `productivity` | `Layers` | **Productivity & Life** | Second-brain workflows (Obsidian/Notion), habits | `productivity system that actually works`, `obsidian second brain workflow`, `deep work focus routine` |
 
 </details>
 
@@ -265,8 +265,8 @@ Outspike also ships a **zero-GPUI, zero-Tokio headless CLI binary** (`crates/out
 ```bash
 # Discovery layer: grouped Watchlist hot feed (0-quota RSS fast scan / deep refresh / offline) & Niche Pack / query scan
 cargo run -p outspike-cli -- watchlist hot --days 1 --group "AI & Dev" --duration long --sort vph --rss-fast --md
-cargo run -p outspike-cli -- watchlist hot --days 7 --duration short --sort mult --offline --json
-cargo run -p outspike-cli -- scan tech_ai --days 7 --mode fresh --json
+cargo run -p outspike-cli -- watchlist hot --days 7 --duration short --sort vel_mult --offline --json
+cargo run -p outspike-cli -- scan tech_ai --days 7 --mode fresh --include-long --json
 cargo run -p outspike-cli -- scan "indie saas pricing" --days 30 --mode outlier --md
 
 # Tool-agnostic Source Dossier (single video or 2..5 cross-source merged facts, MD or JSON)
@@ -281,7 +281,7 @@ cargo run -p outspike-cli -- blueprint VIDEO_ID --json
 cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
 ```
 
-- **End-to-end discovery-to-dossier pipeline**: combine `watchlist hot` (`--days 1|5|7|30`, `--group`, `--duration long|short|all`, `--sort vph|velocity|mult|views`, `--rss-fast | --refresh | --offline`) and `scan <query-or-pack>` (`--days 1|5|7|30`, `--mode outlier|fresh`, sharing desktop SQLite cache keys) with `dossier <video-id-or-url...>` for zero-GUI automation.
+- **End-to-end discovery-to-dossier pipeline**: combine `watchlist hot` (`--days 1|5|7|30`, `--group`, `--duration long|short|all`, `--sort vph|vel_mult|velocity|mult|views`, `--rss-fast | --refresh | --offline`) and `scan <query-or-pack>` (`--days 1|5|7|14|30`, `--mode outlier|fresh`, `--include-long`, sharing desktop SQLite cache keys, short-window `order=viewCount`, Top-45 channel quota guardrail, and `velocity_multiplier` in JSON/Markdown) with `dossier <video-id-or-url...>` for zero-GUI automation.
 - **Tool-agnostic `SourceDossier` contract (`outspike.source_dossier.v1`)**: `dossier` exports pure, objective evidence for `1` video or `2--5` merged videos -- hard metrics (`VPH`, daily velocity, channel multiplier, duration, publish time), cleaned & deduplicated product/tool/repo links extracted from video descriptions, official chapters, full chapter-segmented transcripts, `Most Replayed` Top 3 quotes, and viewer questions/debates (plus shared links and pain points across multi-video cohorts) without locking into any specific storytelling template, agent, or video renderer.
 - **Cache-first & offline-ready**: hits local SQLite cache by default; pass `--offline` for guaranteed zero-network runs or `--refresh` to bypass the 24h cache.
 - **`StoryBlueprint` & local knowledge search**: `blueprint <video-url-or-id>` outputs an act-by-act psychological intent blueprint (pre-tagged with `"platform": "youtube"`), and `atoms search` queries both `video_study_notes` and `swipe_atoms` by `--kind`, `--tag`, `--status`, and `--query`.

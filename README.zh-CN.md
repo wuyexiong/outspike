@@ -100,7 +100,7 @@ Outspike 开箱即提供：
     <td width="48%">
       <b>四步省配额黑马漏斗</b>
       <ul>
-        <li><b>双模式全时效雷达与小时级增速（VPH）</b>：中栏一键切换<b>「低粉黑马」</b>（默认 <code>&lt;= 50K</code> 订阅、<code>&gt;= 3.5x</code> 倍数，保持低粉纯度）与<b>「最新爆款」</b>（<code>24h / 5d / 7d / 14d</code> 短窗直通 YouTube API <code>publishedAfter</code>、放开 <code>&lt;= 100K / 不限</code> 订阅与 <code>&gt;= 1.5x / 不限</code> 倍数、按 <code>小时飙升 VPH / 单条总播放量</code> 排序），两套模式独立保存筛选状态，卡片与拆解台对 <code>&lt;48h</code> 新热片高亮展示小时增速</li>
+        <li><b>双引擎全时效雷达、小时增速（VPH）与相对流速倍数（Velocity Multiplier）</b>：中栏一键切换<b>「低粉黑马」</b>（维持 <code>order=relevance</code> + 句式钩子/细分主题双层混合种子词、默认 <code>&lt;= 50K</code> 订阅与 <code>&gt;= 3.5x</code> 倍数）与<b>「最新爆款」</b>（<code>24h / 5d / 7d / 14d</code> 短窗直通 YouTube API <code>publishedAfter</code> 并自动切换 <code>order=viewCount</code> + 1--3 词高召回主题词、默认放开累计倍数为 <code>不限 (0.0)</code> 避免 <code>&lt;7d</code> 新热片被老片中位数误杀、支持可选 <code>含&gt;20分</code> 深度长片检索开关，以及 <b>Stage 4 Top-45 高 VPH 频道配额护栏</b>将单次不限订阅扫描稳定锁在 <code>~650--700 点</code>）；同步核算累计异常倍数与<b>相对流速倍数</b>（当前 <code>VPH</code> 对比近 15 期长片中位流速）并接入排序、卡片、拆解台与导出</li>
         <li><b>双轨捕获引擎</b>：同时锁定单条飙升 <code>3.5x--500x+</code> 的单点王炸，以及刚起号连续 4 期以上高播粉比的 <b>STREAK</b> 连爆新号</li>
         <li><b>0 额外搜索配额顺藤摸瓜（<code>MINED</code>）</b>：在核验频道近 15 期长片作品时，顺带收割该频道同期隐藏爆款</li>
         <li><b>Creator Lab 作者实验室、分组频道热点雷达、0 配额 RSS 快扫与「我的频道」对标</b>：点击任意关注作者或用 <code>Cmd+K</code> 粘贴 <code>@handle</code>，仅耗 <code>3 点</code> 配额生成近 50 期长片档案（<code>Top 20% vs Bottom 20%</code> 控制变量对照、固定栏目聚类、破圈拐点、近 20 期封面视觉墙及「我的频道」对标）；支持为追踪频道设置垂直分组并批量导入/导出 TXT / JSON 清单（兼容 <code>@handle</code> 与 <code>channel/UC...</code> 链接），提供 <code>今日(24h) / 5日 / 7日 / 30日 / 全部</code> 时间窗、<code>VPH 小时飙升 / 日均流速 / 频道倍数 / 总播放量</code> 排序、时长模式切换（<code>&gt;=3分</code> / <code>&gt;=1分</code> / <code>全部含 Shorts</code>），以及<b>「RSS 今日快扫」</b>（0 配额官方频道 RSS 探测、429/超时优雅降级 + 批量 <code>videos.list</code> 50 条仅 1 点）与<b>「深度强刷」</b>（单频道扩至 50 期仍仅 1 点）双通道</li>
@@ -226,15 +226,15 @@ Outspike 开箱即提供：
 
 | Pack ID | Lucide 图标 | 赛道包名称 | 典型适用创作者群体 | 核心爆款检索种子句式示例（节选） |
 | :--- | :--- | :--- | :--- | :--- |
-| `indie_saas` | `Rocket` | **独立开发与赚钱应用**<br>Indie SaaS & Apps | 独立开发者、出海工具、Micro-SaaS | `how this simple app makes month`, `boring app makes month`, `solo developer app million` |
-| `tech_ai` | `Cpu` | **科技 AI 与开源工程**<br>Tech, AI & Coding | AI 工具实测、GitHub 开源项目、编程趋势 | `why developers are switching to`, `github repos blowing up`, `open source makes millions` |
-| `biz_finance` | `Briefcase` | **商业法医与财经纪录**<br>Business & Forensics | 商业模式拆解、单位经济、公司兴衰纪录 | `the hidden business model of`, `why actually loses money`, `quietly owns billion company` |
-| `english_lang` | `Languages` | **英语学习与语言习得**<br>English & Languages | 口语流利度训练、影子跟读、多语种教学 | `how to actually become fluent in english`, `shadowing english method results` |
-| `travel_vlog` | `Compass` | **旅行探索与旅拍攻略**<br>Travel & Cinematic | 城市避坑指南、穷游预算拆解、电影感旅拍 | `things to know before visiting`, `most underrated city in`, `solo travel budget breakdown` |
-| `cycling_gear` | `Bike` | **骑行摩旅与户外装备**<br>Cycling & Outdoors | 公路车/砾石车、Bikepacking、轻量化露营 | `cycling gear i wish i bought sooner`, `cheap vs expensive road bike`, `bikepacking setup mistakes` |
-| `pets_animals` | `PawPrint` | **宠物科普与萌宠生活**<br>Pets & Animals | 猫狗行为学、兽医营养科普、原生造景水族 | `cat behavior explained`, `things dog owners do wrong`, `vet explains pet food`, `aquascape build` |
-| `gaming_dev` | `Gamepad2` | **游戏深度解析与独游**<br>Gaming & Indie Dev | 游戏机制分析、Steam 销量复盘、独游开发日志 | `million wishlists then the crash`, `why game failed after hype`, `months of solo game dev` |
-| `productivity` | `Layers` | **效率系统与极简自律**<br>Productivity & Life | 笔记系统（Obsidian/Notion）、习惯养成 | `productivity system that actually works`, `boring habits changed my life`, `obsidian workflow` |
+| `indie_saas` | `Rocket` | **独立开发与赚钱应用**<br>Indie SaaS & Apps | 独立开发者、出海工具、Micro-SaaS | `how this simple app makes month`, `micro saas revenue breakdown`, `indie app paywall onboarding` |
+| `tech_ai` | `Cpu` | **科技 AI 与开源工程**<br>Tech, AI & Coding | AI 工具实测、GitHub 开源项目、编程趋势 | `why developers are switching to`, `ai coding agent workflow`, `open source github repo breakdown` |
+| `biz_finance` | `Briefcase` | **商业法医与财经纪录**<br>Business & Forensics | 商业模式拆解、单位经济、公司兴衰纪录 | `the hidden business model of`, `startup unit economics breakdown`, `pricing psychology case study` |
+| `english_lang` | `Languages` | **英语学习与语言习得**<br>English & Languages | 口语流利度训练、影子跟读、多语种教学 | `how to actually become fluent in english`, `shadowing english pronunciation method` |
+| `travel_vlog` | `Compass` | **旅行探索与旅拍攻略**<br>Travel & Cinematic | 城市避坑指南、穷游预算拆解、电影感旅拍 | `things to know before visiting`, `solo travel budget breakdown`, `digital nomad cost of living` |
+| `cycling_gear` | `Bike` | **骑行摩旅与户外装备**<br>Cycling & Outdoors | 公路车/砾石车、Bikepacking、轻量化露营 | `cycling gear i wish i bought sooner`, `bikepacking setup gear list`, `gravel bike wheelset tire review` |
+| `pets_animals` | `PawPrint` | **宠物科普与萌宠生活**<br>Pets & Animals | 猫狗行为学、兽医营养科普、原生造景水族 | `things dog owners do wrong`, `cat behavior body language science`, `planted aquascape build guide` |
+| `gaming_dev` | `Gamepad2` | **游戏深度解析与独游**<br>Gaming & Indie Dev | 游戏机制分析、Steam 销量复盘、独游开发日志 | `million wishlists then the crash`, `indie game steam launch postmortem`, `roguelike game design breakdown` |
+| `productivity` | `Layers` | **效率系统与极简自律**<br>Productivity & Life | 笔记系统（Obsidian/Notion）、习惯养成 | `productivity system that actually works`, `obsidian second brain workflow`, `deep work focus routine` |
 
 </details>
 
@@ -265,8 +265,8 @@ Outspike 同时提供一个**零 GPUI、零 Tokio 的独立无头 CLI 工具**�
 ```bash
 # 发现层：分组追踪频道热榜（0 配额 RSS 快扫 / 深度强刷 / 离线缓存）与赛道包/关键词扫描
 cargo run -p outspike-cli -- watchlist hot --days 1 --group "AI & Dev" --duration long --sort vph --rss-fast --md
-cargo run -p outspike-cli -- watchlist hot --days 7 --duration short --sort mult --offline --json
-cargo run -p outspike-cli -- scan tech_ai --days 7 --mode fresh --json
+cargo run -p outspike-cli -- watchlist hot --days 7 --duration short --sort vel_mult --offline --json
+cargo run -p outspike-cli -- scan tech_ai --days 7 --mode fresh --include-long --json
 cargo run -p outspike-cli -- scan "indie saas pricing" --days 30 --mode outlier --md
 
 # 工具无关原始素材档案（支持单片或 2--5 条跨源合并事实包，MD / JSON）
@@ -281,7 +281,7 @@ cargo run -p outspike-cli -- blueprint VIDEO_ID --json
 cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
 ```
 
-- **端到端无头发现与素材管线**：通过 `watchlist hot`（`--days 1|5|7|30`、`--group`、`--duration long|short|all`、`--sort vph|velocity|mult|views`、`--rss-fast | --refresh | --offline`）与 `scan <query-or-pack>`（`--days 1|5|7|30`、`--mode outlier|fresh`，与桌面端共享 SQLite 缓存键）捕获热片，直接衔接 `dossier <video-id-or-url...>` 导出结构化素材包。
+- **端到端无头发现与素材管线**：通过 `watchlist hot`（`--days 1|5|7|30`、`--group`、`--duration long|short|all`、`--sort vph|vel_mult|velocity|mult|views`、`--rss-fast | --refresh | --offline`）与 `scan <query-or-pack>`（`--days 1|5|7|14|30`、`--mode outlier|fresh`、`--include-long`，与桌面端共享 SQLite 缓存键、短窗 `order=viewCount`、Top-45 频道配额护栏并在 JSON/Markdown 输出 `velocity_multiplier`）捕获热片，直接衔接 `dossier <video-id-or-url...>` 导出结构化素材包。
 - **工具无关 `SourceDossier` 契约（`outspike.source_dossier.v1`）**：`dossier` 为单片或 `2--5` 条跨源视频输出纯客观事实包——硬指标（`VPH`、日均流速、频道倍数、时长、发布时间）、从简介清洗去重提取的产品/工具/代码库/参考外链清单、官方章节、按章分段完整逐字稿、`Most Replayed` Top 3 留存波峰原话及评论区追问与争议（多片自动聚合共享外链与共享痛点），不绑定任何下游叙事模板、Agent 或渲染工具。
 - **本地缓存优先与离线模式**：默认优先命中 SQLite 缓存；支持 `--offline`（严格零联网）与 `--refresh`（强制穿透刷新 24h 缓存）。
 - **`StoryBlueprint` 与本地元件检索**：`blueprint <video-url-or-id>` 输出含 `"platform": "youtube"` 预留字段的分幕心理意图蓝图，`atoms search` 支持按 `--kind`、`--tag`、`--status`、`--query` 检索本地 `video_study_notes` 与 `swipe_atoms`。

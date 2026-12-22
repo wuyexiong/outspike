@@ -1,6 +1,6 @@
 # Outspike v2.0 产品与数据挖掘演进路线图 (Creator-First Execution Roadmap)
 
-> **文档状态**：Rev 2.5 -- Stage 1--4 全部完成（`[DONE]`），Stage 5（数据挖掘准确率跃升与产品形态精雕）规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
+> **文档状态**：Rev 2.6 -- Stage 1--4 全部完成（`[DONE]`），Stage 5 / Step 5.1 完成（`[DONE]`），Step 5.2--5.3 规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
 > **架构基线**：严格继承 `AGENTS.md`、`docs/PRD.md` 与 `docs/GPUI_ARCHITECTURE_SPEC.md` 工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、BYOK 零月费、100% 本地优先）
 
@@ -320,13 +320,13 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 已在 `crates/outspike-cli` 补齐发现层与素材导出子命令：`watchlist hot --days 1|5|7|30 [--group ...] [--duration long|short|all] [--sort vph|velocity|mult|views] [--rss-fast | --refresh | --offline] [--json | --md]`、`scan <query-or-pack> --days 1|5|7|30 [--mode outlier|fresh] [--refresh | --offline] [--json | --md]` 与 `dossier <video-id-or-url...> [--refresh | --offline] [--json | --md]`，与桌面端共享 SQLite 缓存键与加密密钥库（零 GPUI、零 Tokio、纯净 `stdout`、规范 `ExitCode`）；
   - 已在桌面端右侧法医拆解台（`inspector-source-dossier-strip`）与中栏多片对比行动条（`compare-dossier-row`）补齐 0 额外配额「复制/导出原始素材档案（MD / JSON）」一键入口（保持所有既有按钮与 `.id(...)` 测试选择器 100% 不变），并补齐核心单测、CLI 集成测试、`#[gpui_kit::test]` 无头 UI 回归测试及双语 `README` 文档同步。
 
-### Stage 5：数据挖掘准确率跃升与产品形态精雕（规划就绪）
+### Stage 5：数据挖掘准确率跃升与产品形态精雕（进行中）
 
-- **Step 5.1 -- 双引擎精准检索（`viewCount` 短窗、相对流速倍数、混合种子词与配额护栏）（`outspike-core` + `src/`）**
-  - 为 `ScanParams` 增加 `search_order`（`Relevance` / `ViewCount`）并接入 `youtube_api::search_list`：`低粉黑马` 维持 `relevance`，`最新爆款` 在短窗自动切换 `viewCount` 直捞播放 Top 50 头部热片；
-  - 修复「最新爆款」默认 `min_multiplier = 0.0 (不限)` 避免误杀 `<7d` 刚起飞大热片，并在 `VideoOutlier` 增加向后兼容的 `velocity_multiplier`（相对流速倍数：当前 `VPH` 对比频道近 15 期中位流速），同步纳入排序与卡片/拆解台展示；
-  - 重构 `niche_presets.rs`：`低粉黑马` 升级为「高纯度句式 + 细分主题词」双层混合召回，`最新爆款` 切换为适配 `viewCount` 的 1--3 词高召回主题词；支持可选 `含 >20min 深度长片`（`include_long`）开关；
-  - 落地 Stage 4 Top-45 高 VPH 频道智能配额护栏（`不限订阅` 下单次扫描稳定控制在 ~650--700 点），补齐离线漏斗单测、相对流速单测与无头 UI 回归测试。
+- **[DONE] Step 5.1 -- 双引擎精准检索（`viewCount` 短窗、相对流速倍数、混合种子词与配额护栏）（`outspike-core` + `crates/outspike-cli` + `src/`）**
+  - 已在 `outspike-core` 为 `ScanParams` 增加向后兼容的 `#[serde(default)] pub search_order: SearchOrder`（`Relevance` / `ViewCount`，默认 `Relevance`）并透传至 `youtube_api::search_list` 与双层缓存键（`api_cache` + `pack_outliers:*`，严格隔离 `relevance` / `viewCount` 与 `include_long`）：`低粉黑马` 维持 `order=relevance`，`最新爆款` 在 `<= 14d` 短窗自动切换 `order=viewCount` 直捞真实播放 Top 50 长片；
+  - 已将「最新爆款」默认 `min_multiplier` 修正为 `0.0 (不限)`（下拉保留 `>= 1.5x` 供本地 0 配额收紧）以消除 `<7d` 高 VPH 新热片被累计中位数误杀，并在 `VideoOutlier` 增加向后兼容的 `velocity_multiplier`（相对流速倍数：当前 `VPH` 对比频道近 15 期已清洗长片中位小时流速，兼容老 SQLite 缓存反序列化回退），同步补齐 `SortBy::VelocityMultiplier` 及卡片/右侧拆解台/导出/AI Prompt 展示；
+  - 已重构 `niche_presets.rs`：全 9 大内置赛道 `低粉黑马` 升级为「3 条高纯度句式钩子 + 3 条中等颗粒度细分主题词」双层混合配比，`最新爆款` 切换为适配 `order=viewCount` 的 1--3 词高召回短主题词（自定义赛道包自动回退自身 `queries`）；同时在桌面端筛选栏（`btn-filter-include-long`）与 `outspike-cli scan --include-long` 落地可选 `>20min` 深度长片检索开关；
+  - 已落地 Stage 4 Top-45 高 VPH 频道智能配额护栏（当 `max_subs` 为不限或 `> 50K` 且候选独立频道 `> 45` 时，按候选 `VPH / 播放量` 优先拉取前 `45` 个频道近 15 期基线，单次扫描配额稳定控制在 ~650--700 点），并补齐离线漏斗单测、CLI 集成测试、`#[gpui_kit::test]` 无头 UI 回归测试及双语 `README` 文档同步。
 - **Step 5.2 -- 内置精选频道种子库与发现反哺观察闭环（`outspike-core` + `outspike-storage` + `src/`）**
   - 将 [curated_watchlist_channels.json](curated_watchlist_channels.json)（5 大主题分组、80 个覆盖大小号与官方源的高信噪比频道）封装为可选内置「一键种子频道包」，在 Watchlist 导入弹窗支持按分组勾选一键导入，与 Step 4.2 的 0 配额官方 RSS 快扫形成每日无关键词盲区的热点雷达；
   - 支持在中栏卡片/多选对比栏一键「批量加入指定 Watchlist 分组」（自动去重），并在 Watchlist 频道卡片提供轻量信噪比健康提示（停更/高占比 Shorts/低有机互动提示），补齐导入与批量归组测试。
