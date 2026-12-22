@@ -1,6 +1,6 @@
 # Outspike v2.0 产品与数据挖掘演进路线图 (Creator-First Execution Roadmap)
 
-> **文档状态**：Rev 2.3 -- Stage 1--3 与 Stage 4 / Step 4.1--4.2 已完成，Step 4.3 待推进（代码与测试仍以 `HEAD` 为权威基线）  
+> **文档状态**：Rev 2.4 -- Stage 1--3 与 Stage 4 / Step 4.1--4.2 已完成，Step 4.3 与 Stage 5（数据挖掘准确率跃升与产品形态精雕）已规划就绪（代码与测试仍以 `HEAD` 为权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
 > **架构基线**：严格继承 `AGENTS.md`、`docs/PRD.md` 与 `docs/GPUI_ARCHITECTURE_SPEC.md` 工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、BYOK 零月费、100% 本地优先）
 
@@ -151,6 +151,26 @@
    - 坚守**工具无关原则**：不硬绑定任何特定下游叙事模板、Agent 平台或视频渲染器；新增纯粹、高密度、零话术绑架的 `Source Dossier`（MD / JSON）导出，打包硬指标（含 `VPH` 与倍数）、从视频简介自动提取的**提及产品/工具/参考外链清单**、官方 Chapters、按章切分的全量逐字稿、`Most Replayed` Top 3 留存波峰原话以及评论区观众追问与争议矿脉（同样支持 2--5 条跨源合并事实档案）；
    - 在 `outspike-cli` 补齐发现层命令（`watchlist hot`、`scan`、`dossier`），与既有 `inspect / channel / compare / blueprint / atoms search` 组成端到端无头发现与情报输出管道。
 
+### 3.7 数据挖掘准确率跃升与产品形态精雕（Stage 5）
+基于 Stage 4 实测暴露的 3 个真实数据挖掘失真点与产品认知断层（短窗 `search.list` 仍用 `order=relevance`、`>= 1.5x` 累计中位数门槛误杀刚发 `<7d` 的高 VPH 新热片、纯长句种子词导致低粉与短窗召回偏窄，以及 `>20min` 长片缺失与模式扫描语境不够透明），Stage 5 从**检索精度/召回率**与**创作者工作台产品形态**双轨深化：
+1. **双引擎检索策略与相对流速度量（Data Mining Precision & Recall）**：
+   - **`search.list` 模式感知排序（`relevance` vs `viewCount`）**：`低粉黑马` 模式维持 `order=relevance` 保护小号不被百万大 V 挤出 Top 50；`最新爆款` 模式在 `24h / 5d / 7d / 14d` 短窗下切换 **`order=viewCount`**，直接抓取该时间窗内真实播放量领先的 Top 50 长片；
+   - **消除 `<7d` 新热片的累计中位数误杀 + 引入相对流速倍数（`velocity_multiplier`）**：
+     - 将「最新爆款」模式默认 `min_multiplier` 调整为 **`不限 (0.0)`**（API 阶段全量计算并保留真实 15 期中位数，不再因“12 小时新片累计播放尚未追平 60 天老片中位数”而误杀刚起飞的超级热片；下拉仍保留 `>= 1.5x` 供本地收紧）；
+     - 新增向后兼容的 **`velocity_multiplier`（相对流速倍数）**：用当前视频的真实 `VPH` 对比该频道近 15 期长片中位日均/小时流速（而非只比累计总播放），让刚发 6--24 小时的高流速大中号新片也能拥有公平的异常倍数度量；
+   - **种子词双层配比与 `>20min` 深度长片支持**：
+     - `低粉黑马` 内置赛道包重构为**「高纯度句式钩子 + 中等颗粒度细分主题词」双层混合配比**（既防百万大号霸榜，又大幅减少因标题没套用固定句式造成的漏片）；
+     - `最新爆款` 专属种子词重构为适配 `order=viewCount` 的 **1--3 词高召回赛道主题词**（覆盖 AI / 计算机 / App / 创业 / 商业等全 9 大赛道）；
+     - 放开可选 `含 >20min 深度长片` 开关（`include_long`），不再漏掉 20--45 分钟深度技术拆解与商业访谈爆款；
+   - **Stage 4 Top-N 高 VPH 频道配额智能护栏**：在 `不限订阅` 模式下，优先按候选 `VPH` / 播放量对前 `45` 个独立频道拉取近 15 期基线，既确保头部热片 100% 拥有准确中位数，又把单次扫描配额稳定锁在 **~650--700 点**区间。
+2. **预置垂直频道种子库与发现反哺闭环（Curated Seed Watchlist Loop）**：
+   - 将人工筛选核验的 **5 大主题分组、80 个高信噪比垂直频道**（见 [CURATED_WATCHLIST_CHANNELS.md](CURATED_WATCHLIST_CHANNELS.md) 与 [curated_watchlist_channels.json](curated_watchlist_channels.json)）作为内置可选「精选频道种子包」接入 Watchlist 导入弹窗，支持按分组勾选一键导入并与 Step 4.2 的 **0 配额官方 RSS 快扫** 形成完整闭环——彻底摆脱 `search.list` 关键词盲区；
+   - 支持在任意扫描结果（中栏网格/多选对比栏）一键**「批量加入观察分组」**，并在 Watchlist 侧对长期停更、高占比 Shorts 或疑似买量高发频道给出轻量信噪比提示，帮助创作者把源频道池越养越准。
+3. **产品形态与创作者工作台精雕（Product Craft & Ergonomics）**：
+   - **模式专属语境提示与数据新鲜度透明化**：中栏在「低粉黑马 / 最新爆款」模式切换后展示紧凑的模式语境与缓存新鲜度徽章（明确区分“当前展示为 90d 低粉合并池” vs “最新 7d/24h 短窗实扫结果”），并提供一键「按当前模式/窗口实扫」行动按钮，彻底消除用户对“切模式要不要重扫、眼前是不是旧缓存”的认知模糊；
+   - **扫描前配额透明预估**：按钮提示与确认态直接给出本次扫描预估配额（例如 `~660 点 · 剩余 9,340 点` 或 `0 点（命中本地缓存）`），支持按赛道包单独启用/暂停单条种子词以精细控配额；
+   - **封面墙 / 高密度情报榜单双视图（Grid vs Compact Table）**：在中栏新增 120Hz 虚拟化紧凑排行榜视图开关，一屏同时对比 15--20 条视频的微缩封面、标题、`VPH`、相对流速倍数、总播放、频道订阅与发布小时数，大幅提升每日选题初筛效率（严守 `BoundedImageCache`、Zero-Green 与现有控件高度 token）。
+
 ---
 
 ## 4. SQLite 增量存储模型（`outspike-storage` Schema v2）
@@ -237,7 +257,7 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
 
 ---
 
-## 5. 分步执行路线（4 Stages / 12 个可独立验收切片）
+## 5. 分步执行路线（5 Stages / 15 个可独立验收切片）
 
 每个子步骤都保证**独立可编译、独立有测试、独立可用**，按“最快反哺真实自媒体创作”顺序推进：
 
@@ -300,7 +320,22 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
   - 在 `crates/outspike-cli` 补齐发现与导出命令：`watchlist hot --days 1|5|7|30 [--group ...] [--rss-fast | --refresh] [--json | --md]`、`scan <query-or-pack> --days 1|5|7|30 [--mode outlier|fresh] [--json | --md]` 与 `dossier <id...> [--json | --md]`；
   - 在桌面端拆解台与多片对比栏补齐「复制/导出通用素材档案（MD / JSON）」一键入口，补齐 CLI 集成测试、无头 UI 测试及双语 `README` 文档同步。
 
-### Deferred Backlog（明确后置，不挤占主线四阶段）
+### Stage 5：数据挖掘准确率跃升与产品形态精雕（规划就绪）
+
+- **Step 5.1 -- 双引擎精准检索（`viewCount` 短窗、相对流速倍数、混合种子词与配额护栏）（`outspike-core` + `src/`）**
+  - 为 `ScanParams` 增加 `search_order`（`Relevance` / `ViewCount`）并接入 `youtube_api::search_list`：`低粉黑马` 维持 `relevance`，`最新爆款` 在短窗自动切换 `viewCount` 直捞播放 Top 50 头部热片；
+  - 修复「最新爆款」默认 `min_multiplier = 0.0 (不限)` 避免误杀 `<7d` 刚起飞大热片，并在 `VideoOutlier` 增加向后兼容的 `velocity_multiplier`（相对流速倍数：当前 `VPH` 对比频道近 15 期中位流速），同步纳入排序与卡片/拆解台展示；
+  - 重构 `niche_presets.rs`：`低粉黑马` 升级为「高纯度句式 + 细分主题词」双层混合召回，`最新爆款` 切换为适配 `viewCount` 的 1--3 词高召回主题词；支持可选 `含 >20min 深度长片`（`include_long`）开关；
+  - 落地 Stage 4 Top-45 高 VPH 频道智能配额护栏（`不限订阅` 下单次扫描稳定控制在 ~650--700 点），补齐离线漏斗单测、相对流速单测与无头 UI 回归测试。
+- **Step 5.2 -- 内置精选频道种子库与发现反哺观察闭环（`outspike-core` + `outspike-storage` + `src/`）**
+  - 将 [curated_watchlist_channels.json](curated_watchlist_channels.json)（5 大主题分组、80 个覆盖大小号与官方源的高信噪比频道）封装为可选内置「一键种子频道包」，在 Watchlist 导入弹窗支持按分组勾选一键导入，与 Step 4.2 的 0 配额官方 RSS 快扫形成每日无关键词盲区的热点雷达；
+  - 支持在中栏卡片/多选对比栏一键「批量加入指定 Watchlist 分组」（自动去重），并在 Watchlist 频道卡片提供轻量信噪比健康提示（停更/高占比 Shorts/低有机互动提示），补齐导入与批量归组测试。
+- **Step 5.3 -- 发现工作台产品形态升级（模式语境引导、配额透明预估与紧凑榜单视图）（`src/`）**
+  - 在中栏筛选栏下方落地极紧凑的模式语境与缓存新鲜度提示条（清晰标注当前池的数据来源模式、时间窗与缓存状态，并配一键「按当前模式/窗口实扫」及扫描前预估配额提示，如 `~660 点` / `0 点缓存命中`）；
+  - 在自定义赛道包编辑器支持单条种子词启停切换与实时配额估算；
+  - 在中栏新增「**封面墙 Grid** vs **紧凑热榜 Table**」120Hz 虚拟化视图切换（微缩封面严格绑定 `BoundedImageCache`，单屏速扫 15--20 条的 `VPH / 相对流速倍数 / 频道倍数 / 总播 / 订阅 / 发布小时数`，严守 Zero-Green 与既有 `.id(...)` 测试契约），同步更新双语 `README`。
+
+### Deferred Backlog（明确后置，不挤占主线五阶段）
 - 老视频历史播放量每日快照差分增量榜（`video_view_snapshots`，仅在明确需要“历史旧片今日翻红”时单独引入）；
 - Watchlist 缩略图 `dHash` 改版历史留痕（`packaging_snapshots`）与可选自托管 Cloudflare Worker；
 - 基于本地 `yt-dlp` / `ffmpeg` 的前 45 秒像素级切镜频率（ASL）精拆扩展；
@@ -311,20 +346,21 @@ CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_u
 
 ## 6. 已对齐决策记录（Decision Log）
 
-以下 6 项架构与产品决策已在本版路线图中固化，后续分步执行直接遵照落地：
+以下 7 项架构与产品决策已在本版路线图中固化，后续分步执行直接遵照落地：
 
-1. **切入优先级**：按 **Stage 1（入口与完整上下文）-> Stage 2（学作者 + 真实留存 + CLI 生产闭环）-> Stage 3（盲测沙盒 + 联动条 + 原子元件库）-> Stage 4（全时效最新爆款 + 分组频道热榜 + 工具无关情报管线）** 推进，确保每一步产出都能立刻用于真实选题与做片。
+1. **切入优先级**：按 **Stage 1（入口与完整上下文）-> Stage 2（学作者 + 真实留存 + CLI 生产闭环）-> Stage 3（盲测沙盒 + 联动条 + 原子元件库）-> Stage 4（全时效最新爆款 + 分组频道热榜 + 工具无关情报管线）-> Stage 5（双引擎精准挖掘 + 精选频道闭环 + 工作台产品形态精雕）** 推进，确保每一步产出都能立刻用于真实选题与做片。
 2. **可复刻性评分策略**：取消易误判的 0--100 黑盒像素打分与列表扫描期过滤，改为单视频精拆层的轻量制作形态参考提示。
 3. **Headless 接入形态**：优先交付零常驻进程的子命令 CLI（干净 JSON / Markdown 输出到 stdout），契约验证稳定后再薄包一层 `stdio` Local MCP Server。
 4. **跨平台扩展预留**：在 `StoryBlueprint` 与 `swipe_atoms` 等核心模型中零成本预留 `platform` 字段（默认 `"youtube"`），一期专注把 YouTube 闭环做透。
 5. **封面改版追踪边界**：坚守 100% 本地零云端，不将低 ROI 的桌面端改版轮询塞入主线；把包装迭代精力集中在“作者封面视觉墙 + `180px` 草稿盲测沙盒”。
 6. **上游情报与下游制作严格解耦（Tool-Agnostic）**：Outspike 不绑定任何特定叙事方法论、外部 Agent 平台或视频渲染工具，持续打磨「低粉黑马 + 全网最新爆款 + 分组频道热榜」三大发现引擎与零话术绑架的 `Source Dossier` / CLI 数据契约；高时效热门发现优先采用短窗 `publishedAfter` + 真实 `VPH` + 0 配额频道 RSS 方案，将重型历史播放量每日快照差分留在 Deferred Backlog。
+7. **检索精准度与召回率双轨治理**：承认 YouTube `search.list` 50 条分页上限的客观物理约束，不再用同一套长句式和 `relevance` 硬扛所有场景——`低粉黑马` 走 `relevance` + 「句式/细分主题双层混合词」保小号纯度，`最新爆款` 走 `viewCount` + 短主题词 + 相对流速倍数捞短窗头部热片，而核心垂类的全量零漏网监控交由「分组精选频道池 + 0 配额官方 RSS 快扫」兜底。
 
 ---
 
 ## 7. 每步验收门禁（Engineering Verification Gates）
 
-每个子步骤（Step 1.1 .. Step 4.3）合并前必须满足与 `AGENTS.md` 与 `.github/workflows/ci.yml` 1:1 对齐的验收门禁：
+每个子步骤（Step 1.1 .. Step 5.3）合并前必须满足与 `AGENTS.md` 与 `.github/workflows/ci.yml` 1:1 对齐的验收门禁：
 1. **静态与零 Emoji 门禁**：`python3 scripts/check-static-gates.py` 与 `cargo fmt --all -- --check` 零告警通过；
 2. **严格 Lint 门禁**：`cargo clippy --workspace --all-targets -- -D warnings` 零告警通过（严禁 `.unwrap()`、`.expect()`、`unsafe`、无理由 `#[allow]`、引入 `tokio`）；
 3. **隔离测试门禁**：`OUTSPIKE_CONFIG_DIR="$(mktemp -d)" cargo test --workspace` 全绿，新增 UI 视图与状态流转同步补充 `#[gpui_kit::test]` 无头用例，图像渲染严格绑定 `BoundedImageCache`；
