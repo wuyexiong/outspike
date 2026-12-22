@@ -84,6 +84,10 @@ impl AppPaths {
         self.cache_dir.join("thumbs")
     }
 
+    pub fn storyboard_cache_dir(&self) -> PathBuf {
+        self.cache_dir.join("storyboards")
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.cache_dir.join("logs")
     }
@@ -105,6 +109,7 @@ impl AppPaths {
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.config_dir)?;
         std::fs::create_dir_all(self.thumb_cache_dir())?;
+        std::fs::create_dir_all(self.storyboard_cache_dir())?;
         std::fs::create_dir_all(self.logs_dir())?;
         Ok(())
     }
@@ -143,4 +148,23 @@ pub fn sanitize_video_id_filename(video_id: &str) -> Option<String> {
 pub fn thumb_file_path_in(thumb_dir: &Path, video_id: &str) -> Option<PathBuf> {
     let safe_id = sanitize_video_id_filename(video_id)?;
     Some(thumb_dir.join(format!("{safe_id}.jpg")))
+}
+
+pub fn storyboard_sheet_path_in(
+    sb_dir: &Path,
+    video_id: &str,
+    sheet_index: u32,
+) -> Option<PathBuf> {
+    let safe_id = sanitize_video_id_filename(video_id)?;
+    Some(sb_dir.join(format!("{safe_id}_s{sheet_index}.jpg")))
+}
+
+pub fn storyboard_frame_path_in(
+    sb_dir: &Path,
+    video_id: &str,
+    sheet_index: u32,
+    frame_index: u32,
+) -> Option<PathBuf> {
+    let safe_id = sanitize_video_id_filename(video_id)?;
+    Some(sb_dir.join(format!("{safe_id}_s{sheet_index}_f{frame_index}.png")))
 }

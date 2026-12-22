@@ -449,6 +449,10 @@ impl AppStore {
         self.auto_network_fetch = enabled;
     }
 
+    pub const fn auto_network_fetch_enabled(&self) -> bool {
+        self.auto_network_fetch
+    }
+
     pub fn total_cached_count(&self) -> usize {
         self.all_cached_outliers.len()
     }
@@ -4693,6 +4697,7 @@ pub fn clear_all_local_caches_blocking(paths: &AppPaths) -> anyhow::Result<u64> 
         let _ = conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
     }
     let _ = clear_thumbnail_cache_dir(&thumb_dir)?;
+    let _ = clear_thumbnail_cache_dir(&paths.storyboard_cache_dir())?;
     Ok(outspike_storage::thumb_cache::measure_local_cache_bytes(
         &db_path, &thumb_dir,
     ))

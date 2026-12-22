@@ -15,13 +15,17 @@ use gpui_kit::{
     App, AppContext as _, Asset as _, AssetLogger, Context, Entity, EntityId, ImageAssetLoader,
     ImageCache, ImageCacheError, RenderImage, Resource, Task, WeakEntity, Window,
 };
-use image::{DynamicImage, Frame, ImageDecoder as _, ImageReader, imageops::FilterType};
+use image::{
+    DynamicImage, Frame, ImageDecoder as _, ImageFormat, ImageReader, imageops::FilterType,
+};
+use outspike_core::retention::StoryboardFrameRef;
+use outspike_storage::thumb_cache::write_thumbnail_bytes_atomic;
 use smallvec::SmallVec;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs,
     io::{self, Cursor, Read as _},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -41,6 +45,13 @@ pub const INSPECTOR_THUMB_MAX_ENTRIES: usize = 4;
 pub const INSPECTOR_THUMB_MAX_BYTES: usize = 16 * 1024 * 1024;
 /// Default max decode dimensions for the Inspector "Full HD" legibility audit stage.
 pub const INSPECTOR_THUMB_MAX_DECODE_DIMS: (u32, u32) = (1280, 720);
+
+/// Entry cap for Storyboard hover preview tiles in the Inspector film-study strip.
+pub const STORYBOARD_FRAME_MAX_ENTRIES: usize = 16;
+/// Decoded BGRA CPU memory cap for Storyboard hover preview tiles (4 MiB).
+pub const STORYBOARD_FRAME_MAX_BYTES: usize = 4 * 1024 * 1024;
+/// Max decode dimensions for Storyboard hover preview tiles (320x180).
+pub const STORYBOARD_FRAME_MAX_DECODE_DIMS: (u32, u32) = (320, 180);
 
 /// Capacity and decode-resolution budget for a [`BoundedImageCache`] instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +81,15 @@ impl BoundedImageCacheConfig {
             max_entries: INSPECTOR_THUMB_MAX_ENTRIES,
             max_bytes: INSPECTOR_THUMB_MAX_BYTES,
             max_decode_dims: Some(INSPECTOR_THUMB_MAX_DECODE_DIMS),
+        }
+    }
+
+    /// Preset for Inspector Storyboard hover tiles (`16` entries, `4 MiB`, `320x180` cap).
+    pub const fn storyboard_frames() -> Self {
+        Self {
+            max_entries: STORYBOARD_FRAME_MAX_ENTRIES,
+            max_bytes: STORYBOARD_FRAME_MAX_BYTES,
+            max_decode_dims: Some(STORYBOARD_FRAME_MAX_DECODE_DIMS),
         }
     }
 
@@ -430,6 +450,52 @@ fn decode_bytes_bounded(
     ))))
 }
 
+/// Crops a single tile defined by [`StoryboardFrameRef`] out of a locally cached sprite sheet
+/// on a background thread and commits it atomically to `dst_frame_path`.
+/// Returns immediately without decoding if `dst_frame_path` already exists and is non-empty.
+pub fn crop_storyboard_frame_to_disk(
+    sheet_path: &Path,
+    frame: &StoryboardFrameRef,
+    dst_frame_path: &Path,
+) -> Result<PathBuf, ImageCacheError> {
+    if let Ok(meta) = fs::metadata(dst_frame_path)
+        && meta.is_file()
+        && meta.len() > 0
+    {
+        return Ok(dst_frame_path.to_path_buf());
+    }
+
+    let bytes = read_local_image_capped(sheet_path, MAX_LOCAL_IMAGE_BYTES)?;
+    let reader = ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(ImageCacheError::from)?;
+    let dynamic = reader.decode()?;
+    let sheet_w = dynamic.width();
+    let sheet_h = dynamic.height();
+    if sheet_w == 0 || sheet_h == 0 || frame.frame_width == 0 || frame.frame_height == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "storyboard sprite sheet or frame dimension is zero",
+        )
+        .into());
+    }
+
+    let crop_x = frame.x_px.min(sheet_w.saturating_sub(1));
+    let crop_y = frame.y_px.min(sheet_h.saturating_sub(1));
+    let crop_w = frame.frame_width.min(sheet_w.saturating_sub(crop_x)).max(1);
+    let crop_h = frame
+        .frame_height
+        .min(sheet_h.saturating_sub(crop_y))
+        .max(1);
+
+    let tile = dynamic.crop_imm(crop_x, crop_y, crop_w, crop_h);
+    let mut encoded = Cursor::new(Vec::with_capacity((crop_w * crop_h) as usize));
+    tile.write_to(&mut encoded, ImageFormat::Png)?;
+    write_thumbnail_bytes_atomic(dst_frame_path, &encoded.into_inner())
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(dst_frame_path.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -623,5 +689,56 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn crop_storyboard_frame_to_disk_extracts_exact_tile_coordinates_and_pixels() {
+        let tmp = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
+        let sheet_path = tmp.path().join("sheet_0.png");
+
+        // Build a 2x2 storyboard sprite sheet (320x180) with 4 distinct 160x90 colored tiles
+        let mut sheet = RgbImage::new(320, 180);
+        for y in 0..180 {
+            for x in 0..320 {
+                let rgb = match (x >= 160, y >= 90) {
+                    (false, false) => Rgb([20, 80, 220]),
+                    (true, false) => Rgb([240, 110, 20]),
+                    (false, true) => Rgb([14, 165, 233]),
+                    (true, true) => Rgb([180, 50, 210]),
+                };
+                sheet.put_pixel(x, y, rgb);
+            }
+        }
+        sheet
+            .save_with_format(&sheet_path, ImageFormat::Png)
+            .unwrap_or_else(|e| panic!("save sprite sheet: {e}"));
+
+        let frame_ref = StoryboardFrameRef {
+            sheet_url: "https://example.invalid/M0.jpg".to_owned(),
+            sheet_index: 0,
+            frame_index: 3,
+            col: 1,
+            row: 1,
+            x_px: 160,
+            y_px: 90,
+            frame_width: 160,
+            frame_height: 90,
+        };
+        let dst = tmp.path().join("tile_3.png");
+        let written = crop_storyboard_frame_to_disk(&sheet_path, &frame_ref, &dst)
+            .unwrap_or_else(|e| panic!("crop tile 3 failed: {e}"));
+        assert_eq!(written, dst);
+
+        let svg = gpui_kit::SvgRenderer::new(Arc::new(()));
+        let decoded =
+            decode_local_image_bounded(&dst, Some(STORYBOARD_FRAME_MAX_DECODE_DIMS), &svg)
+                .unwrap_or_else(|e| panic!("decode cropped tile failed: {e}"));
+        assert_eq!(decoded.size(0).width.0, 160);
+        assert_eq!(decoded.size(0).height.0, 90);
+        // Bottom-right tile RGB [180, 50, 210] -> BGRA [210, 50, 180, 255]
+        let bytes = decoded
+            .as_bytes(0)
+            .unwrap_or_else(|| panic!("expected frame 0 bytes"));
+        assert_eq!(&bytes[0..4], &[210, 50, 180, 255]);
     }
 }

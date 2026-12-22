@@ -1,4 +1,7 @@
-use crate::{StorageError, StorageResult, paths::thumb_file_path_in};
+use crate::{
+    StorageError, StorageResult,
+    paths::{storyboard_sheet_path_in, thumb_file_path_in},
+};
 use atomic_write_file::AtomicWriteFile;
 use outspike_core::models::VideoOutlier;
 use std::{
@@ -72,6 +75,74 @@ pub fn fetch_or_cache_thumbnail(
         return Err(StorageError::ThumbnailDownload {
             video_id: video_id.to_owned(),
             message: "Empty image payload".to_owned(),
+        });
+    }
+
+    write_thumbnail_bytes_atomic(&dst, &bytes)?;
+    Ok(dst)
+}
+
+/// Downloads a single YouTube Storyboard sprite sheet through the proxied `ureq::Agent` and commits it
+/// atomically to `<sb_dir>/<video_id>_s<sheet_index>.jpg`. Returns immediately from disk cache if present.
+pub fn fetch_or_cache_storyboard_sheet(
+    agent: &Agent,
+    sb_dir: &Path,
+    video_id: &str,
+    sheet_index: u32,
+    sheet_url: &str,
+) -> StorageResult<PathBuf> {
+    let dst = storyboard_sheet_path_in(sb_dir, video_id, sheet_index).ok_or_else(|| {
+        StorageError::Validation(format!(
+            "Invalid video_id for storyboard cache: '{video_id}'"
+        ))
+    })?;
+
+    if let Ok(meta) = std::fs::metadata(&dst)
+        && meta.is_file()
+        && meta.len() > 0
+    {
+        return Ok(dst);
+    }
+
+    if sheet_url.trim().is_empty() {
+        return Err(StorageError::Validation(
+            "Storyboard sheet URL must not be empty".to_owned(),
+        ));
+    }
+
+    std::fs::create_dir_all(sb_dir)?;
+
+    let resp = agent
+        .get(sheet_url)
+        .header("Accept", "image/jpeg,image/webp,image/*,*/*;q=0.8")
+        .call()
+        .map_err(|e| StorageError::ThumbnailDownload {
+            video_id: video_id.to_owned(),
+            message: e.to_string(),
+        })?;
+
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(StorageError::ThumbnailDownload {
+            video_id: video_id.to_owned(),
+            message: format!("HTTP {status} from storyboard sheet {sheet_url}"),
+        });
+    }
+
+    let bytes = resp
+        .into_body()
+        .with_config()
+        .limit(MAX_THUMBNAIL_BYTES as u64)
+        .read_to_vec()
+        .map_err(|e| StorageError::ThumbnailDownload {
+            video_id: video_id.to_owned(),
+            message: e.to_string(),
+        })?;
+
+    if bytes.is_empty() {
+        return Err(StorageError::ThumbnailDownload {
+            video_id: video_id.to_owned(),
+            message: "Empty storyboard sheet payload".to_owned(),
         });
     }
 

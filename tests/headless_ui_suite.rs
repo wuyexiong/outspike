@@ -3596,3 +3596,203 @@ fn step31_feed_shadowbox_draft_mix_shuffle_180px_blind_mask_and_bounded_cache_wo
     });
     assert!(step2.is_ok());
 }
+
+#[gpui_kit::test]
+fn step32_progressive_film_study_strip_crops_storyboard_frame_and_jumps_transcript(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::Resource;
+    use outspike::core::retention::{
+        HeatmapBucket, HeatmapCurve, HeatmapSource, StoryboardLevel, StoryboardSpec,
+        VideoForensicsExt, build_video_forensics_ext, detect_retention_peaks,
+    };
+    use outspike::storage::{
+        db::{save_hot_comments, save_transcript, upsert_video_forensics_ext},
+        paths::storyboard_sheet_path_in,
+    };
+    use outspike::views::InspectorTab;
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, paths, window, ws) = mount_isolated_workspace(cx);
+
+    let vid = "vid_sb_strip_1";
+    let mut outlier = (*make_fixture_outlier(
+        vid,
+        "How We Cut Cloud Costs by 80% With One Architecture Shift",
+        "ch_strip_1",
+        PACK_INDIE_SAAS,
+        8_400,
+        340_000,
+        38.5,
+    ))
+    .clone();
+    outlier.duration_sec = 400;
+    outlier.duration_fmt = "06:40".to_owned();
+    outlier.description = "00:00 Hook\n02:00 Cost Breakdown\n04:30 Migration Result".to_owned();
+    let outlier = Arc::new(outlier);
+
+    // Seed local 2x2 Storyboard sprite sheet (320x180 -> four 160x90 tiles) so zero network I/O runs
+    std::fs::create_dir_all(paths.storyboard_cache_dir())
+        .unwrap_or_else(|e| panic!("mkdir storyboard dir failed: {e}"));
+    let sheet_path = storyboard_sheet_path_in(&paths.storyboard_cache_dir(), vid, 0)
+        .unwrap_or_else(|| panic!("expected valid sheet path"));
+    let mut sheet_img = image::RgbImage::new(320, 180);
+    for y in 0..180 {
+        for x in 0..320 {
+            let rgb = match (x >= 160, y >= 90) {
+                (false, false) => image::Rgb([30, 90, 220]),
+                (true, false) => image::Rgb([240, 120, 30]),
+                (false, true) => image::Rgb([14, 165, 233]),
+                (true, true) => image::Rgb([140, 60, 210]),
+            };
+            sheet_img.put_pixel(x, y, rgb);
+        }
+    }
+    sheet_img
+        .save_with_format(&sheet_path, image::ImageFormat::Png)
+        .unwrap_or_else(|e| panic!("save storyboard sheet fixture failed: {e}"));
+
+    {
+        let conn = open_db(&paths.sqlite_db_path())
+            .unwrap_or_else(|e| panic!("open isolated sqlite failed: {e}"));
+        let comments = vec![HotComment {
+            comment_id: "c_strip_1".to_owned(),
+            author: "devops_lin".to_owned(),
+            text: "The diagram at 02:15 made our whole team rethink caching!".to_owned(),
+            like_count: 192,
+            reply_count: 9,
+            published_at: "2026-12-10".to_owned(),
+        }];
+        let transcript = vec![
+            TranscriptSegment::new(0.0, 15.0, "STRIP_HOOK Our AWS bill hit $42,000 a month."),
+            TranscriptSegment::new(
+                135.0,
+                18.0,
+                "STRIP_PEAK Moving hot reads to local SQLite dropped latency 12x.",
+            ),
+            TranscriptSegment::new(
+                280.0,
+                16.0,
+                "STRIP_OUTRO Here is the full migration checklist.",
+            ),
+        ];
+        save_hot_comments(&conn, vid, &comments)
+            .unwrap_or_else(|e| panic!("save comments failed: {e}"));
+        save_transcript(&conn, vid, &transcript)
+            .unwrap_or_else(|e| panic!("save transcript failed: {e}"));
+
+        let buckets: Vec<HeatmapBucket> = (0..20)
+            .map(|i| HeatmapBucket {
+                start_sec: f64::from(i) * 20.0,
+                duration_sec: 20.0,
+                intensity: if i == 6 || i == 7 { 0.95 } else { 0.28 },
+            })
+            .collect();
+        let mut ext: VideoForensicsExt = build_video_forensics_ext(
+            &outlier,
+            &comments,
+            &transcript,
+            None,
+            Vec::new(),
+            1_766_000_000,
+        );
+        ext.heatmap = Some(HeatmapCurve {
+            source: HeatmapSource::MacroMarkersListEntity,
+            peak_windows: detect_retention_peaks(&buckets),
+            buckets,
+        });
+        ext.storyboard = Some(StoryboardSpec {
+            base_url: "https://example.invalid/sb/$L/$N.jpg".to_owned(),
+            levels: vec![StoryboardLevel {
+                level_index: 2,
+                frame_width: 160,
+                frame_height: 90,
+                frame_count: 4,
+                cols: 2,
+                rows: 2,
+                interval_ms: 100_000,
+                name_template: "M$M".to_owned(),
+                sigh: "sig_test".to_owned(),
+            }],
+        });
+        upsert_video_forensics_ext(&conn, &ext)
+            .unwrap_or_else(|e| panic!("upsert forensics failed: {e}"));
+    }
+
+    let step1 = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(std::slice::from_ref(&outlier), cx);
+        });
+        window.render_frame(cx);
+    });
+    assert!(step1.is_ok());
+
+    cx.run_until_parked();
+
+    let step2 = cx.update_window(window.into(), |_, window, cx| {
+        let insp = ws.read(cx).inspector_view().clone();
+        insp.update(cx, |view, cx| {
+            view.switch_tab(InspectorTab::Script, window, cx);
+        });
+        window.render_frame(cx);
+
+        assert!(window.find("inspector-film-study-strip").visible());
+        assert!(window.find("inspector-storyboard-preview").visible());
+
+        // Click bin 13 (~135s -> 02:15, tile #1 at x=160,y=0): pins preview, crops storyboard tile & jumps script filter
+        window.click("film-strip-bin-13", cx);
+        window.render_frame(cx);
+        assert_eq!(insp.read(cx).active_film_strip_bin(), Some(13));
+        assert_eq!(
+            insp.read(cx)
+                .transcript_filter_state()
+                .read(cx)
+                .value()
+                .as_ref(),
+            "02:15"
+        );
+    });
+    assert!(step2.is_ok());
+
+    // Wait for background Storyboard tile crop + BoundedImageCache decode
+    cx.run_until_parked();
+    let step3 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let insp = ws.read(cx).inspector_view().clone();
+        let cropped_path = insp
+            .read(cx)
+            .strip_preview_frame_path()
+            .cloned()
+            .unwrap_or_else(|| panic!("expected cropped storyboard tile path"));
+        assert!(cropped_path.is_file());
+        assert!(window.find("inspector-storyboard-frame-img").visible());
+    });
+    assert!(step3.is_ok());
+
+    cx.run_until_parked();
+    let step4 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let insp = ws.read(cx).inspector_view().clone();
+        let cropped_path = insp
+            .read(cx)
+            .strip_preview_frame_path()
+            .cloned()
+            .unwrap_or_else(|| panic!("expected cropped path"));
+        let sb_cache = insp.read(cx).storyboard_cache().clone();
+        let res = Resource::Path(Arc::from(cropped_path));
+        let loaded = sb_cache
+            .read(cx)
+            .get_loaded(&res)
+            .unwrap_or_else(|| panic!("expected storyboard tile loaded via BoundedImageCache"));
+        assert_eq!(loaded.size(0).width.0, 160);
+        assert_eq!(loaded.size(0).height.0, 90);
+        // Tile (col=1, row=0) RGB [240, 120, 30] -> BGRA [30, 120, 240, 255]
+        let bytes = loaded
+            .as_bytes(0)
+            .unwrap_or_else(|| panic!("expected decoded BGRA bytes"));
+        assert_eq!(&bytes[0..4], &[30, 120, 240, 255]);
+    });
+    assert!(step4.is_ok());
+}
