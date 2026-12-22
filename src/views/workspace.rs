@@ -8,7 +8,7 @@ use crate::theme::{
 };
 use crate::views::{
     creator_lab::CreatorLabView, inspector::InspectorView, radar_grid::RadarGridView,
-    recent_lookups::RecentLookupsView, sidebar::SidebarView,
+    recent_lookups::RecentLookupsView, sidebar::SidebarView, swipe_library::SwipeLibraryView,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -39,6 +39,7 @@ pub struct WorkspaceView {
     radar_grid_view: Entity<RadarGridView>,
     creator_lab_view: Entity<CreatorLabView>,
     recent_lookups_view: Entity<RecentLookupsView>,
+    swipe_library_view: Entity<SwipeLibraryView>,
     inspector_view: Entity<InspectorView>,
     show_sidebar: bool,
     show_inspector: bool,
@@ -67,6 +68,7 @@ impl WorkspaceView {
         let radar_grid_view = cx.new(|cx| RadarGridView::new(window, cx));
         let creator_lab_view = cx.new(|cx| CreatorLabView::new(window, cx));
         let recent_lookups_view = cx.new(|cx| RecentLookupsView::new(window, cx));
+        let swipe_library_view = cx.new(|cx| SwipeLibraryView::new(window, cx));
         let inspector_view = cx.new(|cx| InspectorView::new(window, cx));
 
         let mut subscriptions = Vec::with_capacity(3);
@@ -204,6 +206,42 @@ impl WorkspaceView {
                         });
                     window.push_notification(note, cx);
                 }
+                StoreEvent::SwipeAtomsExported {
+                    path,
+                    count,
+                    format_label,
+                } => {
+                    let locale = cx.global::<GlobalStore>().read(cx).locale;
+                    let reveal_target = path.clone();
+                    let toast_msg: SharedString = match locale {
+                        Locale::En => format!(
+                            "Exported {count} Swipe Library atoms ({format_label}) to {} (Click to reveal)",
+                            path.display()
+                        )
+                        .into(),
+                        Locale::ZhCn => {
+                            let file_manager = if cfg!(target_os = "macos") {
+                                "访达"
+                            } else if cfg!(target_os = "windows") {
+                                "资源管理器"
+                            } else {
+                                "文件管理器"
+                            };
+                            format!(
+                                "已导出 {count} 条原子爆款元件 ({format_label}) 至 {}（点击在{file_manager}中定位）",
+                                path.display()
+                            )
+                            .into()
+                        }
+                    };
+                    let note = Notification::new()
+                        .with_type(NotificationType::Success)
+                        .message(toast_msg)
+                        .on_click(move |_, _, cx| {
+                            cx.reveal_path(&reveal_target);
+                        });
+                    window.push_notification(note, cx);
+                }
                 StoreEvent::OpenInspectorRequested => {
                     if !this.show_inspector {
                         this.show_inspector = true;
@@ -235,6 +273,7 @@ impl WorkspaceView {
             radar_grid_view,
             creator_lab_view,
             recent_lookups_view,
+            swipe_library_view,
             inspector_view,
             show_sidebar,
             show_inspector,
@@ -264,6 +303,10 @@ impl WorkspaceView {
 
     pub const fn recent_lookups_view(&self) -> &Entity<RecentLookupsView> {
         &self.recent_lookups_view
+    }
+
+    pub const fn swipe_library_view(&self) -> &Entity<SwipeLibraryView> {
+        &self.swipe_library_view
     }
 
     pub const fn inspector_view(&self) -> &Entity<InspectorView> {
@@ -688,6 +731,7 @@ impl Render for WorkspaceView {
         let center_pane = match active_nav {
             NavTarget::CreatorLab(_) => self.creator_lab_view.clone().into_any_element(),
             NavTarget::RecentLookups => self.recent_lookups_view.clone().into_any_element(),
+            NavTarget::SwipeLibrary => self.swipe_library_view.clone().into_any_element(),
             NavTarget::AllOutliers
             | NavTarget::SavedBookmarks
             | NavTarget::ChannelWatchlist

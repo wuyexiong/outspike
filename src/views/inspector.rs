@@ -1,6 +1,6 @@
 use crate::actions::ToggleInspector;
 use crate::components::resolve_youtube_channel_url;
-use crate::dialogs::open_settings_dialog;
+use crate::dialogs::{open_settings_dialog, open_swipe_atom_dialog};
 use crate::image_cache::{
     BoundedImageCache, BoundedImageCacheConfig, crop_storyboard_frame_to_disk,
 };
@@ -20,6 +20,7 @@ use gpui_kit::component::{
     clipboard::Clipboard,
     h_flex,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
+    menu::{DropdownMenu as _, PopupMenuItem},
     notification::NotificationType,
     scroll::{ScrollableElement as _, ScrollbarAxis},
     select::{Select, SelectEvent, SelectItem, SelectState},
@@ -36,14 +37,16 @@ use gpui_kit::{
     Subscription, TestSupportExt as _, Window, div, img, point, px, relative,
 };
 use outspike_core::{
+    briefing::suggest_title_formula_template,
     forensics::{
         CommentInsights, DemandSignalKind, VideoChapter, extract_comment_insights,
         find_transcript_excerpt_at, parse_description_chapters, parse_timestamp_token,
     },
     i18n::{Locale, PRIMARY_MOD},
     models::{
-        ChannelRecentUpload, HotComment, PromptTemplateKind, SourceMode, StudyWorkflowStatus,
-        TeardownMaterials, TranscriptSegment, VideoOutlier,
+        ChannelRecentUpload, HotComment, PLATFORM_YOUTUBE, PromptTemplateKind, SourceMode,
+        StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, TeardownMaterials, TranscriptSegment,
+        VideoOutlier,
     },
     prompt_builder::{PromptContext, TranscriptBudget, build_forensic_prompt},
     retention::{
@@ -1073,6 +1076,155 @@ impl InspectorView {
         .detach();
     }
 
+    fn build_swipe_atom_prefill(
+        video: &VideoOutlier,
+        kind: SwipeAtomKind,
+        title_or_template: String,
+        content_body: String,
+        takeaway_note: String,
+        start_sec: Option<f64>,
+        end_sec: Option<f64>,
+    ) -> SwipeAtom {
+        let source_channel = if !video.channel_handle.trim().is_empty() {
+            Some(video.channel_handle.clone())
+        } else if !video.channel_title.trim().is_empty() {
+            Some(video.channel_title.clone())
+        } else {
+            None
+        };
+        let niche_pack_id = (!video.pack_id.trim().is_empty()).then(|| video.pack_id.clone());
+        let mut tags = Vec::new();
+        if !video.lane_label.trim().is_empty() {
+            tags.push(video.lane_label.clone());
+        }
+        tags.push(kind.as_code().to_owned());
+
+        SwipeAtom {
+            id: String::new(),
+            platform: PLATFORM_YOUTUBE.to_owned(),
+            atom_kind: kind,
+            source_video_id: Some(video.video_id.clone()),
+            source_channel,
+            niche_pack_id,
+            start_sec,
+            end_sec,
+            title_or_template,
+            content_body,
+            takeaway_note,
+            tags,
+            outlier_multiplier: Some(video.outlier_multiplier),
+            created_at_unix: 0,
+        }
+    }
+
+    fn open_clip_dialog_from_selected(kind: SwipeAtomKind, window: &mut Window, cx: &mut App) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let prefill = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            let Some(video) = store.selected_video.as_ref() else {
+                return;
+            };
+            let existing_note = store
+                .study_note_for(&video.video_id)
+                .map_or_default(|n| n.takeaway_note.clone());
+            let transcript: &[TranscriptSegment] = store
+                .active_materials
+                .as_ref()
+                .filter(|m| m.video_id == video.video_id)
+                .map_or(&[], |m| m.transcript.as_slice());
+
+            match kind {
+                SwipeAtomKind::Hook => {
+                    let hook_body: String = transcript
+                        .iter()
+                        .filter(|s| s.is_golden_hook)
+                        .map(|s| format!("[{}] {}", s.timestamp_label(), s.text.trim()))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    Self::build_swipe_atom_prefill(
+                        video,
+                        SwipeAtomKind::Hook,
+                        format!("Opening Hook: {}", video.title),
+                        hook_body,
+                        existing_note,
+                        Some(0.0),
+                        Some(45.0),
+                    )
+                }
+                SwipeAtomKind::TitleFormula => {
+                    let formula = suggest_title_formula_template(&video.title);
+                    Self::build_swipe_atom_prefill(
+                        video,
+                        SwipeAtomKind::TitleFormula,
+                        formula,
+                        format!(
+                            "Original: {} ({:.1}x outlier · {} views)",
+                            video.title,
+                            video.outlier_multiplier,
+                            format_compact_views(video.views)
+                        ),
+                        existing_note,
+                        None,
+                        None,
+                    )
+                }
+                SwipeAtomKind::ThumbnailFrame => Self::build_swipe_atom_prefill(
+                    video,
+                    SwipeAtomKind::ThumbnailFrame,
+                    format!("Cover Frame: {}", video.title),
+                    format!(
+                        "180px legibility study · {:.1}x outlier · {} views",
+                        video.outlier_multiplier,
+                        format_compact_views(video.views)
+                    ),
+                    existing_note,
+                    None,
+                    None,
+                ),
+                SwipeAtomKind::PeakClip => {
+                    let top_peak = store
+                        .active_forensics
+                        .as_ref()
+                        .filter(|f| f.video_id == video.video_id)
+                        .and_then(|f| f.heatmap.as_ref())
+                        .and_then(|h| h.peak_windows.first());
+                    if let Some(peak) = top_peak {
+                        let body = peak.transcript_excerpt.clone().unwrap_or_else(|| {
+                            format!(
+                                "Most Replayed Peak #{} [{}] ({}%)",
+                                peak.rank,
+                                peak.time_range_label(),
+                                peak.intensity_pct()
+                            )
+                        });
+                        Self::build_swipe_atom_prefill(
+                            video,
+                            SwipeAtomKind::PeakClip,
+                            format!("Peak [{}]: {}", peak.time_range_label(), video.title),
+                            body,
+                            existing_note,
+                            Some(peak.start_sec),
+                            Some(peak.end_sec),
+                        )
+                    } else {
+                        Self::build_swipe_atom_prefill(
+                            video,
+                            SwipeAtomKind::PeakClip,
+                            format!("Key Clip: {}", video.title),
+                            String::new(),
+                            existing_note,
+                            None,
+                            None,
+                        )
+                    }
+                }
+            }
+        };
+        let _ = open_swipe_atom_dialog(prefill, false, window, cx);
+    }
+
     const fn study_note_placeholder(locale: Locale) -> &'static str {
         locale.pick(
             "One-line takeaway (e.g. steal the 02:15 twist)...",
@@ -1620,6 +1772,75 @@ impl InspectorView {
                                             window.blur(cx);
                                         }
                                     })),
+                            )
+                            .child(
+                                Button::new("btn-insp-clip-atom")
+                                    .outline()
+                                    .h(rt.sp(FILTER_CONTROL_HEIGHT))
+                                    .px(px(8.0))
+                                    .icon(IconName::Scissors)
+                                    .label(locale.pick("Clip", "剪藏"))
+                                    .tooltip(locale.pick(
+                                        "Clip hook, title formula, thumbnail frame, or peak into Atomic Swipe Library",
+                                        "一键剪藏开头钩子、标题母版、封面骨架或留存波峰到爆款元件库",
+                                    ))
+                                    .dropdown_menu_with_anchor(
+                                        gpui_kit::Anchor::TopRight,
+                                        move |menu, _window, _cx| {
+                                            menu.item(
+                                                PopupMenuItem::new(
+                                                    SwipeAtomKind::Hook.label(locale),
+                                                )
+                                                .icon(IconName::Zap)
+                                                .on_click(|_, window, cx| {
+                                                    Self::open_clip_dialog_from_selected(
+                                                        SwipeAtomKind::Hook,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }),
+                                            )
+                                            .item(
+                                                PopupMenuItem::new(
+                                                    SwipeAtomKind::TitleFormula.label(locale),
+                                                )
+                                                .icon(IconName::FileText)
+                                                .on_click(|_, window, cx| {
+                                                    Self::open_clip_dialog_from_selected(
+                                                        SwipeAtomKind::TitleFormula,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }),
+                                            )
+                                            .item(
+                                                PopupMenuItem::new(
+                                                    SwipeAtomKind::ThumbnailFrame.label(locale),
+                                                )
+                                                .icon(IconName::Image)
+                                                .on_click(|_, window, cx| {
+                                                    Self::open_clip_dialog_from_selected(
+                                                        SwipeAtomKind::ThumbnailFrame,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }),
+                                            )
+                                            .item(
+                                                PopupMenuItem::new(
+                                                    SwipeAtomKind::PeakClip.label(locale),
+                                                )
+                                                .icon(IconName::Film)
+                                                .on_click(|_, window, cx| {
+                                                    Self::open_clip_dialog_from_selected(
+                                                        SwipeAtomKind::PeakClip,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }),
+                                            )
+                                        },
+                                    ),
                             ),
                     ),
             )
@@ -3030,7 +3251,61 @@ impl InspectorView {
                                                     },
                                                 ),
                                         )
-                                        .child(Clipboard::new(copy_id).value(copy_val)),
+                                        .child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .flex_shrink_0()
+                                                .child({
+                                                    let vid_for_peak = video.clone();
+                                                    let peak_title = format!(
+                                                        "Peak #{} [{}]: {}",
+                                                        peak.rank,
+                                                        range_lbl,
+                                                        peak.chapter_title
+                                                            .as_deref()
+                                                            .unwrap_or(&video.title)
+                                                    );
+                                                    let peak_body = peak
+                                                        .transcript_excerpt
+                                                        .clone()
+                                                        .unwrap_or_else(|| copy_val.clone());
+                                                    let peak_note = format!(
+                                                        "Most Replayed {}% intensity",
+                                                        peak.intensity_pct()
+                                                    );
+                                                    let peak_start = peak.start_sec;
+                                                    let peak_end = peak.end_sec;
+                                                    Button::new(SharedString::from(format!(
+                                                        "btn-clip-peak-{ix}"
+                                                    )))
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .icon(IconName::Scissors)
+                                                    .tooltip(locale.pick(
+                                                        "Clip peak to Swipe Library",
+                                                        "剪藏此留存波峰到元件库",
+                                                    ))
+                                                    .on_click(move |_, window, cx| {
+                                                        if !window.has_active_dialog(cx) {
+                                                            let draft =
+                                                                Self::build_swipe_atom_prefill(
+                                                                    &vid_for_peak,
+                                                                    SwipeAtomKind::PeakClip,
+                                                                    peak_title.clone(),
+                                                                    peak_body.clone(),
+                                                                    peak_note.clone(),
+                                                                    Some(peak_start),
+                                                                    Some(peak_end),
+                                                                );
+                                                            let _ = open_swipe_atom_dialog(
+                                                                draft, false, window, cx,
+                                                            );
+                                                        }
+                                                    })
+                                                })
+                                                .child(Clipboard::new(copy_id).value(copy_val)),
+                                        ),
                                 )
                                 .when_some(peak.transcript_excerpt.clone(), |el, quote| {
                                     el.child(
@@ -3834,23 +4109,74 @@ impl InspectorView {
                                                     )
                                                 }),
                                         )
-                                        .when(transcript_loaded, |el| {
-                                            el.child(
-                                                Button::new("btn-strip-jump-script")
-                                                    .outline()
-                                                    .xsmall()
-                                                    .label(locale.pick("Jump", "跳转"))
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            this.jump_to_script_timestamp(
-                                                                &active_ts_for_jump,
-                                                                window,
-                                                                cx,
-                                                            );
-                                                        },
-                                                    )),
-                                            )
-                                        }),
+                                        .child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .flex_shrink_0()
+                                                .child({
+                                                    let vid_for_strip = video.clone();
+                                                    let strip_title = format!(
+                                                        "Clip [{active_ts}]: {}",
+                                                        active_chapter
+                                                            .as_deref()
+                                                            .unwrap_or(&video.title)
+                                                    );
+                                                    let strip_body = active_spoken
+                                                        .clone()
+                                                        .or_else(|| active_comment.clone())
+                                                        .unwrap_or_default();
+                                                    let strip_note = if has_heatmap_any {
+                                                        format!(
+                                                            "Film-study strip [{active_ts}] · {}% replay intensity",
+                                                            active_bin.intensity_pct()
+                                                        )
+                                                    } else {
+                                                        format!("Film-study strip [{active_ts}]")
+                                                    };
+                                                    let s_start = active_bin.start_sec;
+                                                    let s_end = active_bin.end_sec;
+                                                    Button::new("btn-strip-clip-peak")
+                                                        .outline()
+                                                        .xsmall()
+                                                        .icon(IconName::Scissors)
+                                                        .label(locale.pick("Clip", "剪藏"))
+                                                        .on_click(move |_, window, cx| {
+                                                            if !window.has_active_dialog(cx) {
+                                                                let draft =
+                                                                    Self::build_swipe_atom_prefill(
+                                                                        &vid_for_strip,
+                                                                        SwipeAtomKind::PeakClip,
+                                                                        strip_title.clone(),
+                                                                        strip_body.clone(),
+                                                                        strip_note.clone(),
+                                                                        Some(s_start),
+                                                                        Some(s_end),
+                                                                    );
+                                                                let _ = open_swipe_atom_dialog(
+                                                                    draft, false, window, cx,
+                                                                );
+                                                            }
+                                                        })
+                                                })
+                                                .when(transcript_loaded, |el| {
+                                                    el.child(
+                                                        Button::new("btn-strip-jump-script")
+                                                            .outline()
+                                                            .xsmall()
+                                                            .label(locale.pick("Jump", "跳转"))
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    this.jump_to_script_timestamp(
+                                                                        &active_ts_for_jump,
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            )),
+                                                    )
+                                                }),
+                                        ),
                                 )
                                 .when_some(active_chapter, |el, ch_title| {
                                     el.child(
@@ -4276,21 +4602,54 @@ impl InspectorView {
                                             .child(s.transcript_golden_hook),
                                     )
                                     .when(!hook_only_raw.is_empty(), |el| {
+                                        let vid_for_hook = video.clone();
+                                        let hook_body_clip = hook_only_raw.clone();
+                                        let hook_title_clip =
+                                            format!("Opening Hook: {}", video.title);
                                         el.child(
-                                            Clipboard::new("copy-golden-hook-zone")
-                                                .value(hook_only_raw)
-                                                .on_copied(move |_, window, cx| {
-                                                    window.push_notification(
-                                                        (
-                                                            NotificationType::Success,
-                                                            locale.pick(
-                                                                "00:00 - 00:45 opening hook copied",
-                                                                "已复制 00:00 - 00:45 黄金开场钩子逐字稿",
-                                                            ),
-                                                        ),
-                                                        cx,
-                                                    );
-                                                }),
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(
+                                                    Button::new("btn-clip-golden-hook")
+                                                        .outline()
+                                                        .xsmall()
+                                                        .icon(IconName::Scissors)
+                                                        .label(locale.pick("Clip", "剪藏"))
+                                                        .on_click(move |_, window, cx| {
+                                                            if !window.has_active_dialog(cx) {
+                                                                let draft =
+                                                                    Self::build_swipe_atom_prefill(
+                                                                        &vid_for_hook,
+                                                                        SwipeAtomKind::Hook,
+                                                                        hook_title_clip.clone(),
+                                                                        hook_body_clip.clone(),
+                                                                        String::new(),
+                                                                        Some(0.0),
+                                                                        Some(45.0),
+                                                                    );
+                                                                let _ = open_swipe_atom_dialog(
+                                                                    draft, false, window, cx,
+                                                                );
+                                                            }
+                                                        }),
+                                                )
+                                                .child(
+                                                    Clipboard::new("copy-golden-hook-zone")
+                                                        .value(hook_only_raw)
+                                                        .on_copied(move |_, window, cx| {
+                                                            window.push_notification(
+                                                                (
+                                                                    NotificationType::Success,
+                                                                    locale.pick(
+                                                                        "00:00 - 00:45 opening hook copied",
+                                                                        "已复制 00:00 - 00:45 黄金开场钩子逐字稿",
+                                                                    ),
+                                                                ),
+                                                                cx,
+                                                            );
+                                                        }),
+                                                ),
                                         )
                                     }),
                             )

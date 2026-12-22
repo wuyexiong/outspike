@@ -2827,6 +2827,100 @@ pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) ->
     out
 }
 
+/// Generates a unique ASCII ID for a new [`SwipeAtom`] record persisted in SQLite `swipe_atoms`.
+pub fn generate_swipe_atom_id(
+    kind: SwipeAtomKind,
+    source_video_id: Option<&str>,
+    now_unix: i64,
+    disambiguator: u64,
+) -> String {
+    let vid_part: String = source_video_id
+        .map(|raw| {
+            raw.trim()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .take(16)
+                .collect()
+        })
+        .filter(|s: &String| !s.is_empty())
+        .unwrap_or_else(|| "custom".to_owned());
+    let ts = now_unix.max(0);
+    format!(
+        "atom_{}_{}_{}_{}",
+        kind.as_code(),
+        vid_part,
+        ts,
+        disambiguator
+    )
+}
+
+/// Converts a concrete outlier video title into a reusable fill-in-the-blank title formula
+/// by replacing standalone currency amounts, percentages, years, and numeric counts with slots.
+pub fn suggest_title_formula_template(raw_title: &str) -> String {
+    let trimmed = raw_title.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+
+    let mut out = Vec::new();
+    for token in trimmed.split_whitespace() {
+        let lead: String = token
+            .chars()
+            .take_while(|c| matches!(c, '(' | '[' | '"' | '\'' | '“' | '「' | '【'))
+            .collect();
+        let after_lead = &token[lead.len()..];
+        let trail_rev: String = after_lead
+            .chars()
+            .rev()
+            .take_while(|c| {
+                matches!(
+                    c,
+                    ')' | ']' | '"' | '\'' | ',' | '.' | '!' | '?' | ':' | ';' | '”' | '」' | '】'
+                )
+            })
+            .collect();
+        let trail: String = trail_rev.chars().rev().collect();
+        let core_end = after_lead.len().saturating_sub(trail.len());
+        let core = &after_lead[..core_end];
+
+        let replaced = if let Some(rest) = core.strip_prefix('$')
+            && rest.chars().next().is_some_and(|c| c.is_ascii_digit())
+        {
+            "[$Amount]".to_owned()
+        } else if let Some(rest) = core.strip_suffix('%')
+            && !rest.is_empty()
+            && rest
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+        {
+            "[N%]".to_owned()
+        } else if core.len() == 4
+            && core.chars().all(|c| c.is_ascii_digit())
+            && core
+                .parse::<u32>()
+                .is_ok_and(|yr| (2020..=2035).contains(&yr))
+        {
+            "[Year]".to_owned()
+        } else if !core.is_empty()
+            && core.chars().any(|c| c.is_ascii_digit())
+            && core.chars().all(|c| {
+                c.is_ascii_digit() || c == ',' || c == '.' || c == '+' || c == 'x' || c == 'X'
+            })
+        {
+            if core.ends_with('x') || core.ends_with('X') {
+                "[Nx]".to_owned()
+            } else {
+                "[N]".to_owned()
+            }
+        } else {
+            core.to_owned()
+        };
+
+        out.push(format!("{lead}{replaced}{trail}"));
+    }
+    out.join(" ")
+}
+
 /// Validates and normalizes an `--atom-kind` filter string (`all | note | hook | title_formula | thumbnail_frame | peak_clip`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtomSearchScope {
@@ -3150,5 +3244,20 @@ mod tests {
         assert_eq!(bare_bp.act_derivation_mode, "duration_arc_fallback");
         assert_eq!(bare_bp.platform, "youtube");
         assert_eq!(bare_bp.acts.len(), 4);
+    }
+
+    #[test]
+    fn suggest_title_formula_and_atom_id_helpers_normalize_cleanly() {
+        let tpl = suggest_title_formula_template(
+            "How 1 Boring App Cut Cloud Costs by 80% ($42,000/mo) in 2026!",
+        );
+        assert!(tpl.contains("[N]"));
+        assert!(tpl.contains("[N%]"));
+        assert!(tpl.contains("[$Amount]"));
+        assert!(tpl.contains("[Year]!"));
+        assert!(!contains_forbidden_emoji(&tpl));
+
+        let id = generate_swipe_atom_id(SwipeAtomKind::Hook, Some("vid_abc123"), 1_766_000_000, 7);
+        assert_eq!(id, "atom_hook_vid_abc123_1766000000_7");
     }
 }

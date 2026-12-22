@@ -447,8 +447,8 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
     let verify_sidebar_step = cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         let sidebar_items = window.find_all("sidebar-item");
-        // 5 DISCOVER rows + 9 built-in packs + 1 new custom pack = 15 painted sidebar items
-        assert_eq!(sidebar_items.len(), 15);
+        // 6 DISCOVER rows + 9 built-in packs + 1 new custom pack = 16 painted sidebar items
+        assert_eq!(sidebar_items.len(), 16);
         assert!(
             sidebar_items
                 .iter()
@@ -534,7 +534,7 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
     let verify_deleted_sidebar = cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         let sidebar_items = window.find_all("sidebar-item");
-        assert_eq!(sidebar_items.len(), 14);
+        assert_eq!(sidebar_items.len(), 15);
         assert!(
             !sidebar_items
                 .iter()
@@ -735,9 +735,9 @@ fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_conf
         }
 
         // Left sidebar items all respect SIDEBAR_ITEM_HEIGHT (34px)
-        // 5 DISCOVER rows (All, Saved, Watchlist, My Channel, Recent) + 9 built-in packs = 14
+        // 6 DISCOVER rows (All, Saved, Swipe Library, Watchlist, My Channel, Recent) + 9 built-in packs = 15
         let sidebar_items = window.find_all("sidebar-item");
-        assert_eq!(sidebar_items.len(), 14);
+        assert_eq!(sidebar_items.len(), 15);
         for item in &sidebar_items {
             assert_eq!(
                 item.bounds().size.height,
@@ -3795,4 +3795,296 @@ fn step32_progressive_film_study_strip_crops_storyboard_frame_and_jumps_transcri
         assert_eq!(&bytes[0..4], &[30, 120, 240, 255]);
     });
     assert!(step4.is_ok());
+}
+
+#[gpui_kit::test]
+fn step33_atomic_swipe_library_clip_filter_tag_edit_delete_confirm_and_export_work(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::Resource;
+    use outspike::core::{
+        briefing::{AtomSearchReport, suggest_title_formula_template},
+        models::{PLATFORM_YOUTUBE, SwipeAtom, SwipeAtomKind},
+        niche_presets::contains_forbidden_emoji,
+        retention::{
+            HeatmapBucket, HeatmapCurve, HeatmapSource, VideoForensicsExt,
+            build_video_forensics_ext, detect_retention_peaks,
+        },
+    };
+    use outspike::storage::{
+        db::{
+            read_today_pt_quota, save_transcript, search_swipe_atoms, upsert_video_forensics_ext,
+        },
+        paths::thumb_file_path_in,
+    };
+    use outspike::views::InspectorTab;
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, paths, window, ws) = mount_isolated_workspace(cx);
+
+    let vid = "vid_swipe_ui_1";
+    std::fs::create_dir_all(paths.thumb_cache_dir())
+        .unwrap_or_else(|e| panic!("mkdir thumb cache dir failed: {e}"));
+    let thumb_path = thumb_file_path_in(&paths.thumb_cache_dir(), vid)
+        .unwrap_or_else(|| panic!("expected valid thumb path"));
+    let img = image::RgbImage::from_pixel(640, 360, image::Rgb([37, 99, 235]));
+    img.save_with_format(&thumb_path, image::ImageFormat::Png)
+        .unwrap_or_else(|e| panic!("save fixture thumb failed: {e}"));
+
+    let mut outlier = (*make_fixture_outlier(
+        vid,
+        "How 1 Boring Tool Cut SaaS Spend by 70% ($18,000/yr) in 2026",
+        "ch_swipe_1",
+        PACK_INDIE_SAAS,
+        6_200,
+        295_000,
+        44.0,
+    ))
+    .clone();
+    outlier.local_thumb_path = Some(thumb_path.clone());
+    outlier.description = "00:00 Hook\n02:10 Core Twist".to_owned();
+    let outlier = Arc::new(outlier);
+
+    {
+        let conn = open_db(&paths.sqlite_db_path())
+            .unwrap_or_else(|e| panic!("open isolated sqlite failed: {e}"));
+        let transcript = vec![
+            TranscriptSegment::new(
+                0.0,
+                14.0,
+                "SWIPE_HOOK_VERBATIM Most founders overpay $18,000 a year for unused seats.",
+            ),
+            TranscriptSegment::new(
+                135.0,
+                18.0,
+                "SWIPE_PEAK_VERBATIM One local SQLite ledger replaced four enterprise subscriptions.",
+            ),
+        ];
+        save_transcript(&conn, vid, &transcript)
+            .unwrap_or_else(|e| panic!("save transcript failed: {e}"));
+
+        let buckets: Vec<HeatmapBucket> = (0..20)
+            .map(|i| HeatmapBucket {
+                start_sec: f64::from(i) * 20.0,
+                duration_sec: 20.0,
+                intensity: if i == 6 || i == 7 { 0.94 } else { 0.22 },
+            })
+            .collect();
+        let mut ext: VideoForensicsExt =
+            build_video_forensics_ext(&outlier, &[], &transcript, None, Vec::new(), 1_766_000_000);
+        ext.heatmap = Some(HeatmapCurve {
+            source: HeatmapSource::MacroMarkersListEntity,
+            peak_windows: detect_retention_peaks(&buckets),
+            buckets,
+        });
+        upsert_video_forensics_ext(&conn, &ext)
+            .unwrap_or_else(|e| panic!("upsert forensics failed: {e}"));
+    }
+
+    // 1. Seed video, open Script tab, clip Golden Hook & Retention Peak #1 via inspector clip modals
+    let step1 = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(std::slice::from_ref(&outlier), cx);
+        });
+        window.render_frame(cx);
+    });
+    assert!(step1.is_ok());
+    cx.run_until_parked();
+
+    let step2 = cx.update_window(window.into(), |_, window, cx| {
+        let insp = ws.read(cx).inspector_view().clone();
+        insp.update(cx, |view, cx| {
+            view.switch_tab(InspectorTab::Script, window, cx);
+        });
+        window.render_frame(cx);
+
+        // Clip Peak #1 directly from Retention Peak row
+        scroll_into_view(window, "inspector-tab-scroll-body", "btn-clip-peak-0", cx);
+        window.click("btn-clip-peak-0", cx);
+        window.render_frame(cx);
+        assert!(window.find("swipe-dlg-save").visible());
+        window.click("swipe-dlg-save", cx);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).swipe_atoms_count(), 1);
+
+        // Scroll to Golden Hook Zone and clip 00:00 - 00:45 opening hook
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "btn-clip-golden-hook",
+            cx,
+        );
+        window.click("btn-clip-golden-hook", cx);
+        window.render_frame(cx);
+        assert!(window.find("swipe-dlg-save").visible());
+        window.click("swipe-dlg-save", cx);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).swipe_atoms_count(), 2);
+
+        // Add TitleFormula & ThumbnailFrame atoms through AppStore to cover all 4 kinds
+        let title_tpl = suggest_title_formula_template(&outlier.title);
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            let _ = store.save_swipe_atom(
+                SwipeAtom {
+                    id: "atom_title_ui_1".to_owned(),
+                    platform: PLATFORM_YOUTUBE.to_owned(),
+                    atom_kind: SwipeAtomKind::TitleFormula,
+                    source_video_id: Some(vid.to_owned()),
+                    source_channel: Some(outlier.channel_handle.clone()),
+                    niche_pack_id: Some(PACK_INDIE_SAAS.to_owned()),
+                    start_sec: None,
+                    end_sec: None,
+                    title_or_template: title_tpl,
+                    content_body: outlier.title.clone(),
+                    takeaway_note: "Contrast concrete dollar savings with tiny team".to_owned(),
+                    tags: vec!["pricing".to_owned(), "contrast".to_owned()],
+                    outlier_multiplier: Some(outlier.outlier_multiplier),
+                    created_at_unix: 1_766_000_100,
+                },
+                false,
+                cx,
+            );
+            let _ = store.save_swipe_atom(
+                SwipeAtom {
+                    id: "atom_thumb_ui_1".to_owned(),
+                    platform: PLATFORM_YOUTUBE.to_owned(),
+                    atom_kind: SwipeAtomKind::ThumbnailFrame,
+                    source_video_id: Some(vid.to_owned()),
+                    source_channel: Some(outlier.channel_handle.clone()),
+                    niche_pack_id: Some(PACK_INDIE_SAAS.to_owned()),
+                    start_sec: None,
+                    end_sec: None,
+                    title_or_template: "Split Dark Ledger vs Big Cobalt Number".to_owned(),
+                    content_body: "3-word max left focal point readable at 180px".to_owned(),
+                    takeaway_note: "Zero small text in lower-right timestamp corner".to_owned(),
+                    tags: vec!["thumbnail".to_owned(), "contrast".to_owned()],
+                    outlier_multiplier: Some(outlier.outlier_multiplier),
+                    created_at_unix: 1_766_000_200,
+                },
+                false,
+                cx,
+            );
+        });
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).swipe_atoms_count(), 4);
+
+        // Open Swipe Library via Sidebar navigation
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.select_discover_nav(NavTarget::SwipeLibrary, cx);
+        });
+        window.render_frame(cx);
+        assert!(window.find("center-swipe-library-pane").visible());
+        assert!(window.find("swipe-atom-card-atom_thumb_ui_1").visible());
+        assert!(window.find("swipe-thumb-atom_thumb_ui_1").visible());
+
+        // Filter by TitleFormula kind -> only title atom remains visible
+        window.click("swipe-filter-title", cx);
+        window.render_frame(cx);
+        assert!(window.find("swipe-atom-card-atom_title_ui_1").visible());
+        assert!(window.try_find("swipe-atom-card-atom_thumb_ui_1").is_none());
+
+        // Copy atom snippet to clipboard
+        window.click("btn-swipe-copy-atom_title_ui_1", cx);
+        window.render_frame(cx);
+        let copied = cx
+            .read_from_clipboard()
+            .and_then(|c| c.text())
+            .unwrap_or_else(|| panic!("expected copied swipe atom on clipboard"));
+        assert!(copied.contains("[$Amount]"));
+        assert!(!contains_forbidden_emoji(&copied));
+
+        // Reset to All & filter by shared tag `#contrast` -> matches title + thumbnail atoms
+        window.click("swipe-filter-all", cx);
+        window.render_frame(cx);
+        window.click("swipe-tag-contrast", cx);
+        window.render_frame(cx);
+        assert!(window.find("swipe-atom-card-atom_title_ui_1").visible());
+        assert!(window.find("swipe-atom-card-atom_thumb_ui_1").visible());
+
+        // Clear tag filter & trigger Export .md
+        window.click("swipe-tag-contrast", cx);
+        window.render_frame(cx);
+        window.click("btn-swipe-export-md", cx);
+    });
+    assert!(step2.is_ok());
+
+    cx.run_until_parked();
+    let md_path = cx
+        .update(|cx| {
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .last_swipe_export_path
+                .clone()
+        })
+        .unwrap_or_else(|| panic!("expected .md swipe export path"));
+    assert!(md_path.is_file());
+    assert_eq!(md_path.extension().and_then(|s| s.to_str()), Some("md"));
+    let md_text = std::fs::read_to_string(&md_path)
+        .unwrap_or_else(|e| panic!("read exported swipe .md failed: {e}"));
+    assert!(md_text.contains("SWIPE_HOOK_VERBATIM"));
+    assert!(md_text.contains("atom_title_ui_1"));
+    assert!(!contains_forbidden_emoji(&md_text));
+
+    // Export .json & verify ThumbnailFrame cover decoded through SwipeLibraryView's BoundedImageCache
+    let step3 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let swipe_view = ws.read(cx).swipe_library_view().clone();
+        let swipe_cache = swipe_view.read(cx).thumb_cache().clone();
+        let res = Resource::Path(Arc::from(thumb_path.clone()));
+        assert!(
+            swipe_cache.read(cx).get_loaded(&res).is_some(),
+            "ThumbnailFrame cover must load through SwipeLibraryView's scoped BoundedImageCache"
+        );
+
+        window.click("btn-swipe-export-json", cx);
+    });
+    assert!(step3.is_ok());
+
+    cx.run_until_parked();
+    let json_path = cx
+        .update(|cx| {
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .last_swipe_export_path
+                .clone()
+        })
+        .unwrap_or_else(|| panic!("expected .json swipe export path"));
+    assert!(json_path.is_file());
+    assert_eq!(json_path.extension().and_then(|s| s.to_str()), Some("json"));
+    let json_text = std::fs::read_to_string(&json_path)
+        .unwrap_or_else(|e| panic!("read exported swipe .json failed: {e}"));
+    let parsed_report: AtomSearchReport = serde_json::from_str(&json_text)
+        .unwrap_or_else(|e| panic!("exported swipe JSON invalid: {e}"));
+    assert_eq!(parsed_report.platform, "youtube");
+    assert_eq!(parsed_report.total_matches, 4);
+    assert_eq!(parsed_report.atoms.len(), 4);
+
+    // Secondary delete confirmation: Cancel keeps record; Confirm removes from UI & SQLite
+    let step4 = cx.update_window(window.into(), |_, window, cx| {
+        window.click("btn-swipe-delete-atom_title_ui_1", cx);
+        window.render_frame(cx);
+        assert!(window.find("cancel-delete-swipe-atom").visible());
+        window.click("cancel-delete-swipe-atom", cx);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).swipe_atoms_count(), 4);
+
+        window.click("btn-swipe-delete-atom_title_ui_1", cx);
+        window.render_frame(cx);
+        window.click("confirm-delete-swipe-atom", cx);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).swipe_atoms_count(), 3);
+        assert!(window.try_find("swipe-atom-card-atom_title_ui_1").is_none());
+    });
+    assert!(step4.is_ok());
+
+    cx.run_until_parked();
+    let conn = open_db(&paths.sqlite_db_path())
+        .unwrap_or_else(|e| panic!("open sqlite verify failed: {e}"));
+    let remaining = search_swipe_atoms(&conn, None, None, None, 50)
+        .unwrap_or_else(|e| panic!("search_swipe_atoms failed: {e}"));
+    assert_eq!(remaining.len(), 3);
+    let quota = read_today_pt_quota(&conn).unwrap_or_else(|e| panic!("quota check failed: {e}"));
+    assert_eq!(quota.used_units, 0);
 }

@@ -8,18 +8,19 @@ use imbl::Vector;
 use outspike_core::{
     CoreError,
     briefing::{
-        CompareVideoInput, MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS, TopicComparisonBrief,
-        build_comparison_ai_prompt, build_topic_comparison_brief, render_comparison_brief_markdown,
-        serialize_comparison_brief_json,
+        AtomSearchFilters, AtomSearchReport, CompareVideoInput, MAX_COMPARE_VIDEOS,
+        MIN_COMPARE_VIDEOS, TopicComparisonBrief, build_comparison_ai_prompt,
+        build_topic_comparison_brief, generate_swipe_atom_id, render_atom_search_markdown,
+        render_comparison_brief_markdown, serialize_comparison_brief_json,
     },
     creator_lab::ChannelDnaProfile,
     export::{ExportFormat, build_export_filename, build_scoped_export_filename},
     forensics::{extract_comment_insights, parse_description_chapters},
     i18n::{Locale, PRIMARY_MOD},
     models::{
-        FilterSpec, HotComment, NichePack, QuotaStatus, RecentLookup, RecentLookupKind, ScanParams,
-        SortBy, StudyWorkflowStatus, TeardownMaterials, TranscriptSegment, VideoOutlier,
-        VideoStudyNote, WatchedChannel,
+        FilterSpec, HotComment, NichePack, PLATFORM_YOUTUBE, QuotaStatus, RecentLookup,
+        RecentLookupKind, ScanParams, SortBy, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind,
+        TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote, WatchedChannel,
     },
     niche_presets::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
@@ -44,15 +45,16 @@ use outspike_storage::{
     db::{
         CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, SqliteApiCache,
         clear_recent_lookups, clear_transient_scan_cache, commit_scan_results,
-        delete_custom_niche_pack, delete_recent_lookup, get_channel_dna_profile,
-        get_video_forensics_ext, list_all_cached_outliers, list_all_video_study_notes,
-        list_bookmarked_outliers, list_channel_dna_profiles, list_niche_packs, list_recent_lookups,
-        list_watched_channels, load_cached_pack_outliers, load_cached_teardown_record, open_db,
-        purge_expired_api_cache, read_today_pt_quota, record_quota_spend_at,
-        remove_watched_channel, reset_builtin_niche_packs, save_hot_comments, save_transcript,
+        delete_custom_niche_pack, delete_recent_lookup, delete_swipe_atom,
+        get_cached_outlier_by_id, get_channel_dna_profile, get_video_forensics_ext,
+        list_all_cached_outliers, list_all_video_study_notes, list_bookmarked_outliers,
+        list_channel_dna_profiles, list_niche_packs, list_recent_lookups, list_watched_channels,
+        load_cached_pack_outliers, load_cached_teardown_record, open_db, purge_expired_api_cache,
+        read_today_pt_quota, record_quota_spend_at, remove_watched_channel,
+        reset_builtin_niche_packs, save_hot_comments, save_transcript, search_swipe_atoms,
         set_outlier_bookmarked, set_self_channel_dna_flag, upsert_channel_dna_profile,
-        upsert_custom_niche_pack, upsert_recent_lookup, upsert_video_forensics_ext,
-        upsert_video_study_note, upsert_watched_channel,
+        upsert_custom_niche_pack, upsert_recent_lookup, upsert_swipe_atom,
+        upsert_video_forensics_ext, upsert_video_study_note, upsert_watched_channel,
     },
     exporter::{
         write_outlier_export_file, write_outlier_export_to_path, write_text_export_file,
@@ -84,6 +86,8 @@ pub enum NavTarget {
     CreatorLab(SharedString),
     /// Recent `Cmd+K` lookups (last 20 non-bookmarked videos, channels, and keyword searches).
     RecentLookups,
+    /// Atomic Swipe Library (`swipe_atoms`: hooks, title formulas, thumbnail frames, peak clips).
+    SwipeLibrary,
     NichePack(SharedString),
 }
 
@@ -145,6 +149,12 @@ pub enum StoreEvent {
         video_count: usize,
         format_label: SharedString,
     },
+    SwipeAtomsUpdated,
+    SwipeAtomsExported {
+        path: std::path::PathBuf,
+        count: usize,
+        format_label: SharedString,
+    },
     Notify {
         kind: NotificationType,
         message: SharedString,
@@ -161,6 +171,7 @@ struct ColdStartPayload {
     study_notes: HashMap<String, VideoStudyNote>,
     creator_profiles: Vec<ChannelDnaProfile>,
     recent_lookups: Vec<RecentLookup>,
+    swipe_atoms: Vec<SwipeAtom>,
 }
 
 enum CreatorLabJobOutcome {
@@ -327,6 +338,9 @@ pub struct AppStore {
     pub last_export_path: Option<std::path::PathBuf>,
     pub compare_selected_ids: Vec<String>,
     pub last_compare_export_path: Option<std::path::PathBuf>,
+    pub swipe_atoms: Vec<SwipeAtom>,
+    pub last_swipe_export_path: Option<std::path::PathBuf>,
+    swipe_id_seq: u64,
     pub scanning: bool,
     pub scan_progress_label: SharedString,
     /// Monotonic request token: discards stale background scan results when user switches packs quickly.
@@ -432,6 +446,9 @@ impl AppStore {
             last_export_path: None,
             compare_selected_ids: Vec::new(),
             last_compare_export_path: None,
+            swipe_atoms: Vec::new(),
+            last_swipe_export_path: None,
+            swipe_id_seq: 0,
             scanning: false,
             scan_progress_label: SharedString::default(),
             scan_generation: 0,
@@ -467,6 +484,35 @@ impl AppStore {
 
     pub fn recent_lookups_count(&self) -> usize {
         self.recent_lookups.len()
+    }
+
+    pub fn swipe_atoms_count(&self) -> usize {
+        self.swipe_atoms.len()
+    }
+
+    pub fn next_swipe_atom_id(
+        &mut self,
+        kind: SwipeAtomKind,
+        source_video_id: Option<&str>,
+    ) -> String {
+        self.swipe_id_seq = self.swipe_id_seq.wrapping_add(1);
+        generate_swipe_atom_id(
+            kind,
+            source_video_id,
+            Utc::now().timestamp(),
+            self.swipe_id_seq,
+        )
+    }
+
+    pub fn seed_test_swipe_atoms(&mut self, atoms: Vec<SwipeAtom>, cx: &mut Context<Self>) {
+        self.swipe_atoms = atoms;
+        self.swipe_atoms.sort_by(|a, b| {
+            b.created_at_unix
+                .cmp(&a.created_at_unix)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        cx.emit(StoreEvent::SwipeAtomsUpdated);
+        cx.notify();
     }
 
     pub fn active_creator_profile(&self) -> Option<Arc<ChannelDnaProfile>> {
@@ -718,6 +764,10 @@ impl AppStore {
                     if store.recent_lookups.is_empty() && !payload.recent_lookups.is_empty() {
                         store.recent_lookups = payload.recent_lookups;
                         cx.emit(StoreEvent::RecentLookupsUpdated);
+                    }
+                    if store.swipe_atoms.is_empty() && !payload.swipe_atoms.is_empty() {
+                        store.swipe_atoms = payload.swipe_atoms;
+                        cx.emit(StoreEvent::SwipeAtomsUpdated);
                     }
                     let mut hydrated_profiles = false;
                     for prof in payload.creator_profiles {
@@ -1137,6 +1187,7 @@ impl AppStore {
                 }
             }
             NavTarget::RecentLookups => "recent_lookups".to_owned(),
+            NavTarget::SwipeLibrary => "swipe_library".to_owned(),
             NavTarget::NichePack(pid) => pid.to_string(),
         };
         let paths = self.paths.clone();
@@ -1468,6 +1519,323 @@ impl AppStore {
                     });
                 }
             });
+        })
+        .detach();
+    }
+
+    /// Saves (inserts or updates) a single reusable viral building block in `swipe_atoms` (Step 3.3).
+    pub fn save_swipe_atom(
+        &mut self,
+        mut atom: SwipeAtom,
+        notify_toast: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<SwipeAtom, String> {
+        if atom.id.trim().is_empty() {
+            atom.id = self.next_swipe_atom_id(atom.atom_kind, atom.source_video_id.as_deref());
+        }
+        if atom.platform.trim().is_empty() {
+            PLATFORM_YOUTUBE.clone_into(&mut atom.platform);
+        }
+        atom.title_or_template = String::from(atom.title_or_template.trim());
+        atom.content_body = String::from(atom.content_body.trim());
+        atom.takeaway_note = String::from(atom.takeaway_note.trim());
+        atom.tags = atom
+            .tags
+            .into_iter()
+            .map(|t| t.trim().trim_start_matches('#').to_owned())
+            .filter(|t| !t.is_empty())
+            .collect();
+        if atom.created_at_unix <= 0 {
+            atom.created_at_unix = Utc::now().timestamp();
+        }
+
+        if atom.title_or_template.is_empty() {
+            return Err(self
+                .locale
+                .pick(
+                    "Title or formula must not be empty.",
+                    "标题或填空母版不能为空。",
+                )
+                .to_owned());
+        }
+        if contains_forbidden_emoji(&atom.title_or_template)
+            || contains_forbidden_emoji(&atom.content_body)
+            || contains_forbidden_emoji(&atom.takeaway_note)
+            || atom.tags.iter().any(|t| contains_forbidden_emoji(t))
+        {
+            return Err(self
+                .locale
+                .pick(
+                    "Unicode emoji glyphs are prohibited by Outspike's Zero-Emoji policy.",
+                    "系统零 Emoji 契约禁止写入 Unicode 表情符号。",
+                )
+                .to_owned());
+        }
+
+        let db_path = self.paths.sqlite_db_path();
+        if let Ok(conn) = open_db(&db_path) {
+            upsert_swipe_atom(&conn, &atom).map_err(|e| e.to_string())?;
+        } else {
+            return Err("Failed to open local SQLite database for swipe_atoms".to_owned());
+        }
+
+        self.swipe_atoms.retain(|existing| existing.id != atom.id);
+        self.swipe_atoms.push(atom.clone());
+        self.swipe_atoms.sort_by(|a, b| {
+            b.created_at_unix
+                .cmp(&a.created_at_unix)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+
+        cx.emit(StoreEvent::SwipeAtomsUpdated);
+        if notify_toast {
+            let msg: SharedString = match self.locale {
+                Locale::En => format!(
+                    "Saved [{}] to Atomic Swipe Library.",
+                    atom.atom_kind.label(Locale::En)
+                )
+                .into(),
+                Locale::ZhCn => format!(
+                    "已保存「{}」到原子级爆款元件库。",
+                    atom.atom_kind.label(Locale::ZhCn)
+                )
+                .into(),
+            };
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Success,
+                message: msg,
+            });
+        }
+        cx.notify();
+        Ok(atom)
+    }
+
+    /// Removes an atom from `swipe_atoms` both in memory and in SQLite.
+    pub fn delete_swipe_atom_by_id(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let before = self.swipe_atoms.len();
+        self.swipe_atoms.retain(|a| a.id != id);
+        let removed_mem = self.swipe_atoms.len() < before;
+
+        let db_path = self.paths.sqlite_db_path();
+        let target_id = id.to_owned();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = delete_swipe_atom(&conn, &target_id);
+                }
+            })
+            .detach();
+
+        if removed_mem {
+            cx.emit(StoreEvent::SwipeAtomsUpdated);
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Info,
+                message: self
+                    .locale
+                    .pick(
+                        "Removed atom from Swipe Library.",
+                        "已从爆款元件库删除该元件。",
+                    )
+                    .into(),
+            });
+            cx.notify();
+        }
+        removed_mem
+    }
+
+    /// Opens the cached source video referenced by a [`SwipeAtom`] at 0 API quota.
+    pub fn open_source_video_from_swipe_atom(
+        &mut self,
+        video_id: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let found = self
+            .all_cached_outliers
+            .iter()
+            .chain(self.bookmarked_outliers.iter())
+            .find(|v| v.video_id == video_id)
+            .cloned()
+            .or_else(|| {
+                let conn = open_db(&self.paths.sqlite_db_path()).ok()?;
+                let item = get_cached_outlier_by_id(&conn, video_id).ok()??;
+                let mut one = vec![item];
+                hydrate_existing_local_thumbnails(&self.paths.thumb_cache_dir(), &mut one);
+                one.into_iter().next()
+            });
+
+        if let Some(video) = found {
+            self.active_nav = NavTarget::AllOutliers;
+            self.active_custom_query = None;
+            self.active_direct_banner = None;
+            if !self
+                .all_cached_outliers
+                .iter()
+                .any(|v| v.video_id == video.video_id)
+            {
+                self.all_cached_outliers.push(Arc::clone(&video));
+            }
+            self.recompute_visible_snapshot();
+            self.apply_selected_video(Some(video), cx);
+            cx.emit(StoreEvent::NavChanged(NavTarget::AllOutliers));
+            cx.emit(StoreEvent::OpenInspectorRequested);
+            cx.emit(StoreEvent::OutliersUpdated);
+            cx.notify();
+            true
+        } else {
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: self
+                    .locale
+                    .pick(
+                        "Source video is not in local cache; paste its ID in Cmd+K to inspect.",
+                        "原视频不在本地缓存中，可在顶部 Cmd+K 粘贴视频 ID 重新直拆。",
+                    )
+                    .into(),
+            });
+            false
+        }
+    }
+
+    /// Exports filtered [`SwipeAtom`] entries to Downloads as clean one-way `.md` or `.json`.
+    pub fn export_swipe_atoms(
+        &mut self,
+        atoms: Vec<SwipeAtom>,
+        kind_filter: Option<SwipeAtomKind>,
+        tag_filter: Option<String>,
+        query_filter: Option<String>,
+        as_json: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if atoms.is_empty() {
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: self
+                    .locale
+                    .pick(
+                        "No matching swipe atoms to export.",
+                        "当前筛选下无可导出的爆款元件。",
+                    )
+                    .into(),
+            });
+            return;
+        }
+        let count = atoms.len();
+        let ext = if as_json { "json" } else { "md" };
+        let format_label: SharedString = if as_json {
+            SharedString::new_static("JSON")
+        } else {
+            SharedString::new_static("Markdown")
+        };
+        let paths = self.paths.clone();
+        let locale = self.locale;
+        let report = AtomSearchReport {
+            platform: PLATFORM_YOUTUBE.to_owned(),
+            filters: AtomSearchFilters {
+                kind: kind_filter.map(|k| k.as_code().to_owned()),
+                tag: tag_filter,
+                status: None,
+                query: query_filter,
+                limit: count,
+            },
+            total_matches: count,
+            atoms,
+            study_notes: Vec::new(),
+            generated_at_unix: Utc::now().timestamp(),
+        };
+
+        cx.spawn(async move |this, cx| {
+            let payload_res = cx
+                .background_executor()
+                .spawn(async move {
+                    let body = if as_json {
+                        serde_json::to_string_pretty(&report).map_err(|e| anyhow::anyhow!("{e}"))?
+                    } else {
+                        render_atom_search_markdown(&report, locale)
+                    };
+                    let written = write_text_export_file(&paths, "swipe_atoms", ext, &body);
+                    Ok::<(String, Result<std::path::PathBuf, StorageError>), anyhow::Error>((
+                        body, written,
+                    ))
+                })
+                .await;
+
+            match payload_res {
+                Ok((_, Ok(dest_path))) => {
+                    let _ = this.update(cx, |store, cx| {
+                        store.last_swipe_export_path = Some(dest_path.clone());
+                        store.last_export_path = Some(dest_path.clone());
+                        cx.emit(StoreEvent::SwipeAtomsExported {
+                            path: dest_path,
+                            count,
+                            format_label,
+                        });
+                        cx.notify();
+                    });
+                }
+                Ok((body, Err(write_err))) => {
+                    let maybe_receiver = this
+                        .update(cx, |store, cx| {
+                            if cx.is_test() {
+                                return None;
+                            }
+                            let ts = Local::now().format("%Y%m%d-%H%M%S").to_string();
+                            let suggested = build_scoped_export_filename("swipe_atoms", ext, &ts);
+                            let dir = store.paths.downloads_dir();
+                            Some(cx.prompt_for_new_path(&dir, Some(&suggested)))
+                        })
+                        .ok()
+                        .flatten();
+
+                    if let Some(receiver) = maybe_receiver {
+                        if let Ok(Ok(Some(chosen_path))) = receiver.await {
+                            let chosen_clone = chosen_path.clone();
+                            let save_res = cx
+                                .background_executor()
+                                .spawn(
+                                    async move { write_text_export_to_path(&chosen_clone, &body) },
+                                )
+                                .await;
+                            let _ = this.update(cx, |store, cx| match save_res {
+                                Ok(()) => {
+                                    store.last_swipe_export_path = Some(chosen_path.clone());
+                                    store.last_export_path = Some(chosen_path.clone());
+                                    cx.emit(StoreEvent::SwipeAtomsExported {
+                                        path: chosen_path,
+                                        count,
+                                        format_label,
+                                    });
+                                    cx.notify();
+                                }
+                                Err(save_err) => {
+                                    cx.emit(StoreEvent::Notify {
+                                        kind: NotificationType::Error,
+                                        message: format!(
+                                            "Swipe Library export failed: {save_err:#}"
+                                        )
+                                        .into(),
+                                    });
+                                }
+                            });
+                        }
+                    } else {
+                        let _ = this.update(cx, |_store, cx| {
+                            cx.emit(StoreEvent::Notify {
+                                kind: NotificationType::Error,
+                                message: format!("Swipe Library export failed: {write_err:#}")
+                                    .into(),
+                            });
+                        });
+                    }
+                }
+                Err(err) => {
+                    let _ = this.update(cx, |_store, cx| {
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Error,
+                            message: format!("Swipe Library export failed: {err:#}").into(),
+                        });
+                    });
+                }
+            }
         })
         .detach();
     }
@@ -4233,7 +4601,7 @@ impl AppStore {
                 .map_or_else(Vec::new, |p| {
                     p.recent_uploads.iter().cloned().map(Arc::new).collect()
                 }),
-            NavTarget::RecentLookups => Vec::new(),
+            NavTarget::RecentLookups | NavTarget::SwipeLibrary => Vec::new(),
             NavTarget::NichePack(pack_id) => {
                 if !self.current_pack_outliers.is_empty()
                     && self
@@ -4292,6 +4660,7 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
         prof.recent_uploads = arcs.into_iter().map(|a| (*a).clone()).collect();
     }
     let recent_lookups = list_recent_lookups(&conn, DEFAULT_RECENT_LOOKUPS_LIMIT)?;
+    let swipe_atoms = search_swipe_atoms(&conn, None, None, None, 500)?;
 
     Ok(ColdStartPayload {
         has_api_key,
@@ -4303,6 +4672,7 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
         study_notes,
         creator_profiles,
         recent_lookups,
+        swipe_atoms,
     })
 }
 

@@ -38,6 +38,7 @@ impl SidebarView {
                     | StoreEvent::OutliersUpdated
                     | StoreEvent::CreatorLabUpdated
                     | StoreEvent::RecentLookupsUpdated
+                    | StoreEvent::SwipeAtomsUpdated
                     | StoreEvent::SettingsUpdated
                     | StoreEvent::ScanStateChanged { .. }
                     | StoreEvent::LocaleChanged(_)
@@ -91,6 +92,7 @@ impl Render for SidebarView {
             packs,
             all_count,
             saved_count,
+            swipe_count,
             watch_count,
             recent_count,
             self_channel_id,
@@ -105,6 +107,7 @@ impl Render for SidebarView {
                 store.packs.clone(),
                 store.total_cached_count(),
                 store.saved_bookmarks_count(),
+                store.swipe_atoms_count(),
                 store.watchlist_count(),
                 store.recent_lookups_count(),
                 store.self_channel_id.clone(),
@@ -117,6 +120,7 @@ impl Render for SidebarView {
         let s = locale.strings();
         let is_all_active = matches!(active_nav, NavTarget::AllOutliers);
         let is_saved_active = matches!(active_nav, NavTarget::SavedBookmarks);
+        let is_swipe_active = matches!(active_nav, NavTarget::SwipeLibrary);
         let is_watch_active = matches!(active_nav, NavTarget::ChannelWatchlist);
         let is_my_channel_active = match &active_nav {
             NavTarget::CreatorLab(cid) => {
@@ -352,6 +356,32 @@ impl Render for SidebarView {
                                                             |store, cx| {
                                                                 store.select_discover_nav(
                                                                     NavTarget::SavedBookmarks,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        );
+                                                    }),
+                                                )
+                                                .child(
+                                                    style_sidebar_item(
+                                                        SidebarMenuItem::new(locale.pick(
+                                                            "Swipe Library",
+                                                            "原子爆款元件库",
+                                                        ))
+                                                        .id("sidebar-nav-swipe-library")
+                                                        .icon(IconName::Scissors)
+                                                        .active(is_swipe_active),
+                                                        cx,
+                                                    )
+                                                    .suffix(move |_, cx| {
+                                                        render_count_badge(swipe_count, cx)
+                                                    })
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store.select_discover_nav(
+                                                                    NavTarget::SwipeLibrary,
                                                                     cx,
                                                                 );
                                                             },
