@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Zero-GPUI headless CLI for Outspike YouTube outlier inspection, Creator Lab DNA, multi-video comparison briefs, StoryBlueprint export, and local swipe atom search."
+description = "Zero-GPUI headless CLI for Outspike YouTube discovery (watchlist hot, scan), forensic inspection, Creator Lab DNA, comparison briefs, StoryBlueprint, tool-agnostic SourceDossier export, and local swipe atom search."
 
 [lib]
 name = "outspike_cli"

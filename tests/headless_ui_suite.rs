@@ -4913,3 +4913,356 @@ fn watchlist_groups_windows_sorts_duration_and_bc07_dialogs_work(
     });
     assert!(res.is_ok());
 }
+
+#[gpui_kit::test]
+fn step43_source_dossier_copy_and_export_in_inspector_and_compare_bar_work(
+    cx: &mut TestAppContext,
+) {
+    use outspike::core::dossier::{DossierScope, SOURCE_DOSSIER_SCHEMA_VERSION, SourceDossier};
+    use outspike::core::niche_presets::contains_forbidden_emoji;
+    use outspike::core::retention::{
+        HeatmapBucket, HeatmapCurve, HeatmapSource, VideoForensicsExt, build_video_forensics_ext,
+        detect_retention_peaks,
+    };
+    use outspike::storage::db::{
+        read_today_pt_quota, save_hot_comments, save_transcript, upsert_video_forensics_ext,
+    };
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (temp_dir, paths, window, ws) = mount_isolated_workspace(cx);
+    let _keep = temp_dir;
+
+    let mut v1 = (*make_fixture_outlier(
+        "vid_dos_ui_1",
+        "Local AI Coding Agent Benchmark (Zero Cloud)",
+        "UC_dos_1",
+        "tech_ai",
+        8_400,
+        240_000,
+        24.0,
+    ))
+    .clone();
+    v1.age_hours = 18.0;
+    v1.age_days = 0.75;
+    v1.views_per_hour = 13_333;
+    v1.views_per_day = 320_000;
+    v1.description = "\
+00:00 Hook & Totals
+03:00 Architecture Breakdown
+08:00 Final Cost Math
+
+Tools mentioned:
+- Cursor IDE: https://www.cursor.com/?utm_source=youtube&ref=desc
+- Source Repo: https://github.com/outspike/agent-bench?ref=main&utm_medium=video
+"
+    .to_owned();
+
+    let mut v2 = (*make_fixture_outlier(
+        "vid_dos_ui_2",
+        "Real Monthly Cost of Cursor AI Agents",
+        "UC_dos_2",
+        "tech_ai",
+        5_200,
+        180_000,
+        18.0,
+    ))
+    .clone();
+    v2.age_hours = 30.0;
+    v2.age_days = 1.25;
+    v2.views_per_hour = 6_000;
+    v2.views_per_day = 144_000;
+    v2.description = "\
+00:00 Intro
+04:00 Pricing Audit
+
+Links:
+- Cursor: https://cursor.com/
+- Billing: https://stripe.com/pricing
+"
+    .to_owned();
+
+    let videos = vec![Arc::new(v1.clone()), Arc::new(v2.clone())];
+
+    {
+        let conn = open_db(&paths.sqlite_db_path())
+            .unwrap_or_else(|e| panic!("open isolated sqlite failed: {e}"));
+        let c1 = vec![HotComment {
+            comment_id: "c_dos_1".to_owned(),
+            author: "rust_dev".to_owned(),
+            text: "How do you manage token pricing and context limits at 03:05?".to_owned(),
+            like_count: 220,
+            reply_count: 9,
+            published_at: "2026-12-22".to_owned(),
+        }];
+        let c2 = vec![HotComment {
+            comment_id: "c_dos_2".to_owned(),
+            author: "ops_dev".to_owned(),
+            text: "You forgot to measure real token pricing on monorepos.".to_owned(),
+            like_count: 160,
+            reply_count: 6,
+            published_at: "2026-12-22".to_owned(),
+        }];
+        let t1 = vec![
+            TranscriptSegment::new(
+                0.0,
+                12.0,
+                "DOSSIER_HOOK_LINE Exact 30-day benchmark numbers.",
+            ),
+            TranscriptSegment::new(
+                185.0,
+                14.0,
+                "DOSSIER_PEAK_LINE Local SQLite WAL cut latency by 70 percent.",
+            ),
+            TranscriptSegment::new(
+                490.0,
+                12.0,
+                "DOSSIER_END_LINE Monthly bill dropped from $1,200 to $19.",
+            ),
+        ];
+        save_hot_comments(&conn, &v1.video_id, &c1)
+            .unwrap_or_else(|e| panic!("save c1 failed: {e}"));
+        save_hot_comments(&conn, &v2.video_id, &c2)
+            .unwrap_or_else(|e| panic!("save c2 failed: {e}"));
+        save_transcript(&conn, &v1.video_id, &t1).unwrap_or_else(|e| panic!("save t1 failed: {e}"));
+
+        let buckets: Vec<HeatmapBucket> = (0..12)
+            .map(|i| HeatmapBucket {
+                start_sec: f64::from(i) * 60.0,
+                duration_sec: 60.0,
+                intensity: if i == 3 { 0.96 } else { 0.20 },
+            })
+            .collect();
+        let mut ext: VideoForensicsExt =
+            build_video_forensics_ext(&v1, &c1, &t1, None, Vec::new(), 1_766_400_000);
+        ext.heatmap = Some(HeatmapCurve {
+            source: HeatmapSource::MacroMarkersListEntity,
+            peak_windows: detect_retention_peaks(&buckets),
+            buckets,
+        });
+        upsert_video_forensics_ext(&conn, &ext)
+            .unwrap_or_else(|e| panic!("save forensics failed: {e}"));
+    }
+
+    // 1. Seed outliers and hydrate cached materials/forensics from isolated SQLite
+    let seed_step = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(&videos, cx);
+        });
+        window.render_frame(cx);
+    });
+    assert!(seed_step.is_ok());
+    cx.run_until_parked();
+
+    // 1b. Verify Right Inspector fixed header Dossier menu + Prompt tab Dossier strip
+    let step1 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("btn-insp-dossier-menu").visible());
+        assert!(window.find("insp-open-yt").visible());
+        assert!(window.find("btn-insp-clip-atom").visible());
+
+        // Switch to Prompt tab and scroll all 4 Dossier buttons cleanly into view
+        let inspector = ws.read(cx).inspector_view().clone();
+        inspector.update(cx, |view, cx| {
+            view.switch_tab(InspectorTab::Prompt, window, cx);
+        });
+        window.render_frame(cx);
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "btn-insp-dossier-copy-md",
+            cx,
+        );
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "btn-insp-dossier-export-json",
+            cx,
+        );
+        assert!(window.find("inspector-source-dossier-strip").visible());
+        assert!(window.find("btn-copy-forensic-prompt").visible());
+
+        window.click("btn-insp-dossier-copy-md", cx);
+    });
+    assert!(step1.is_ok());
+
+    cx.run_until_parked();
+    let step2 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let copied_md = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_else(|| panic!("expected single Source Dossier Markdown on clipboard"));
+        assert!(copied_md.contains(SOURCE_DOSSIER_SCHEMA_VERSION));
+        assert!(copied_md.contains("https://github.com/outspike/agent-bench?ref=main"));
+        assert!(copied_md.contains("https://www.cursor.com"));
+        assert!(copied_md.contains("DOSSIER_PEAK_LINE"));
+        assert!(copied_md.contains("DOSSIER_END_LINE"));
+        assert!(!contains_forbidden_emoji(&copied_md));
+
+        window.click("btn-insp-dossier-copy-json", cx);
+    });
+    assert!(step2.is_ok());
+
+    cx.run_until_parked();
+    let step3 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let copied_json = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_else(|| panic!("expected single Source Dossier JSON on clipboard"));
+        let parsed: SourceDossier = serde_json::from_str(&copied_json)
+            .unwrap_or_else(|e| panic!("inspector Source Dossier JSON invalid: {e}"));
+        assert_eq!(parsed.scope, DossierScope::Single);
+        assert_eq!(parsed.video_count, 1);
+        assert_eq!(parsed.sources[0].metrics.views_per_hour, 13_333);
+        assert_eq!(parsed.sources[0].description_references.len(), 2);
+
+        window.click("btn-insp-dossier-export-md", cx);
+    });
+    assert!(step3.is_ok());
+
+    cx.run_until_parked();
+    let single_md_path = cx
+        .update(|cx| {
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .last_dossier_export_path
+                .clone()
+        })
+        .unwrap_or_else(|| panic!("expected single dossier .md export path"));
+    assert!(single_md_path.is_file());
+    assert_eq!(
+        single_md_path.extension().and_then(|s| s.to_str()),
+        Some("md")
+    );
+
+    let step4 = cx.update_window(window.into(), |_, window, cx| {
+        window.click("btn-insp-dossier-export-json", cx);
+    });
+    assert!(step4.is_ok());
+
+    cx.run_until_parked();
+    let single_json_path = cx
+        .update(|cx| {
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .last_dossier_export_path
+                .clone()
+        })
+        .unwrap_or_else(|| panic!("expected single dossier .json export path"));
+    assert!(single_json_path.is_file());
+    assert_eq!(
+        single_json_path.extension().and_then(|s| s.to_str()),
+        Some("json")
+    );
+    let single_json_disk = std::fs::read_to_string(&single_json_path)
+        .unwrap_or_else(|e| panic!("failed reading single dossier json: {e}"));
+    let parsed_single_disk: SourceDossier = serde_json::from_str(&single_json_disk)
+        .unwrap_or_else(|e| panic!("exported single dossier json invalid: {e}"));
+    assert_eq!(parsed_single_disk.scope, DossierScope::Single);
+
+    // 2. Check 2 videos on the center grid -> verify Compare Action Bar keeps existing buttons + Cross-Source Dossier row
+    let step5 = cx.update_window(window.into(), |_, window, cx| {
+        window.click("outlier-cmp-vid_dos_ui_1", cx);
+        window.click("outlier-cmp-vid_dos_ui_2", cx);
+        window.render_frame(cx);
+
+        assert!(window.find("compare-action-bar").visible());
+        assert!(window.find("compare-dossier-row").visible());
+        assert!(window.find("btn-compare-copy-ai").visible());
+        assert!(window.find("btn-compare-copy-md").visible());
+        assert!(window.find("btn-compare-export-md").visible());
+        assert!(window.find("btn-compare-export-json").visible());
+
+        window.click("btn-compare-dossier-copy-md", cx);
+    });
+    assert!(step5.is_ok());
+
+    cx.run_until_parked();
+    let step6 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let multi_md = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_else(|| panic!("expected multi Source Dossier Markdown on clipboard"));
+        assert!(multi_md.contains("Cross-Source Dossier (2 Videos)"));
+        assert!(multi_md.contains("cursor.com"));
+        assert!(multi_md.contains("vid_dos_ui_1"));
+        assert!(multi_md.contains("vid_dos_ui_2"));
+        assert!(!contains_forbidden_emoji(&multi_md));
+
+        window.click("btn-compare-dossier-copy-json", cx);
+    });
+    assert!(step6.is_ok());
+
+    cx.run_until_parked();
+    let step7 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let multi_json = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap_or_else(|| panic!("expected multi Source Dossier JSON on clipboard"));
+        let parsed: SourceDossier = serde_json::from_str(&multi_json)
+            .unwrap_or_else(|e| panic!("multi Source Dossier JSON invalid: {e}"));
+        assert_eq!(parsed.scope, DossierScope::MultiSource);
+        assert_eq!(parsed.video_count, 2);
+        let syn = parsed
+            .cross_source_synthesis
+            .as_ref()
+            .unwrap_or_else(|| panic!("expected cross_source_synthesis"));
+        assert_eq!(syn.shared_references.len(), 1);
+        assert_eq!(syn.shared_references[0].domain, "cursor.com");
+
+        window.click("btn-compare-dossier-export-md", cx);
+    });
+    assert!(step7.is_ok());
+
+    cx.run_until_parked();
+    let multi_md_path = cx
+        .update(|cx| {
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .last_dossier_export_path
+                .clone()
+        })
+        .unwrap_or_else(|| panic!("expected multi dossier .md export path"));
+    assert!(multi_md_path.is_file());
+    assert_eq!(
+        multi_md_path.extension().and_then(|s| s.to_str()),
+        Some("md")
+    );
+
+    let step8 = cx.update_window(window.into(), |_, window, cx| {
+        window.click("btn-compare-dossier-export-json", cx);
+    });
+    assert!(step8.is_ok());
+
+    cx.run_until_parked();
+    let multi_json_path = cx
+        .update(|cx| {
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .last_dossier_export_path
+                .clone()
+        })
+        .unwrap_or_else(|| panic!("expected multi dossier .json export path"));
+    assert!(multi_json_path.is_file());
+    assert_eq!(
+        multi_json_path.extension().and_then(|s| s.to_str()),
+        Some("json")
+    );
+    let multi_json_disk = std::fs::read_to_string(&multi_json_path)
+        .unwrap_or_else(|e| panic!("failed reading multi dossier json: {e}"));
+    let parsed_multi_disk: SourceDossier = serde_json::from_str(&multi_json_disk)
+        .unwrap_or_else(|e| panic!("exported multi dossier json invalid: {e}"));
+    assert_eq!(parsed_multi_disk.scope, DossierScope::MultiSource);
+    assert_eq!(parsed_multi_disk.video_count, 2);
+
+    // Zero API quota spent across all single & multi Source Dossier operations
+    let conn = open_db(&paths.sqlite_db_path())
+        .unwrap_or_else(|e| panic!("open sqlite quota check failed: {e}"));
+    let quota = read_today_pt_quota(&conn).unwrap_or_else(|e| panic!("quota query failed: {e}"));
+    assert_eq!(quota.used_units, 0);
+}

@@ -5236,6 +5236,117 @@ impl InspectorView {
                     })),
             )
             .child(
+                // 4b. Tool-Agnostic Source Dossier 1-Click Copy / Export Strip (Step 4.3, 0 Extra Quota)
+                v_flex()
+                    .id("inspector-source-dossier-strip")
+                    .test_support()
+                    .w_full()
+                    .gap_1p5()
+                    .p_2()
+                    .rounded(rt.r_box(7.0))
+                    .bg(pal.bg_app)
+                    .border_1()
+                    .border_color(pal.border)
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_1()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .text_size(rt.fs(10.8))
+                                    .font_bold()
+                                    .text_color(pal.text_sec)
+                                    .child(Icon::new(IconName::Database).size(px(11.5)))
+                                    .child(locale.pick(
+                                        "Source Dossier (Tool-Agnostic)",
+                                        "原始素材档案（工具无关事实包）",
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .font_family(mono_font.clone())
+                                    .text_size(rt.fs(9.8))
+                                    .text_color(pal.text_muted)
+                                    .child("0 quota"),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                Button::new("btn-insp-dossier-copy-md")
+                                    .outline()
+                                    .xsmall()
+                                    .icon(IconName::Copy)
+                                    .label(locale.pick("Copy MD", "复制 MD"))
+                                    .tooltip(locale.pick(
+                                        "Copy tool-agnostic Source Dossier (Markdown, 0 quota)",
+                                        "复制工具无关原始素材档案 (Markdown，0 额外配额)",
+                                    ))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.copy_selected_source_dossier(false, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-insp-dossier-copy-json")
+                                    .outline()
+                                    .xsmall()
+                                    .icon(IconName::Code)
+                                    .label(locale.pick("Copy JSON", "复制 JSON"))
+                                    .tooltip(locale.pick(
+                                        "Copy tool-agnostic Source Dossier (JSON, 0 quota)",
+                                        "复制工具无关原始素材档案 (JSON，0 额外配额)",
+                                    ))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.copy_selected_source_dossier(true, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-insp-dossier-export-md")
+                                    .outline()
+                                    .xsmall()
+                                    .icon(IconName::Download)
+                                    .label(locale.pick("Export .md", "导出 .md"))
+                                    .tooltip(locale.pick(
+                                        "Export tool-agnostic Source Dossier (.md to Downloads, 0 quota)",
+                                        "导出工具无关原始素材档案 (.md 至下载目录，0 额外配额)",
+                                    ))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.export_selected_source_dossier(false, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-insp-dossier-export-json")
+                                    .outline()
+                                    .xsmall()
+                                    .icon(IconName::FileText)
+                                    .label(locale.pick("Export .json", "导出 .json"))
+                                    .tooltip(locale.pick(
+                                        "Export tool-agnostic Source Dossier (.json to Downloads, 0 quota)",
+                                        "导出工具无关原始素材档案 (.json 至下载目录，0 额外配额)",
+                                    ))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.export_selected_source_dossier(true, cx);
+                                        });
+                                    }),
+                            ),
+                    ),
+            )
+            .child(
                 // 5. Live Structured Markdown Preview Box (auto-grows inside unified inspector scroll — zero nested scroll trap)
                 v_flex()
                     .id("inspector-prompt-preview-box")
@@ -5449,17 +5560,110 @@ impl Render for InspectorView {
                             .child(s.inspector_title),
                     )
                     .child(
-                        Button::new("btn-close-inspector")
-                            .ghost()
-                            .size(scaled_px(FILTER_CONTROL_HEIGHT, cx))
-                            .icon(IconName::PanelRight)
-                            .tooltip(format!(
-                                "{} ({PRIMARY_MOD}+I)",
-                                locale.pick("Hide Teardown Inspector", "收起拆解工作台")
-                            ))
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(ToggleInspector), cx);
-                            }),
+                        h_flex()
+                            .items_center()
+                            .gap_1()
+                            .when(selected.is_some(), |el| {
+                                el.child(
+                                    Button::new("btn-insp-dossier-menu")
+                                        .outline()
+                                        .xsmall()
+                                        .icon(IconName::Database)
+                                        .label(locale.pick("Dossier", "素材档案"))
+                                        .tooltip(locale.pick(
+                                            "Copy or export tool-agnostic Source Dossier (MD / JSON, 0 quota)",
+                                            "一键复制或导出工具无关原始素材档案（MD / JSON，0 额外配额）",
+                                        ))
+                                        .dropdown_menu_with_anchor(
+                                            gpui_kit::Anchor::TopRight,
+                                            move |menu, _window, _cx| {
+                                                menu.item(
+                                                    PopupMenuItem::new(locale.pick(
+                                                        "Copy Source Dossier (.md)",
+                                                        "复制原始素材档案 (Markdown)",
+                                                    ))
+                                                    .icon(IconName::Copy)
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store.copy_selected_source_dossier(
+                                                                    false, cx,
+                                                                );
+                                                            },
+                                                        );
+                                                    }),
+                                                )
+                                                .item(
+                                                    PopupMenuItem::new(locale.pick(
+                                                        "Copy Source Dossier (.json)",
+                                                        "复制原始素材档案 (JSON)",
+                                                    ))
+                                                    .icon(IconName::Code)
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store.copy_selected_source_dossier(
+                                                                    true, cx,
+                                                                );
+                                                            },
+                                                        );
+                                                    }),
+                                                )
+                                                .item(
+                                                    PopupMenuItem::new(locale.pick(
+                                                        "Export Source Dossier (.md)",
+                                                        "导出原始素材档案 (.md)",
+                                                    ))
+                                                    .icon(IconName::Download)
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store
+                                                                    .export_selected_source_dossier(
+                                                                        false, cx,
+                                                                    );
+                                                            },
+                                                        );
+                                                    }),
+                                                )
+                                                .item(
+                                                    PopupMenuItem::new(locale.pick(
+                                                        "Export Source Dossier (.json)",
+                                                        "导出原始素材档案 (.json)",
+                                                    ))
+                                                    .icon(IconName::FileText)
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store
+                                                                    .export_selected_source_dossier(
+                                                                        true, cx,
+                                                                    );
+                                                            },
+                                                        );
+                                                    }),
+                                                )
+                                            },
+                                        ),
+                                )
+                            })
+                            .child(
+                                Button::new("btn-close-inspector")
+                                    .ghost()
+                                    .size(scaled_px(FILTER_CONTROL_HEIGHT, cx))
+                                    .icon(IconName::PanelRight)
+                                    .tooltip(format!(
+                                        "{} ({PRIMARY_MOD}+I)",
+                                        locale.pick("Hide Teardown Inspector", "收起拆解工作台")
+                                    ))
+                                    .on_click(|_, window, cx| {
+                                        window.dispatch_action(Box::new(ToggleInspector), cx);
+                                    }),
+                            ),
                     ),
             )
             .map(|root| match selected {

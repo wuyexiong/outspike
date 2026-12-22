@@ -1,4 +1,4 @@
-//! Zero-GPUI, zero-Tokio headless CLI engine for Outspike (Stage 2 / Step 2.3).
+//! Zero-GPUI, zero-Tokio headless CLI engine for Outspike (Stage 2 Step 2.3 + Stage 4 Step 4.3).
 //!
 //! Shares the exact same local SQLite WAL database (`OUTSPIKE_CONFIG_DIR` aware),
 //! `settings.json` proxy preferences, and encrypted API key vault as the desktop workbench.
@@ -9,47 +9,65 @@ use chrono::{DateTime, Utc};
 use outspike_core::{
     briefing::{
         AtomSearchFilters, AtomSearchReport, AtomSearchScope, ChannelLabReport, CompareVideoInput,
-        InspectDataSources, MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS, VideoInspectReport,
-        build_comparison_ai_prompt, build_story_blueprint, build_topic_comparison_brief,
-        build_video_inspect_report, render_atom_search_markdown, render_channel_dna_markdown,
-        render_comparison_brief_markdown, render_story_blueprint_markdown,
-        render_video_inspect_markdown, serialize_comparison_brief_json,
+        InspectDataSources, MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS, ScanDiscoveryReport,
+        VideoInspectReport, WatchlistHotReport, build_comparison_ai_prompt, build_story_blueprint,
+        build_topic_comparison_brief, build_video_inspect_report, render_atom_search_markdown,
+        render_channel_dna_markdown, render_comparison_brief_markdown,
+        render_scan_discovery_markdown, render_story_blueprint_markdown,
+        render_video_inspect_markdown, render_watchlist_hot_markdown,
+        serialize_comparison_brief_json,
     },
     creator_lab::compare_against_self_channel,
+    dossier::{
+        MAX_DOSSIER_VIDEOS, MIN_DOSSIER_VIDEOS, SourceDossierInput, build_source_dossier,
+        render_source_dossier_markdown, serialize_source_dossier_json,
+    },
     i18n::Locale,
-    models::{PLATFORM_YOUTUBE, StudyWorkflowStatus, TeardownMaterials},
+    models::{
+        NichePack, PLATFORM_YOUTUBE, RadarMode, ScanParams, SortBy, StudyWorkflowStatus,
+        TeardownMaterials, UNLIMITED_MAX_SUBS, VideoOutlier, WatchlistDurationMode,
+    },
+    niche_presets::fresh_breakout_queries_for_pack,
     retention::{
         YOUTUBE_WATCH_BASE, build_video_forensics_ext, extract_watch_page_signals_from_html,
         fetch_sponsor_segments, fetch_watch_page_html_from_base,
     },
+    scoring::{apply_local_filters, sort_outliers},
     transcript::fetch_video_transcript_with_watch_html,
     youtube_api::{
         ApiCacheStore, ChannelLookupRef, NoopApiCache, QuickSearchTarget, YouTubeApiClient,
-        build_proxied_agent, fetch_channel_dna_profile, inspect_single_video,
-        parse_quick_search_target,
+        build_proxied_agent, fast_scan_watchlist_rss, fetch_channel_dna_profile,
+        inspect_single_video, parse_quick_search_target, refresh_watchlist_channels,
+        run_four_stage_funnel_with_params,
     },
 };
 use outspike_storage::{
     db::{
-        SqliteApiCache, find_channel_dna_profile_by_handle_or_id, get_cached_outlier_by_id,
-        get_self_channel_dna_profile, get_video_forensics_ext, get_video_study_note,
+        SqliteApiCache, commit_scan_results, find_channel_dna_profile_by_handle_or_id,
+        get_cached_outlier_by_id, get_self_channel_dna_profile, get_video_forensics_ext,
+        get_video_study_note, list_all_cached_outliers, list_channel_dna_profiles,
+        list_niche_packs, list_watched_channels, load_cached_pack_outliers_at,
         load_cached_teardown_record, open_db, record_quota_spend_at, save_cached_outlier,
         save_hot_comments, save_transcript, search_swipe_atoms, search_video_study_notes,
-        upsert_channel_dna_profile, upsert_video_forensics_ext,
+        upsert_channel_dna_profile, upsert_video_forensics_ext, upsert_watched_channel,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
     settings::load_settings_from,
 };
 use std::{
+    collections::{HashMap, HashSet},
     ffi::OsStr,
     io::{self, Write},
     path::PathBuf,
     process::ExitCode,
+    sync::Arc,
 };
 
 const EXIT_USAGE: u8 = 2;
 const DEFAULT_ATOM_SEARCH_LIMIT: usize = 50;
+const DEFAULT_DISCOVERY_LIMIT: usize = 50;
+const ALLOWED_CLI_WINDOW_DAYS: [u32; 4] = [1, 5, 7, 30];
 
 /// Output serialization format emitted to `stdout`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,6 +93,28 @@ pub struct GlobalOptions {
 pub enum CliCommand {
     Help,
     Version,
+    WatchlistHot {
+        days: u32,
+        group: Option<String>,
+        duration: WatchlistDurationMode,
+        sort: SortBy,
+        rss_fast: bool,
+        limit: usize,
+    },
+    Scan {
+        target: String,
+        days: u32,
+        mode: RadarMode,
+        search_lang: Option<String>,
+        limit: usize,
+    },
+    Dossier {
+        targets: Vec<String>,
+        include_comments: bool,
+        include_transcript: bool,
+        include_forensics: bool,
+        include_sponsorblock: bool,
+    },
     Inspect {
         target: String,
         include_comments: bool,
@@ -173,6 +213,13 @@ USAGE:\n\
   outspike-cli <COMMAND> [OPTIONS]\n\
 \n\
 COMMANDS:\n\
+  watchlist hot                         Grouped tracked-channel hot feed (0-quota RSS fast scan,\n\
+                                        deep refresh, or offline SQLite cache; VPH / velocity / mult / views)\n\
+  scan <query-or-pack>                  Discover low-sub outliers or fresh breakouts by built-in/custom\n\
+                                        Niche Pack ID/name or ad-hoc search query\n\
+  dossier <video-id-or-url...>          Tool-agnostic Source Dossier fact pack for 1..5 videos\n\
+                                        (hard metrics + VPH, description links, chapters, full transcript,\n\
+                                        Most Replayed peaks, audience questions & cross-source synthesis)\n\
   inspect <video-url-or-id>             Full outlier baseline, chapters, transcript, Most Replayed peaks,\n\
                                         comment demand mine, PacingTelemetry, and optional SponsorBlock\n\
   channel <handle-or-url-or-ucid>       Creator Lab 50-upload cleaned DNA profile, Top 20% vs Bottom 20%\n\
@@ -194,7 +241,19 @@ COMMON OPTIONS:\n\
   -V, --version                         Show version\n\
 \n\
 SUBCOMMAND OPTIONS:\n\
-  inspect / blueprint:\n\
+  watchlist hot:\n\
+    --days <1|5|7|30>                   Recency window in days (default: 7)\n\
+    --group <name>                      Filter tracked channels by Watchlist group name (or \"ungrouped\")\n\
+    --duration <long|short|all>         long (>=3m), short (>=1m excl. #shorts), or all (default: long)\n\
+    --sort <vph|velocity|mult|views>    Sort by VPH, daily velocity, multiplier, or views (default: vph)\n\
+    --rss-fast                          Run 0-quota official channel RSS probe + batched live videos.list\n\
+    --limit <n>                         Max videos to output (default: 50)\n\
+  scan <query-or-pack>:\n\
+    --days <1|5|7|30>                   Publish window in days (default: 7 for fresh, 30 for outlier)\n\
+    --mode <outlier|fresh>              Low-sub outlier mode or fresh breakout mode (default: outlier)\n\
+    --search-lang <code>                Override YouTube search language (e.g. en, zh, all)\n\
+    --limit <n>                         Max videos to output (default: 50)\n\
+  dossier / inspect / blueprint:\n\
     --no-comments                       Skip fetching hot comments in live mode\n\
     --no-transcript                     Skip fetching timeline transcript in live mode\n\
     --no-forensics                      Skip watch-page Most Replayed / Storyboard fetch\n\
@@ -283,6 +342,65 @@ fn parse_status_flag(raw: &str) -> Result<StudyWorkflowStatus, CliError> {
     }
 }
 
+fn parse_window_days_flag(raw: &str) -> Result<u32, CliError> {
+    let parsed = raw.trim().parse::<u32>().map_err(|_| {
+        CliError::Usage(format!(
+            "invalid --days '{raw}'; expected one of: 1, 5, 7, 30"
+        ))
+    })?;
+    if ALLOWED_CLI_WINDOW_DAYS.contains(&parsed) {
+        Ok(parsed)
+    } else {
+        Err(CliError::Usage(format!(
+            "unsupported --days '{parsed}'; expected one of: 1, 5, 7, 30"
+        )))
+    }
+}
+
+fn parse_watchlist_duration_flag(raw: &str) -> Result<WatchlistDurationMode, CliError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "long" | "longform" => Ok(WatchlistDurationMode::LongformOnly),
+        "short" | "clips" => Ok(WatchlistDurationMode::IncludeShortClips),
+        "all" => Ok(WatchlistDurationMode::All),
+        _ => Err(CliError::Usage(format!(
+            "unsupported --duration '{raw}'; expected one of: long, short, all"
+        ))),
+    }
+}
+
+fn parse_watchlist_sort_flag(raw: &str) -> Result<SortBy, CliError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "vph" => Ok(SortBy::ViewsPerHour),
+        "velocity" | "daily" => Ok(SortBy::ViewsPerDay),
+        "mult" | "multiplier" => Ok(SortBy::OutlierMultiplier),
+        "views" => Ok(SortBy::TotalViews),
+        _ => Err(CliError::Usage(format!(
+            "unsupported --sort '{raw}'; expected one of: vph, velocity, mult, views"
+        ))),
+    }
+}
+
+fn parse_radar_mode_flag(raw: &str) -> Result<RadarMode, CliError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "outlier" => Ok(RadarMode::Outlier),
+        "fresh" | "fresh_breakout" => Ok(RadarMode::FreshBreakout),
+        _ => Err(CliError::Usage(format!(
+            "unsupported --mode '{raw}'; expected one of: outlier, fresh"
+        ))),
+    }
+}
+
+fn parse_positive_limit(raw: &str) -> Result<usize, CliError> {
+    let parsed_limit = raw
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| CliError::Usage(format!("invalid --limit '{raw}'; expected integer")))?;
+    if parsed_limit == 0 {
+        return Err(CliError::Usage("--limit must be >= 1".to_owned()));
+    }
+    Ok(parsed_limit)
+}
+
 /// Parses CLI arguments into a strongly-typed [`ParsedInvocation`].
 pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
     if args.is_empty() {
@@ -326,6 +444,233 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
     idx += 1;
 
     let command = match subcmd {
+        "watchlist" => {
+            let Some(action) = args.get(idx).map(String::as_str) else {
+                return Err(CliError::Usage(
+                    "`watchlist` requires a subcommand (expected `watchlist hot`)".to_owned(),
+                ));
+            };
+            if matches!(action, "-h" | "--help") {
+                return Ok(ParsedInvocation {
+                    global,
+                    command: CliCommand::Help,
+                });
+            }
+            if action != "hot" {
+                return Err(CliError::Usage(format!(
+                    "unsupported `watchlist` subcommand '{action}'; expected `hot`"
+                )));
+            }
+            idx += 1;
+
+            let mut days: u32 = 7;
+            let mut group: Option<String> = None;
+            let mut duration = WatchlistDurationMode::LongformOnly;
+            let mut sort = SortBy::ViewsPerHour;
+            let mut rss_fast = false;
+            let mut limit = DEFAULT_DISCOVERY_LIMIT;
+
+            while idx < args.len() {
+                let tok = args[idx].as_str();
+                if matches!(tok, "-h" | "--help") {
+                    return Ok(ParsedInvocation {
+                        global,
+                        command: CliCommand::Help,
+                    });
+                }
+                if try_consume_global_flag(args, &mut idx, &mut global)? {
+                    idx += 1;
+                    continue;
+                }
+                match tok {
+                    "--days" => {
+                        let val = next_flag_value(args, &mut idx, "--days")?;
+                        days = parse_window_days_flag(&val)?;
+                    }
+                    "--group" => {
+                        let val = next_flag_value(args, &mut idx, "--group")?;
+                        if val.trim().is_empty() {
+                            return Err(CliError::Usage("--group cannot be empty".to_owned()));
+                        }
+                        group = Some(val.trim().to_owned());
+                    }
+                    "--duration" => {
+                        let val = next_flag_value(args, &mut idx, "--duration")?;
+                        duration = parse_watchlist_duration_flag(&val)?;
+                    }
+                    "--sort" => {
+                        let val = next_flag_value(args, &mut idx, "--sort")?;
+                        sort = parse_watchlist_sort_flag(&val)?;
+                    }
+                    "--rss-fast" => {
+                        rss_fast = true;
+                    }
+                    "--limit" => {
+                        let val = next_flag_value(args, &mut idx, "--limit")?;
+                        limit = parse_positive_limit(&val)?;
+                    }
+                    other if other.starts_with('-') => {
+                        return Err(CliError::Usage(format!(
+                            "unknown flag '{other}' for `watchlist hot`"
+                        )));
+                    }
+                    positional => {
+                        return Err(CliError::Usage(format!(
+                            "unexpected positional argument '{positional}' for `watchlist hot`"
+                        )));
+                    }
+                }
+                idx += 1;
+            }
+
+            if rss_fast && global.offline {
+                return Err(CliError::Usage(
+                    "--rss-fast and --offline cannot be combined".to_owned(),
+                ));
+            }
+            if rss_fast && global.refresh {
+                return Err(CliError::Usage(
+                    "--rss-fast and --refresh cannot be combined".to_owned(),
+                ));
+            }
+
+            CliCommand::WatchlistHot {
+                days,
+                group,
+                duration,
+                sort,
+                rss_fast,
+                limit,
+            }
+        }
+        "scan" => {
+            let mut target: Option<String> = None;
+            let mut days_override: Option<u32> = None;
+            let mut mode = RadarMode::Outlier;
+            let mut search_lang: Option<String> = None;
+            let mut limit = DEFAULT_DISCOVERY_LIMIT;
+
+            while idx < args.len() {
+                let tok = args[idx].as_str();
+                if matches!(tok, "-h" | "--help") {
+                    return Ok(ParsedInvocation {
+                        global,
+                        command: CliCommand::Help,
+                    });
+                }
+                if try_consume_global_flag(args, &mut idx, &mut global)? {
+                    idx += 1;
+                    continue;
+                }
+                match tok {
+                    "--days" => {
+                        let val = next_flag_value(args, &mut idx, "--days")?;
+                        days_override = Some(parse_window_days_flag(&val)?);
+                    }
+                    "--mode" => {
+                        let val = next_flag_value(args, &mut idx, "--mode")?;
+                        mode = parse_radar_mode_flag(&val)?;
+                    }
+                    "--search-lang" => {
+                        let val = next_flag_value(args, &mut idx, "--search-lang")?;
+                        if val.trim().is_empty() {
+                            return Err(CliError::Usage(
+                                "--search-lang cannot be empty".to_owned(),
+                            ));
+                        }
+                        search_lang = Some(val.trim().to_ascii_lowercase());
+                    }
+                    "--limit" => {
+                        let val = next_flag_value(args, &mut idx, "--limit")?;
+                        limit = parse_positive_limit(&val)?;
+                    }
+                    other if other.starts_with('-') => {
+                        return Err(CliError::Usage(format!(
+                            "unknown flag '{other}' for `scan`"
+                        )));
+                    }
+                    positional => {
+                        if target.is_some() {
+                            return Err(CliError::Usage(format!(
+                                "unexpected extra argument '{positional}' for `scan` (quote multi-word queries)"
+                            )));
+                        }
+                        if positional.trim().is_empty() {
+                            return Err(CliError::Usage(
+                                "`scan` <query-or-pack> cannot be empty".to_owned(),
+                            ));
+                        }
+                        target = Some(positional.trim().to_owned());
+                    }
+                }
+                idx += 1;
+            }
+
+            let target = target.ok_or_else(|| {
+                CliError::Usage("`scan` requires a <query-or-pack> argument".to_owned())
+            })?;
+            let days = days_override.unwrap_or(match mode {
+                RadarMode::FreshBreakout => 7,
+                RadarMode::Outlier => 30,
+            });
+
+            CliCommand::Scan {
+                target,
+                days,
+                mode,
+                search_lang,
+                limit,
+            }
+        }
+        "dossier" => {
+            let mut targets: Vec<String> = Vec::new();
+            let mut include_comments = true;
+            let mut include_transcript = true;
+            let mut include_forensics = true;
+            let mut include_sponsorblock = true;
+
+            while idx < args.len() {
+                let tok = args[idx].as_str();
+                if matches!(tok, "-h" | "--help") {
+                    return Ok(ParsedInvocation {
+                        global,
+                        command: CliCommand::Help,
+                    });
+                }
+                if try_consume_global_flag(args, &mut idx, &mut global)? {
+                    idx += 1;
+                    continue;
+                }
+                match tok {
+                    "--no-comments" => include_comments = false,
+                    "--no-transcript" => include_transcript = false,
+                    "--no-forensics" => include_forensics = false,
+                    "--no-sponsorblock" => include_sponsorblock = false,
+                    other if other.starts_with('-') => {
+                        return Err(CliError::Usage(format!(
+                            "unknown flag '{other}' for `dossier`"
+                        )));
+                    }
+                    positional => targets.push(positional.to_owned()),
+                }
+                idx += 1;
+            }
+
+            if targets.len() < MIN_DOSSIER_VIDEOS || targets.len() > MAX_DOSSIER_VIDEOS {
+                return Err(CliError::Usage(format!(
+                    "`dossier` requires {MIN_DOSSIER_VIDEOS} to {MAX_DOSSIER_VIDEOS} video URLs or IDs (received {})",
+                    targets.len()
+                )));
+            }
+
+            CliCommand::Dossier {
+                targets,
+                include_comments,
+                include_transcript,
+                include_forensics,
+                include_sponsorblock,
+            }
+        }
         "inspect" | "blueprint" => {
             let is_blueprint = subcmd == "blueprint";
             let mut target: Option<String> = None;
@@ -562,7 +907,7 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
         }
         unknown => {
             return Err(CliError::Usage(format!(
-                "unknown command '{unknown}'; expected one of: inspect, channel, compare, blueprint, atoms"
+                "unknown command '{unknown}'; expected one of: watchlist, scan, dossier, inspect, channel, compare, blueprint, atoms"
             )));
         }
     };
@@ -934,6 +1279,470 @@ fn execute_invocation<WOut: Write, WErr: Write>(
             writeln!(stdout, "outspike-cli {}", env!("CARGO_PKG_VERSION"))
                 .map_err(|e| CliError::Runtime(format!("stdout write failed: {e}")))?;
             Ok(())
+        }
+        CliCommand::WatchlistHot {
+            days,
+            group,
+            duration,
+            sort,
+            rss_fast,
+            limit,
+        } => {
+            let env = RuntimeEnv::resolve(&inv.global)?;
+            let conn = open_db(&env.paths.sqlite_db_path())
+                .map_err(|e| CliError::Runtime(format!("failed to open SQLite database: {e}")))?;
+
+            let all_watched = list_watched_channels(&conn).map_err(|e| {
+                CliError::Runtime(format!("failed to load Watchlist channels: {e}"))
+            })?;
+            if all_watched.is_empty() {
+                return Err(CliError::Runtime(
+                    "no tracked Watchlist channels found in local SQLite. Add channels in Outspike first."
+                        .to_owned(),
+                ));
+            }
+
+            let targets: Vec<_> = match group.as_deref() {
+                None => all_watched,
+                Some(raw_group) => {
+                    let g = raw_group.trim();
+                    all_watched
+                        .into_iter()
+                        .filter(|ch| {
+                            ch.normalized_group().eq_ignore_ascii_case(g)
+                                || (g.eq_ignore_ascii_case("ungrouped")
+                                    && ch.normalized_group().is_empty())
+                        })
+                        .collect()
+                }
+            };
+            if targets.is_empty() {
+                return Err(CliError::Runtime(format!(
+                    "no tracked Watchlist channels matched group '{}'",
+                    group.as_deref().unwrap_or("")
+                )));
+            }
+
+            let target_ids: HashSet<&str> = targets.iter().map(|c| c.channel_id.as_str()).collect();
+
+            // Gather locally cached videos for these tracked channels (`saved_outliers` first, then Creator Lab fallback).
+            let mut by_video_id: HashMap<String, Arc<VideoOutlier>> = HashMap::new();
+            for item in list_all_cached_outliers(&conn)
+                .map_err(|e| CliError::Runtime(format!("failed to read cached outliers: {e}")))?
+            {
+                if target_ids.contains(item.channel_id.as_str()) {
+                    by_video_id.entry(item.video_id.clone()).or_insert(item);
+                }
+            }
+            if let Ok(profiles) = list_channel_dna_profiles(&conn) {
+                for prof in profiles {
+                    if !target_ids.contains(prof.channel_id.as_str()) {
+                        continue;
+                    }
+                    for upload in prof.recent_uploads {
+                        by_video_id
+                            .entry(upload.video_id.clone())
+                            .or_insert_with(|| Arc::new(upload));
+                    }
+                }
+            }
+
+            let mut quota_units_spent = 0_u32;
+            let mut rss_probed_channels = 0_usize;
+            let mut rss_failed_channels: Vec<String> = Vec::new();
+
+            let use_rss_live =
+                *rss_fast || (!inv.global.offline && !inv.global.refresh && by_video_id.is_empty());
+
+            let data_source: String = if use_rss_live {
+                let api_key = read_youtube_api_key_with_paths(&env.paths).map_err(|e| {
+                    CliError::Runtime(format!(
+                        "YouTube API Key required for live Watchlist RSS scan: {e} (configure in Outspike Settings or set OUTSPIKE_YOUTUBE_API_KEY)"
+                    ))
+                })?;
+                let agent = build_proxied_agent(&env.proxy_setting)
+                    .map_err(|e| CliError::Runtime(format!("proxy configuration failed: {e}")))?;
+                let mut live_cache = SqliteApiCache::new(&conn).with_ttl_secs(0);
+                let (result, spends) = fast_scan_watchlist_rss(
+                    &agent,
+                    &api_key,
+                    &targets,
+                    *duration,
+                    Some(*days),
+                    &mut live_cache,
+                )
+                .map_err(|e| CliError::Runtime(format!("Watchlist RSS fast scan failed: {e}")))?;
+
+                for ch in &result.updated_channels {
+                    let _ = upsert_watched_channel(&conn, ch);
+                }
+                commit_scan_results(
+                    &conn,
+                    "watchlist_rss_fast_radar",
+                    &result.recent_outliers,
+                    &spends,
+                )
+                .map_err(|e| CliError::Runtime(format!("failed to persist RSS results: {e}")))?;
+
+                quota_units_spent = spends.iter().map(|s| s.units).sum();
+                rss_probed_channels = result.rss_probed_channels;
+                rss_failed_channels = result
+                    .rss_failed_channels
+                    .into_iter()
+                    .map(|f| format!("{} ({}): {}", f.channel_title, f.channel_id, f.error))
+                    .collect();
+                if !rss_failed_channels.is_empty() {
+                    let _ = writeln!(
+                        stderr,
+                        "note: skipped {} RSS channel(s) due to 429/timeout: {}",
+                        rss_failed_channels.len(),
+                        rss_failed_channels.join(", ")
+                    );
+                }
+                for item in result.recent_outliers {
+                    by_video_id.insert(item.video_id.clone(), item);
+                }
+                "rss_fast".to_owned()
+            } else if inv.global.refresh {
+                let api_key = read_youtube_api_key_with_paths(&env.paths).map_err(|e| {
+                    CliError::Runtime(format!(
+                        "YouTube API Key required for Watchlist --refresh: {e} (configure in Outspike Settings or set OUTSPIKE_YOUTUBE_API_KEY)"
+                    ))
+                })?;
+                let agent = build_proxied_agent(&env.proxy_setting)
+                    .map_err(|e| CliError::Runtime(format!("proxy configuration failed: {e}")))?;
+                let mut live_cache = SqliteApiCache::new(&conn).with_ttl_secs(0);
+                let (result, spends) = refresh_watchlist_channels(
+                    &agent,
+                    &api_key,
+                    &targets,
+                    50,
+                    *duration,
+                    &mut live_cache,
+                )
+                .map_err(|e| CliError::Runtime(format!("Watchlist deep refresh failed: {e}")))?;
+
+                for ch in &result.updated_channels {
+                    let _ = upsert_watched_channel(&conn, ch);
+                }
+                commit_scan_results(
+                    &conn,
+                    "watchlist_weekly_radar",
+                    &result.recent_outliers,
+                    &spends,
+                )
+                .map_err(|e| {
+                    CliError::Runtime(format!("failed to persist Watchlist refresh: {e}"))
+                })?;
+
+                quota_units_spent = spends.iter().map(|s| s.units).sum();
+                for item in result.recent_outliers {
+                    by_video_id.insert(item.video_id.clone(), item);
+                }
+                "deep_refresh".to_owned()
+            } else if inv.global.offline {
+                "cache_offline".to_owned()
+            } else {
+                "cache".to_owned()
+            };
+
+            let max_hours = f64::from(*days) * 24.0;
+            let mut filtered: Vec<Arc<VideoOutlier>> = by_video_id
+                .into_values()
+                .filter(|v| duration.matches_video(v.duration_sec, &v.title))
+                .filter(|v| v.effective_age_hours() <= max_hours)
+                .collect();
+            sort_outliers(&mut filtered, *sort);
+            filtered.truncate(*limit);
+
+            let videos: Vec<VideoOutlier> = filtered.into_iter().map(|a| (*a).clone()).collect();
+            let report = WatchlistHotReport {
+                platform: PLATFORM_YOUTUBE.to_owned(),
+                data_source,
+                days: *days,
+                group: group.clone(),
+                duration_mode: *duration,
+                sort_by: *sort,
+                tracked_channel_count: targets.len(),
+                video_count: videos.len(),
+                quota_units_spent,
+                rss_probed_channels,
+                rss_failed_channels,
+                videos,
+                generated_at_unix: Utc::now().timestamp(),
+            };
+            write_formatted(&report, inv.global.format, stdout, |r| {
+                render_watchlist_hot_markdown(r, env.locale)
+            })
+        }
+        CliCommand::Scan {
+            target,
+            days,
+            mode,
+            search_lang,
+            limit,
+        } => {
+            let env = RuntimeEnv::resolve(&inv.global)?;
+            let conn = open_db(&env.paths.sqlite_db_path())
+                .map_err(|e| CliError::Runtime(format!("failed to open SQLite database: {e}")))?;
+
+            let packs = list_niche_packs(&conn)
+                .map_err(|e| CliError::Runtime(format!("failed to load Niche Packs: {e}")))?;
+            let matched_pack = packs.into_iter().find(|p| {
+                p.id.eq_ignore_ascii_case(target)
+                    || p.name_en.eq_ignore_ascii_case(target)
+                    || p.name_zh.eq_ignore_ascii_case(target)
+            });
+
+            let (pack, target_kind) = if let Some(found) = matched_pack {
+                (found, "pack".to_owned())
+            } else {
+                let norm_lang = search_lang.as_deref().unwrap_or("en").to_ascii_lowercase();
+                let adhoc = NichePack {
+                    id: format!("custom:{}", target.to_ascii_lowercase()),
+                    name_en: target.clone(),
+                    name_zh: target.clone(),
+                    icon: "Search".to_owned(),
+                    queries: vec![target.clone()],
+                    default_lang: norm_lang,
+                    default_max_subs: if *mode == RadarMode::FreshBreakout {
+                        UNLIMITED_MAX_SUBS
+                    } else {
+                        50_000
+                    },
+                    is_builtin: false,
+                    sort_order: 999,
+                };
+                (adhoc, "query".to_owned())
+            };
+
+            let mut filters = mode.default_filter_spec();
+            filters.max_age_days = *days;
+            let effective_lang = search_lang
+                .as_deref()
+                .map_or_else(|| pack.default_lang.to_ascii_lowercase(), str::to_owned);
+            let params = ScanParams::for_pack_with_mode(&pack, *mode, &filters, &effective_lang);
+            let cache_pack_key = params.pack_scan_cache_key(&pack, *mode, &effective_lang);
+            let base_cache_key = if effective_lang.eq_ignore_ascii_case("en") {
+                pack.id.clone()
+            } else {
+                format!("{}:{effective_lang}", pack.id)
+            };
+            let cache_ttl_secs = params.pack_scan_cache_ttl_secs();
+            let now_unix = Utc::now().timestamp();
+
+            let exact_cached = if inv.global.refresh {
+                None
+            } else {
+                let ttl = if inv.global.offline {
+                    i64::MAX
+                } else {
+                    cache_ttl_secs
+                };
+                load_cached_pack_outliers_at(&conn, &cache_pack_key, now_unix, ttl).map_err(
+                    |e| CliError::Runtime(format!("SQLite pack cache lookup failed: {e}")),
+                )?
+            };
+
+            let (mut result_arcs, from_cache, data_source, quota_units_spent) = if let Some(
+                cached,
+            ) = exact_cached
+            {
+                let filtered = apply_local_filters(&cached, &filters);
+                let src = if inv.global.offline {
+                    "cache_offline"
+                } else {
+                    "cache"
+                };
+                (filtered, true, src.to_owned(), 0_u32)
+            } else if inv.global.offline {
+                // Offline fallback: inspect base pack snapshot or saved_outliers matching this pack/query.
+                let mut fallback_pool: Vec<Arc<VideoOutlier>> =
+                    load_cached_pack_outliers_at(&conn, &base_cache_key, now_unix, i64::MAX)
+                        .map_err(|e| {
+                            CliError::Runtime(format!("SQLite base cache lookup failed: {e}"))
+                        })?
+                        .unwrap_or_default();
+
+                if fallback_pool.is_empty() {
+                    let needle = target.to_ascii_lowercase();
+                    let all_cached = list_all_cached_outliers(&conn).map_err(|e| {
+                        CliError::Runtime(format!("SQLite cached outliers lookup failed: {e}"))
+                    })?;
+                    fallback_pool = all_cached
+                        .into_iter()
+                        .filter(|v| {
+                            if target_kind == "pack" {
+                                v.pack_id.eq_ignore_ascii_case(&pack.id)
+                            } else {
+                                v.pack_id.eq_ignore_ascii_case(&pack.id)
+                                    || v.matched_query.to_ascii_lowercase().contains(&needle)
+                                    || v.title.to_ascii_lowercase().contains(&needle)
+                                    || v.channel_title.to_ascii_lowercase().contains(&needle)
+                            }
+                        })
+                        .collect();
+                }
+
+                if fallback_pool.is_empty() {
+                    return Err(CliError::Runtime(format!(
+                        "no cached scan results found for '{target}' in local SQLite (running in --offline mode). Re-run without --offline to fetch."
+                    )));
+                }
+
+                let filtered = apply_local_filters(&fallback_pool, &filters);
+                (filtered, true, "cache_offline".to_owned(), 0_u32)
+            } else {
+                let api_key = read_youtube_api_key_with_paths(&env.paths).map_err(|e| {
+                        CliError::Runtime(format!(
+                            "YouTube API Key required to scan '{target}': {e} (configure in Outspike Settings or set OUTSPIKE_YOUTUBE_API_KEY)"
+                        ))
+                    })?;
+                let agent = build_proxied_agent(&env.proxy_setting)
+                    .map_err(|e| CliError::Runtime(format!("proxy configuration failed: {e}")))?;
+                let mut effective_pack = pack.clone();
+                if *mode == RadarMode::FreshBreakout
+                    && pack.is_builtin
+                    && let Some(fresh_queries) = fresh_breakout_queries_for_pack(&pack.id)
+                {
+                    effective_pack.queries =
+                        fresh_queries.iter().map(|q| (*q).to_owned()).collect();
+                }
+                let ttl = if inv.global.refresh {
+                    0
+                } else {
+                    cache_ttl_secs
+                };
+                let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
+                let (scanned, spends) = run_four_stage_funnel_with_params(
+                    &agent,
+                    &api_key,
+                    &effective_pack,
+                    &params,
+                    &mut sqlite_cache,
+                )
+                .map_err(|e| CliError::Runtime(format!("scan failed for '{target}': {e}")))?;
+
+                commit_scan_results(&conn, &cache_pack_key, &scanned, &spends).map_err(|e| {
+                    CliError::Runtime(format!("failed to persist scan results: {e}"))
+                })?;
+                let spent_units: u32 = spends.iter().map(|s| s.units).sum();
+                let mut sorted = scanned;
+                sort_outliers(&mut sorted, filters.sort_by);
+                let src = if inv.global.refresh {
+                    "live_refresh"
+                } else {
+                    "live_api"
+                };
+                (sorted, false, src.to_owned(), spent_units)
+            };
+
+            result_arcs.truncate(*limit);
+            let videos: Vec<VideoOutlier> = result_arcs.into_iter().map(|a| (*a).clone()).collect();
+            let report = ScanDiscoveryReport {
+                platform: PLATFORM_YOUTUBE.to_owned(),
+                target_input: target.clone(),
+                target_kind,
+                pack_id: pack.id.clone(),
+                pack_name: pack.display_name(env.locale).to_owned(),
+                mode: *mode,
+                days: *days,
+                sort_by: filters.sort_by,
+                from_cache,
+                data_source,
+                quota_units_spent,
+                video_count: videos.len(),
+                videos,
+                generated_at_unix: now_unix,
+            };
+            write_formatted(&report, inv.global.format, stdout, |r| {
+                render_scan_discovery_markdown(r, env.locale)
+            })
+        }
+        CliCommand::Dossier {
+            targets,
+            include_comments,
+            include_transcript,
+            include_forensics,
+            include_sponsorblock,
+        } => {
+            let env = RuntimeEnv::resolve(&inv.global)?;
+            let mut video_ids = Vec::with_capacity(targets.len());
+            for raw in targets {
+                let vid = parse_video_id_arg(raw)?;
+                if !video_ids.contains(&vid) {
+                    video_ids.push(vid);
+                }
+            }
+            if video_ids.len() < MIN_DOSSIER_VIDEOS || video_ids.len() > MAX_DOSSIER_VIDEOS {
+                return Err(CliError::Usage(format!(
+                    "`dossier` requires {MIN_DOSSIER_VIDEOS} to {MAX_DOSSIER_VIDEOS} distinct video IDs (got {})",
+                    video_ids.len()
+                )));
+            }
+
+            let mut inputs = Vec::with_capacity(video_ids.len());
+            for vid in &video_ids {
+                let report = resolve_video_inspect_report(
+                    &env,
+                    &inv.global,
+                    vid,
+                    &InspectOptions {
+                        include_comments: *include_comments,
+                        include_transcript: *include_transcript,
+                        include_forensics: *include_forensics,
+                        include_sponsorblock: *include_sponsorblock,
+                        fetch_missing_enrichment: !inv.global.offline,
+                    },
+                    stderr,
+                )?;
+                let mats = if report.hot_comments.is_empty() && report.transcript.is_empty() {
+                    None
+                } else {
+                    Some(TeardownMaterials {
+                        video_id: report.video.video_id.clone(),
+                        comments: report.hot_comments,
+                        transcript: report.transcript,
+                        fetched_at_unix: report.generated_at_unix,
+                    })
+                };
+                let forensics = Some(outspike_core::retention::VideoForensicsExt {
+                    video_id: report.video.video_id.clone(),
+                    chapters: report.chapters,
+                    comment_insights: report.comment_insights,
+                    heatmap: report.heatmap,
+                    storyboard: report.storyboard,
+                    sponsor_segments: report.sponsor_segments,
+                    pacing: report.pacing,
+                    production_hints: report.production_hints,
+                    fetched_at_unix: report.generated_at_unix,
+                });
+                inputs.push(SourceDossierInput {
+                    outlier: report.video,
+                    materials: mats,
+                    forensics,
+                    study_note: report.study_note,
+                });
+            }
+
+            let dossier = build_source_dossier(&inputs, Utc::now().timestamp())
+                .map_err(|e| CliError::Runtime(e.to_string()))?;
+
+            match inv.global.format {
+                OutputFormat::Json => {
+                    let json = serialize_source_dossier_json(&dossier)
+                        .map_err(|e| CliError::Runtime(e.to_string()))?;
+                    write!(stdout, "{json}")
+                        .map_err(|e| CliError::Runtime(format!("stdout write failed: {e}")))?;
+                    Ok(())
+                }
+                OutputFormat::Markdown => {
+                    let md = render_source_dossier_markdown(&dossier, env.locale);
+                    write!(stdout, "{md}")
+                        .map_err(|e| CliError::Runtime(format!("stdout write failed: {e}")))?;
+                    Ok(())
+                }
+            }
         }
         CliCommand::Inspect {
             target,
@@ -1358,5 +2167,114 @@ mod tests {
             "--refresh",
         ]));
         assert!(matches!(conflict, Err(CliError::Usage(_))));
+    }
+
+    #[test]
+    fn parse_args_handles_watchlist_hot_scan_and_dossier_subcommands() {
+        let wl = parse_args(&vec_s(&[
+            "watchlist",
+            "hot",
+            "--days",
+            "5",
+            "--group",
+            "AI & Dev",
+            "--duration",
+            "short",
+            "--sort",
+            "velocity",
+            "--rss-fast",
+            "--md",
+        ]))
+        .unwrap_or_else(|e| panic!("watchlist hot parse failed: {}", e.message()));
+        assert_eq!(wl.global.format, OutputFormat::Markdown);
+        assert!(matches!(
+            wl.command,
+            CliCommand::WatchlistHot {
+                days: 5,
+                group: Some(ref g),
+                duration: WatchlistDurationMode::IncludeShortClips,
+                sort: SortBy::ViewsPerDay,
+                rss_fast: true,
+                ..
+            } if g == "AI & Dev"
+        ));
+
+        let sc = parse_args(&vec_s(&[
+            "scan",
+            "tech_ai",
+            "--days",
+            "1",
+            "--mode",
+            "fresh",
+            "--offline",
+            "--json",
+        ]))
+        .unwrap_or_else(|e| panic!("scan parse failed: {}", e.message()));
+        assert!(sc.global.offline);
+        assert!(matches!(
+            sc.command,
+            CliCommand::Scan {
+                ref target,
+                days: 1,
+                mode: RadarMode::FreshBreakout,
+                ..
+            } if target == "tech_ai"
+        ));
+
+        let dos = parse_args(&vec_s(&[
+            "dossier",
+            "https://youtu.be/vid11111111",
+            "vid22222222",
+            "--no-sponsorblock",
+            "--md",
+        ]))
+        .unwrap_or_else(|e| panic!("dossier parse failed: {}", e.message()));
+        assert_eq!(dos.global.format, OutputFormat::Markdown);
+        assert!(matches!(
+            dos.command,
+            CliCommand::Dossier {
+                ref targets,
+                include_sponsorblock: false,
+                ..
+            } if targets.len() == 2
+        ));
+
+        // Reject invalid days, invalid duration/sort/mode, and conflicting flags
+        assert!(matches!(
+            parse_args(&vec_s(&["watchlist", "hot", "--days", "14"])),
+            Err(CliError::Usage(_))
+        ));
+        assert!(matches!(
+            parse_args(&vec_s(&["watchlist", "hot", "--rss-fast", "--offline"])),
+            Err(CliError::Usage(_))
+        ));
+        assert!(matches!(
+            parse_args(&vec_s(&["--offline", "watchlist", "hot", "--rss-fast"])),
+            Err(CliError::Usage(_))
+        ));
+        assert!(matches!(
+            parse_args(&vec_s(&["watchlist", "hot", "--rss-fast", "--refresh"])),
+            Err(CliError::Usage(_))
+        ));
+        assert!(matches!(
+            parse_args(&vec_s(&["scan", "tech_ai", "--mode", "bogus"])),
+            Err(CliError::Usage(_))
+        ));
+        assert!(matches!(
+            parse_args(&vec_s(&["dossier"])),
+            Err(CliError::Usage(_))
+        ));
+        assert!(matches!(
+            parse_args(&vec_s(&[
+                "dossier",
+                "v1111111111",
+                "v2222222222",
+                "v3333333333",
+                "v4444444444",
+                "v5555555555",
+                "v6666666666",
+            ])),
+            Err(CliError::Usage(_))
+        ));
     }
 }

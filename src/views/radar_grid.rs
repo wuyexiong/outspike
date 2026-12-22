@@ -2322,6 +2322,93 @@ impl RadarGridView {
                     ),
             )
             .child(
+                // Tool-Agnostic Cross-Source Dossier 1-Click Copy / Export Row (Step 4.3, 0 Extra Quota)
+                h_flex()
+                    .id("compare-dossier-row")
+                    .test_support()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_1p5()
+                    .pt(px(4.0))
+                    .border_t_1()
+                    .border_color(pal.border)
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1()
+                            .text_size(fs_chip)
+                            .font_semibold()
+                            .text_color(pal.text_sec)
+                            .child(Icon::new(IconName::Database).size(px(11.5)))
+                            .child(locale.pick(
+                                "Cross-Source Dossier (Tool-Agnostic Facts)",
+                                "跨源原始素材档案（工具无关事实包）",
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .child(
+                                Button::new("btn-compare-dossier-copy-md")
+                                    .outline()
+                                    .xsmall()
+                                    .disabled(!ready)
+                                    .icon(IconName::Copy)
+                                    .label(locale.pick("Copy Dossier .md", "复制素材档案 MD"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.copy_compare_source_dossier(false, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-compare-dossier-copy-json")
+                                    .outline()
+                                    .xsmall()
+                                    .disabled(!ready)
+                                    .icon(IconName::Code)
+                                    .label(locale.pick("Copy Dossier .json", "复制素材档案 JSON"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.copy_compare_source_dossier(true, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-compare-dossier-export-md")
+                                    .outline()
+                                    .xsmall()
+                                    .disabled(!ready)
+                                    .icon(IconName::Download)
+                                    .label(locale.pick("Export Dossier .md", "导出素材档案 .md"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.export_compare_source_dossier(false, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-compare-dossier-export-json")
+                                    .outline()
+                                    .xsmall()
+                                    .disabled(!ready)
+                                    .icon(IconName::FileText)
+                                    .label(
+                                        locale.pick("Export Dossier .json", "导出素材档案 .json"),
+                                    )
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.export_compare_source_dossier(true, cx);
+                                        });
+                                    }),
+                            ),
+                    ),
+            )
+            .child(
                 h_flex()
                     .w_full()
                     .flex_wrap()

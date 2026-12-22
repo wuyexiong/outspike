@@ -2,6 +2,7 @@
 
 pub mod briefing;
 pub mod creator_lab;
+pub mod dossier;
 pub mod export;
 pub mod forensics;
 pub mod i18n;

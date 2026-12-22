@@ -10,8 +10,9 @@ use crate::{
     },
     i18n::Locale,
     models::{
-        ContentStyle, HotComment, PLATFORM_YOUTUBE, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind,
-        TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote,
+        ContentStyle, HotComment, PLATFORM_YOUTUBE, RadarMode, SortBy, StudyWorkflowStatus,
+        SwipeAtom, SwipeAtomKind, TeardownMaterials, TranscriptSegment, VideoOutlier,
+        VideoStudyNote, WatchlistDurationMode,
     },
     retention::{
         HeatmapCurve, PacingTelemetry, ProductionHintKind, RetentionPeakWindow, SponsorSegment,
@@ -2919,6 +2920,234 @@ pub fn suggest_title_formula_template(raw_title: &str) -> String {
         out.push(format!("{lead}{replaced}{trail}"));
     }
     out.join(" ")
+}
+
+/// Structured report emitted by `outspike-cli watchlist hot`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WatchlistHotReport {
+    #[serde(default = "default_platform_youtube")]
+    pub platform: String,
+    pub data_source: String,
+    pub days: u32,
+    #[serde(default)]
+    pub group: Option<String>,
+    pub duration_mode: WatchlistDurationMode,
+    pub sort_by: SortBy,
+    pub tracked_channel_count: usize,
+    pub video_count: usize,
+    #[serde(default)]
+    pub quota_units_spent: u32,
+    #[serde(default)]
+    pub rss_probed_channels: usize,
+    #[serde(default)]
+    pub rss_failed_channels: Vec<String>,
+    #[serde(default)]
+    pub videos: Vec<VideoOutlier>,
+    pub generated_at_unix: i64,
+}
+
+fn format_cli_age_compact(v: &VideoOutlier) -> String {
+    let h = v.effective_age_hours();
+    if h > 0.0 && h < 48.0 {
+        format!("{h:.1}h")
+    } else {
+        format!("{}d", v.age_days.round() as u32)
+    }
+}
+
+/// Renders a [`WatchlistHotReport`] as clean, zero-emoji Markdown.
+pub fn render_watchlist_hot_markdown(report: &WatchlistHotReport, locale: Locale) -> String {
+    let mut out = String::with_capacity(4_096);
+    let _ = writeln!(
+        out,
+        "# {}",
+        locale.pick("Outspike Watchlist Hot Feed", "Outspike 分组频道热点雷达")
+    );
+    let group_label = report
+        .group
+        .as_deref()
+        .unwrap_or_else(|| locale.pick("All Groups", "全部分组"));
+    let _ = writeln!(
+        out,
+        "\n> {}: `{}` | {}: `{}d` | {}: {} | {}: {} | {}: {} | {}: {} | {}: {}\n",
+        locale.pick("Source", "数据来源"),
+        report.data_source,
+        locale.pick("Window", "窗口"),
+        report.days,
+        locale.pick("Group", "分组"),
+        group_label,
+        locale.pick("Duration", "时长"),
+        report.duration_mode.label(locale),
+        locale.pick("Sort", "排序"),
+        report.sort_by.label(locale),
+        locale.pick("Channels", "频道数"),
+        report.tracked_channel_count,
+        locale.pick("Videos", "视频数"),
+        report.video_count
+    );
+
+    if !report.rss_failed_channels.is_empty() {
+        let _ = writeln!(
+            out,
+            "- {}: {} ({})\n",
+            locale.pick(
+                "Skipped RSS Channels (429/Timeout)",
+                "跳过 RSS 频道 (429/超时)"
+            ),
+            report.rss_failed_channels.len(),
+            report.rss_failed_channels.join(", ")
+        );
+    }
+
+    if report.videos.is_empty() {
+        let _ = writeln!(
+            out,
+            "{}",
+            locale.pick(
+                "(No videos matched the selected Watchlist group, window, and duration filter.)",
+                "（当前分组、时间窗与时长条件下暂无匹配视频。）"
+            )
+        );
+        return out;
+    }
+
+    let _ = writeln!(
+        out,
+        "| # | {} | {} | {} | {} | {} | {} | {} | {} |",
+        locale.pick("Title", "标题"),
+        locale.pick("Channel (Subs)", "频道 (订阅)"),
+        locale.pick("Views", "播放"),
+        locale.pick("VPH", "小时流速"),
+        locale.pick("Daily", "日均"),
+        locale.pick("Mult", "倍数"),
+        locale.pick("Len", "时长"),
+        locale.pick("Age", "发布")
+    );
+    let _ = writeln!(
+        out,
+        "| ---: | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |"
+    );
+    for (idx, v) in report.videos.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "| {} | [{}]({}) (`{}`) | {} ({}) | {} | {}/h | {}/d | {:.2}x | {} | {} |",
+            idx + 1,
+            v.title.replace('|', "/"),
+            v.url,
+            v.video_id,
+            v.channel_title.replace('|', "/"),
+            format_compact_views(v.subs),
+            format_compact_views(v.views),
+            format_compact_views(v.effective_views_per_hour()),
+            format_compact_views(v.views_per_day),
+            round2(v.outlier_multiplier),
+            v.duration_fmt,
+            format_cli_age_compact(v)
+        );
+    }
+
+    out
+}
+
+/// Structured report emitted by `outspike-cli scan`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ScanDiscoveryReport {
+    #[serde(default = "default_platform_youtube")]
+    pub platform: String,
+    pub target_input: String,
+    pub target_kind: String,
+    pub pack_id: String,
+    pub pack_name: String,
+    pub mode: RadarMode,
+    pub days: u32,
+    pub sort_by: SortBy,
+    pub from_cache: bool,
+    pub data_source: String,
+    #[serde(default)]
+    pub quota_units_spent: u32,
+    pub video_count: usize,
+    #[serde(default)]
+    pub videos: Vec<VideoOutlier>,
+    pub generated_at_unix: i64,
+}
+
+/// Renders a [`ScanDiscoveryReport`] as clean, zero-emoji Markdown.
+pub fn render_scan_discovery_markdown(report: &ScanDiscoveryReport, locale: Locale) -> String {
+    let mut out = String::with_capacity(4_096);
+    let _ = writeln!(
+        out,
+        "# {}: {}",
+        locale.pick("Outspike Discovery Scan", "Outspike 赛道扫描发现报告"),
+        report.pack_name
+    );
+    let _ = writeln!(
+        out,
+        "\n> {}: `{}` (`{}`) | {}: {} | {}: `{}d` | {}: {} | {}: `{}` | {}: {} | {}: {}\n",
+        locale.pick("Target", "目标"),
+        report.pack_id,
+        report.target_kind,
+        locale.pick("Mode", "模式"),
+        report.mode.label(locale),
+        locale.pick("Window", "窗口"),
+        report.days,
+        locale.pick("Sort", "排序"),
+        report.sort_by.label(locale),
+        locale.pick("Source", "来源"),
+        report.data_source,
+        locale.pick("Quota Spent", "消耗配额"),
+        report.quota_units_spent,
+        locale.pick("Videos", "命中数"),
+        report.video_count
+    );
+
+    if report.videos.is_empty() {
+        let _ = writeln!(
+            out,
+            "{}",
+            locale.pick(
+                "(No videos matched the selected scan mode and time window.)",
+                "（当前模式与时间窗口下暂无命中视频。）"
+            )
+        );
+        return out;
+    }
+
+    let _ = writeln!(
+        out,
+        "| # | {} | {} | {} | {} | {} | {} | {} | {} |",
+        locale.pick("Title", "标题"),
+        locale.pick("Channel (Subs)", "频道 (订阅)"),
+        locale.pick("Views", "播放"),
+        locale.pick("VPH", "小时流速"),
+        locale.pick("Mult", "倍数"),
+        locale.pick("V/Sub", "播粉比"),
+        locale.pick("Len", "时长"),
+        locale.pick("Age", "发布")
+    );
+    let _ = writeln!(
+        out,
+        "| ---: | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |"
+    );
+    for (idx, v) in report.videos.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "| {} | [{}]({}) (`{}`) | {} ({}) | {} | {}/h | {:.2}x | {:.2}x | {} | {} |",
+            idx + 1,
+            v.title.replace('|', "/"),
+            v.url,
+            v.video_id,
+            v.channel_title.replace('|', "/"),
+            format_compact_views(v.subs),
+            format_compact_views(v.views),
+            format_compact_views(v.effective_views_per_hour()),
+            round2(v.outlier_multiplier),
+            round2(v.views_to_subs),
+            v.duration_fmt,
+            format_cli_age_compact(v)
+        );
+    }
+
+    out
 }
 
 /// Validates and normalizes an `--atom-kind` filter string (`all | note | hook | title_formula | thumbnail_frame | peak_clip`).

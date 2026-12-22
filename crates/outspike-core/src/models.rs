@@ -625,6 +625,42 @@ impl ScanParams {
         }
         params
     }
+
+    /// Computes the canonical SQLite `pack_outliers:*` cache key shared identically by the desktop
+    /// workbench and `outspike-cli scan` so both share 24h/1h cached scan snapshots cleanly.
+    pub fn pack_scan_cache_key(
+        &self,
+        pack: &NichePack,
+        mode: RadarMode,
+        effective_lang: &str,
+    ) -> String {
+        let base_cache_key = if effective_lang.eq_ignore_ascii_case("en") {
+            pack.id.clone()
+        } else {
+            format!("{}:{}", pack.id, effective_lang)
+        };
+        let is_legacy_default_scan = mode == RadarMode::Outlier
+            && self.days == 90
+            && self.max_subs == pack.default_max_subs
+            && self.max_subs != UNLIMITED_MAX_SUBS
+            && (self.min_multiplier - 3.5).abs() < 0.05;
+        if is_legacy_default_scan {
+            base_cache_key
+        } else {
+            let mult_tenths = (self.min_multiplier.max(0.0) * 10.0).round() as u32;
+            format!(
+                "{base_cache_key}:{}:{}d:s{}:m{mult_tenths}",
+                mode.as_code(),
+                self.days,
+                self.max_subs
+            )
+        }
+    }
+
+    /// Returns the canonical cache TTL in seconds (`1h` for 24h surge scans, `24h` otherwise).
+    pub const fn pack_scan_cache_ttl_secs(&self) -> i64 {
+        if self.days <= 1 { 3_600 } else { 86_400 }
+    }
 }
 
 /// Single API quota expenditure record written to `quota_ledger`.

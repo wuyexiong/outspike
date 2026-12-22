@@ -14,14 +14,18 @@ use outspike_core::{
         render_comparison_brief_markdown, serialize_comparison_brief_json,
     },
     creator_lab::ChannelDnaProfile,
+    dossier::{
+        MAX_DOSSIER_VIDEOS, MIN_DOSSIER_VIDEOS, SourceDossier, SourceDossierInput,
+        build_source_dossier, render_source_dossier_markdown, serialize_source_dossier_json,
+    },
     export::{ExportFormat, build_export_filename, build_scoped_export_filename},
     forensics::{extract_comment_insights, parse_description_chapters},
     i18n::{Locale, PRIMARY_MOD},
     models::{
         FilterSpec, HotComment, NichePack, PLATFORM_YOUTUBE, QuotaStatus, RadarMode, RecentLookup,
         RecentLookupKind, ScanParams, SortBy, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind,
-        TeardownMaterials, TranscriptSegment, UNLIMITED_MAX_SUBS, VideoOutlier, VideoStudyNote,
-        WatchedChannel, WatchlistDurationMode,
+        TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote, WatchedChannel,
+        WatchlistDurationMode,
     },
     niche_presets::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
@@ -164,6 +168,11 @@ pub enum StoreEvent {
     },
     CompareSelectionChanged,
     CompareBriefExported {
+        path: std::path::PathBuf,
+        video_count: usize,
+        format_label: SharedString,
+    },
+    SourceDossierExported {
         path: std::path::PathBuf,
         video_count: usize,
         format_label: SharedString,
@@ -377,6 +386,7 @@ pub struct AppStore {
     pub last_export_path: Option<std::path::PathBuf>,
     pub compare_selected_ids: Vec<String>,
     pub last_compare_export_path: Option<std::path::PathBuf>,
+    pub last_dossier_export_path: Option<std::path::PathBuf>,
     pub swipe_atoms: Vec<SwipeAtom>,
     pub last_swipe_export_path: Option<std::path::PathBuf>,
     swipe_id_seq: u64,
@@ -495,6 +505,7 @@ impl AppStore {
             last_export_path: None,
             compare_selected_ids: Vec::new(),
             last_compare_export_path: None,
+            last_dossier_export_path: None,
             swipe_atoms: Vec::new(),
             last_swipe_export_path: None,
             swipe_id_seq: 0,
@@ -1575,6 +1586,313 @@ impl AppStore {
 
         build_topic_comparison_brief(&inputs, locale, Utc::now().timestamp())
             .map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
+    /// Assembles a strictly tool-agnostic [`SourceDossier`] (`1` or `2..=5` videos)
+    /// from local SQLite cache plus active in-memory teardown materials at 0 API quota.
+    pub fn assemble_source_dossier_blocking(
+        paths: &AppPaths,
+        videos: &[Arc<VideoOutlier>],
+        study_notes: &HashMap<String, VideoStudyNote>,
+        active_materials: Option<&Arc<TeardownMaterials>>,
+        active_forensics: Option<&Arc<VideoForensicsExt>>,
+    ) -> anyhow::Result<SourceDossier> {
+        let conn_opt = open_db(&paths.sqlite_db_path()).ok();
+        let mut inputs = Vec::with_capacity(videos.len());
+
+        for video in videos {
+            let cached_mats = conn_opt
+                .as_ref()
+                .and_then(|c| {
+                    load_cached_teardown_record(c, &video.video_id)
+                        .ok()
+                        .flatten()
+                })
+                .map(CachedTeardownRecord::into_materials)
+                .or_else(|| {
+                    active_materials
+                        .filter(|m| m.video_id == video.video_id)
+                        .map(|m| (**m).clone())
+                });
+            let cached_forensics = conn_opt
+                .as_ref()
+                .and_then(|c| get_video_forensics_ext(c, &video.video_id).ok().flatten())
+                .or_else(|| {
+                    active_forensics
+                        .filter(|f| f.video_id == video.video_id)
+                        .map(|f| (**f).clone())
+                });
+            let note = study_notes.get(&video.video_id).cloned();
+
+            inputs.push(SourceDossierInput {
+                outlier: (**video).clone(),
+                materials: cached_mats,
+                forensics: cached_forensics,
+                study_note: note,
+            });
+        }
+
+        build_source_dossier(&inputs, Utc::now().timestamp()).map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
+    /// Copies the tool-agnostic [`SourceDossier`] (Markdown or JSON) for the currently selected
+    /// video in the Right Forensic Inspector at 0 API quota.
+    pub fn copy_selected_source_dossier(&mut self, as_json: bool, cx: &mut Context<Self>) {
+        let Some(video) = self.selected_video.clone() else {
+            let msg = self.locale.pick(
+                "Select a video first to copy its Source Dossier.",
+                "请先选择一条视频再复制原始素材档案。",
+            );
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: msg.into(),
+            });
+            return;
+        };
+        self.copy_source_dossier_for_videos(vec![video], as_json, cx);
+    }
+
+    /// Exports the tool-agnostic [`SourceDossier`] (`.md` or `.json`) for the currently selected
+    /// video in the Right Forensic Inspector to Downloads at 0 API quota.
+    pub fn export_selected_source_dossier(&mut self, as_json: bool, cx: &mut Context<Self>) {
+        let Some(video) = self.selected_video.clone() else {
+            let msg = self.locale.pick(
+                "Select a video first to export its Source Dossier.",
+                "请先选择一条视频再导出原始素材档案。",
+            );
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: msg.into(),
+            });
+            return;
+        };
+        let scope = format!("source_dossier_{}", video.video_id);
+        self.export_source_dossier_for_videos(vec![video], scope, as_json, cx);
+    }
+
+    /// Copies the merged cross-source [`SourceDossier`] (Markdown or JSON) for `2..=5` checked
+    /// videos in the center Compare Action Bar at 0 API quota.
+    pub fn copy_compare_source_dossier(&mut self, as_json: bool, cx: &mut Context<Self>) {
+        let Some(videos) = self.prepare_compare_snapshot(cx) else {
+            return;
+        };
+        self.copy_source_dossier_for_videos(videos, as_json, cx);
+    }
+
+    /// Exports the merged cross-source [`SourceDossier`] (`.md` or `.json`) for `2..=5` checked
+    /// videos in the center Compare Action Bar to Downloads at 0 API quota.
+    pub fn export_compare_source_dossier(&mut self, as_json: bool, cx: &mut Context<Self>) {
+        let Some(videos) = self.prepare_compare_snapshot(cx) else {
+            return;
+        };
+        self.export_source_dossier_for_videos(
+            videos,
+            "source_dossier_multi".to_owned(),
+            as_json,
+            cx,
+        );
+    }
+
+    fn copy_source_dossier_for_videos(
+        &mut self,
+        videos: Vec<Arc<VideoOutlier>>,
+        as_json: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let count = videos.len();
+        if !(MIN_DOSSIER_VIDEOS..=MAX_DOSSIER_VIDEOS).contains(&count) {
+            return;
+        }
+        let paths = self.paths.clone();
+        let notes = self.study_notes.clone();
+        let active_mats = self.active_materials.clone();
+        let active_ext = self.active_forensics.clone();
+        let locale = self.locale;
+
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let dossier = Self::assemble_source_dossier_blocking(
+                        &paths,
+                        &videos,
+                        &notes,
+                        active_mats.as_ref(),
+                        active_ext.as_ref(),
+                    )?;
+                    let body = if as_json {
+                        serialize_source_dossier_json(&dossier)
+                            .map_err(|e| anyhow::anyhow!("{e}"))?
+                    } else {
+                        render_source_dossier_markdown(&dossier, locale)
+                    };
+                    Ok::<String, anyhow::Error>(body)
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| match result {
+                Ok(text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    let fmt = if as_json { "JSON" } else { "Markdown" };
+                    let msg: SharedString = match (count == 1, store.locale) {
+                        (true, Locale::En) => {
+                            format!("Copied Source Dossier ({fmt}) to clipboard (0 quota)").into()
+                        }
+                        (true, Locale::ZhCn) => {
+                            format!("已复制原始素材档案 ({fmt}) 到剪贴板（0 额外配额）").into()
+                        }
+                        (false, Locale::En) => format!(
+                            "Copied {count}-video Cross-Source Dossier ({fmt}) to clipboard (0 quota)"
+                        )
+                        .into(),
+                        (false, Locale::ZhCn) => format!(
+                            "已复制 {count} 条视频跨源原始素材档案 ({fmt}) 到剪贴板（0 额外配额）"
+                        )
+                        .into(),
+                    };
+                    cx.emit(StoreEvent::Notify {
+                        kind: NotificationType::Success,
+                        message: msg,
+                    });
+                }
+                Err(err) => {
+                    cx.emit(StoreEvent::Notify {
+                        kind: NotificationType::Error,
+                        message: format!("Source Dossier failed: {err:#}").into(),
+                    });
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn export_source_dossier_for_videos(
+        &mut self,
+        videos: Vec<Arc<VideoOutlier>>,
+        scope: String,
+        as_json: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let count = videos.len();
+        if !(MIN_DOSSIER_VIDEOS..=MAX_DOSSIER_VIDEOS).contains(&count) {
+            return;
+        }
+        let ext = if as_json { "json" } else { "md" };
+        let format_label: SharedString = if as_json {
+            SharedString::new_static("JSON")
+        } else {
+            SharedString::new_static("Markdown")
+        };
+        let paths = self.paths.clone();
+        let notes = self.study_notes.clone();
+        let active_mats = self.active_materials.clone();
+        let active_ext = self.active_forensics.clone();
+        let locale = self.locale;
+        let scope_for_bg = scope.clone();
+
+        cx.spawn(async move |this, cx| {
+            let payload_res = cx
+                .background_executor()
+                .spawn(async move {
+                    let dossier = Self::assemble_source_dossier_blocking(
+                        &paths,
+                        &videos,
+                        &notes,
+                        active_mats.as_ref(),
+                        active_ext.as_ref(),
+                    )?;
+                    let body = if as_json {
+                        serialize_source_dossier_json(&dossier)
+                            .map_err(|e| anyhow::anyhow!("{e}"))?
+                    } else {
+                        render_source_dossier_markdown(&dossier, locale)
+                    };
+                    let written = write_text_export_file(&paths, &scope_for_bg, ext, &body);
+                    Ok::<(String, Result<std::path::PathBuf, StorageError>), anyhow::Error>((
+                        body, written,
+                    ))
+                })
+                .await;
+
+            match payload_res {
+                Ok((_, Ok(dest_path))) => {
+                    let _ = this.update(cx, |store, cx| {
+                        store.last_dossier_export_path = Some(dest_path.clone());
+                        store.last_export_path = Some(dest_path.clone());
+                        cx.emit(StoreEvent::SourceDossierExported {
+                            path: dest_path,
+                            video_count: count,
+                            format_label,
+                        });
+                        cx.notify();
+                    });
+                }
+                Ok((body, Err(write_err))) => {
+                    let maybe_receiver = this
+                        .update(cx, |store, cx| {
+                            if cx.is_test() {
+                                return None;
+                            }
+                            let ts = Local::now().format("%Y%m%d-%H%M%S").to_string();
+                            let suggested = build_scoped_export_filename(&scope, ext, &ts);
+                            let dir = store.paths.downloads_dir();
+                            Some(cx.prompt_for_new_path(&dir, Some(&suggested)))
+                        })
+                        .ok()
+                        .flatten();
+
+                    if let Some(receiver) = maybe_receiver {
+                        if let Ok(Ok(Some(chosen_path))) = receiver.await {
+                            let chosen_clone = chosen_path.clone();
+                            let save_res = cx
+                                .background_executor()
+                                .spawn(
+                                    async move { write_text_export_to_path(&chosen_clone, &body) },
+                                )
+                                .await;
+                            let _ = this.update(cx, |store, cx| match save_res {
+                                Ok(()) => {
+                                    store.last_dossier_export_path = Some(chosen_path.clone());
+                                    store.last_export_path = Some(chosen_path.clone());
+                                    cx.emit(StoreEvent::SourceDossierExported {
+                                        path: chosen_path,
+                                        video_count: count,
+                                        format_label,
+                                    });
+                                    cx.notify();
+                                }
+                                Err(save_err) => {
+                                    cx.emit(StoreEvent::Notify {
+                                        kind: NotificationType::Error,
+                                        message: format!(
+                                            "Source Dossier export failed: {save_err:#}"
+                                        )
+                                        .into(),
+                                    });
+                                }
+                            });
+                        }
+                    } else {
+                        let _ = this.update(cx, |_store, cx| {
+                            cx.emit(StoreEvent::Notify {
+                                kind: NotificationType::Error,
+                                message: format!("Source Dossier export failed: {write_err:#}")
+                                    .into(),
+                            });
+                        });
+                    }
+                }
+                Err(err) => {
+                    let _ = this.update(cx, |_store, cx| {
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Error,
+                            message: format!("Source Dossier export failed: {err:#}").into(),
+                        });
+                    });
+                }
+            }
+        })
+        .detach();
     }
 
     fn prepare_compare_snapshot(&self, cx: &mut Context<Self>) -> Option<Vec<Arc<VideoOutlier>>> {
@@ -5759,33 +6077,8 @@ fn execute_scan_job(
     };
 
     let params = ScanParams::for_pack_with_mode(pack, radar_mode, scan_filters, &effective_lang);
-    let base_cache_key = if effective_lang.eq_ignore_ascii_case("en") {
-        pack.id.clone()
-    } else {
-        format!("{}:{}", pack.id, effective_lang)
-    };
-    let is_legacy_default_scan = radar_mode == RadarMode::Outlier
-        && params.days == 90
-        && params.max_subs == pack.default_max_subs
-        && params.max_subs != UNLIMITED_MAX_SUBS
-        && (params.min_multiplier - 3.5).abs() < 0.05;
-    let cache_pack_key = if is_legacy_default_scan {
-        base_cache_key
-    } else {
-        let mult_tenths = (params.min_multiplier.max(0.0) * 10.0).round() as u32;
-        format!(
-            "{base_cache_key}:{}:{}d:s{}:m{mult_tenths}",
-            radar_mode.as_code(),
-            params.days,
-            params.max_subs
-        )
-    };
-    // Short 24h scans refresh hourly so today's surging breakouts do not stay stale all day.
-    let cache_ttl_secs = if params.days <= 1 {
-        3_600
-    } else {
-        DEFAULT_CACHE_TTL_SECS
-    };
+    let cache_pack_key = params.pack_scan_cache_key(pack, radar_mode, &effective_lang);
+    let cache_ttl_secs = params.pack_scan_cache_ttl_secs();
 
     if !force_refresh
         && let Some(mut cached) = load_cached_pack_outliers_at(
