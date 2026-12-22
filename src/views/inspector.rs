@@ -552,8 +552,14 @@ impl InspectorView {
                     this.sync_prompt_preview(window, cx);
                     cx.notify();
                 }
-                StoreEvent::MaterialsLoaded { .. }
-                | StoreEvent::ForensicsLoaded { .. }
+                StoreEvent::MaterialsLoaded { .. } => {
+                    this.sync_prompt_preview(window, cx);
+                    if this.active_tab == InspectorTab::Script {
+                        Self::maybe_auto_fetch_forensics_async(cx);
+                    }
+                    cx.notify();
+                }
+                StoreEvent::ForensicsLoaded { .. }
                 | StoreEvent::OutliersUpdated
                 | StoreEvent::QuotaUpdated(_)
                 | StoreEvent::ThemeChanged(_)
@@ -719,7 +725,7 @@ impl InspectorView {
                 storyboard,
                 store.paths.storyboard_cache_dir(),
                 store.proxy_uri.to_string(),
-                store.auto_network_fetch_enabled(),
+                store.is_auto_network_fetch_enabled(),
             )
         };
 
@@ -992,6 +998,9 @@ impl InspectorView {
         if next_tab == InspectorTab::HotComments {
             Self::maybe_auto_fetch_comments_async(cx);
         }
+        if next_tab == InspectorTab::Script {
+            Self::maybe_auto_fetch_forensics_async(cx);
+        }
         if next_tab == InspectorTab::Prompt {
             self.sync_prompt_preview(window, cx);
         }
@@ -1070,6 +1079,32 @@ impl InspectorView {
             cx.update(|cx| {
                 GlobalStore::get(cx).update(cx, |store, cx| {
                     store.fetch_hot_comments_for_selected(false, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Lazily backfills `video_forensics_ext` (`Most Replayed` + Storyboard) once when the user opens
+    /// the `Script` tab on a video that already had a cached transcript from an earlier session.
+    fn maybe_auto_fetch_forensics_async(cx: &mut Context<Self>) {
+        let should_fetch = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            store.selected_video.is_some()
+                && store.is_auto_network_fetch_enabled()
+                && matches!(store.forensics_state, ForensicsLoadState::NotLoaded)
+                && matches!(
+                    store.transcript_state,
+                    TranscriptLoadState::Loaded { .. } | TranscriptLoadState::Unavailable { .. }
+                )
+        };
+        if !should_fetch {
+            return;
+        }
+        cx.spawn(async move |_this, cx| {
+            cx.update(|cx| {
+                GlobalStore::get(cx).update(cx, |store, cx| {
+                    store.fetch_forensics_for_selected(false, cx);
                 });
             });
         })
@@ -4244,20 +4279,58 @@ impl InspectorView {
         match transcript_state {
             TranscriptLoadState::Extracting => v_flex()
                 .w_full()
-                .items_center()
-                .justify_center()
-                .gap_2p5()
-                .p_8()
-                .child(Spinner::new())
+                .gap_3()
+                .p_3p5()
+                .child(self.render_retention_peaks_card(
+                    snap,
+                    &chapters,
+                    &comment_insights,
+                    false,
+                    rt,
+                    cx,
+                ))
+                .when_some(
+                    Self::render_pacing_and_signals_card(
+                        video,
+                        forensics,
+                        transcript_slice,
+                        &chapters,
+                        rt,
+                    ),
+                    gpui_kit::ParentElement::child,
+                )
+                .when(!chapters.is_empty(), |el| {
+                    el.child(Self::render_chapters_card(
+                        &video.video_id,
+                        &chapters,
+                        false,
+                        rt,
+                        cx,
+                    ))
+                })
                 .child(
-                    div()
-                        .text_size(rt.fs(12.2))
-                        .text_color(pal.text_sec)
-                        .text_center()
-                        .child(locale.pick(
-                            "Extracting timeline transcript & isolating 00:00 - 00:45 Golden Hook (0 API quota)...",
-                            "正在零配额提取时间轴逐字稿并切分 00:00 - 00:45 黄金开场钩子区...",
-                        )),
+                    h_flex()
+                        .id("inspector-transcript-extracting-card")
+                        .test_support()
+                        .w_full()
+                        .items_center()
+                        .gap_2p5()
+                        .p_3p5()
+                        .rounded(rt.r_box(8.0))
+                        .bg(pal.bg_elevated)
+                        .border_1()
+                        .border_color(pal.border)
+                        .child(Spinner::new().small())
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(rt.fs(11.8))
+                                .text_color(pal.text_sec)
+                                .child(locale.pick(
+                                    "Extracting timeline transcript & 00:00 - 00:45 Golden Hook (0 API quota)...",
+                                    "正在零配额提取时间轴逐字稿与 00:00 - 00:45 黄金开场区...",
+                                )),
+                        ),
                 )
                 .into_any_element(),
 

@@ -69,13 +69,24 @@ use outspike_storage::{
     },
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
+
+const MAX_SESSION_INSPECTION_CACHE: usize = 32;
+
+#[derive(Clone, Debug)]
+struct SessionInspectionSnapshot {
+    materials: Option<Arc<TeardownMaterials>>,
+    forensics: Option<Arc<VideoForensicsExt>>,
+    comments_state: CommentsLoadState,
+    transcript_state: TranscriptLoadState,
+    forensics_state: ForensicsLoadState,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NavTarget {
@@ -334,6 +345,10 @@ pub struct AppStore {
     pub transcript_state: TranscriptLoadState,
     pub forensics_state: ForensicsLoadState,
     pub materials_revision: u64,
+    /// Bounded in-memory LRU cache of settled per-video teardown/forensics states so switching
+    /// back and forth between inspected videos renders synchronously at 0ms with zero re-fetch.
+    session_inspection_cache: HashMap<String, SessionInspectionSnapshot>,
+    session_inspection_lru: VecDeque<String>,
     pub quota: QuotaStatus,
     pub last_export_path: Option<std::path::PathBuf>,
     pub compare_selected_ids: Vec<String>,
@@ -442,6 +457,8 @@ impl AppStore {
             transcript_state: TranscriptLoadState::NotLoaded,
             forensics_state: ForensicsLoadState::NotLoaded,
             materials_revision: 0,
+            session_inspection_cache: HashMap::with_capacity(MAX_SESSION_INSPECTION_CACHE),
+            session_inspection_lru: VecDeque::with_capacity(MAX_SESSION_INSPECTION_CACHE),
             quota: QuotaStatus::default(),
             last_export_path: None,
             compare_selected_ids: Vec::new(),
@@ -464,10 +481,6 @@ impl AppStore {
 
     pub fn set_auto_network_fetch(&mut self, enabled: bool) {
         self.auto_network_fetch = enabled;
-    }
-
-    pub const fn auto_network_fetch_enabled(&self) -> bool {
-        self.auto_network_fetch
     }
 
     pub fn total_cached_count(&self) -> usize {
@@ -680,6 +693,7 @@ impl AppStore {
             fetched_at_unix: Utc::now().timestamp(),
         }));
         self.materials_revision = self.materials_revision.wrapping_add(1);
+        self.cache_active_inspection_snapshot();
         cx.emit(StoreEvent::MaterialsLoaded {
             video_id: video_id.to_owned().into(),
         });
@@ -702,6 +716,7 @@ impl AppStore {
         };
         self.active_forensics = Some(Arc::new(forensics));
         self.materials_revision = self.materials_revision.wrapping_add(1);
+        self.cache_active_inspection_snapshot();
         cx.emit(StoreEvent::ForensicsLoaded {
             video_id: vid.into(),
         });
@@ -733,8 +748,77 @@ impl AppStore {
         cx.notify();
     }
 
-    pub fn is_auto_network_fetch_enabled(&self) -> bool {
+    pub const fn is_auto_network_fetch_enabled(&self) -> bool {
         self.auto_network_fetch
+    }
+
+    fn cache_active_inspection_snapshot(&mut self) {
+        let Some(video_id) = self.selected_video.as_ref().map(|v| v.video_id.clone()) else {
+            return;
+        };
+        let has_settled_comments = matches!(
+            self.comments_state,
+            CommentsLoadState::Loaded { .. } | CommentsLoadState::DisabledByCreator
+        );
+        let has_settled_transcript = matches!(
+            self.transcript_state,
+            TranscriptLoadState::Loaded { .. } | TranscriptLoadState::Unavailable { .. }
+        );
+        let has_settled_forensics =
+            matches!(self.forensics_state, ForensicsLoadState::Loaded { .. });
+        if !has_settled_comments && !has_settled_transcript && !has_settled_forensics {
+            return;
+        }
+
+        // Only snapshot settled states (never freeze transient Loading/Extracting states).
+        let comments_state = match &self.comments_state {
+            CommentsLoadState::Loaded { .. } => CommentsLoadState::Loaded { from_cache: true },
+            CommentsLoadState::DisabledByCreator => CommentsLoadState::DisabledByCreator,
+            _ => CommentsLoadState::NotLoaded,
+        };
+        let transcript_state = match &self.transcript_state {
+            TranscriptLoadState::Loaded { .. } => TranscriptLoadState::Loaded { from_cache: true },
+            TranscriptLoadState::Unavailable { reason } => TranscriptLoadState::Unavailable {
+                reason: reason.clone(),
+            },
+            _ => TranscriptLoadState::NotLoaded,
+        };
+        let forensics_state = match &self.forensics_state {
+            ForensicsLoadState::Loaded { has_heatmap, .. } => ForensicsLoadState::Loaded {
+                from_cache: true,
+                has_heatmap: *has_heatmap,
+            },
+            _ => ForensicsLoadState::NotLoaded,
+        };
+
+        let materials = self
+            .active_materials
+            .as_ref()
+            .filter(|m| m.video_id == video_id)
+            .cloned();
+        let forensics = self
+            .active_forensics
+            .as_ref()
+            .filter(|f| f.video_id == video_id)
+            .cloned();
+
+        self.session_inspection_cache.insert(
+            video_id.clone(),
+            SessionInspectionSnapshot {
+                materials,
+                forensics,
+                comments_state,
+                transcript_state,
+                forensics_state,
+            },
+        );
+        self.session_inspection_lru.retain(|k| k != &video_id);
+        self.session_inspection_lru.push_back(video_id);
+        while self.session_inspection_lru.len() > MAX_SESSION_INSPECTION_CACHE {
+            if let Some(evicted) = self.session_inspection_lru.pop_front() {
+                self.session_inspection_cache.remove(&evicted);
+            }
+        }
     }
 
     fn spawn_initial_hydration(paths: AppPaths, cx: &mut Context<Self>) {
@@ -3451,6 +3535,9 @@ impl AppStore {
     }
 
     fn apply_selected_video(&mut self, outlier: Option<Arc<VideoOutlier>>, cx: &mut Context<Self>) {
+        // Persist any settled materials/forensics for the outgoing video before switching.
+        self.cache_active_inspection_snapshot();
+
         self.selected_video.clone_from(&outlier);
         self.active_materials = None;
         self.active_forensics = None;
@@ -3460,6 +3547,21 @@ impl AppStore {
         self.materials_generation = self.materials_generation.wrapping_add(1);
         self.materials_revision = self.materials_revision.wrapping_add(1);
         let generation = self.materials_generation;
+
+        let cached_session = outlier
+            .as_ref()
+            .and_then(|v| self.session_inspection_cache.get(&v.video_id).cloned());
+        if let Some(ref snap) = cached_session {
+            self.active_materials.clone_from(&snap.materials);
+            self.active_forensics.clone_from(&snap.forensics);
+            self.comments_state = snap.comments_state.clone();
+            self.transcript_state = snap.transcript_state.clone();
+            self.forensics_state = snap.forensics_state.clone();
+            if let Some(v) = outlier.as_ref() {
+                self.session_inspection_lru.retain(|k| k != &v.video_id);
+                self.session_inspection_lru.push_back(v.video_id.clone());
+            }
+        }
 
         cx.emit(StoreEvent::VideoSelected(outlier.clone()));
 
@@ -3473,6 +3575,53 @@ impl AppStore {
         let needs_thumb = video.local_thumb_path.is_none() && self.auto_network_fetch;
         let proxy_uri = self.proxy_uri.to_string();
         let auto_fetch_network = self.auto_network_fetch;
+
+        // Instant 0ms synchronous return when this video's transcript or forensics is already warm
+        // in the session cache (eliminating frame flashes and redundant SQLite/network lookups).
+        if let Some(snap) = cached_session
+            && (!matches!(snap.transcript_state, TranscriptLoadState::NotLoaded)
+                || !matches!(snap.forensics_state, ForensicsLoadState::NotLoaded))
+        {
+            if snap.materials.is_some() {
+                cx.emit(StoreEvent::MaterialsLoaded {
+                    video_id: video_id.clone().into(),
+                });
+            }
+            if snap.forensics.is_some() {
+                cx.emit(StoreEvent::ForensicsLoaded {
+                    video_id: video_id.clone().into(),
+                });
+            }
+            if needs_thumb && !thumb_url.trim().is_empty() {
+                cx.spawn(async move |this, cx| {
+                    let hydrated_thumb = cx
+                        .background_executor()
+                        .spawn(async move {
+                            build_proxied_agent(&proxy_uri).ok().and_then(|agent| {
+                                fetch_or_cache_thumbnail(
+                                    &agent,
+                                    &paths.thumb_cache_dir(),
+                                    &video_id,
+                                    &thumb_url,
+                                )
+                                .ok()
+                            })
+                        })
+                        .await;
+                    if let Some(local_path) = hydrated_thumb {
+                        let _ = this.update(cx, |store, cx| {
+                            if let Some(cur) = store.selected_video.as_ref() {
+                                let cur_id = cur.video_id.clone();
+                                store.attach_hydrated_thumbnail(&cur_id, local_path, cx);
+                                cx.notify();
+                            }
+                        });
+                    }
+                })
+                .detach();
+            }
+            return;
+        }
 
         cx.spawn(async move |this, cx| {
             let (cached_rec, cached_forensics, hydrated_thumb) = cx
@@ -3514,7 +3663,8 @@ impl AppStore {
                 let mut comments = Vec::new();
                 let mut transcript = Vec::new();
                 let mut fetched_at_unix = Utc::now().timestamp();
-                let mut has_cached_transcript = false;
+                let mut has_cached_transcript_record = false;
+                let mut has_non_empty_transcript = false;
 
                 if let Some(rec) = cached_rec {
                     fetched_at_unix = rec.fetched_at_unix;
@@ -3522,17 +3672,30 @@ impl AppStore {
                         comments = cached_comments;
                         store.comments_state = CommentsLoadState::Loaded { from_cache: true };
                     }
-                    if let Some(cached_transcript) = rec.transcript
-                        && !cached_transcript.is_empty()
-                    {
-                        transcript = cached_transcript;
-                        has_cached_transcript = true;
-                        store.transcript_state = TranscriptLoadState::Loaded { from_cache: true };
+                    if let Some(cached_transcript) = rec.transcript {
+                        has_cached_transcript_record = true;
+                        if cached_transcript.is_empty() {
+                            // Negative cache hit: watch page previously confirmed no public captions.
+                            store.transcript_state = TranscriptLoadState::Unavailable {
+                                reason: store
+                                    .locale
+                                    .pick(
+                                        "No public captions (SQLite cached · click Retry Extract to re-check)",
+                                        "该视频无公开字幕（已离线缓存 · 如需复查可点「重试提取」）",
+                                    )
+                                    .into(),
+                            };
+                        } else {
+                            transcript = cached_transcript;
+                            has_non_empty_transcript = true;
+                            store.transcript_state =
+                                TranscriptLoadState::Loaded { from_cache: true };
+                        }
                     }
                 }
 
                 if matches!(store.comments_state, CommentsLoadState::Loaded { .. })
-                    || has_cached_transcript
+                    || has_non_empty_transcript
                 {
                     store.active_materials = Some(Arc::new(TeardownMaterials {
                         video_id: current_vid.clone(),
@@ -3546,6 +3709,7 @@ impl AppStore {
                     });
                 }
 
+                let has_cached_forensics = cached_forensics.is_some();
                 if let Some(mut ext) = cached_forensics {
                     reconcile_forensics_with_materials(
                         &mut ext,
@@ -3559,15 +3723,30 @@ impl AppStore {
                         from_cache: true,
                         has_heatmap,
                     };
+                    if !has_cached_transcript_record {
+                        // Watch page was already fetched earlier (saving forensics) without finding captions;
+                        // avoid infinite re-fetch loops on revisit (user can still click Retry Extract).
+                        store.transcript_state = TranscriptLoadState::Unavailable {
+                            reason: store
+                                .locale
+                                .pick(
+                                    "No public captions found during previous fetch · Click Retry Extract to re-check",
+                                    "上次抓取未检测到公开字幕 · 如需复查可点击「重试提取」",
+                                )
+                                .into(),
+                        };
+                    }
                     store.materials_revision = store.materials_revision.wrapping_add(1);
                     cx.emit(StoreEvent::ForensicsLoaded {
                         video_id: current_vid.clone().into(),
                     });
                 }
 
-                // Zero-quota background transcript extraction when not yet cached in SQLite
-                // (piggybacks Most Replayed + Storyboard parsing onto that same single watch-page GET).
-                if !has_cached_transcript && auto_fetch_network {
+                store.cache_active_inspection_snapshot();
+
+                // Zero-quota background watch-page extraction ONLY on first visit when neither
+                // transcript record nor forensics has been fetched/cached yet.
+                if !has_cached_transcript_record && !has_cached_forensics && auto_fetch_network {
                     store.fetch_transcript_for_selected(false, cx);
                 }
                 cx.notify();
@@ -3720,6 +3899,7 @@ impl AppStore {
                         }
 
                         store.materials_revision = store.materials_revision.wrapping_add(1);
+                        store.cache_active_inspection_snapshot();
                         cx.emit(StoreEvent::QuotaUpdated(quota));
                         cx.emit(StoreEvent::MaterialsLoaded {
                             video_id: current_vid.into(),
@@ -3727,6 +3907,7 @@ impl AppStore {
                     }
                     Ok(HotCommentsJobOutcome::DisabledByCreator) => {
                         store.comments_state = CommentsLoadState::DisabledByCreator;
+                        store.cache_active_inspection_snapshot();
                     }
                     Ok(HotCommentsJobOutcome::MissingApiKey) => {
                         store.has_api_key = false;
@@ -3771,6 +3952,7 @@ impl AppStore {
             }
         }
         self.materials_revision = self.materials_revision.wrapping_add(1);
+        self.cache_active_inspection_snapshot();
         cx.emit(StoreEvent::ForensicsLoaded {
             video_id: video_id.to_owned().into(),
         });
@@ -3860,6 +4042,7 @@ impl AppStore {
                         if let Some(f_out) = forensics {
                             store.apply_forensics_job_outcome(&current_vid, f_out, cx);
                         }
+                        store.cache_active_inspection_snapshot();
                     }
                     Ok(TranscriptJobOutcome::Unavailable { reason, forensics }) => {
                         // Friendly silent degradation (no error toast; Prompt Studio still works cleanly)
@@ -3871,6 +4054,7 @@ impl AppStore {
                         } else if matches!(store.forensics_state, ForensicsLoadState::Loading) {
                             store.forensics_state = ForensicsLoadState::NotLoaded;
                         }
+                        store.cache_active_inspection_snapshot();
                     }
                     Err(err) => {
                         store.transcript_state = TranscriptLoadState::Unavailable {
@@ -4431,6 +4615,8 @@ impl AppStore {
             }
         }
         self.last_source_was_cache = false;
+        self.session_inspection_cache.clear();
+        self.session_inspection_lru.clear();
         self.compare_selected_ids.retain(|id| {
             self.all_cached_outliers.iter().any(|v| v.video_id == *id)
                 || self.bookmarked_outliers.iter().any(|v| v.video_id == *id)
@@ -5187,7 +5373,6 @@ fn execute_transcript_job(
     if !force_refresh
         && let Some(rec) = load_cached_teardown_record(&conn, &video.video_id)?
         && let Some(cached_transcript) = rec.transcript
-        && !cached_transcript.is_empty()
     {
         let cached_forensics = if also_extract_forensics {
             get_video_forensics_ext(&conn, &video.video_id)?.map(|mut ext| {
@@ -5200,6 +5385,13 @@ fn execute_transcript_job(
         } else {
             None
         };
+        if cached_transcript.is_empty() {
+            return Ok(TranscriptJobOutcome::Unavailable {
+                reason: "No public captions (SQLite cached · click Retry Extract to re-check)"
+                    .to_owned(),
+                forensics: cached_forensics,
+            });
+        }
         return Ok(TranscriptJobOutcome::Loaded {
             segments: cached_transcript,
             from_cache: true,
@@ -5220,6 +5412,12 @@ fn execute_transcript_job(
         Ok(segs) if !segs.is_empty() => {
             save_transcript(&conn, &video.video_id, segs)?;
             segs.as_slice()
+        }
+        Ok(_) | Err(CoreError::TranscriptUnavailable(_)) if bundle.watch_html.is_some() => {
+            // Negative-cache confirmed captionless uploads when YouTube watch page was reachable
+            // so switching back to this video never loops on repeated network requests.
+            save_transcript(&conn, &video.video_id, &[])?;
+            &[]
         }
         _ => &[],
     };

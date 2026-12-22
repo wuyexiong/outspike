@@ -4088,3 +4088,235 @@ fn step33_atomic_swipe_library_clip_filter_tag_edit_delete_confirm_and_export_wo
     let quota = read_today_pt_quota(&conn).unwrap_or_else(|e| panic!("quota check failed: {e}"));
     assert_eq!(quota.used_units, 0);
 }
+
+#[gpui_kit::test]
+fn regression_script_tab_revisit_hits_session_and_sqlite_negative_cache_without_refetch(
+    cx: &mut TestAppContext,
+) {
+    use outspike::core::retention::{
+        HeatmapBucket, HeatmapCurve, HeatmapSource, VideoForensicsExt, build_video_forensics_ext,
+        detect_retention_peaks,
+    };
+    use outspike::states::{ForensicsLoadState, TranscriptLoadState};
+    use outspike::storage::db::{save_transcript, upsert_video_forensics_ext};
+    use outspike::views::InspectorTab;
+
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, paths, window, ws) = mount_isolated_workspace(cx);
+
+    let make_vid = |id: &str, title: &str, mult: f64| {
+        let mut v = (*make_fixture_outlier(
+            id,
+            title,
+            &format!("ch_{id}"),
+            PACK_INDIE_SAAS,
+            5_000,
+            220_000,
+            mult,
+        ))
+        .clone();
+        v.description = "00:00 Hook\n02:00 Breakdown".to_owned();
+        Arc::new(v)
+    };
+
+    let vid_a = make_vid(
+        "vid_cache_a",
+        "Video A: Full Cached Transcript & Heatmap",
+        40.0,
+    );
+    let vid_b = make_vid(
+        "vid_cache_b",
+        "Video B: Negative-Cached Captionless Upload",
+        32.0,
+    );
+    let vid_c = make_vid(
+        "vid_cache_c",
+        "Video C: Legacy Forensics-Only Cached Upload",
+        24.0,
+    );
+
+    let make_curve = || {
+        let buckets: Vec<HeatmapBucket> = (0..20)
+            .map(|i| HeatmapBucket {
+                start_sec: f64::from(i) * 20.0,
+                duration_sec: 20.0,
+                intensity: if i == 6 { 0.92 } else { 0.25 },
+            })
+            .collect();
+        HeatmapCurve {
+            source: HeatmapSource::MacroMarkersListEntity,
+            peak_windows: detect_retention_peaks(&buckets),
+            buckets,
+        }
+    };
+
+    // Seed SQLite for all 3 scenarios:
+    // - Video A: non-empty transcript + heatmap
+    // - Video B: explicit empty negative-cache transcript (`[]`) + heatmap
+    // - Video C: NULL transcript + already-cached `video_forensics_ext`
+    {
+        let conn =
+            open_db(&paths.sqlite_db_path()).unwrap_or_else(|e| panic!("open sqlite failed: {e}"));
+
+        let segs_a = vec![TranscriptSegment::new(
+            0.0,
+            12.0,
+            "CACHE_A_HOOK Instant session revisit without re-fetch.",
+        )];
+        save_transcript(&conn, &vid_a.video_id, &segs_a)
+            .unwrap_or_else(|e| panic!("save A transcript: {e}"));
+        let mut ext_a: VideoForensicsExt =
+            build_video_forensics_ext(&vid_a, &[], &segs_a, None, Vec::new(), 1_766_000_000);
+        ext_a.heatmap = Some(make_curve());
+        upsert_video_forensics_ext(&conn, &ext_a)
+            .unwrap_or_else(|e| panic!("save A forensics: {e}"));
+
+        save_transcript(&conn, &vid_b.video_id, &[])
+            .unwrap_or_else(|e| panic!("save B negative transcript: {e}"));
+        let mut ext_b: VideoForensicsExt =
+            build_video_forensics_ext(&vid_b, &[], &[], None, Vec::new(), 1_766_000_000);
+        ext_b.heatmap = Some(make_curve());
+        upsert_video_forensics_ext(&conn, &ext_b)
+            .unwrap_or_else(|e| panic!("save B forensics: {e}"));
+
+        let mut ext_c: VideoForensicsExt =
+            build_video_forensics_ext(&vid_c, &[], &[], None, Vec::new(), 1_766_000_000);
+        ext_c.heatmap = Some(make_curve());
+        upsert_video_forensics_ext(&conn, &ext_c)
+            .unwrap_or_else(|e| panic!("save C forensics: {e}"));
+    }
+
+    // 1. Seed 3 videos (A auto-selected) and hydrate A from SQLite
+    let step1 = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.seed_test_outliers(
+                &[Arc::clone(&vid_a), Arc::clone(&vid_b), Arc::clone(&vid_c)],
+                cx,
+            );
+        });
+        let insp = ws.read(cx).inspector_view().clone();
+        insp.update(cx, |view, cx| {
+            view.switch_tab(InspectorTab::Script, window, cx);
+        });
+        window.render_frame(cx);
+    });
+    assert!(step1.is_ok());
+    cx.run_until_parked();
+
+    // Verify A hydrated cleanly from SQLite
+    let step2 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let store = cx.global::<GlobalStore>().read(cx);
+        assert_eq!(
+            store.transcript_state,
+            TranscriptLoadState::Loaded { from_cache: true }
+        );
+        assert_eq!(
+            store.forensics_state,
+            ForensicsLoadState::Loaded {
+                from_cache: true,
+                has_heatmap: true,
+            }
+        );
+
+        // Enable auto_network_fetch to prove neither negative-cached B nor legacy-forensics C
+        // triggers a network refetch loop on selection!
+        GlobalStore::get(cx).update(cx, |s, cx| {
+            s.set_auto_network_fetch(true);
+            s.select_video(Some(Arc::clone(&vid_b)), cx);
+        });
+    });
+    assert!(step2.is_ok());
+    cx.run_until_parked();
+
+    // 2. Verify B hit SQLite negative cache cleanly (Unavailable, NOT Extracting) & kept retention strip visible
+    let step3 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let store = cx.global::<GlobalStore>().read(cx);
+        assert!(
+            matches!(
+                store.transcript_state,
+                TranscriptLoadState::Unavailable { .. }
+            ),
+            "negative-cached captionless video B must not re-enter Extracting (got {:?})",
+            store.transcript_state
+        );
+        assert_eq!(
+            store.forensics_state,
+            ForensicsLoadState::Loaded {
+                from_cache: true,
+                has_heatmap: true,
+            }
+        );
+        assert!(window.find("inspector-film-study-strip").visible());
+
+        // Select C (legacy forensics cached, NULL transcript) -> must also settle to Unavailable without refetching
+        GlobalStore::get(cx).update(cx, |s, cx| {
+            s.select_video(Some(Arc::clone(&vid_c)), cx);
+        });
+    });
+    assert!(step3.is_ok());
+    cx.run_until_parked();
+
+    // 3. Verify C settled cleanly, then switch BACK to A -> SYNCHRONOUS 0ms session cache hit (before run_until_parked!)
+    let step4 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert!(matches!(
+                store.transcript_state,
+                TranscriptLoadState::Unavailable { .. }
+            ));
+            assert_eq!(
+                store.forensics_state,
+                ForensicsLoadState::Loaded {
+                    from_cache: true,
+                    has_heatmap: true,
+                }
+            );
+        }
+
+        // Switch back to A -> MUST be Loaded synchronously with zero NotLoaded/Extracting flash
+        GlobalStore::get(cx).update(cx, |s, cx| {
+            s.select_video(Some(Arc::clone(&vid_a)), cx);
+        });
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(
+                store.transcript_state,
+                TranscriptLoadState::Loaded { from_cache: true },
+                "revisiting warm video A must hit session cache synchronously at 0ms"
+            );
+            assert_eq!(
+                store.forensics_state,
+                ForensicsLoadState::Loaded {
+                    from_cache: true,
+                    has_heatmap: true,
+                }
+            );
+        }
+
+        // 4. Verify non-blocking Extracting state still renders retention card + official chapters
+        GlobalStore::get(cx).update(cx, |s, cx| {
+            s.transcript_state = TranscriptLoadState::Extracting;
+            cx.notify();
+        });
+        window.render_frame(cx);
+        assert!(window.find("inspector-retention-peaks-card").visible());
+        assert!(window.find("inspector-film-study-strip").visible());
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "inspector-transcript-extracting-card",
+            cx,
+        );
+        assert!(
+            window
+                .find("inspector-transcript-extracting-card")
+                .visible()
+        );
+    });
+    assert!(step4.is_ok());
+}
