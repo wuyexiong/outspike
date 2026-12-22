@@ -99,6 +99,13 @@ fn proxy_placeholder(locale: Locale) -> &'static str {
     )
 }
 
+fn my_channel_placeholder(locale: Locale) -> &'static str {
+    locale.pick(
+        "@yourhandle or UC... channel ID (optional, for Creator Lab benchmarking)",
+        "@yourhandle 或 UC... 频道 ID（可选，用于 Creator Lab 个人频道对标）",
+    )
+}
+
 fn theme_search_placeholder(locale: Locale) -> &'static str {
     locale.pick("Search themes...", "搜索主题名称...")
 }
@@ -211,6 +218,7 @@ struct SettingsFormView {
     theme_catalog: Vec<ThemeCardEntry>,
     api_key_input: Entity<InputState>,
     proxy_input: Entity<InputState>,
+    my_channel_input: Entity<InputState>,
     theme_search_input: Entity<InputState>,
     content_scroll_handle: ScrollHandle,
     had_stored_key: bool,
@@ -234,6 +242,7 @@ impl SettingsFormView {
         icon_previewed: Rc<Cell<bool>>,
         api_key_input: Entity<InputState>,
         proxy_input: Entity<InputState>,
+        my_channel_input: Entity<InputState>,
         theme_search_input: Entity<InputState>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -275,6 +284,7 @@ impl SettingsFormView {
             theme_catalog,
             api_key_input,
             proxy_input,
+            my_channel_input,
             theme_search_input,
             content_scroll_handle: ScrollHandle::new(),
             had_stored_key: false,
@@ -320,6 +330,9 @@ impl SettingsFormView {
         });
         self.proxy_input.update(cx, |state, cx| {
             state.set_placeholder(proxy_placeholder(next_locale), window, cx);
+        });
+        self.my_channel_input.update(cx, |state, cx| {
+            state.set_placeholder(my_channel_placeholder(next_locale), window, cx);
         });
         self.theme_search_input.update(cx, |state, cx| {
             state.set_placeholder(theme_search_placeholder(next_locale), window, cx);
@@ -739,6 +752,25 @@ impl SettingsFormView {
                                             ),
                                     )
                                     .child(ping_feedback),
+                            ),
+                    )
+                    .child(
+                        Field::new()
+                            .label(locale.pick(
+                                "My YouTube Channel (Creator Lab Benchmark)",
+                                "我的 YouTube 频道（Creator Lab 个人对标）",
+                            ))
+                            .description(locale.pick(
+                                "Bind your own @handle to track your true long-form median and benchmark peer channels side-by-side.",
+                                "绑定你自己的频道 @handle，复盘自身真实长片中位数并在浏览对标同行时自动显示横向对照。",
+                            ))
+                            .child(
+                                div().w_full().h(ctrl_h).child(fixed_height_input(
+                                    Input::new(&self.my_channel_input)
+                                        .id("settings-my-channel")
+                                        .cleanable(true),
+                                    ctrl_h,
+                                )),
                             ),
                     ),
             )
@@ -1635,6 +1667,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
     };
     let initial_locale = initial_snapshot.locale;
     let current_proxy: SharedString = initial_snapshot.proxy_url.clone().into();
+    let current_my_channel: SharedString = initial_snapshot.my_channel_handle.clone().into();
     let is_isolated = paths.is_isolated;
 
     // 1. CRITICAL BC-07 CONTRACT: Pre-create ALL stateful entities BEFORE window.open_dialog!
@@ -1648,6 +1681,11 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
         InputState::new(window, cx)
             .default_value(current_proxy)
             .placeholder(proxy_placeholder(initial_locale))
+    });
+    let my_channel_input = cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(current_my_channel)
+            .placeholder(my_channel_placeholder(initial_locale))
     });
     let theme_search_input = cx.new(|cx| {
         InputState::new(window, cx)
@@ -1667,6 +1705,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
             Rc::clone(&icon_previewed),
             api_key_input.clone(),
             proxy_input.clone(),
+            my_channel_input.clone(),
             theme_search_input.clone(),
             window,
             cx,
@@ -1719,6 +1758,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
 
         let api_key_for_save = api_key_input.clone();
         let proxy_for_save = proxy_input.clone();
+        let my_channel_for_save = my_channel_input.clone();
         let form_for_save = form_view.clone();
         let paths_for_save = paths.clone();
         let committed_for_save = Rc::clone(&committed);
@@ -1768,12 +1808,15 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
 
                                 let raw_key = api_key_for_save.read(cx).value().trim().to_owned();
                                 let raw_proxy = proxy_for_save.read(cx).value().trim().to_owned();
+                                let raw_my_channel =
+                                    my_channel_for_save.read(cx).value().trim().to_owned();
                                 let (had_key, env_key_active, mut next_settings) = {
                                     let form = form_for_save.read(cx);
                                     (form.had_stored_key, form.env_key_active, form.draft.clone())
                                 };
                                 // WIN-BC-06: Preserve empty string "" for OS system proxy auto-detection
                                 next_settings.proxy_url = raw_proxy;
+                                next_settings.my_channel_handle = raw_my_channel;
                                 let has_key_after = env_key_active || !raw_key.is_empty();
                                 let icon_changed = next_settings.app_icon != initial_icon;
                                 let next_icon = next_settings.app_icon;

@@ -141,6 +141,7 @@ impl WindowGeometry {
 #[serde(default)]
 pub struct AppSettings {
     pub proxy_url: String,
+    pub my_channel_handle: String,
     pub locale: Locale,
     pub theme: ThemePreference,
     pub theme_dark: String,
@@ -155,6 +156,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             proxy_url: DEFAULT_LOCAL_PROXY.to_owned(),
+            my_channel_handle: String::new(),
             locale: Locale::En,
             theme: ThemePreference::Dark,
             theme_dark: DEFAULT_DARK_THEME_NAME.to_owned(),
@@ -168,10 +170,14 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
-    /// Sanitizes window geometry, blank theme names, and corner radius bounds (`0..=16`).
+    /// Sanitizes window geometry, blank theme names, my_channel handle, and corner radius bounds (`0..=16`).
     #[must_use]
     pub fn sanitized(mut self) -> Self {
         self.window = self.window.sanitized();
+        let trimmed_my_ch = self.my_channel_handle.trim();
+        if trimmed_my_ch.len() != self.my_channel_handle.len() {
+            self.my_channel_handle = trimmed_my_ch.to_owned();
+        }
         let trimmed_dark = self.theme_dark.trim();
         if trimmed_dark.is_empty() {
             DEFAULT_DARK_THEME_NAME.clone_into(&mut self.theme_dark);

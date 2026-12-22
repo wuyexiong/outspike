@@ -1476,3 +1476,196 @@ fn direct_single_video_inspect_and_channel_handle_scout_work_over_http() -> Test
     assert_eq!(ch_spends.iter().map(|s| s.units).sum::<u32>(), 3);
     Ok(())
 }
+
+#[test]
+fn creator_lab_dna_fetch_and_watchlist_active_refresh_work_over_http() -> TestResult {
+    use outspike_core::models::WatchedChannel;
+    use outspike_core::youtube_api::{
+        ChannelLookupRef, fetch_channel_dna_profile_with_client,
+        refresh_watchlist_channels_with_client,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    let mut playlist_items = Vec::new();
+    let mut video_items = Vec::new();
+    // 1 Short + 1 <7d fresh upload + 10 matured long-form uploads
+    playlist_items.push(r#"{"contentDetails":{"videoId":"short_vid_01"}}"#.to_owned());
+    video_items.push(
+        r#"{"id":"short_vid_01","snippet":{"publishedAt":"2026-12-18T10:00:00Z","channelId":"UC_EMERGING_01","title":"Fast Tip #shorts","description":"","channelTitle":"Emerging Lab"},"contentDetails":{"duration":"PT45S"},"statistics":{"viewCount":"90000","likeCount":"4000","commentCount":"50"}}"#
+            .to_owned(),
+    );
+    playlist_items.push(r#"{"contentDetails":{"videoId":"fresh_vid_01"}}"#.to_owned());
+    video_items.push(
+        r#"{"id":"fresh_vid_01","snippet":{"publishedAt":"2026-12-17T10:00:00Z","channelId":"UC_EMERGING_01","title":"How This New App Grows Fast","description":"","channelTitle":"Emerging Lab"},"contentDetails":{"duration":"PT14M00S"},"statistics":{"viewCount":"48000","likeCount":"2400","commentCount":"180"}}"#
+            .to_owned(),
+    );
+    let matured_specs = [
+        (
+            "mat_10",
+            "2026-12-08T10:00:00Z",
+            "How This App Hit $50K (Math)",
+            "52000",
+            "2600",
+            "PT16M00S",
+        ),
+        (
+            "mat_09",
+            "2026-11-28T10:00:00Z",
+            "How This App Hit $30K (Story)",
+            "46000",
+            "2200",
+            "PT15M20S",
+        ),
+        (
+            "mat_08",
+            "2026-11-18T10:00:00Z",
+            "Stop Making These 5 Mistakes (2026)",
+            "170000",
+            "9100",
+            "PT17M10S",
+        ),
+        (
+            "mat_07",
+            "2026-11-08T10:00:00Z",
+            "How This App Beats Giants?",
+            "49000",
+            "2100",
+            "PT15M00S",
+        ),
+        (
+            "mat_06",
+            "2026-10-29T10:00:00Z",
+            "Deep Dive: SaaS Churn Trap",
+            "44000",
+            "2000",
+            "PT14M30S",
+        ),
+        (
+            "mat_05",
+            "2026-10-19T10:00:00Z",
+            "Stop Guessing Pricing: 4 Rules",
+            "135000",
+            "7000",
+            "PT16M40S",
+        ),
+        (
+            "mat_04",
+            "2026-10-09T10:00:00Z",
+            "Deep Dive: Onboarding Audit",
+            "11000",
+            "520",
+            "PT9M20S",
+        ),
+        (
+            "mat_03",
+            "2026-09-29T10:00:00Z",
+            "Early Product Update",
+            "9000",
+            "410",
+            "PT8M10S",
+        ),
+        (
+            "mat_02",
+            "2026-09-19T10:00:00Z",
+            "First Studio Tour",
+            "7000",
+            "320",
+            "PT7M00S",
+        ),
+        (
+            "mat_01",
+            "2026-09-09T10:00:00Z",
+            "Channel Launch Vlog",
+            "6000",
+            "290",
+            "PT6M40S",
+        ),
+    ];
+    for (id, pub_at, title, views, likes, dur) in matured_specs {
+        playlist_items.push(format!(r#"{{"contentDetails":{{"videoId":"{id}"}}}}"#));
+        video_items.push(format!(
+            r#"{{"id":"{id}","snippet":{{"publishedAt":"{pub_at}","channelId":"UC_EMERGING_01","title":"{title}","description":"","channelTitle":"Emerging Lab"}},"contentDetails":{{"duration":"{dur}"}},"statistics":{{"viewCount":"{views}","likeCount":"{likes}","commentCount":"95"}}}}"#
+        ));
+    }
+
+    let playlist_body = format!(r#"{{"items":[{}]}}"#, playlist_items.join(","));
+    let videos_body = format!(r#"{{"items":[{}]}}"#, video_items.join(","));
+    let channel_body = r#"{"items":[{"id":"UC_EMERGING_01","snippet":{"title":"Emerging Lab","customUrl":"@emerginglab","publishedAt":"2026-06-01T00:00:00Z"},"statistics":{"subscriberCount":"18500","hiddenSubscriberCount":false,"videoCount":"14"},"contentDetails":{"relatedPlaylists":{"uploads":"UU_EMERGING_01"}}}]}"#.to_owned();
+
+    let server = std::thread::spawn(move || {
+        // 3 calls for fetch_channel_dna_profile + 3 calls for refresh_watchlist_channels = 6 HTTP calls
+        for _ in 0..6 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+
+                let body = if first_line.contains("/channels?") {
+                    channel_body.clone()
+                } else if first_line.contains("/playlistItems?") {
+                    playlist_body.clone()
+                } else if first_line.contains("/videos?") {
+                    videos_body.clone()
+                } else {
+                    r#"{"items":[]}"#.to_owned()
+                };
+
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(body.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let base_url = format!("http://{addr}/youtube/v3");
+    let client = YouTubeApiClient::new(&agent, "TEST_KEY")?.with_base_url(&base_url);
+    let now_utc = chrono::DateTime::parse_from_rfc3339("2026-12-20T12:00:00Z")?.with_timezone(&Utc);
+
+    // 1. Creator Lab 50-upload DNA fetch (3 quota units)
+    let mut cache_a = MemoryApiCache::default();
+    let (profile, dna_spends) = fetch_channel_dna_profile_with_client(
+        &client,
+        &ChannelLookupRef::Handle("@emerginglab".to_owned()),
+        false,
+        now_utc,
+        &mut cache_a,
+    )?;
+    assert_eq!(dna_spends.iter().map(|s| s.units).sum::<u32>(), 3);
+    assert_eq!(profile.channel_id, "UC_EMERGING_01");
+    assert_eq!(profile.channel_published_at.as_deref(), Some("2026-06-01"));
+    assert_eq!(profile.sample_count, 10);
+    assert_eq!(profile.recent_uploads.len(), 11);
+    assert!(profile.contrast.top_20.is_some());
+    assert_eq!(profile.inflection_video_id.as_deref(), Some("mat_05"));
+
+    // 2. Watchlist active refresh updates subs/median and ranks fresh uploads by daily velocity
+    let mut cache_b = MemoryApiCache::default();
+    let watched = vec![WatchedChannel {
+        channel_id: "UC_EMERGING_01".to_owned(),
+        channel_title: "Emerging Lab".to_owned(),
+        channel_handle: "@emerginglab".to_owned(),
+        subs: 10_000,
+        median_views: 5_000,
+        added_at_unix: 1_760_000_000,
+    }];
+    let (refreshed, wl_spends) =
+        refresh_watchlist_channels_with_client(&client, &watched, 15, now_utc, &mut cache_b)?;
+    let _ = server.join();
+
+    assert_eq!(wl_spends.iter().map(|s| s.units).sum::<u32>(), 3);
+    assert_eq!(refreshed.updated_channels.len(), 1);
+    assert_eq!(refreshed.updated_channels[0].subs, 18_500);
+    assert!(refreshed.updated_channels[0].median_views > 5_000);
+    assert_eq!(refreshed.recent_outliers.len(), 11);
+    // `fresh_vid_01` (48K views / 3d = 16,000/day) ranks #1 by views_per_day!
+    assert_eq!(refreshed.recent_outliers[0].video_id, "fresh_vid_01");
+    Ok(())
+}

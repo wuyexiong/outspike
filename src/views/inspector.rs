@@ -1132,7 +1132,26 @@ impl InspectorView {
                                     store.toggle_watch_channel_from_video(&target, cx);
                                 });
                             }),
-                    ),
+                    )
+                    .child({
+                        let creator_cid = video.channel_id.clone();
+                        Button::new("insp-open-creator-lab")
+                            .outline()
+                            .h(scaled_px(FILTER_CONTROL_HEIGHT, cx))
+                            .px(px(8.0))
+                            .icon(IconName::ChartColumn)
+                            .tooltip(locale.pick(
+                                "Open Creator Lab (50-upload DNA & Packaging Wall)",
+                                "打开作者实验室（近50期对照与封面视觉墙）",
+                            ))
+                            .label(locale.pick("Lab", "作者档案"))
+                            .on_click(move |_, _, cx| {
+                                let cid = creator_cid.clone();
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.open_creator_lab_for_channel_id(&cid, false, cx);
+                                });
+                            })
+                    }),
             )
             .child(
                 // Compact One-Line Study Note & Production Workflow Status Strip (Step 1.2)

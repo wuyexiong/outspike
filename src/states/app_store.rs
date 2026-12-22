@@ -5,35 +5,40 @@ use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedStr
 use imbl::Vector;
 use outspike_core::{
     CoreError,
+    creator_lab::ChannelDnaProfile,
     export::{ExportFormat, build_export_filename},
     i18n::{Locale, PRIMARY_MOD},
     models::{
-        FilterSpec, HotComment, NichePack, QuotaStatus, ScanParams, StudyWorkflowStatus,
-        TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote, WatchedChannel,
+        FilterSpec, HotComment, NichePack, QuotaStatus, RecentLookup, RecentLookupKind, ScanParams,
+        SortBy, StudyWorkflowStatus, TeardownMaterials, TranscriptSegment, VideoOutlier,
+        VideoStudyNote, WatchedChannel,
     },
     niche_presets::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
         generate_custom_pack_id,
     },
-    scoring::{apply_local_filters, sort_outliers},
+    scoring::{apply_local_filters, format_compact_views, sort_outliers},
     transcript::fetch_video_transcript,
     youtube_api::{
         ChannelLookupRef, ChannelScoutResult, NoopApiCache, QuickSearchTarget, ScanStage,
-        YouTubeApiClient, build_proxied_agent, inspect_single_video, parse_quick_search_target,
+        WatchlistRefreshResult, YouTubeApiClient, build_proxied_agent, fetch_channel_dna_profile,
+        inspect_single_video, parse_quick_search_target, refresh_watchlist_channels,
         run_four_stage_funnel_with_progress, scout_channel_uploads,
     },
 };
 use outspike_storage::{
     StorageError,
     db::{
-        CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, SqliteApiCache, clear_transient_scan_cache,
-        commit_scan_results, delete_custom_niche_pack, list_all_cached_outliers,
-        list_all_video_study_notes, list_bookmarked_outliers, list_niche_packs,
-        list_watched_channels, load_cached_pack_outliers, load_cached_teardown_record, open_db,
-        purge_expired_api_cache, read_today_pt_quota, record_quota_spend_at,
-        remove_watched_channel, reset_builtin_niche_packs, save_hot_comments, save_transcript,
-        set_outlier_bookmarked, upsert_custom_niche_pack, upsert_video_study_note,
-        upsert_watched_channel,
+        CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, SqliteApiCache,
+        clear_recent_lookups, clear_transient_scan_cache, commit_scan_results,
+        delete_custom_niche_pack, delete_recent_lookup, get_channel_dna_profile,
+        list_all_cached_outliers, list_all_video_study_notes, list_bookmarked_outliers,
+        list_channel_dna_profiles, list_niche_packs, list_recent_lookups, list_watched_channels,
+        load_cached_pack_outliers, load_cached_teardown_record, open_db, purge_expired_api_cache,
+        read_today_pt_quota, record_quota_spend_at, remove_watched_channel,
+        reset_builtin_niche_packs, save_hot_comments, save_transcript, set_outlier_bookmarked,
+        set_self_channel_dna_flag, upsert_channel_dna_profile, upsert_custom_niche_pack,
+        upsert_recent_lookup, upsert_video_study_note, upsert_watched_channel,
     },
     exporter::{write_outlier_export_file, write_outlier_export_to_path},
     paths::AppPaths,
@@ -58,6 +63,10 @@ pub enum NavTarget {
     AllOutliers,
     SavedBookmarks,
     ChannelWatchlist,
+    /// Dedicated Creator Lab channel DNA view (`""` when opening unbound `My Channel` setup).
+    CreatorLab(SharedString),
+    /// Recent `Cmd+K` lookups (last 20 non-bookmarked videos, channels, and keyword searches).
+    RecentLookups,
     NichePack(SharedString),
 }
 
@@ -98,6 +107,8 @@ pub enum StoreEvent {
     StudyNoteUpdated {
         video_id: SharedString,
     },
+    CreatorLabUpdated,
+    RecentLookupsUpdated,
     QuotaUpdated(QuotaStatus),
     LocaleChanged(Locale),
     ThemeChanged(ThemeMode),
@@ -122,6 +133,26 @@ struct ColdStartPayload {
     bookmarked: Vec<Arc<VideoOutlier>>,
     watchlist: Vec<WatchedChannel>,
     study_notes: HashMap<String, VideoStudyNote>,
+    creator_profiles: Vec<ChannelDnaProfile>,
+    recent_lookups: Vec<RecentLookup>,
+}
+
+enum CreatorLabJobOutcome {
+    Loaded {
+        profile: Box<ChannelDnaProfile>,
+        quota: QuotaStatus,
+        from_cache: bool,
+    },
+    MissingApiKey,
+}
+
+enum WatchlistRefreshOutcome {
+    Loaded {
+        result: WatchlistRefreshResult,
+        quota: QuotaStatus,
+        from_cache: bool,
+    },
+    MissingApiKey,
 }
 
 enum DirectVideoOutcome {
@@ -216,6 +247,15 @@ pub struct AppStore {
     pub study_notes: HashMap<String, VideoStudyNote>,
     pub saved_status_filter: Option<StudyWorkflowStatus>,
     pub study_notes_revision: u64,
+    pub channel_dna_profiles: HashMap<String, Arc<ChannelDnaProfile>>,
+    pub self_channel_id: Option<String>,
+    pub active_creator_channel_id: Option<SharedString>,
+    pub creator_lab_loading: bool,
+    pub creator_lab_status: SharedString,
+    pub recent_lookups: Vec<RecentLookup>,
+    pub watchlist_window_days: Option<u32>,
+    pub watchlist_sort: SortBy,
+    pub watchlist_refreshing: bool,
     pub pack_hit_counts: HashMap<String, usize>,
     /// Filtered & sorted O(1)-cloneable snapshot read directly by 120Hz `RadarGridView::render()`.
     pub visible_outliers: Vector<Arc<VideoOutlier>>,
@@ -234,6 +274,8 @@ pub struct AppStore {
     scan_generation: u64,
     /// Monotonic request token: discards stale background comment/transcript fetches on rapid card clicks.
     materials_generation: u64,
+    /// Monotonic request token: discards stale background Creator Lab fetches on rapid channel switches.
+    creator_lab_generation: u64,
     /// Monotonic counter incremented on custom pack CRUD so cold-start hydration never clobbers newer edits.
     packs_mutation_epoch: u64,
     /// Enabled in desktop runtime; disabled in synthetic headless unit tests so fake video IDs never dial YouTube.
@@ -307,6 +349,15 @@ impl AppStore {
             study_notes: HashMap::new(),
             saved_status_filter: None,
             study_notes_revision: 0,
+            channel_dna_profiles: HashMap::new(),
+            self_channel_id: None,
+            active_creator_channel_id: None,
+            creator_lab_loading: false,
+            creator_lab_status: SharedString::default(),
+            recent_lookups: Vec::new(),
+            watchlist_window_days: None,
+            watchlist_sort: SortBy::ViewsPerDay,
+            watchlist_refreshing: false,
             pack_hit_counts: HashMap::new(),
             visible_outliers: Vector::new(),
             visible_channel_count: 0,
@@ -322,6 +373,7 @@ impl AppStore {
             scan_progress_label: SharedString::default(),
             scan_generation: 0,
             materials_generation: 0,
+            creator_lab_generation: 0,
             packs_mutation_epoch: 0,
             auto_network_fetch: true,
         };
@@ -344,6 +396,87 @@ impl AppStore {
 
     pub fn watchlist_count(&self) -> usize {
         self.watched_channels.len()
+    }
+
+    pub fn recent_lookups_count(&self) -> usize {
+        self.recent_lookups.len()
+    }
+
+    pub fn active_creator_profile(&self) -> Option<Arc<ChannelDnaProfile>> {
+        let cid = self.active_creator_channel_id.as_deref()?;
+        if cid.is_empty() {
+            return None;
+        }
+        self.channel_dna_profiles.get(cid).cloned()
+    }
+
+    pub fn self_channel_profile(&self) -> Option<Arc<ChannelDnaProfile>> {
+        let cid = self.self_channel_id.as_deref()?;
+        self.channel_dna_profiles.get(cid).cloned()
+    }
+
+    pub fn my_channel_badge_label(&self) -> Option<SharedString> {
+        if let Some(prof) = self.self_channel_profile() {
+            if prof.channel_handle.starts_with('@') {
+                return Some(prof.channel_handle.clone().into());
+            }
+            return Some(format_compact_views(prof.subs).into());
+        }
+        let handle = self.settings.my_channel_handle.trim();
+        if !handle.is_empty() {
+            return Some(handle.to_owned().into());
+        }
+        None
+    }
+
+    /// Seeds a synthetic Creator Lab `ChannelDnaProfile` for headless UI & unit tests (network disabled).
+    pub fn seed_test_creator_profile(
+        &mut self,
+        profile: ChannelDnaProfile,
+        open_in_lab: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        let cid = profile.channel_id.clone();
+        if profile.is_self_channel {
+            for existing in self.channel_dna_profiles.values_mut() {
+                if existing.is_self_channel && existing.channel_id != cid {
+                    Arc::make_mut(existing).is_self_channel = false;
+                }
+            }
+            self.self_channel_id = Some(cid.clone());
+            self.settings
+                .my_channel_handle
+                .clone_from(&profile.channel_handle);
+        }
+        let upload_arcs: Vec<Arc<VideoOutlier>> = profile
+            .recent_uploads
+            .iter()
+            .cloned()
+            .map(Arc::new)
+            .collect();
+        self.merge_scanned_outliers(&upload_arcs);
+        self.channel_dna_profiles
+            .insert(cid.clone(), Arc::new(profile));
+        if open_in_lab {
+            let shared_cid: SharedString = cid.into();
+            self.active_creator_channel_id = Some(shared_cid.clone());
+            self.active_nav = NavTarget::CreatorLab(shared_cid);
+            cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        }
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        cx.emit(StoreEvent::CreatorLabUpdated);
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Seeds synthetic recent `Cmd+K` lookups for headless UI & unit tests.
+    pub fn seed_test_recent_lookups(&mut self, entries: Vec<RecentLookup>, cx: &mut Context<Self>) {
+        self.auto_network_fetch = false;
+        self.recent_lookups = entries;
+        cx.emit(StoreEvent::RecentLookupsUpdated);
+        cx.notify();
     }
 
     pub fn study_note_for(&self, video_id: &str) -> Option<&VideoStudyNote> {
@@ -467,6 +600,26 @@ impl AppStore {
                     }
                     if store.watched_channels.is_empty() {
                         store.watched_channels = payload.watchlist;
+                    }
+                    if store.recent_lookups.is_empty() && !payload.recent_lookups.is_empty() {
+                        store.recent_lookups = payload.recent_lookups;
+                        cx.emit(StoreEvent::RecentLookupsUpdated);
+                    }
+                    let mut hydrated_profiles = false;
+                    for prof in payload.creator_profiles {
+                        if prof.is_self_channel && store.self_channel_id.is_none() {
+                            store.self_channel_id = Some(prof.channel_id.clone());
+                        }
+                        store
+                            .channel_dna_profiles
+                            .entry(prof.channel_id.clone())
+                            .or_insert_with(|| {
+                                hydrated_profiles = true;
+                                Arc::new(prof)
+                            });
+                    }
+                    if hydrated_profiles {
+                        cx.emit(StoreEvent::CreatorLabUpdated);
                     }
                     let mut hydrated_notes = false;
                     for (vid, note) in payload.study_notes {
@@ -862,6 +1015,14 @@ impl AppStore {
                 .to_owned(),
             NavTarget::SavedBookmarks => "saved_bookmarks".to_owned(),
             NavTarget::ChannelWatchlist => "watchlist".to_owned(),
+            NavTarget::CreatorLab(cid) => {
+                if cid.is_empty() {
+                    "creator_lab".to_owned()
+                } else {
+                    format!("creator_{cid}")
+                }
+            }
+            NavTarget::RecentLookups => "recent_lookups".to_owned(),
             NavTarget::NichePack(pid) => pid.to_string(),
         };
         let paths = self.paths.clone();
@@ -970,6 +1131,18 @@ impl AppStore {
 
     /// Triggered by sidebar `Scout Active Pack` button or `Cmd+R` (`RefreshRadar`).
     pub fn scout_active_pack(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
+            self.refresh_watchlist_now(force_refresh, cx);
+            return;
+        }
+        if let NavTarget::CreatorLab(ref cid) = self.active_nav
+            && !cid.is_empty()
+        {
+            let target = cid.to_string();
+            let is_self = self.self_channel_id.as_deref() == Some(target.as_str());
+            self.open_creator_lab_by_ref(ChannelLookupRef::Id(target), is_self, true, cx);
+            return;
+        }
         if let Some(direct) = self.active_direct_banner.clone()
             && matches!(self.active_nav, NavTarget::AllOutliers)
         {
@@ -1029,16 +1202,822 @@ impl AppStore {
                 self.inspect_video_by_id(&video_id, false, cx);
             }
             QuickSearchTarget::ChannelHandle(handle) => {
-                self.scout_channel_direct(ChannelLookupRef::Handle(handle), false, cx);
+                self.open_creator_lab_by_ref(ChannelLookupRef::Handle(handle), false, false, cx);
             }
             QuickSearchTarget::ChannelId(cid) => {
-                self.scout_channel_direct(ChannelLookupRef::Id(cid), false, cx);
+                self.open_creator_lab_by_ref(ChannelLookupRef::Id(cid), false, false, cx);
             }
             QuickSearchTarget::Keyword(clean) => {
                 let clean_kw: SharedString = clean.into();
                 self.scout_custom_keyword_inner(&clean_kw, false, cx);
             }
         }
+    }
+
+    /// Records a `Cmd+K` video, channel, or keyword lookup into in-memory history and SQLite `recent_lookups`.
+    pub fn record_recent_lookup(&mut self, entry: RecentLookup, cx: &mut Context<Self>) {
+        self.recent_lookups
+            .retain(|existing| existing.lookup_key != entry.lookup_key);
+        self.recent_lookups.insert(0, entry.clone());
+        if self.recent_lookups.len() > DEFAULT_RECENT_LOOKUPS_LIMIT {
+            self.recent_lookups.truncate(DEFAULT_RECENT_LOOKUPS_LIMIT);
+        }
+        cx.emit(StoreEvent::RecentLookupsUpdated);
+        cx.notify();
+
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = upsert_recent_lookup(&conn, &entry, DEFAULT_RECENT_LOOKUPS_LIMIT);
+                }
+            })
+            .detach();
+    }
+
+    /// Re-opens a recent `Cmd+K` lookup from local memory / 24h SQLite cache at 0 API quota when available.
+    pub fn reopen_recent_lookup(&mut self, entry: &RecentLookup, cx: &mut Context<Self>) {
+        let mut refreshed = entry.clone();
+        refreshed.last_used_unix = Utc::now().timestamp();
+        self.record_recent_lookup(refreshed, cx);
+
+        match entry.lookup_kind {
+            RecentLookupKind::Video => {
+                if let Some(cached) = self
+                    .all_cached_outliers
+                    .iter()
+                    .find(|v| v.video_id == entry.target_value)
+                    .cloned()
+                {
+                    self.last_source_was_cache = true;
+                    self.apply_direct_video_result(cached, cx);
+                } else {
+                    self.inspect_video_by_id(&entry.target_value, false, cx);
+                }
+            }
+            RecentLookupKind::Channel => {
+                let is_self = self.self_channel_id.as_deref() == Some(entry.target_value.as_str());
+                let lookup_ref = if entry.target_value.starts_with("UC") {
+                    ChannelLookupRef::Id(entry.target_value.clone())
+                } else {
+                    ChannelLookupRef::Handle(entry.target_value.clone())
+                };
+                self.open_creator_lab_by_ref(lookup_ref, is_self, false, cx);
+            }
+            RecentLookupKind::Keyword => {
+                let kw: SharedString = entry.target_value.clone().into();
+                let custom_pack_id = format!("custom:{}", entry.target_value.to_ascii_lowercase());
+                let cached_hits: Vec<Arc<VideoOutlier>> = self
+                    .all_cached_outliers
+                    .iter()
+                    .filter(|v| v.pack_id == custom_pack_id)
+                    .cloned()
+                    .collect();
+                if !cached_hits.is_empty() && !self.auto_network_fetch {
+                    self.filters.keyword.clear();
+                    self.active_direct_banner = None;
+                    self.active_custom_query = Some(kw);
+                    self.active_nav = NavTarget::AllOutliers;
+                    self.current_pack_outliers = cached_hits;
+                    self.last_source_was_cache = true;
+                    self.recompute_visible_snapshot();
+                    let first = self.visible_outliers.front().cloned();
+                    self.apply_selected_video(first, cx);
+                    cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+                    cx.emit(StoreEvent::OutliersUpdated);
+                    cx.notify();
+                } else {
+                    self.scout_custom_keyword_inner(&kw, false, cx);
+                }
+            }
+        }
+    }
+
+    pub fn remove_recent_lookup(&mut self, lookup_key: &str, cx: &mut Context<Self>) {
+        let key_owned = lookup_key.to_owned();
+        self.recent_lookups
+            .retain(|entry| entry.lookup_key != key_owned);
+        cx.emit(StoreEvent::RecentLookupsUpdated);
+        cx.notify();
+
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = delete_recent_lookup(&conn, &key_owned);
+                }
+            })
+            .detach();
+    }
+
+    pub fn clear_all_recent_lookups(&mut self, cx: &mut Context<Self>) {
+        if self.recent_lookups.is_empty() {
+            return;
+        }
+        self.recent_lookups.clear();
+        cx.emit(StoreEvent::RecentLookupsUpdated);
+        let msg = self.locale.pick(
+            "Cleared recent lookup history.",
+            "已清空最近直拆与搜索历史。",
+        );
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Info,
+            message: msg.into(),
+        });
+        cx.notify();
+
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = clear_recent_lookups(&conn);
+                }
+            })
+            .detach();
+    }
+
+    /// One-click promotes the active `Cmd+K` keyword blitz (or an explicit keyword) into a permanent
+    /// custom Niche Pack in the left sidebar and migrates any already-discovered blitz hits into it.
+    pub fn promote_custom_query_to_niche_pack(
+        &mut self,
+        keyword_override: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Result<NichePack, SharedString> {
+        let locale = self.locale;
+        let raw_kw = keyword_override
+            .or_else(|| self.active_custom_query.as_ref().map(ToString::to_string))
+            .unwrap_or_default();
+        let clean_kw = raw_kw.trim().to_owned();
+        if clean_kw.is_empty() {
+            return Err(locale
+                .pick(
+                    "No active keyword search to save as a Niche Pack.",
+                    "当前没有可保存为赛道包的关键词检索。",
+                )
+                .into());
+        }
+
+        let source_pack_id = format!("custom:{}", clean_kw.to_ascii_lowercase());
+        let migrated_source: Vec<Arc<VideoOutlier>> = self
+            .current_pack_outliers
+            .iter()
+            .filter(|v| v.pack_id == source_pack_id)
+            .cloned()
+            .chain(
+                self.all_cached_outliers
+                    .iter()
+                    .filter(|v| v.pack_id == source_pack_id)
+                    .cloned(),
+            )
+            .collect();
+
+        let draft = NichePack {
+            id: String::new(),
+            name_en: clean_kw.clone(),
+            name_zh: clean_kw.clone(),
+            icon: "Search".to_owned(),
+            queries: vec![clean_kw.clone()],
+            default_lang: self.search_lang.to_string(),
+            default_max_subs: self.filters.max_subs,
+            is_builtin: false,
+            sort_order: 100,
+        };
+
+        let saved = self.save_custom_niche_pack(draft, None, cx)?;
+
+        // Migrate any already-loaded hits from the temporary `custom:<kw>` blitz into the new pack
+        let mut migrated: Vec<Arc<VideoOutlier>> = Vec::new();
+        let mut seen = HashSet::new();
+        for item in migrated_source {
+            if seen.insert(item.video_id.clone()) {
+                let mut cloned = (*item).clone();
+                cloned.pack_id.clone_from(&saved.id);
+                cloned.lane_label.clone_from(&saved.name_en);
+                migrated.push(Arc::new(cloned));
+            }
+        }
+        if !migrated.is_empty() {
+            self.merge_scanned_outliers(&migrated);
+            self.current_pack_outliers.clone_from(&migrated);
+            self.recompute_pack_counts();
+            self.recompute_visible_snapshot();
+            if !self.selection_in_visible() {
+                let first = self.visible_outliers.front().cloned();
+                self.apply_selected_video(first, cx);
+            }
+            cx.emit(StoreEvent::OutliersUpdated);
+
+            let db_path = self.paths.sqlite_db_path();
+            let cache_pack_key = if saved.default_lang.eq_ignore_ascii_case("en") {
+                saved.id.clone()
+            } else {
+                format!("{}:{}", saved.id, saved.default_lang)
+            };
+            cx.background_executor()
+                .spawn(async move {
+                    if let Ok(conn) = open_db(&db_path) {
+                        let _ = commit_scan_results(&conn, &cache_pack_key, &migrated, &[]);
+                    }
+                })
+                .detach();
+        }
+
+        let toast: SharedString = match locale {
+            Locale::En => format!(
+                "Saved \"{}\" as a custom Niche Pack in the sidebar.",
+                saved.name_en
+            )
+            .into(),
+            Locale::ZhCn => format!("已将「{}」固化为左侧自定义赛道包。", saved.name_zh).into(),
+        };
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: toast,
+        });
+        cx.notify();
+        Ok(saved)
+    }
+
+    /// Opens the Creator Lab workbench for the user's bound `My Channel` (or onboarding card if unbound).
+    pub fn open_my_channel_lab(&mut self, cx: &mut Context<Self>) {
+        if let Some(cid) = self.self_channel_id.clone()
+            && self.channel_dna_profiles.contains_key(&cid)
+        {
+            let shared: SharedString = cid.into();
+            self.active_creator_channel_id = Some(shared.clone());
+            self.active_nav = NavTarget::CreatorLab(shared);
+            cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+            cx.emit(StoreEvent::CreatorLabUpdated);
+            cx.notify();
+            return;
+        }
+
+        let configured = self.settings.my_channel_handle.trim().to_owned();
+        if !configured.is_empty() && self.auto_network_fetch {
+            self.bind_and_open_my_channel(&configured, cx);
+            return;
+        }
+
+        self.active_creator_channel_id = None;
+        self.active_nav = NavTarget::CreatorLab(SharedString::default());
+        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        cx.emit(StoreEvent::CreatorLabUpdated);
+        cx.notify();
+    }
+
+    /// Normalizes a pasted `@handle`, `youtube.com/@handle`, or `UC...` ID, binds it as `My Channel`,
+    /// persists `settings.my_channel_handle`, and opens its Creator Lab profile.
+    pub fn bind_and_open_my_channel(&mut self, raw_input: &str, cx: &mut Context<Self>) {
+        let trimmed = raw_input.trim();
+        if trimmed.is_empty() {
+            let msg = self.locale.pick(
+                "Enter your YouTube @handle, channel URL, or UC... channel ID.",
+                "请输入你的 YouTube @handle、频道主页链接或 UC... 频道 ID。",
+            );
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: msg.into(),
+            });
+            return;
+        }
+
+        let parsed = parse_quick_search_target(trimmed);
+        let (lookup_ref, normalized_label) = match parsed {
+            Some(QuickSearchTarget::ChannelHandle(h)) => (ChannelLookupRef::Handle(h.clone()), h),
+            Some(QuickSearchTarget::ChannelId(cid)) => (ChannelLookupRef::Id(cid.clone()), cid),
+            _ => {
+                if trimmed.contains(char::is_whitespace) {
+                    let msg = self.locale.pick(
+                        "Invalid YouTube channel handle or URL.",
+                        "无效的 YouTube 频道 @handle 或链接格式。",
+                    );
+                    cx.emit(StoreEvent::Notify {
+                        kind: NotificationType::Warning,
+                        message: msg.into(),
+                    });
+                    return;
+                }
+                let handle = if trimmed.starts_with('@') {
+                    trimmed.to_owned()
+                } else {
+                    format!("@{trimmed}")
+                };
+                (ChannelLookupRef::Handle(handle.clone()), handle)
+            }
+        };
+
+        self.settings.my_channel_handle = normalized_label;
+        self.persist_preferences_async(cx);
+        self.open_creator_lab_by_ref(lookup_ref, true, false, cx);
+    }
+
+    /// Marks an already-loaded Creator Lab profile as `My Channel` and persists to SQLite & `settings.json`.
+    pub fn set_channel_as_my_channel(&mut self, channel_id: &str, cx: &mut Context<Self>) {
+        let Some(target) = self.channel_dna_profiles.get(channel_id).cloned() else {
+            return;
+        };
+        let cid = target.channel_id.clone();
+        let handle = target.channel_handle.clone();
+        for (id, prof) in &mut self.channel_dna_profiles {
+            Arc::make_mut(prof).is_self_channel = id == &cid;
+        }
+        self.self_channel_id = Some(cid.clone());
+        self.settings.my_channel_handle.clone_from(&handle);
+        self.persist_preferences_async(cx);
+
+        let msg: SharedString = match self.locale {
+            Locale::En => {
+                format!("Bound {} ({handle}) as My Channel.", target.channel_title).into()
+            }
+            Locale::ZhCn => format!(
+                "已将 {} ({handle}) 绑定为「我的频道」对标基线。",
+                target.channel_title
+            )
+            .into(),
+        };
+        cx.emit(StoreEvent::CreatorLabUpdated);
+        cx.emit(StoreEvent::SettingsUpdated);
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: msg,
+        });
+        cx.notify();
+
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = set_self_channel_dna_flag(&conn, Some(&cid));
+                }
+            })
+            .detach();
+    }
+
+    /// Unbinds `My Channel` while retaining cached Creator Lab profiles for reference.
+    pub fn unbind_my_channel(&mut self, cx: &mut Context<Self>) {
+        for prof in self.channel_dna_profiles.values_mut() {
+            if prof.is_self_channel {
+                Arc::make_mut(prof).is_self_channel = false;
+            }
+        }
+        self.self_channel_id = None;
+        self.settings.my_channel_handle.clear();
+        self.persist_preferences_async(cx);
+
+        if matches!(&self.active_nav, NavTarget::CreatorLab(cid) if cid.is_empty()) {
+            self.active_creator_channel_id = None;
+        }
+        let msg = self.locale.pick(
+            "Unbound My Channel benchmark.",
+            "已解除「我的频道」个人对标绑定。",
+        );
+        cx.emit(StoreEvent::CreatorLabUpdated);
+        cx.emit(StoreEvent::SettingsUpdated);
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Info,
+            message: msg.into(),
+        });
+        cx.notify();
+
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = set_self_channel_dna_flag(&conn, None);
+                }
+            })
+            .detach();
+    }
+
+    /// Opens Creator Lab for a channel by `channel_id` (zero quota if already cached in memory/SQLite).
+    pub fn open_creator_lab_for_channel_id(
+        &mut self,
+        channel_id: &str,
+        force_refresh: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let is_self = self.self_channel_id.as_deref() == Some(channel_id);
+        self.open_creator_lab_by_ref(
+            ChannelLookupRef::Id(channel_id.to_owned()),
+            is_self,
+            force_refresh,
+            cx,
+        );
+    }
+
+    /// Opens Creator Lab for a channel by `@handle` or `UC...` channel ID:
+    /// hits in-memory/SQLite `channel_dna_profiles` at 0 quota unless `force_refresh` is requested,
+    /// otherwise fetches up to 50 recent uploads in 3 quota units on `background_executor`.
+    pub fn open_creator_lab_by_ref(
+        &mut self,
+        channel_ref: ChannelLookupRef,
+        is_self: bool,
+        force_refresh: bool,
+        cx: &mut Context<Self>,
+    ) {
+        // Fast path: already hydrated in memory and no forced refresh requested
+        if !force_refresh {
+            let cached_match = self
+                .channel_dna_profiles
+                .values()
+                .find(|p| match &channel_ref {
+                    ChannelLookupRef::Id(cid) => p.channel_id == *cid,
+                    ChannelLookupRef::Handle(h) => p.channel_handle.eq_ignore_ascii_case(h),
+                })
+                .cloned();
+            if let Some(prof) = cached_match {
+                let cid = prof.channel_id.clone();
+                if is_self && !prof.is_self_channel {
+                    self.set_channel_as_my_channel(&cid, cx);
+                }
+                let shared_cid: SharedString = cid.into();
+                self.active_creator_channel_id = Some(shared_cid.clone());
+                self.active_nav = NavTarget::CreatorLab(shared_cid);
+                self.creator_lab_loading = false;
+                self.creator_lab_status = SharedString::default();
+                let meta = format!(
+                    "{} {} · {} {}",
+                    format_compact_views(prof.subs),
+                    self.locale.strings().metric_subs,
+                    prof.sample_count,
+                    self.locale.pick("long-form", "期长片")
+                );
+                self.record_recent_lookup(
+                    RecentLookup::for_channel(
+                        prof.channel_id.clone(),
+                        prof.channel_title.clone(),
+                        &prof.channel_handle,
+                        meta,
+                        Utc::now().timestamp(),
+                    ),
+                    cx,
+                );
+                if let Some(first_vid) = prof.recent_uploads.first() {
+                    let chosen = self
+                        .all_cached_outliers
+                        .iter()
+                        .find(|v| v.video_id == first_vid.video_id)
+                        .cloned()
+                        .unwrap_or_else(|| Arc::new(first_vid.clone()));
+                    self.apply_selected_video(Some(chosen), cx);
+                }
+                cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+                cx.emit(StoreEvent::CreatorLabUpdated);
+                cx.notify();
+                return;
+            }
+        }
+
+        let target_label = match &channel_ref {
+            ChannelLookupRef::Handle(h) | ChannelLookupRef::Id(h) => h.clone(),
+        };
+        let initial_cid: SharedString = match &channel_ref {
+            ChannelLookupRef::Id(cid) => cid.clone().into(),
+            ChannelLookupRef::Handle(_) => SharedString::default(),
+        };
+
+        self.active_creator_channel_id = if initial_cid.is_empty() {
+            None
+        } else {
+            Some(initial_cid.clone())
+        };
+        self.active_nav = NavTarget::CreatorLab(initial_cid);
+        self.creator_lab_generation = self.creator_lab_generation.wrapping_add(1);
+        let generation = self.creator_lab_generation;
+        let locale = self.locale;
+        let status_label: SharedString = match locale {
+            Locale::En => format!("Analyzing {target_label} (50-upload Creator Lab DNA)...").into(),
+            Locale::ZhCn => {
+                format!("正在深度建档 {target_label}（拉取近 50 期长片清洗对照）...").into()
+            }
+        };
+        self.creator_lab_loading = true;
+        self.creator_lab_status = status_label;
+        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        cx.emit(StoreEvent::CreatorLabUpdated);
+
+        if !self.auto_network_fetch {
+            self.creator_lab_loading = false;
+            self.creator_lab_status = SharedString::default();
+            cx.emit(StoreEvent::CreatorLabUpdated);
+            cx.notify();
+            return;
+        }
+
+        let paths = self.paths.clone();
+        let proxy_uri = self.proxy_uri.to_string();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    execute_creator_lab_job(&paths, &channel_ref, is_self, &proxy_uri, force_refresh)
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                if store.creator_lab_generation != generation {
+                    return;
+                }
+                store.creator_lab_loading = false;
+                store.creator_lab_status = SharedString::default();
+
+                match outcome {
+                    Ok(CreatorLabJobOutcome::Loaded {
+                        profile,
+                        quota,
+                        from_cache,
+                    }) => {
+                        store.has_api_key = true;
+                        store.last_source_was_cache = from_cache;
+                        store.quota = quota.clone();
+                        let ch_title = profile.channel_title.clone();
+                        let sample_cnt = profile.sample_count;
+                        let total_wall = profile.recent_uploads.len();
+                        store.apply_creator_lab_profile(*profile, true, cx);
+                        cx.emit(StoreEvent::QuotaUpdated(quota));
+                        let msg: SharedString = match store.locale {
+                            Locale::En => format!(
+                                "Creator Lab ready for {ch_title}: {sample_cnt} matured long-form ({total_wall} on wall)."
+                            )
+                            .into(),
+                            Locale::ZhCn => format!(
+                                "已生成 {ch_title} 作者档案：{sample_cnt} 期成熟样本（视觉墙 {total_wall} 期）。"
+                            )
+                            .into(),
+                        };
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Success,
+                            message: msg,
+                        });
+                    }
+                    Ok(CreatorLabJobOutcome::MissingApiKey) => {
+                        store.has_api_key = false;
+                        let msg: SharedString = match store.locale {
+                            Locale::En => format!(
+                                "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
+                            )
+                            .into(),
+                            Locale::ZhCn => format!(
+                                "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
+                            )
+                            .into(),
+                        };
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Warning,
+                            message: msg,
+                        });
+                    }
+                    Err(err) => {
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Error,
+                            message: format!("{err:#}").into(),
+                        });
+                    }
+                }
+                cx.emit(StoreEvent::CreatorLabUpdated);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn apply_creator_lab_profile(
+        &mut self,
+        profile: ChannelDnaProfile,
+        record_history: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let cid = profile.channel_id.clone();
+        if profile.is_self_channel {
+            for existing in self.channel_dna_profiles.values_mut() {
+                if existing.is_self_channel && existing.channel_id != cid {
+                    Arc::make_mut(existing).is_self_channel = false;
+                }
+            }
+            self.self_channel_id = Some(cid.clone());
+            self.settings
+                .my_channel_handle
+                .clone_from(&profile.channel_handle);
+            self.persist_preferences_async(cx);
+        }
+
+        // Update matching Watchlist stats if this channel is already watched
+        for ch in &mut self.watched_channels {
+            if ch.channel_id == cid {
+                ch.channel_title.clone_from(&profile.channel_title);
+                ch.channel_handle.clone_from(&profile.channel_handle);
+                ch.subs = profile.subs;
+                ch.median_views = profile.median_views;
+            }
+        }
+
+        let upload_arcs: Vec<Arc<VideoOutlier>> = profile
+            .recent_uploads
+            .iter()
+            .cloned()
+            .map(Arc::new)
+            .collect();
+        self.merge_scanned_outliers(&upload_arcs);
+        self.recompute_pack_counts();
+
+        let shared_cid: SharedString = cid.clone().into();
+        let meta = format!(
+            "{} {} · {} {}",
+            format_compact_views(profile.subs),
+            self.locale.strings().metric_subs,
+            profile.sample_count,
+            self.locale.pick("long-form", "期长片")
+        );
+        let history_entry = RecentLookup::for_channel(
+            cid.clone(),
+            profile.channel_title.clone(),
+            &profile.channel_handle,
+            meta,
+            Utc::now().timestamp(),
+        );
+        let first_upload = upload_arcs.first().cloned();
+
+        self.channel_dna_profiles.insert(cid, Arc::new(profile));
+        self.active_creator_channel_id = Some(shared_cid.clone());
+        self.active_nav = NavTarget::CreatorLab(shared_cid);
+
+        if record_history {
+            self.record_recent_lookup(history_entry, cx);
+        }
+        if let Some(first) = first_upload {
+            self.apply_selected_video(Some(first), cx);
+        }
+        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        cx.emit(StoreEvent::CreatorLabUpdated);
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Switches the Watchlist feed recency filter (`None` = All, `Some(7)` = 7d, `Some(30)` = 30d Weekly Radar).
+    pub fn set_watchlist_window(&mut self, days: Option<u32>, cx: &mut Context<Self>) {
+        if self.watchlist_window_days == days {
+            return;
+        }
+        self.watchlist_window_days = days;
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Switches Watchlist ordering between daily velocity (`ViewsPerDay`) and channel multiplier (`OutlierMultiplier`).
+    pub fn set_watchlist_sort(&mut self, sort: SortBy, cx: &mut Context<Self>) {
+        if self.watchlist_sort == sort {
+            return;
+        }
+        self.watchlist_sort = sort;
+        self.recompute_visible_snapshot();
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Actively refreshes all tracked Watchlist channels (1--2 quota units/ch, 24h SQLite cached),
+    /// updating subscriber/median baselines and pulling fresh 7--30d long-form uploads.
+    pub fn refresh_watchlist_now(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        if self.watchlist_refreshing {
+            return;
+        }
+        if self.watched_channels.is_empty() {
+            let msg = self.locale.pick(
+                "Add at least one creator to Watchlist first.",
+                "请先将至少一位对标作者加入追踪列表。",
+            );
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Info,
+                message: msg.into(),
+            });
+            return;
+        }
+
+        self.watchlist_refreshing = true;
+        let locale = self.locale;
+        let count = self.watched_channels.len();
+        let progress_msg: SharedString = match locale {
+            Locale::En => format!("Refreshing {count} tracked Watchlist creators...").into(),
+            Locale::ZhCn => format!("正在主动巡检 {count} 位关注作者近期新作...").into(),
+        };
+        self.scanning = true;
+        self.scan_progress_label = progress_msg.clone();
+        cx.emit(StoreEvent::ScanStateChanged {
+            scanning: true,
+            progress_label: progress_msg,
+        });
+
+        if !self.auto_network_fetch {
+            self.watchlist_refreshing = false;
+            self.scanning = false;
+            self.scan_progress_label = SharedString::default();
+            cx.emit(StoreEvent::ScanStateChanged {
+                scanning: false,
+                progress_label: SharedString::default(),
+            });
+            cx.notify();
+            return;
+        }
+
+        let paths = self.paths.clone();
+        let watched = self.watched_channels.clone();
+        let proxy_uri = self.proxy_uri.to_string();
+
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move {
+                    execute_watchlist_refresh_job(&paths, &watched, &proxy_uri, force_refresh)
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                store.watchlist_refreshing = false;
+                store.scanning = false;
+                store.scan_progress_label = SharedString::default();
+                cx.emit(StoreEvent::ScanStateChanged {
+                    scanning: false,
+                    progress_label: SharedString::default(),
+                });
+
+                match outcome {
+                    Ok(WatchlistRefreshOutcome::Loaded {
+                        result,
+                        quota,
+                        from_cache,
+                    }) => {
+                        store.has_api_key = true;
+                        store.last_source_was_cache = from_cache;
+                        store.quota = quota.clone();
+                        store.watched_channels = result.updated_channels;
+                        let fresh_30d_cnt = result
+                            .recent_outliers
+                            .iter()
+                            .filter(|v| v.age_days <= 30.0)
+                            .count();
+                        let total_cnt = result.recent_outliers.len();
+                        store.merge_scanned_outliers(&result.recent_outliers);
+                        if fresh_30d_cnt > 0 {
+                            store.watchlist_window_days = Some(30);
+                        }
+                        store.watchlist_sort = SortBy::ViewsPerDay;
+                        store.recompute_pack_counts();
+                        store.recompute_visible_snapshot();
+                        if !store.selection_in_visible() {
+                            let first = store.visible_outliers.front().cloned();
+                            store.apply_selected_video(first, cx);
+                        }
+                        cx.emit(StoreEvent::QuotaUpdated(quota));
+                        cx.emit(StoreEvent::OutliersUpdated);
+                        let msg: SharedString = match store.locale {
+                            Locale::En => format!(
+                                "Watchlist synced: {fresh_30d_cnt} new uploads in last 30d ({total_cnt} total refreshed)."
+                            )
+                            .into(),
+                            Locale::ZhCn => format!(
+                                "关注作者巡检完成：近 30 天新增 {fresh_30d_cnt} 条长片（共刷新 {total_cnt} 条）。"
+                            )
+                            .into(),
+                        };
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Success,
+                            message: msg,
+                        });
+                    }
+                    Ok(WatchlistRefreshOutcome::MissingApiKey) => {
+                        store.has_api_key = false;
+                        let msg: SharedString = match store.locale {
+                            Locale::En => format!(
+                                "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
+                            )
+                            .into(),
+                            Locale::ZhCn => format!(
+                                "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
+                            )
+                            .into(),
+                        };
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Warning,
+                            message: msg,
+                        });
+                    }
+                    Err(err) => {
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Error,
+                            message: format!("{err:#}").into(),
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     /// Applies an already-fetched direct video inspection result into store state, bypassing
@@ -1055,11 +2034,21 @@ impl AppStore {
             video_id: outlier.video_id.clone().into(),
             title: outlier.title.clone().into(),
         });
+        let history_entry = RecentLookup::for_video(
+            outlier.video_id.clone(),
+            outlier.title.clone(),
+            format!(
+                "{:.1}x · {}",
+                outlier.outlier_multiplier, outlier.channel_handle
+            ),
+            Utc::now().timestamp(),
+        );
         self.merge_scanned_outliers(std::slice::from_ref(&outlier));
         self.current_pack_outliers = vec![Arc::clone(&outlier)];
         self.recompute_pack_counts();
         self.recompute_visible_snapshot();
         self.apply_selected_video(Some(outlier), cx);
+        self.record_recent_lookup(history_entry, cx);
         if !self.settings.window.right_inspector_open {
             self.settings.window.right_inspector_open = true;
             self.persist_preferences_async(cx);
@@ -1080,6 +2069,19 @@ impl AppStore {
         self.filters.keyword.clear();
         self.active_custom_query = None;
         self.active_nav = NavTarget::AllOutliers;
+        let history_entry = RecentLookup::for_channel(
+            result.channel_id.clone(),
+            result.channel_title.clone(),
+            &result.channel_handle,
+            format!(
+                "{} {} · {} {}",
+                format_compact_views(result.subs),
+                self.locale.strings().metric_subs,
+                result.outliers.len(),
+                self.locale.pick("uploads", "期长片")
+            ),
+            Utc::now().timestamp(),
+        );
         self.active_direct_banner = Some(DirectInspectBanner::Channel {
             channel_id: result.channel_id.into(),
             channel_title: result.channel_title.into(),
@@ -1095,6 +2097,7 @@ impl AppStore {
         self.recompute_visible_snapshot();
         let first = self.visible_outliers.front().cloned();
         self.apply_selected_video(first, cx);
+        self.record_recent_lookup(history_entry, cx);
         cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
@@ -1457,6 +2460,19 @@ impl AppStore {
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
                         store.merge_scanned_outliers(&outliers);
+                        if is_custom_blitz
+                            && let Some(ref custom_kw) = store.active_custom_query
+                        {
+                            let kw_str = custom_kw.to_string();
+                            let meta = match store.locale {
+                                Locale::En => format!("{} outlier hits", outliers.len()),
+                                Locale::ZhCn => format!("命中 {} 条黑马", outliers.len()),
+                            };
+                            store.record_recent_lookup(
+                                RecentLookup::for_keyword(kw_str, meta, Utc::now().timestamp()),
+                                cx,
+                            );
+                        }
                         if is_custom_blitz || store.active_pack_id.as_ref() == scanned_pack_id {
                             store.current_pack_outliers = outliers;
                         }
@@ -1734,6 +2750,15 @@ impl AppStore {
                 let mut cloned = (**slot).clone();
                 cloned.local_thumb_path = Some(local_path.clone());
                 *slot = Arc::new(cloned);
+            }
+        }
+        for prof in self.channel_dna_profiles.values_mut() {
+            if prof.recent_uploads.iter().any(|u| u.video_id == video_id) {
+                for upload in &mut Arc::make_mut(prof).recent_uploads {
+                    if upload.video_id == video_id {
+                        upload.local_thumb_path = Some(local_path.clone());
+                    }
+                }
             }
         }
         if let Some(ref sel) = self.selected_video
@@ -2078,6 +3103,19 @@ impl AppStore {
                 *slot = Arc::clone(&updated_arc);
             }
         }
+        for prof in self.channel_dna_profiles.values_mut() {
+            if prof
+                .recent_uploads
+                .iter()
+                .any(|u| u.video_id == target.video_id)
+            {
+                for upload in &mut Arc::make_mut(prof).recent_uploads {
+                    if upload.video_id == target.video_id {
+                        upload.is_bookmarked = next_bookmarked;
+                    }
+                }
+            }
+        }
 
         if next_bookmarked {
             self.bookmarked_outliers
@@ -2277,11 +3315,61 @@ impl AppStore {
         next_settings.window = self.settings.window.clone();
         let clean = next_settings.sanitized();
         let locale_changed = self.locale != clean.locale;
+        let prev_my_channel = self.settings.my_channel_handle.clone();
 
         self.proxy_uri = clean.proxy_url.clone().into();
         self.locale = clean.locale;
         self.has_api_key = has_api_key;
         self.settings = clean;
+
+        if self.settings.my_channel_handle != prev_my_channel {
+            let next_handle = self.settings.my_channel_handle.trim().to_owned();
+            if next_handle.is_empty() {
+                for prof in self.channel_dna_profiles.values_mut() {
+                    if prof.is_self_channel {
+                        Arc::make_mut(prof).is_self_channel = false;
+                    }
+                }
+                self.self_channel_id = None;
+                let db_path = self.paths.sqlite_db_path();
+                cx.background_executor()
+                    .spawn(async move {
+                        if let Ok(conn) = open_db(&db_path) {
+                            let _ = set_self_channel_dna_flag(&conn, None);
+                        }
+                    })
+                    .detach();
+            } else {
+                let matched_cid = self
+                    .channel_dna_profiles
+                    .values()
+                    .find(|p| {
+                        p.channel_id == next_handle
+                            || p.channel_handle.eq_ignore_ascii_case(&next_handle)
+                            || p.channel_handle
+                                .trim_start_matches('@')
+                                .eq_ignore_ascii_case(next_handle.trim_start_matches('@'))
+                    })
+                    .map(|p| p.channel_id.clone());
+                if let Some(cid) = matched_cid {
+                    for (id, prof) in &mut self.channel_dna_profiles {
+                        Arc::make_mut(prof).is_self_channel = id == &cid;
+                    }
+                    self.self_channel_id = Some(cid.clone());
+                    let db_path = self.paths.sqlite_db_path();
+                    cx.background_executor()
+                        .spawn(async move {
+                            if let Ok(conn) = open_db(&db_path) {
+                                let _ = set_self_channel_dna_flag(&conn, Some(&cid));
+                            }
+                        })
+                        .detach();
+                } else {
+                    self.self_channel_id = None;
+                }
+            }
+            cx.emit(StoreEvent::CreatorLabUpdated);
+        }
 
         gpui_kit::component::set_locale(self.locale.gpui_code());
         self.theme_mode = apply_from_settings(&self.settings, self.paths.is_isolated, window, cx);
@@ -2320,6 +3408,11 @@ impl AppStore {
         }
         for slot in &mut self.bookmarked_outliers {
             Arc::make_mut(slot).local_thumb_path = None;
+        }
+        for prof in self.channel_dna_profiles.values_mut() {
+            for upload in &mut Arc::make_mut(prof).recent_uploads {
+                upload.local_thumb_path = None;
+            }
         }
         self.last_source_was_cache = false;
         self.recompute_pack_counts();
@@ -2439,6 +3532,38 @@ impl AppStore {
             return;
         }
 
+        // Watchlist tracks explicitly chosen benchmark creators (including >50K channels discovered
+        // via Cmd+K @handle), so bypass discovery subs/multiplier caps and apply recency + velocity sort.
+        if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
+            let watched_ids: HashSet<&str> = self
+                .watched_channels
+                .iter()
+                .map(|c| c.channel_id.as_str())
+                .collect();
+            let watched_pool: Vec<Arc<VideoOutlier>> = self
+                .all_cached_outliers
+                .iter()
+                .filter(|v| watched_ids.contains(v.channel_id.as_str()))
+                .filter(|v| {
+                    self.watchlist_window_days
+                        .is_none_or(|max_d| v.age_days <= f64::from(max_d))
+                })
+                .cloned()
+                .collect();
+            let mut wl_spec = effective_spec;
+            wl_spec.sort_by = self.watchlist_sort;
+            let wl_items = Self::filter_curated_pool_without_discovery_caps(
+                &watched_pool,
+                &wl_spec,
+                &self.study_notes,
+            );
+            let unique_channels: HashSet<&str> =
+                wl_items.iter().map(|v| v.channel_id.as_str()).collect();
+            self.visible_channel_count = unique_channels.len();
+            self.visible_outliers = Vector::from(wl_items);
+            return;
+        }
+
         let source_pool: Vec<Arc<VideoOutlier>> = match &self.active_nav {
             NavTarget::AllOutliers => {
                 if self.active_custom_query.is_some() {
@@ -2447,19 +3572,16 @@ impl AppStore {
                     self.all_cached_outliers.clone()
                 }
             }
-            NavTarget::SavedBookmarks => unreachable!("handled above without discovery caps"),
-            NavTarget::ChannelWatchlist => {
-                let watched_ids: HashSet<&str> = self
-                    .watched_channels
-                    .iter()
-                    .map(|c| c.channel_id.as_str())
-                    .collect();
-                self.all_cached_outliers
-                    .iter()
-                    .filter(|v| watched_ids.contains(v.channel_id.as_str()))
-                    .cloned()
-                    .collect()
+            NavTarget::SavedBookmarks | NavTarget::ChannelWatchlist => {
+                unreachable!("handled above without discovery caps")
             }
+            NavTarget::CreatorLab(cid) => self
+                .channel_dna_profiles
+                .get(cid.as_ref())
+                .map_or_else(Vec::new, |p| {
+                    p.recent_uploads.iter().cloned().map(Arc::new).collect()
+                }),
+            NavTarget::RecentLookups => Vec::new(),
             NavTarget::NichePack(pack_id) => {
                 if !self.current_pack_outliers.is_empty()
                     && self
@@ -2510,6 +3632,14 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
 
     let watchlist = list_watched_channels(&conn)?;
     let study_notes = list_all_video_study_notes(&conn)?;
+    let mut creator_profiles = list_channel_dna_profiles(&conn)?;
+    for prof in &mut creator_profiles {
+        let mut arcs: Vec<Arc<VideoOutlier>> =
+            prof.recent_uploads.drain(..).map(Arc::new).collect();
+        hydrate_existing_local_thumbnails(&thumb_dir, &mut arcs);
+        prof.recent_uploads = arcs.into_iter().map(|a| (*a).clone()).collect();
+    }
+    let recent_lookups = list_recent_lookups(&conn, DEFAULT_RECENT_LOOKUPS_LIMIT)?;
 
     Ok(ColdStartPayload {
         has_api_key,
@@ -2519,6 +3649,8 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
         bookmarked,
         watchlist,
         study_notes,
+        creator_profiles,
+        recent_lookups,
     })
 }
 
@@ -2732,6 +3864,171 @@ fn execute_direct_channel_job(
 
     let quota = read_today_pt_quota(&conn)?;
     Ok(DirectChannelOutcome::Loaded {
+        result,
+        quota,
+        from_cache,
+    })
+}
+
+fn execute_creator_lab_job(
+    paths: &AppPaths,
+    channel_ref: &ChannelLookupRef,
+    is_self: bool,
+    proxy_uri: &str,
+    force_refresh: bool,
+) -> anyhow::Result<CreatorLabJobOutcome> {
+    paths.ensure_dirs()?;
+    let db_path = paths.sqlite_db_path();
+    let thumb_dir = paths.thumb_cache_dir();
+    let conn = open_db(&db_path)?;
+
+    // Check SQLite `channel_dna_profiles` first on non-forced ID lookup (0 API quota!)
+    if !force_refresh
+        && let ChannelLookupRef::Id(cid) = channel_ref
+        && let Some(mut cached_prof) = get_channel_dna_profile(&conn, cid)?
+        && Utc::now()
+            .timestamp()
+            .saturating_sub(cached_prof.last_synced_unix)
+            <= DEFAULT_CACHE_TTL_SECS
+    {
+        if is_self && !cached_prof.is_self_channel {
+            cached_prof.is_self_channel = true;
+            set_self_channel_dna_flag(&conn, Some(cid))?;
+        }
+        let mut arcs: Vec<Arc<VideoOutlier>> =
+            cached_prof.recent_uploads.drain(..).map(Arc::new).collect();
+        hydrate_existing_local_thumbnails(&thumb_dir, &mut arcs);
+        let missing_top = arcs.iter().take(20).any(|v| v.local_thumb_path.is_none());
+        if missing_top && let Ok(agent) = build_proxied_agent(proxy_uri) {
+            let mut top_slice: Vec<Arc<VideoOutlier>> = arcs.iter().take(20).cloned().collect();
+            let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut top_slice);
+            for (slot, updated) in arcs.iter_mut().take(20).zip(top_slice) {
+                *slot = updated;
+            }
+        }
+        cached_prof.recent_uploads = arcs.into_iter().map(|a| (*a).clone()).collect();
+        let quota = read_today_pt_quota(&conn)?;
+        return Ok(CreatorLabJobOutcome::Loaded {
+            profile: Box::new(cached_prof),
+            quota,
+            from_cache: true,
+        });
+    }
+
+    let api_key = match read_youtube_api_key_with_paths(paths) {
+        Ok(key) => key,
+        Err(StorageError::SecretNotFound) => return Ok(CreatorLabJobOutcome::MissingApiKey),
+        Err(err) => return Err(err.into()),
+    };
+
+    let agent = build_proxied_agent(proxy_uri)?;
+    let ttl = if force_refresh {
+        0
+    } else {
+        DEFAULT_CACHE_TTL_SECS
+    };
+    let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
+
+    let (mut profile, spends) =
+        fetch_channel_dna_profile(&agent, &api_key, channel_ref, is_self, &mut sqlite_cache)?;
+    let from_cache = spends.is_empty();
+
+    // Preserve existing `is_self_channel` flag if user refreshes their own channel without passing `is_self = true`
+    if !is_self
+        && let Ok(Some(prev)) = get_channel_dna_profile(&conn, &profile.channel_id)
+        && prev.is_self_channel
+    {
+        profile.is_self_channel = true;
+    }
+
+    let mut upload_arcs: Vec<Arc<VideoOutlier>> = profile
+        .recent_uploads
+        .iter()
+        .cloned()
+        .map(Arc::new)
+        .collect();
+    let cache_key = format!("creator_lab:{}", profile.channel_id);
+    commit_scan_results(&conn, &cache_key, &upload_arcs, &spends)?;
+
+    // Cache thumbnails for the 20 Packaging Wall covers concurrently over proxy
+    if !upload_arcs.is_empty() {
+        let mut wall_batch: Vec<Arc<VideoOutlier>> = upload_arcs.iter().take(20).cloned().collect();
+        let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut wall_batch);
+        for (slot, updated) in upload_arcs.iter_mut().take(20).zip(wall_batch) {
+            *slot = updated;
+        }
+        hydrate_existing_local_thumbnails(&thumb_dir, &mut upload_arcs);
+    }
+
+    profile.recent_uploads = upload_arcs.into_iter().map(|a| (*a).clone()).collect();
+    upsert_channel_dna_profile(&conn, &profile)?;
+
+    // Re-sync bookmark flags from SQLite
+    if let Ok(Some(mut persisted)) = get_channel_dna_profile(&conn, &profile.channel_id) {
+        let mut synced_arcs: Vec<Arc<VideoOutlier>> =
+            persisted.recent_uploads.drain(..).map(Arc::new).collect();
+        hydrate_existing_local_thumbnails(&thumb_dir, &mut synced_arcs);
+        persisted.recent_uploads = synced_arcs.into_iter().map(|a| (*a).clone()).collect();
+        profile = persisted;
+    }
+
+    let quota = read_today_pt_quota(&conn)?;
+    Ok(CreatorLabJobOutcome::Loaded {
+        profile: Box::new(profile),
+        quota,
+        from_cache,
+    })
+}
+
+fn execute_watchlist_refresh_job(
+    paths: &AppPaths,
+    watched: &[WatchedChannel],
+    proxy_uri: &str,
+    force_refresh: bool,
+) -> anyhow::Result<WatchlistRefreshOutcome> {
+    paths.ensure_dirs()?;
+    let db_path = paths.sqlite_db_path();
+    let thumb_dir = paths.thumb_cache_dir();
+    let conn = open_db(&db_path)?;
+
+    let api_key = match read_youtube_api_key_with_paths(paths) {
+        Ok(key) => key,
+        Err(StorageError::SecretNotFound) => return Ok(WatchlistRefreshOutcome::MissingApiKey),
+        Err(err) => return Err(err.into()),
+    };
+
+    let agent = build_proxied_agent(proxy_uri)?;
+    let ttl = if force_refresh {
+        0
+    } else {
+        DEFAULT_CACHE_TTL_SECS
+    };
+    let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
+
+    let (mut result, spends) =
+        refresh_watchlist_channels(&agent, &api_key, watched, 15, &mut sqlite_cache)?;
+    let from_cache = spends.is_empty();
+
+    for ch in &result.updated_channels {
+        let _ = upsert_watched_channel(&conn, ch);
+    }
+    commit_scan_results(
+        &conn,
+        "watchlist_weekly_radar",
+        &result.recent_outliers,
+        &spends,
+    )?;
+
+    if !result.recent_outliers.is_empty() {
+        let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut result.recent_outliers);
+        if let Some(mut synced) = load_cached_pack_outliers(&conn, "watchlist_weekly_radar")? {
+            hydrate_existing_local_thumbnails(&thumb_dir, &mut synced);
+            result.recent_outliers = synced;
+        }
+    }
+
+    let quota = read_today_pt_quota(&conn)?;
+    Ok(WatchlistRefreshOutcome::Loaded {
         result,
         quota,
         from_cache,

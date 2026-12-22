@@ -474,6 +474,129 @@ pub struct VideoStudyNote {
     pub updated_at_unix: i64,
 }
 
+/// Kind of recent `Cmd+K` lookup persisted in `recent_lookups` (Step 2.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecentLookupKind {
+    Video,
+    Channel,
+    Keyword,
+}
+
+impl RecentLookupKind {
+    pub const fn as_code(self) -> &'static str {
+        match self {
+            Self::Video => "video",
+            Self::Channel => "channel",
+            Self::Keyword => "keyword",
+        }
+    }
+
+    pub fn from_code(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "video" => Self::Video,
+            "channel" => Self::Channel,
+            _ => Self::Keyword,
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Video => locale.pick("Video", "单条视频"),
+            Self::Channel => locale.pick("Channel", "对标频道"),
+            Self::Keyword => locale.pick("Keyword", "关键词"),
+        }
+    }
+}
+
+/// Recent `Cmd+K` video, channel, or keyword lookup persisted in `recent_lookups` (up to 20 entries).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentLookup {
+    pub lookup_key: String,
+    pub lookup_kind: RecentLookupKind,
+    pub target_value: String,
+    pub display_label: String,
+    #[serde(default)]
+    pub meta_subtitle: String,
+    pub last_used_unix: i64,
+}
+
+impl RecentLookup {
+    pub fn for_video(
+        video_id: impl Into<String>,
+        title: impl Into<String>,
+        meta_subtitle: impl Into<String>,
+        last_used_unix: i64,
+    ) -> Self {
+        let vid = video_id.into();
+        let label = title.into();
+        let display_label = if label.trim().is_empty() {
+            vid.clone()
+        } else {
+            label
+        };
+        Self {
+            lookup_key: format!("video:{vid}"),
+            lookup_kind: RecentLookupKind::Video,
+            target_value: vid,
+            display_label,
+            meta_subtitle: meta_subtitle.into(),
+            last_used_unix,
+        }
+    }
+
+    pub fn for_channel(
+        channel_id: impl Into<String>,
+        channel_title: impl Into<String>,
+        channel_handle: &str,
+        meta_subtitle: impl Into<String>,
+        last_used_unix: i64,
+    ) -> Self {
+        let cid = channel_id.into();
+        let title = channel_title.into();
+        let display_label = if title.trim().is_empty() {
+            if channel_handle.trim().is_empty() {
+                cid.clone()
+            } else {
+                channel_handle.trim().to_owned()
+            }
+        } else if !channel_handle.trim().is_empty()
+            && channel_handle.starts_with('@')
+            && !title.contains(channel_handle)
+        {
+            format!("{title} ({channel_handle})")
+        } else {
+            title
+        };
+        Self {
+            lookup_key: format!("channel:{cid}"),
+            lookup_kind: RecentLookupKind::Channel,
+            target_value: cid,
+            display_label,
+            meta_subtitle: meta_subtitle.into(),
+            last_used_unix,
+        }
+    }
+
+    pub fn for_keyword(
+        keyword: impl Into<String>,
+        meta_subtitle: impl Into<String>,
+        last_used_unix: i64,
+    ) -> Self {
+        let raw = keyword.into();
+        let clean = raw.trim().to_owned();
+        let norm = clean.to_ascii_lowercase();
+        Self {
+            lookup_key: format!("keyword:{norm}"),
+            lookup_kind: RecentLookupKind::Keyword,
+            target_value: clean.clone(),
+            display_label: clean,
+            meta_subtitle: meta_subtitle.into(),
+            last_used_unix,
+        }
+    }
+}
+
 /// Proxy connectivity diagnostic report returned by `ping_youtube_api`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProxyPingReport {

@@ -1,8 +1,9 @@
 use crate::{
     CoreError, CoreResult,
+    creator_lab::{ChannelDnaInput, ChannelDnaProfile, analyze_channel_dna},
     models::{
         ChannelRecentUpload, HotComment, NichePack, ProxyPingReport, QuotaSpendEntry, ScanParams,
-        SourceMode, VideoOutlier,
+        SourceMode, VideoOutlier, WatchedChannel,
     },
     niche_presets::find_builtin_pack,
     scoring::{
@@ -571,6 +572,8 @@ pub struct YtChannelItem {
 pub struct YtChannelSnippet {
     pub title: Option<String>,
     pub custom_url: Option<String>,
+    #[serde(default)]
+    pub published_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -1769,6 +1772,7 @@ pub fn parse_quick_search_target(raw: &str) -> Option<QuickSearchTarget> {
 struct DirectChannelMeta {
     channel_id: String,
     channel_title: String,
+    published_at: Option<String>,
     subs: u64,
     video_count: u64,
     uploads_playlist: String,
@@ -1800,6 +1804,12 @@ fn extract_direct_channel_meta(ch: &YtChannelItem) -> DirectChannelMeta {
         .as_ref()
         .and_then(|sn| sn.custom_url.clone())
         .unwrap_or_default();
+    let published_at = ch
+        .snippet
+        .as_ref()
+        .and_then(|sn| sn.published_at.as_deref())
+        .and_then(|s| s.get(..10))
+        .map(ToOwned::to_owned);
     let channel_title = ch
         .snippet
         .as_ref()
@@ -1820,6 +1830,7 @@ fn extract_direct_channel_meta(ch: &YtChannelItem) -> DirectChannelMeta {
     DirectChannelMeta {
         channel_id: ch.id.clone(),
         channel_title,
+        published_at,
         subs,
         video_count,
         uploads_playlist,
@@ -2004,6 +2015,7 @@ pub fn inspect_single_video_with_client(
         || DirectChannelMeta {
             channel_id: cand.channel_id.clone(),
             channel_title: cand.channel_title.clone(),
+            published_at: None,
             subs: 0,
             video_count: 0,
             uploads_playlist: String::new(),
@@ -2186,6 +2198,322 @@ pub fn scout_channel_uploads_with_client(
             subs: ch_meta.subs,
             median_views,
             outliers,
+        },
+        spends,
+    ))
+}
+
+// ── Step 2.1: Creator Lab Deep Channel DNA (50 Uploads) & Watchlist Active Refresh ──
+
+/// Resolves a creator's channel metadata + up to 50 recent uploads in 3 quota units
+/// (`channels.list` + `playlistItems.list(50)` + `videos.list(50)`), runs strict long-form
+/// sample cleaning, `Top 20% vs Bottom 20%` contrast, series clustering, and breakout inflection.
+pub fn fetch_channel_dna_profile(
+    agent: &Agent,
+    api_key: &str,
+    channel_ref: &ChannelLookupRef,
+    is_self_channel: bool,
+    cache: &mut dyn ApiCacheStore,
+) -> CoreResult<(ChannelDnaProfile, Vec<QuotaSpendEntry>)> {
+    let client = YouTubeApiClient::new(agent, api_key)?;
+    fetch_channel_dna_profile_with_client(&client, channel_ref, is_self_channel, Utc::now(), cache)
+}
+
+/// Testable Creator Lab channel DNA fetcher accepting a custom `YouTubeApiClient` and clock.
+pub fn fetch_channel_dna_profile_with_client(
+    client: &YouTubeApiClient<'_>,
+    channel_ref: &ChannelLookupRef,
+    is_self_channel: bool,
+    now_utc: DateTime<Utc>,
+    cache: &mut dyn ApiCacheStore,
+) -> CoreResult<(ChannelDnaProfile, Vec<QuotaSpendEntry>)> {
+    let mut spends = Vec::new();
+    let ch_item = match channel_ref {
+        ChannelLookupRef::Handle(h) => {
+            let (found, spend) = client.channels_list_by_handle(h, cache)?;
+            if let Some(s) = spend {
+                spends.push(s);
+            }
+            found.ok_or_else(|| {
+                CoreError::InvalidInput(format!("YouTube channel '{h}' not found"))
+            })?
+        }
+        ChannelLookupRef::Id(cid) => {
+            let (found, ch_spends) = client.channels_list(std::slice::from_ref(cid), cache)?;
+            spends.extend(ch_spends);
+            found.into_iter().next().ok_or_else(|| {
+                CoreError::InvalidInput(format!("YouTube channel '{cid}' not found"))
+            })?
+        }
+    };
+
+    let ch_meta = extract_direct_channel_meta(&ch_item);
+    let mut raw_uploads: Vec<VideoOutlier> = Vec::new();
+
+    if !ch_meta.uploads_playlist.is_empty() {
+        let (recent_vids, pl_spend) =
+            client.playlist_items_list(&ch_meta.uploads_playlist, 50, cache)?;
+        if let Some(s) = pl_spend {
+            spends.push(s);
+        }
+
+        if !recent_vids.is_empty() {
+            let (fetched, v_spends) = client.videos_list(&recent_vids, cache)?;
+            spends.extend(v_spends);
+            let mut video_pool: HashMap<String, YtVideoItem> =
+                HashMap::with_capacity(fetched.len());
+            for item in fetched {
+                video_pool.insert(item.id.clone(), item);
+            }
+
+            let pack_id = format!("channel:{}", ch_meta.channel_id);
+            let matched_query = format!("channel:{}", ch_meta.handle);
+            for vid in &recent_vids {
+                let Some(item) = video_pool.get(vid) else {
+                    continue;
+                };
+                // Keep `#shorts` and `<180s` raw candidates here so `analyze_channel_dna`
+                // records transparent cleaning counts before filtering them out.
+                let Some(cand) = build_candidate_record_inner(
+                    item,
+                    now_utc,
+                    30,
+                    &pack_id,
+                    "Creator Lab",
+                    &matched_query,
+                    SourceMode::Mined,
+                    true,
+                ) else {
+                    continue;
+                };
+                let content_style = classify_content_style(&cand.title);
+                raw_uploads.push(VideoOutlier {
+                    video_id: cand.video_id,
+                    url: cand.url,
+                    title: cand.title,
+                    description: cand.description,
+                    channel_id: cand.channel_id,
+                    channel_title: if cand.channel_title.is_empty() {
+                        ch_meta.channel_title.clone()
+                    } else {
+                        cand.channel_title
+                    },
+                    channel_handle: ch_meta.handle.clone(),
+                    channel_url: ch_meta.channel_url.clone(),
+                    published_at: cand.published_at,
+                    age_days: round2(cand.age_days),
+                    duration_sec: cand.duration_sec,
+                    duration_fmt: cand.duration_fmt,
+                    views: cand.views,
+                    likes: cand.likes,
+                    comments: cand.comments,
+                    views_per_day: cand.views_per_day,
+                    thumbnail_url: cand.thumbnail_url,
+                    local_thumb_path: None,
+                    pack_id: cand.pack_id,
+                    lane_label: cand.lane_label,
+                    matched_query: cand.matched_query,
+                    source_mode: cand.source_mode,
+                    content_style,
+                    subs: ch_meta.subs,
+                    channel_video_count: ch_meta.video_count,
+                    median_views: 0,
+                    recent_longform_count: 0,
+                    outlier_multiplier: 1.0,
+                    views_to_subs: 0.0,
+                    is_consistent_winner: false,
+                    effective_outlier_score: 1.0,
+                    teardown_priority_score: 1.0,
+                    recent_uploads: Vec::new(),
+                    is_bookmarked: false,
+                });
+            }
+        }
+    }
+
+    let profile = analyze_channel_dna(
+        ChannelDnaInput {
+            channel_id: ch_meta.channel_id,
+            channel_handle: ch_meta.handle,
+            channel_title: ch_meta.channel_title,
+            channel_url: ch_meta.channel_url,
+            channel_published_at: ch_meta.published_at,
+            subs: ch_meta.subs,
+            video_count: ch_meta.video_count,
+            is_self_channel,
+            raw_uploads,
+        },
+        now_utc,
+    );
+
+    Ok((profile, spends))
+}
+
+/// Output of an active Watchlist sync pass across tracked creator channels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WatchlistRefreshResult {
+    pub updated_channels: Vec<WatchedChannel>,
+    pub recent_outliers: Vec<Arc<VideoOutlier>>,
+}
+
+/// Actively refreshes tracked Watchlist channels in batched quota-saving calls
+/// (`1` unit per 50 channels + `1` unit per channel `playlistItems.list(15)` + `1` unit per 50 videos),
+/// returning updated channel stats (`subs`, `median_views`) and freshly scored long-form uploads.
+pub fn refresh_watchlist_channels(
+    agent: &Agent,
+    api_key: &str,
+    watched: &[WatchedChannel],
+    per_channel_uploads: u32,
+    cache: &mut dyn ApiCacheStore,
+) -> CoreResult<(WatchlistRefreshResult, Vec<QuotaSpendEntry>)> {
+    let client = YouTubeApiClient::new(agent, api_key)?;
+    refresh_watchlist_channels_with_client(&client, watched, per_channel_uploads, Utc::now(), cache)
+}
+
+/// Testable Watchlist active refresh pipeline accepting a custom `YouTubeApiClient` and clock.
+pub fn refresh_watchlist_channels_with_client(
+    client: &YouTubeApiClient<'_>,
+    watched: &[WatchedChannel],
+    per_channel_uploads: u32,
+    now_utc: DateTime<Utc>,
+    cache: &mut dyn ApiCacheStore,
+) -> CoreResult<(WatchlistRefreshResult, Vec<QuotaSpendEntry>)> {
+    if watched.is_empty() {
+        return Ok((
+            WatchlistRefreshResult {
+                updated_channels: Vec::new(),
+                recent_outliers: Vec::new(),
+            },
+            Vec::new(),
+        ));
+    }
+
+    let mut spends = Vec::new();
+    let mut channel_ids: Vec<String> = Vec::with_capacity(watched.len());
+    let mut seen_cids: HashSet<String> = HashSet::with_capacity(watched.len());
+    for ch in watched {
+        if !ch.channel_id.trim().is_empty() && seen_cids.insert(ch.channel_id.clone()) {
+            channel_ids.push(ch.channel_id.clone());
+        }
+    }
+
+    let (ch_items, ch_spends) = client.channels_list(&channel_ids, cache)?;
+    spends.extend(ch_spends);
+
+    let mut meta_by_cid: HashMap<String, DirectChannelMeta> =
+        HashMap::with_capacity(ch_items.len());
+    for item in ch_items {
+        let meta = extract_direct_channel_meta(&item);
+        meta_by_cid.insert(meta.channel_id.clone(), meta);
+    }
+
+    let capped_uploads = per_channel_uploads.clamp(5, 30);
+    let mut cid_to_vids: HashMap<String, Vec<String>> = HashMap::with_capacity(channel_ids.len());
+    let mut all_vid_ids: Vec<String> = Vec::new();
+    let mut seen_video_ids: HashSet<String> = HashSet::new();
+
+    for cid in &channel_ids {
+        let Some(meta) = meta_by_cid.get(cid) else {
+            continue;
+        };
+        if meta.uploads_playlist.is_empty() {
+            continue;
+        }
+        let (vids, pl_spend) =
+            client.playlist_items_list(&meta.uploads_playlist, capped_uploads, cache)?;
+        if let Some(s) = pl_spend {
+            spends.push(s);
+        }
+        for vid in &vids {
+            if seen_video_ids.insert(vid.clone()) {
+                all_vid_ids.push(vid.clone());
+            }
+        }
+        cid_to_vids.insert(cid.clone(), vids);
+    }
+
+    let mut video_pool: HashMap<String, YtVideoItem> = HashMap::new();
+    if !all_vid_ids.is_empty() {
+        let (fetched, v_spends) = client.videos_list(&all_vid_ids, cache)?;
+        spends.extend(v_spends);
+        for item in fetched {
+            video_pool.insert(item.id.clone(), item);
+        }
+    }
+
+    let mut updated_channels = Vec::with_capacity(watched.len());
+    let mut recent_outliers: Vec<Arc<VideoOutlier>> = Vec::new();
+
+    for orig in watched {
+        let Some(meta) = meta_by_cid.get(&orig.channel_id) else {
+            updated_channels.push(orig.clone());
+            continue;
+        };
+        let vids = cid_to_vids
+            .get(&orig.channel_id)
+            .map_or(&[][..], Vec::as_slice);
+        let recent_summaries = build_direct_upload_summaries(vids, &video_pool, 180);
+        let all_views: Vec<u64> = recent_summaries.iter().map(|u| u.views).collect();
+        let fresh_median =
+            crate::scoring::compute_median_u64(&all_views).unwrap_or(orig.median_views);
+
+        updated_channels.push(WatchedChannel {
+            channel_id: meta.channel_id.clone(),
+            channel_title: meta.channel_title.clone(),
+            channel_handle: meta.handle.clone(),
+            subs: meta.subs,
+            median_views: fresh_median,
+            added_at_unix: orig.added_at_unix,
+        });
+
+        let pack_id = format!("channel:{}", meta.channel_id);
+        let matched_query = format!("watchlist:{}", meta.handle);
+        for vid in vids {
+            let Some(item) = video_pool.get(vid) else {
+                continue;
+            };
+            let Some(cand) = build_candidate_record_inner(
+                item,
+                now_utc,
+                30,
+                &pack_id,
+                "Watchlist",
+                &matched_query,
+                SourceMode::Mined,
+                false,
+            ) else {
+                continue;
+            };
+            if cand.duration_sec < 180 || cand.views == 0 {
+                continue;
+            }
+            if check_on_topic_and_organic(
+                &cand.title,
+                &cand.description,
+                &cand.channel_title,
+                cand.views,
+                cand.likes,
+                "",
+                false,
+            )
+            .is_err()
+            {
+                continue;
+            }
+            recent_outliers.push(assemble_direct_outlier(
+                cand,
+                meta,
+                recent_summaries.clone(),
+                180,
+            ));
+        }
+    }
+
+    sort_outliers(&mut recent_outliers, crate::models::SortBy::ViewsPerDay);
+    Ok((
+        WatchlistRefreshResult {
+            updated_channels,
+            recent_outliers,
         },
         spends,
     ))

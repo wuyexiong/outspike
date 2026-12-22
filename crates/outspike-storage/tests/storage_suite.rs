@@ -114,11 +114,13 @@ fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
     let journal_mode: String = conn.query_row("PRAGMA journal_mode;", [], |r| r.get(0))?;
     assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
 
-    // Verify all 6 PRD Section 6 tables exist
+    // Verify all SQLite tables exist (v1 + v2 Creator Lab & Recent Lookups)
     let expected_tables = [
         "api_cache",
+        "channel_dna_profiles",
         "niche_packs",
         "quota_ledger",
+        "recent_lookups",
         "saved_outliers",
         "teardown_materials",
         "video_study_notes",
@@ -624,6 +626,7 @@ fn settings_v2_backward_compat_sanitization_and_full_roundtrip() -> TestResult {
     // 4. Full v2 field atomic save + reload round-trip
     let custom = AppSettings {
         proxy_url: "none".to_owned(),
+        my_channel_handle: "@myindiechannel".to_owned(),
         locale: Locale::ZhCn,
         theme: ThemePreference::System,
         theme_dark: "Catppuccin Mocha".to_owned(),
@@ -780,5 +783,124 @@ fn video_study_notes_crud_cleanup_and_cache_clear_preservation_work() -> TestRes
     upsert_video_study_note(&conn, &note_a_v2)?;
     assert!(delete_video_study_note(&conn, "vid_study_a")?);
     assert!(!delete_video_study_note(&conn, "vid_study_a")?);
+    Ok(())
+}
+
+#[test]
+fn channel_dna_profiles_and_recent_lookups_crud_enforce_self_uniqueness_and_20_cap() -> TestResult {
+    use outspike_core::{
+        creator_lab::{ChannelDnaInput, analyze_channel_dna},
+        models::{RecentLookup, RecentLookupKind},
+    };
+    use outspike_storage::db::{
+        DEFAULT_RECENT_LOOKUPS_LIMIT, clear_recent_lookups, delete_recent_lookup,
+        get_channel_dna_profile, get_self_channel_dna_profile, list_channel_dna_profiles,
+        list_recent_lookups, open_in_memory_db, set_self_channel_dna_flag,
+        upsert_channel_dna_profile, upsert_recent_lookup,
+    };
+
+    let conn = open_in_memory_db()?;
+    let now = Utc
+        .with_ymd_and_hms(2026, 12, 20, 12, 0, 0)
+        .single()
+        .ok_or("valid utc timestamp")?;
+
+    let mut uploads = Vec::new();
+    for i in 1..=12 {
+        let mut o = (*make_test_outlier(&format!("dna_v{i:02}"), "UC_ALPHA", "")).clone();
+        o.title = format!("How This App #{i} Makes $10K/Mo?");
+        o.views = if i <= 2 { 150_000 } else { 8_000 + i * 200 };
+        o.likes = o.views / 20;
+        o.age_days = 10.0 + (i as f64 * 7.0);
+        o.published_at = format!("2026-09-{:02}", (i % 28) + 1);
+        uploads.push(o);
+    }
+
+    let prof_alpha = analyze_channel_dna(
+        ChannelDnaInput {
+            channel_id: "UC_ALPHA".to_owned(),
+            channel_handle: "@alpha".to_owned(),
+            channel_title: "Alpha Studio".to_owned(),
+            channel_url: "https://www.youtube.com/@alpha".to_owned(),
+            channel_published_at: Some("2026-04-01".to_owned()),
+            subs: 12_000,
+            video_count: 15,
+            is_self_channel: true,
+            raw_uploads: uploads.clone(),
+        },
+        now,
+    );
+    upsert_channel_dna_profile(&conn, &prof_alpha)?;
+
+    let loaded_alpha = get_channel_dna_profile(&conn, "UC_ALPHA")?.ok_or("alpha stored")?;
+    assert!(loaded_alpha.is_self_channel);
+    assert_eq!(loaded_alpha.sample_count, 12);
+    assert!(loaded_alpha.contrast.top_20.is_some());
+    assert_eq!(loaded_alpha.recent_uploads.len(), 12);
+    assert_eq!(
+        get_self_channel_dna_profile(&conn)?.map(|p| p.channel_id),
+        Some("UC_ALPHA".to_owned())
+    );
+
+    // Upserting a second self channel clears is_self_channel on UC_ALPHA atomically
+    let prof_beta = analyze_channel_dna(
+        ChannelDnaInput {
+            channel_id: "UC_BETA".to_owned(),
+            channel_handle: "@beta".to_owned(),
+            channel_title: "Beta Lab".to_owned(),
+            channel_url: "https://www.youtube.com/@beta".to_owned(),
+            channel_published_at: None,
+            subs: 4_500,
+            video_count: 12,
+            is_self_channel: true,
+            raw_uploads: uploads,
+        },
+        now,
+    );
+    upsert_channel_dna_profile(&conn, &prof_beta)?;
+    assert!(
+        !get_channel_dna_profile(&conn, "UC_ALPHA")?
+            .ok_or("alpha still present")?
+            .is_self_channel
+    );
+    assert_eq!(
+        get_self_channel_dna_profile(&conn)?.map(|p| p.channel_id),
+        Some("UC_BETA".to_owned())
+    );
+    assert_eq!(list_channel_dna_profiles(&conn)?.len(), 2);
+
+    // Clearing self flag unbinds cleanly
+    set_self_channel_dna_flag(&conn, None)?;
+    assert!(get_self_channel_dna_profile(&conn)?.is_none());
+
+    // Recent lookups: inserting 25 items prunes down to 20 newest-first
+    for i in 1..=25_i64 {
+        let entry = match i % 3 {
+            0 => RecentLookup::for_video(
+                format!("vid_{i:02}"),
+                format!("Video Title {i}"),
+                "12.0x · @creator",
+                1_765_000_000 + i,
+            ),
+            1 => RecentLookup::for_channel(
+                format!("UC_CH_{i:02}"),
+                format!("Creator {i}"),
+                &format!("@creator{i}"),
+                "10K subs",
+                1_765_000_000 + i,
+            ),
+            _ => RecentLookup::for_keyword(format!("niche query {i}"), "8 hits", 1_765_000_000 + i),
+        };
+        upsert_recent_lookup(&conn, &entry, DEFAULT_RECENT_LOOKUPS_LIMIT)?;
+    }
+
+    let recent = list_recent_lookups(&conn, DEFAULT_RECENT_LOOKUPS_LIMIT)?;
+    assert_eq!(recent.len(), 20);
+    assert_eq!(recent[0].last_used_unix, 1_765_000_025);
+    assert_eq!(recent[0].lookup_kind, RecentLookupKind::Channel);
+    assert!(delete_recent_lookup(&conn, &recent[0].lookup_key)?);
+    assert_eq!(list_recent_lookups(&conn, 20)?.len(), 19);
+    assert_eq!(clear_recent_lookups(&conn)?, 19);
+    assert_eq!(list_recent_lookups(&conn, 20)?.len(), 0);
     Ok(())
 }

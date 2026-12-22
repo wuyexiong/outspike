@@ -20,8 +20,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, SharedString, Size, Styled as _, Subscription, Window, div, point, px, size,
+    AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Pixels, Render, SharedString, Size, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div, point, px, size,
 };
 use outspike_core::{
     export::ExportFormat,
@@ -721,6 +722,9 @@ impl RadarGridView {
 
     fn render_watchlist_banner(
         watched: &[WatchedChannel],
+        window_days: Option<u32>,
+        sort_by: SortBy,
+        refreshing: bool,
         locale: Locale,
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
@@ -729,7 +733,18 @@ impl RadarGridView {
         let fs_hdr = scaled_f32(11.5, cx);
         let fs_title = scaled_f32(12.0, cx);
         let fs_sub = scaled_f32(10.5, cx);
+        let window_opts: [(Option<u32>, &'static str, &'static str); 3] = [
+            (None, "wl-win-all", locale.pick("All", "全部")),
+            (
+                Some(30),
+                "wl-win-30d",
+                locale.pick("30d Weekly", "近30天周报"),
+            ),
+            (Some(7), "wl-win-7d", locale.pick("7d Fresh", "近7天新作")),
+        ];
+
         v_flex()
+            .id("watchlist-header-banner")
             .w_full()
             .flex_shrink_0()
             .gap_2()
@@ -740,23 +755,92 @@ impl RadarGridView {
             .border_color(pal.border)
             .child(
                 h_flex()
+                    .w_full()
+                    .flex_wrap()
                     .items_center()
+                    .justify_between()
                     .gap_2()
-                    .text_size(fs_hdr)
-                    .font_bold()
-                    .text_color(pal.text_sec)
-                    .child(Icon::new(IconName::Eye).size(px(13.0)))
-                    .child(format!(
-                        "{} ({})",
-                        locale.pick("TRACKED DARK-HORSE CHANNELS", "已追踪的黑马小号列表"),
-                        watched.len()
-                    )),
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .text_size(fs_hdr)
+                            .font_bold()
+                            .text_color(pal.text_sec)
+                            .child(Icon::new(IconName::Eye).size(px(13.0)))
+                            .child(format!(
+                                "{} ({}) · {}",
+                                locale.pick("TRACKED BENCHMARK CHANNELS", "已追踪的对标频道库"),
+                                watched.len(),
+                                locale.pick(
+                                    "Click any creator for Creator Lab",
+                                    "点击任意作者进入 Creator Lab 专属页"
+                                )
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(window_opts.into_iter().map(|(win_opt, btn_id, label)| {
+                                let active = window_days == win_opt;
+                                Button::new(btn_id)
+                                    .xsmall()
+                                    .when(active, Button::primary)
+                                    .when(!active, Button::outline)
+                                    .label(label)
+                                    .on_click(move |_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.set_watchlist_window(win_opt, cx);
+                                        });
+                                    })
+                            }))
+                            .child(
+                                Button::new("wl-sort-velocity")
+                                    .xsmall()
+                                    .when(sort_by == SortBy::ViewsPerDay, Button::primary)
+                                    .when(sort_by != SortBy::ViewsPerDay, Button::outline)
+                                    .label(locale.pick("Velocity", "日均流速"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.set_watchlist_sort(SortBy::ViewsPerDay, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("wl-sort-mult")
+                                    .xsmall()
+                                    .when(sort_by == SortBy::OutlierMultiplier, Button::primary)
+                                    .when(sort_by != SortBy::OutlierMultiplier, Button::outline)
+                                    .label(locale.pick("Multiplier", "频道倍数"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.set_watchlist_sort(SortBy::OutlierMultiplier, cx);
+                                        });
+                                    }),
+                            )
+                            .child(
+                                Button::new("btn-refresh-watchlist")
+                                    .primary()
+                                    .xsmall()
+                                    .icon(IconName::RefreshCw)
+                                    .loading(refreshing)
+                                    .label(locale.pick("Refresh Watchlist", "刷新关注作者"))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.refresh_watchlist_now(false, cx);
+                                        });
+                                    }),
+                            ),
+                    ),
             )
             .child(
                 h_flex()
                     .flex_wrap()
                     .gap_2()
                     .children(watched.iter().map(|ch| {
+                        let cid_lab = ch.channel_id.clone();
                         let cid_remove = ch.channel_id.clone();
                         let channel_url = if ch.channel_handle.starts_with('@') {
                             format!("https://www.youtube.com/{}", ch.channel_handle)
@@ -764,6 +848,10 @@ impl RadarGridView {
                             format!("https://www.youtube.com/channel/{}", ch.channel_id)
                         };
                         h_flex()
+                            .id(ElementId::Name(
+                                format!("watch-card-{}", ch.channel_id).into(),
+                            ))
+                            .test_support()
                             .items_center()
                             .gap_2()
                             .px(px(9.0))
@@ -772,14 +860,34 @@ impl RadarGridView {
                             .bg(pal.bg_elevated)
                             .border_1()
                             .border_color(pal.border)
+                            .cursor_pointer()
+                            .hover(|s| s.border_color(pal.accent))
+                            .on_click(move |_, _, cx| {
+                                let target = cid_lab.clone();
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.open_creator_lab_for_channel_id(&target, false, cx);
+                                });
+                            })
                             .child(
                                 v_flex()
                                     .child(
-                                        div()
-                                            .text_size(fs_title)
-                                            .font_bold()
-                                            .text_color(pal.text)
-                                            .child(ch.channel_title.clone()),
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .text_size(fs_title)
+                                                    .font_bold()
+                                                    .text_color(pal.text)
+                                                    .child(ch.channel_title.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(scaled_f32(9.8, cx))
+                                                    .font_semibold()
+                                                    .text_color(pal.accent)
+                                                    .child(locale.pick("Lab ->", "档案 ->")),
+                                            ),
                                     )
                                     .child(
                                         div().text_size(fs_sub).text_color(pal.text_muted).child(
@@ -801,7 +909,11 @@ impl RadarGridView {
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::ExternalLink)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
                                 .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
                                     cx.open_url(&channel_url);
                                 }),
                             )
@@ -813,8 +925,12 @@ impl RadarGridView {
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::Trash)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
                                 .on_click(cx.listener(
                                     move |_, _, _, cx| {
+                                        cx.stop_propagation();
                                         let target = cid_remove.clone();
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.remove_watched_channel_by_id(&target, cx);
@@ -923,6 +1039,8 @@ impl RadarGridView {
             progress_label,
             saved_status_filter,
             saved_total,
+            watchlist_total,
+            watchlist_window_days,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let (pack_info, pack_cached) = match &store.active_nav {
@@ -943,6 +1061,8 @@ impl RadarGridView {
                 store.scan_progress_label.clone(),
                 store.saved_status_filter,
                 store.saved_bookmarks_count(),
+                store.watchlist_count(),
+                store.watchlist_window_days,
             )
         };
 
@@ -999,6 +1119,22 @@ impl RadarGridView {
                     )
                     .to_owned(),
             )
+        } else if matches!(active_nav, NavTarget::ChannelWatchlist) && watchlist_total > 0 {
+            (
+                IconName::RefreshCw,
+                locale
+                    .pick(
+                        "No Uploads in This Recency Window Yet",
+                        "该时间窗口下暂无关注作者新片缓存",
+                    )
+                    .to_owned(),
+                locale
+                    .pick(
+                        "Click Refresh Watchlist to pull fresh uploads from tracked creators, or click any creator chip above to open their Creator Lab.",
+                        "点击上方「刷新关注作者」主动拉取最新长片周报，或直接点击任一关注作者进入其 Creator Lab 专属频道页。",
+                    )
+                    .to_owned(),
+            )
         } else if matches!(active_nav, NavTarget::ChannelWatchlist) {
             (
                 IconName::Eye,
@@ -1007,8 +1143,8 @@ impl RadarGridView {
                     .to_owned(),
                 locale
                     .pick(
-                        "Select an outlier card and click +Watch in the right inspector to track dark-horse creators.",
-                        "选中任意异常爆款卡片，在右侧概览面板点击 +关注号 即可追踪小号新片动态。",
+                        "Select an outlier card and click +Watch in the right inspector, or paste any @handle in Cmd+K to study and watch creators.",
+                        "选中任意异常爆款点击 +关注号，或在顶部 Cmd+K 直接粘贴 @handle 进入作者实验室后一键关注。",
                     )
                     .to_owned(),
             )
@@ -1087,9 +1223,19 @@ impl RadarGridView {
             && matches!(active_nav, NavTarget::SavedBookmarks)
             && saved_status_filter.is_some()
             && saved_total > 0;
+        let show_wl_all_cta = !scanning
+            && matches!(active_nav, NavTarget::ChannelWatchlist)
+            && watchlist_total > 0
+            && watchlist_window_days.is_some();
+        let show_wl_refresh_cta =
+            !scanning && matches!(active_nav, NavTarget::ChannelWatchlist) && watchlist_total > 0;
         let show_settings_cta = !scanning && !has_api_key && scoped_cached_count == 0;
-        let show_scout_cta =
-            !scanning && has_api_key && !matches!(active_nav, NavTarget::SavedBookmarks);
+        let show_scout_cta = !scanning
+            && has_api_key
+            && !matches!(
+                active_nav,
+                NavTarget::SavedBookmarks | NavTarget::ChannelWatchlist
+            );
         let show_reset_cta = !scanning
             && scoped_cached_count > 0
             && !matches!(
@@ -1161,6 +1307,33 @@ impl RadarGridView {
                                         }),
                                 )
                             })
+                            .when(show_wl_refresh_cta, |el| {
+                                el.child(
+                                    Button::new("empty-wl-refresh")
+                                        .primary()
+                                        .h(cta_h)
+                                        .icon(IconName::RefreshCw)
+                                        .label(locale.pick("Refresh Watchlist", "刷新关注作者"))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                store.refresh_watchlist_now(false, cx);
+                                            });
+                                        }),
+                                )
+                            })
+                            .when(show_wl_all_cta, |el| {
+                                el.child(
+                                    Button::new("empty-wl-show-all")
+                                        .outline()
+                                        .h(cta_h)
+                                        .label(locale.pick("Show All Tracked", "查看全部缓存"))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                store.set_watchlist_window(None, cx);
+                                            });
+                                        }),
+                                )
+                            })
                             .when(show_settings_cta, |el| {
                                 el.child(
                                     Button::new("empty-open-settings")
@@ -1218,6 +1391,9 @@ impl Render for RadarGridView {
             selected_id,
             active_nav,
             watched_channels,
+            watchlist_window_days,
+            watchlist_sort,
+            watchlist_refreshing,
             active_custom_query,
             active_direct_banner,
             direct_channel_watched,
@@ -1264,6 +1440,9 @@ impl Render for RadarGridView {
                     .map(|v| SharedString::from(v.video_id.clone())),
                 store.active_nav.clone(),
                 store.watched_channels.clone(),
+                store.watchlist_window_days,
+                store.watchlist_sort,
+                store.watchlist_refreshing,
                 store.active_custom_query.clone(),
                 store.active_direct_banner.clone(),
                 direct_watched,
@@ -1430,6 +1609,22 @@ impl Render for RadarGridView {
                                         .items_center()
                                         .gap_1p5()
                                         .flex_shrink_0()
+                                        .child({
+                                            let lab_cid = channel_id.to_string();
+                                            Button::new("btn-direct-open-creator-lab")
+                                                .primary()
+                                                .xsmall()
+                                                .icon(IconName::ChartColumn)
+                                                .label(locale.pick("Creator Lab", "作者实验室"))
+                                                .on_click(move |_, _, cx| {
+                                                    let cid = lab_cid.clone();
+                                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                                        store.open_creator_lab_for_channel_id(
+                                                            &cid, false, cx,
+                                                        );
+                                                    });
+                                                })
+                                        })
                                         .child(
                                             Button::new("open-direct-channel-yt")
                                                 .ghost()
@@ -1510,21 +1705,46 @@ impl Render for RadarGridView {
                                 )),
                         )
                         .child(
-                            Button::new("clear-custom-blitz")
-                                .ghost()
-                                .xsmall()
-                                .label(locale.pick("Back to All Cached", "返回全部缓存"))
-                                .on_click(|_, _, cx| {
-                                    GlobalStore::get(cx).update(cx, |store, cx| {
-                                        store.select_discover_nav(NavTarget::AllOutliers, cx);
-                                    });
-                                }),
+                            h_flex()
+                                .items_center()
+                                .gap_1p5()
+                                .flex_shrink_0()
+                                .child(
+                                    Button::new("btn-save-blitz-as-pack")
+                                        .primary()
+                                        .xsmall()
+                                        .icon(IconName::Plus)
+                                        .label(locale.pick("+ Save as Pack", "+ 存为赛道包"))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                let _ = store
+                                                    .promote_custom_query_to_niche_pack(None, cx);
+                                            });
+                                        }),
+                                )
+                                .child(
+                                    Button::new("clear-custom-blitz")
+                                        .ghost()
+                                        .xsmall()
+                                        .label(locale.pick("Back to All Cached", "返回全部缓存"))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                store.select_discover_nav(
+                                                    NavTarget::AllOutliers,
+                                                    cx,
+                                                );
+                                            });
+                                        }),
+                                ),
                         ),
                 )
             })
             .when(show_watchlist_banner, |el| {
                 el.child(Self::render_watchlist_banner(
                     &watched_channels,
+                    watchlist_window_days,
+                    watchlist_sort,
+                    watchlist_refreshing,
                     locale,
                     &pal,
                     cx,

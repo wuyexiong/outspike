@@ -1,12 +1,15 @@
 use crate::dialogs::open_settings_dialog;
-use crate::states::{GlobalStore, StoreEvent};
+use crate::states::{GlobalStore, NavTarget, StoreEvent};
 use crate::theme::{
     INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH, STATUSBAR_HEIGHT,
     TITLEBAR_HEIGHT, TOPBAR_CONTROL_HEIGHT, control_radius, fixed_height_input,
     format_proxy_chip_label, format_reset_countdown, format_with_commas, pill_radius, scaled_f32,
     scaled_px,
 };
-use crate::views::{inspector::InspectorView, radar_grid::RadarGridView, sidebar::SidebarView};
+use crate::views::{
+    creator_lab::CreatorLabView, inspector::InspectorView, radar_grid::RadarGridView,
+    recent_lookups::RecentLookupsView, sidebar::SidebarView,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, Selectable as _, Sizable as _, StyledExt as _, Theme, TitleBar, WindowExt as _,
@@ -34,6 +37,8 @@ pub struct WorkspaceView {
     quick_search: Entity<InputState>,
     sidebar_view: Entity<SidebarView>,
     radar_grid_view: Entity<RadarGridView>,
+    creator_lab_view: Entity<CreatorLabView>,
+    recent_lookups_view: Entity<RecentLookupsView>,
     inspector_view: Entity<InspectorView>,
     show_sidebar: bool,
     show_inspector: bool,
@@ -60,6 +65,8 @@ impl WorkspaceView {
 
         let sidebar_view = cx.new(|cx| SidebarView::new(window, cx));
         let radar_grid_view = cx.new(|cx| RadarGridView::new(window, cx));
+        let creator_lab_view = cx.new(|cx| CreatorLabView::new(window, cx));
+        let recent_lookups_view = cx.new(|cx| RecentLookupsView::new(window, cx));
         let inspector_view = cx.new(|cx| InspectorView::new(window, cx));
 
         let mut subscriptions = Vec::with_capacity(3);
@@ -174,6 +181,8 @@ impl WorkspaceView {
                 StoreEvent::QuotaUpdated(_)
                 | StoreEvent::PacksUpdated
                 | StoreEvent::OutliersUpdated
+                | StoreEvent::CreatorLabUpdated
+                | StoreEvent::RecentLookupsUpdated
                 | StoreEvent::ScanStateChanged { .. }
                 | StoreEvent::ThemeChanged(_)
                 | StoreEvent::SettingsUpdated
@@ -188,6 +197,8 @@ impl WorkspaceView {
             quick_search,
             sidebar_view,
             radar_grid_view,
+            creator_lab_view,
+            recent_lookups_view,
             inspector_view,
             show_sidebar,
             show_inspector,
@@ -209,6 +220,14 @@ impl WorkspaceView {
 
     pub const fn radar_grid_view(&self) -> &Entity<RadarGridView> {
         &self.radar_grid_view
+    }
+
+    pub const fn creator_lab_view(&self) -> &Entity<CreatorLabView> {
+        &self.creator_lab_view
+    }
+
+    pub const fn recent_lookups_view(&self) -> &Entity<RecentLookupsView> {
+        &self.recent_lookups_view
     }
 
     pub const fn inspector_view(&self) -> &Entity<InspectorView> {
@@ -626,7 +645,18 @@ impl WorkspaceView {
 impl Render for WorkspaceView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = OutspikePalette::current(cx);
-        let locale = cx.global::<GlobalStore>().read(cx).locale;
+        let (locale, active_nav) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            (store.locale, store.active_nav.clone())
+        };
+        let center_pane = match active_nav {
+            NavTarget::CreatorLab(_) => self.creator_lab_view.clone().into_any_element(),
+            NavTarget::RecentLookups => self.recent_lookups_view.clone().into_any_element(),
+            NavTarget::AllOutliers
+            | NavTarget::SavedBookmarks
+            | NavTarget::ChannelWatchlist
+            | NavTarget::NichePack(_) => self.radar_grid_view.clone().into_any_element(),
+        };
 
         v_flex()
             .id("outspike-workspace-root")
@@ -647,8 +677,8 @@ impl Render for WorkspaceView {
                                 .flex_none()
                                 .child(self.sidebar_view.clone()),
                         )
-                        // Center Radar Grid is flexible, absorbing 100% of resized/toggled space
-                        .child(resizable_panel().child(self.radar_grid_view.clone()))
+                        // Center Workbench absorbs 100% of resized/toggled space (Radar Grid / Creator Lab / Recent Lookups)
+                        .child(resizable_panel().child(center_pane))
                         .child(
                             resizable_panel()
                                 .visible(self.show_inspector)

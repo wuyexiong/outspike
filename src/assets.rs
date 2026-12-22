@@ -70,6 +70,7 @@ icon_assets!(
         RotateCw,
         ExternalLink,
         Play,
+        ArrowLeft,
         ArrowUpDown,
         UserPlus,
         UserCheck,

@@ -1,5 +1,6 @@
 //! Core headless library for Outspike (strictly zero GPUI dependency).
 
+pub mod creator_lab;
 pub mod export;
 pub mod forensics;
 pub mod i18n;

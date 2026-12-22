@@ -36,6 +36,9 @@ impl SidebarView {
                 StoreEvent::NavChanged(_)
                     | StoreEvent::PacksUpdated
                     | StoreEvent::OutliersUpdated
+                    | StoreEvent::CreatorLabUpdated
+                    | StoreEvent::RecentLookupsUpdated
+                    | StoreEvent::SettingsUpdated
                     | StoreEvent::ScanStateChanged { .. }
                     | StoreEvent::LocaleChanged(_)
                     | StoreEvent::ThemeChanged(_)
@@ -89,6 +92,9 @@ impl Render for SidebarView {
             all_count,
             saved_count,
             watch_count,
+            recent_count,
+            self_channel_id,
+            my_channel_badge,
             scanning,
             progress_label,
         ) = {
@@ -100,6 +106,9 @@ impl Render for SidebarView {
                 store.total_cached_count(),
                 store.saved_bookmarks_count(),
                 store.watchlist_count(),
+                store.recent_lookups_count(),
+                store.self_channel_id.clone(),
+                store.my_channel_badge_label(),
                 store.scanning,
                 store.scan_progress_label.clone(),
             )
@@ -109,6 +118,13 @@ impl Render for SidebarView {
         let is_all_active = matches!(active_nav, NavTarget::AllOutliers);
         let is_saved_active = matches!(active_nav, NavTarget::SavedBookmarks);
         let is_watch_active = matches!(active_nav, NavTarget::ChannelWatchlist);
+        let is_my_channel_active = match &active_nav {
+            NavTarget::CreatorLab(cid) => {
+                cid.is_empty() || self_channel_id.as_deref() == Some(cid.as_ref())
+            }
+            _ => false,
+        };
+        let is_recent_active = matches!(active_nav, NavTarget::RecentLookups);
 
         let pack_rows: Vec<SidebarMenuItem> = packs
             .iter()
@@ -257,6 +273,10 @@ impl Render for SidebarView {
             } else {
                 progress_label
             }
+        } else if matches!(active_nav, NavTarget::ChannelWatchlist) {
+            locale.pick("Refresh Watchlist", "刷新关注作者").into()
+        } else if matches!(&active_nav, NavTarget::CreatorLab(cid) if !cid.is_empty()) {
+            locale.pick("Sync 50 Uploads", "同步近 50 期长片").into()
         } else {
             locale.pick("Scout Active Pack", "一键扫描当前赛道").into()
         };
@@ -344,6 +364,7 @@ impl Render for SidebarView {
                                                             "Channel Watchlist",
                                                             "追踪黑马频道库",
                                                         ))
+                                                        .id("sidebar-nav-watchlist")
                                                         .icon(IconName::Eye)
                                                         .active(is_watch_active),
                                                         cx,
@@ -357,6 +378,90 @@ impl Render for SidebarView {
                                                             |store, cx| {
                                                                 store.select_discover_nav(
                                                                     NavTarget::ChannelWatchlist,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        );
+                                                    }),
+                                                )
+                                                .child(
+                                                    style_sidebar_item(
+                                                        SidebarMenuItem::new(
+                                                            locale
+                                                                .pick("My Channel", "我的频道对标"),
+                                                        )
+                                                        .id("sidebar-nav-my-channel")
+                                                        .icon(IconName::UserCheck)
+                                                        .active(is_my_channel_active),
+                                                        cx,
+                                                    )
+                                                    .suffix(move |_, cx| {
+                                                        let pal = OutspikePalette::current(cx);
+                                                        let mono_font = Theme::global(cx)
+                                                            .mono_font_family
+                                                            .clone();
+                                                        let text: SharedString = my_channel_badge
+                                                            .clone()
+                                                            .unwrap_or_else(|| {
+                                                                locale.pick("Bind", "绑定").into()
+                                                            });
+                                                        let is_bound = my_channel_badge.is_some();
+                                                        div()
+                                                            .max_w(px(76.0))
+                                                            .truncate()
+                                                            .px(px(6.0))
+                                                            .py(px(1.5))
+                                                            .rounded(pill_radius(9.0, cx))
+                                                            .bg(if is_bound {
+                                                                pal.accent_soft
+                                                            } else {
+                                                                pal.bg_elevated
+                                                            })
+                                                            .border_1()
+                                                            .border_color(if is_bound {
+                                                                pal.accent
+                                                            } else {
+                                                                pal.border
+                                                            })
+                                                            .font_family(mono_font)
+                                                            .text_size(scaled_f32(10.0, cx))
+                                                            .text_color(if is_bound {
+                                                                pal.accent
+                                                            } else {
+                                                                pal.text_muted
+                                                            })
+                                                            .child(text)
+                                                            .into_any_element()
+                                                    })
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store.open_my_channel_lab(cx);
+                                                            },
+                                                        );
+                                                    }),
+                                                )
+                                                .child(
+                                                    style_sidebar_item(
+                                                        SidebarMenuItem::new(locale.pick(
+                                                            "Recent Lookups",
+                                                            "最近直拆 / 历史",
+                                                        ))
+                                                        .id("sidebar-nav-recent")
+                                                        .icon(IconName::Clock)
+                                                        .active(is_recent_active),
+                                                        cx,
+                                                    )
+                                                    .suffix(move |_, cx| {
+                                                        render_count_badge(recent_count, cx)
+                                                    })
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store.select_discover_nav(
+                                                                    NavTarget::RecentLookups,
                                                                     cx,
                                                                 );
                                                             },
