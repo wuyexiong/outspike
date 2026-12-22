@@ -542,13 +542,21 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
         loc.pick("Subscribers", "当前订阅数"),
         format_compact_views(v.subs)
     );
+    let age_h = v.effective_age_hours();
+    let vph = v.effective_views_per_hour();
+    let age_label = if age_h < 48.0 {
+        format!("{age_h:.1} {}", loc.pick("hours old", "小时前发布"))
+    } else {
+        format!("{} {}", v.age_days, loc.pick("days old", "天前发布"))
+    };
     let _ = writeln!(
         buf,
-        "- {}: {} ({} {}, {} {}/day, {} {})",
+        "- {}: {} ({}, {} {}/hr VPH, {} {}/day, {} {})",
         loc.pick("Total Views", "该片总播放"),
         format_compact_views(v.views),
-        v.age_days,
-        loc.pick("days old", "天前发布"),
+        age_label,
+        format_compact_views(vph),
+        loc.pick("views", "播放"),
         format_compact_views(v.views_per_day),
         loc.pick("views", "播放"),
         loc.pick("Duration", "片长"),

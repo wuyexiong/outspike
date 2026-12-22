@@ -175,7 +175,9 @@ mod tests {
     use super::{AppAssets, parse_pack_icon, try_parse_pack_icon};
     use gpui_kit::AssetSource as _;
     use gpui_kit::assets::IconName;
-    use outspike_core::niche_presets::{CURATED_PACK_ICONS, builtin_niche_packs};
+    use outspike_core::niche_presets::{
+        CURATED_PACK_ICONS, builtin_niche_packs, starter_niche_templates,
+    };
     use std::collections::{BTreeSet, HashMap};
     use std::path::{Path, PathBuf};
 
@@ -246,7 +248,10 @@ mod tests {
         // Enforce 3-point sync (CURATED_PACK_ICONS / builtin_niche_packs -> try_parse_pack_icon -> OutspikeIcons)
         // with zero silent fallback to IconName::Layers.
         let mut failures = Vec::new();
-        for pack in builtin_niche_packs() {
+        for pack in builtin_niche_packs()
+            .into_iter()
+            .chain(starter_niche_templates())
+        {
             let key = pack.icon.trim();
             if let Some(icon) = try_parse_pack_icon(key) {
                 let variant = format!("{icon:?}");

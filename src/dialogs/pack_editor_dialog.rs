@@ -7,7 +7,7 @@ use crate::theme::{
 use crate::views::radar_grid::FilterOption;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, IndexPath, Selectable as _, StyledExt as _, Theme, WindowExt as _,
+    Icon, IndexPath, Selectable as _, Sizable as _, StyledExt as _, Theme, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::DialogFooter,
     form::{Field, Form},
@@ -22,7 +22,11 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
 };
-use outspike_core::{i18n::Locale, models::NichePack, niche_presets::CURATED_PACK_ICONS};
+use outspike_core::{
+    i18n::Locale,
+    models::NichePack,
+    niche_presets::{CURATED_PACK_ICONS, starter_niche_templates},
+};
 use std::cell::Cell;
 
 const ICON_GRID_COLS: usize = 8;
@@ -98,6 +102,7 @@ fn find_max_subs_row(options: &[FilterOption<u64>], target: u64) -> usize {
 
 pub struct PackEditorFormView {
     locale: Locale,
+    show_starter_templates: bool,
     selected_icon: SharedString,
     name_en_input: Entity<InputState>,
     name_zh_input: Entity<InputState>,
@@ -115,6 +120,7 @@ impl PackEditorFormView {
     )]
     fn new(
         locale: Locale,
+        show_starter_templates: bool,
         initial_icon: SharedString,
         name_en_input: Entity<InputState>,
         name_zh_input: Entity<InputState>,
@@ -157,6 +163,7 @@ impl PackEditorFormView {
 
         Self {
             locale,
+            show_starter_templates,
             selected_icon: initial_icon,
             name_en_input,
             name_zh_input,
@@ -170,6 +177,33 @@ impl PackEditorFormView {
 
     pub fn select_icon(&mut self, icon_key: &'static str, cx: &mut Context<Self>) {
         self.selected_icon = SharedString::new_static(icon_key);
+        self.validation_error = None;
+        cx.notify();
+    }
+
+    pub fn apply_starter_template(
+        &mut self,
+        template: &NichePack,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_icon = SharedString::from(template.icon.clone());
+        self.name_en_input.update(cx, |state, cx| {
+            state.set_value(template.name_en.clone(), window, cx);
+        });
+        self.name_zh_input.update(cx, |state, cx| {
+            state.set_value(template.name_zh.clone(), window, cx);
+        });
+        self.queries_input.update(cx, |state, cx| {
+            state.set_value(template.queries.join("\n"), window, cx);
+        });
+        let lang_val = SharedString::from(template.default_lang.clone());
+        self.lang_select.update(cx, |sel, cx| {
+            sel.set_selected_value(&lang_val, window, cx);
+        });
+        self.max_subs_select.update(cx, |sel, cx| {
+            sel.set_selected_value(&template.default_max_subs, window, cx);
+        });
         self.validation_error = None;
         cx.notify();
     }
@@ -305,6 +339,49 @@ impl PackEditorFormView {
                     })),
             )
     }
+    fn render_starter_templates(
+        &self,
+        pal: &OutspikePalette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let locale = self.locale;
+        let templates = starter_niche_templates();
+        let fs_hdr = scaled_f32(11.6, cx);
+
+        v_flex()
+            .id("pack-editor-starter-templates")
+            .w_full()
+            .gap_1p5()
+            .child(
+                div()
+                    .text_size(fs_hdr)
+                    .font_semibold()
+                    .text_color(pal.text_sec)
+                    .child(locale.pick(
+                        "Quick-Fill High-SNR Templates (AI / CS / App / Startup / Business)",
+                        "一键套用高信噪比赛道模板（AI / 计算机 / App / 创业 / 商业）",
+                    )),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .children(templates.into_iter().map(|tpl| {
+                        let btn_id = SharedString::from(format!("pack-tpl-{}", tpl.id));
+                        let icon = parse_pack_icon(&tpl.icon);
+                        let label = tpl.display_name(locale).to_owned();
+                        Button::new(btn_id)
+                            .outline()
+                            .xsmall()
+                            .icon(icon)
+                            .label(label)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.apply_starter_template(&tpl, window, cx);
+                            }))
+                    })),
+            )
+    }
 }
 
 impl Render for PackEditorFormView {
@@ -333,6 +410,9 @@ impl Render for PackEditorFormView {
         v_flex()
             .w_full()
             .gap_3p5()
+            .when(self.show_starter_templates, |el| {
+                el.child(self.render_starter_templates(&pal, cx))
+            })
             .child(self.render_icon_selector(&pal, mono_font.clone(), cx))
             .child(
                 Form::new()
@@ -533,9 +613,11 @@ pub fn open_pack_editor_dialog_with_handle(
         )
     });
 
+    let show_starter_templates = editing_existing_id.is_none();
     let form_view = cx.new(|cx| {
         PackEditorFormView::new(
             locale,
+            show_starter_templates,
             init_icon,
             name_en_input.clone(),
             name_zh_input.clone(),

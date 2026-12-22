@@ -46,9 +46,65 @@ pub struct OutlierMetrics {
     pub teardown_priority_score: f64,
 }
 
+/// Minimum elapsed-hour denominator when calculating VPH / daily run-rate so newly published
+/// videos (`< 15 min` old) or minor clock skew never divide by zero or explode into noise.
+pub const MIN_VELOCITY_AGE_HOURS: f64 = 0.25;
+
+/// Age threshold in hours below which a video is flagged as a fresh surging hit in the UI.
+pub const FRESH_HOT_MAX_AGE_HOURS: f64 = 48.0;
+
+/// Exact sub-day age and hourly/daily velocity metrics for a YouTube video.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VideoVelocityMetrics {
+    pub age_hours: f64,
+    pub age_days: f64,
+    pub views_per_hour: u64,
+    pub views_per_day: u64,
+}
+
 #[inline]
 pub fn round2(val: f64) -> f64 {
     (val * 100.0).round() / 100.0
+}
+
+/// Computes exact publish age (preserving `< 24h` hours without `.max(1.0)` day flattening),
+/// hourly velocity (`views_per_hour` / VPH), and consistent daily run-rate (`views_per_day`).
+pub fn compute_video_velocity(
+    published_at_raw: &str,
+    now_utc: chrono::DateTime<chrono::Utc>,
+    default_days: u32,
+    views: u64,
+) -> VideoVelocityMetrics {
+    let raw_hours = chrono::DateTime::parse_from_rfc3339(published_at_raw.trim()).map_or_else(
+        |_| f64::from(default_days.max(1)) * 24.0,
+        |dt| {
+            let secs = (now_utc - dt.with_timezone(&chrono::Utc))
+                .num_seconds()
+                .max(0);
+            secs as f64 / 3_600.0
+        },
+    );
+    let clamped_hours = raw_hours.max(MIN_VELOCITY_AGE_HOURS);
+    let age_hours = round2(clamped_hours);
+    let age_days = round2(clamped_hours / 24.0);
+    let views_per_hour = if views == 0 {
+        0
+    } else {
+        (views as f64 / clamped_hours).round().max(0.0) as u64
+    };
+    let views_per_day = if views == 0 {
+        0
+    } else {
+        let velocity_days = clamped_hours / 24.0;
+        (views as f64 / velocity_days).round().max(0.0) as u64
+    };
+
+    VideoVelocityMetrics {
+        age_hours,
+        age_days,
+        views_per_hour,
+        views_per_day,
+    }
 }
 
 /// Parses an ISO-8601 duration string (e.g. `"PT16M9S"`, `"PT1H2M3S"`, `"P1DT2H"`) into seconds.
@@ -556,14 +612,19 @@ pub fn evaluate_outlier_metrics(
     };
 
     let safe_median = median_views.max(100) as f64;
-    let safe_subs = subs.max(1) as f64;
-
     let outlier_multiplier = round2(candidate_views as f64 / safe_median);
-    let views_to_subs = round2(candidate_views as f64 / safe_subs);
-    let is_consistent_winner = (median_views as f64 / safe_subs) >= 2.0 && all_lf_views.len() >= 3;
+    let views_to_subs = if subs == 0 {
+        0.0
+    } else {
+        round2(candidate_views as f64 / subs as f64)
+    };
+    let is_consistent_winner =
+        subs > 0 && (median_views as f64 / subs as f64) >= 2.0 && all_lf_views.len() >= 3;
 
-    let passes_median = outlier_multiplier >= thresholds.min_multiplier;
-    let passes_v2s = views_to_subs >= thresholds.min_views_to_subs;
+    let passes_median =
+        thresholds.min_multiplier <= 0.0 || outlier_multiplier >= thresholds.min_multiplier;
+    let passes_v2s = thresholds.min_views_to_subs <= 0.0
+        || (subs > 0 && views_to_subs >= thresholds.min_views_to_subs);
     if !(passes_median || passes_v2s) {
         return None;
     }
@@ -589,23 +650,27 @@ pub fn evaluate_outlier_metrics(
 /// Applies millisecond in-memory filters, multi-dimensional sort, and per-channel anti-flooding cap.
 pub fn apply_local_filters(raw: &[Arc<VideoOutlier>], spec: &FilterSpec) -> Vec<Arc<VideoOutlier>> {
     let kw = spec.keyword.trim().to_ascii_lowercase();
-    let max_age = f64::from(spec.max_age_days);
+    let max_age_hours = f64::from(spec.max_age_days) * 24.0;
 
     let mut filtered: Vec<Arc<VideoOutlier>> = raw
         .iter()
         .filter(|item| {
-            if item.subs > spec.max_subs {
+            if spec.max_subs > 0 && item.subs > spec.max_subs {
                 return false;
             }
             if item.views < spec.min_views {
                 return false;
             }
-            let passes_dual = item.outlier_multiplier >= spec.min_multiplier
-                || item.views_to_subs >= spec.min_views_to_subs;
-            if !passes_dual {
-                return false;
+            if spec.min_multiplier > 0.0 || spec.min_views_to_subs > 0.0 {
+                let passes_median =
+                    spec.min_multiplier <= 0.0 || item.outlier_multiplier >= spec.min_multiplier;
+                let passes_v2s = spec.min_views_to_subs <= 0.0
+                    || (item.subs > 0 && item.views_to_subs >= spec.min_views_to_subs);
+                if !(passes_median || passes_v2s) {
+                    return false;
+                }
             }
-            if item.age_days > max_age {
+            if spec.max_age_days > 0 && item.effective_age_hours() > max_age_hours {
                 return false;
             }
             if let Some(style) = spec.style
@@ -701,10 +766,13 @@ pub fn sort_outliers(items: &mut [Arc<VideoOutlier>], sort_by: SortBy) {
                 .teardown_priority_score
                 .total_cmp(&a.teardown_priority_score),
             SortBy::OutlierMultiplier => b.outlier_multiplier.total_cmp(&a.outlier_multiplier),
+            SortBy::ViewsPerHour => b
+                .effective_views_per_hour()
+                .cmp(&a.effective_views_per_hour()),
             SortBy::ViewsToSubs => b.views_to_subs.total_cmp(&a.views_to_subs),
             SortBy::TotalViews => b.views.cmp(&a.views),
             SortBy::ViewsPerDay => b.views_per_day.cmp(&a.views_per_day),
-            SortBy::Newest => a.age_days.total_cmp(&b.age_days),
+            SortBy::Newest => a.effective_age_hours().total_cmp(&b.effective_age_hours()),
             SortBy::LowestSubs => a.subs.cmp(&b.subs),
         };
         primary

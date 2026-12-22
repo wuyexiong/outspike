@@ -2135,13 +2135,38 @@ impl InspectorView {
                         None,
                         rt,
                     ))
+                    .child({
+                        let age_h = video.effective_age_hours();
+                        let vph = video.effective_views_per_hour();
+                        let is_fresh = video.is_fresh_hot_video();
+                        let age_fmt = if age_h < 48.0 {
+                            format!("{age_h:.1}h")
+                        } else {
+                            format!("{:.0}d", video.age_days)
+                        };
+                        Self::render_kv_metric_row(
+                            locale.pick("Hourly Velocity (VPH)", "小时增速 (VPH)"),
+                            format!(
+                                "{} / {} ({age_fmt})",
+                                format_compact_views(vph),
+                                locale.pick("hr", "时")
+                            ),
+                            if is_fresh { pal.hot } else { pal.cyan },
+                            None,
+                            rt,
+                        )
+                    })
                     .child(Self::render_kv_metric_row(
                         locale.pick("Daily Velocity", "日均自然增速"),
                         format!(
-                            "{} / {} ({:.0}d)",
+                            "{} / {} ({})",
                             format_compact_views(video.views_per_day),
                             locale.pick("day", "天"),
-                            video.age_days
+                            if video.effective_age_hours() < 48.0 {
+                                format!("{:.1}h", video.effective_age_hours())
+                            } else {
+                                format!("{:.0}d", video.age_days)
+                            }
                         ),
                         pal.text,
                         None,
@@ -5607,12 +5632,14 @@ mod tests {
             channel_url: "https://www.youtube.com/@roughcutpete".to_owned(),
             published_at: "2026-11-20".to_owned(),
             age_days: 28.0,
+            age_hours: 672.0,
             duration_sec: 969,
             duration_fmt: "16:09".to_owned(),
             views: 1_890_000,
             likes: 77_400,
             comments: 3_100,
             views_per_day: 67_500,
+            views_per_hour: 2_813,
             thumbnail_url: "https://i.ytimg.com/vi/vid_spike/hqdefault.jpg".to_owned(),
             local_thumb_path: None,
             pack_id: "biz_finance".to_owned(),

@@ -53,12 +53,14 @@ fn sample_outlier(
         channel_url: format!("https://www.youtube.com/@{channel_id}"),
         published_at: "2026-12-01".to_owned(),
         age_days: 15.0,
+        age_hours: 360.0,
         duration_sec: 720,
         duration_fmt: "12:00".to_owned(),
         views,
         likes: views / 25,
         comments: 140,
         views_per_day: views / 15,
+        views_per_hour: views / 360,
         thumbnail_url: format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"),
         local_thumb_path: None,
         pack_id: PACK_INDIE_SAAS.to_owned(),
@@ -2097,4 +2099,481 @@ fn lazy_forensics_http_fetcher_handles_full_signals_no_heatmap_and_network_degra
     assert!(rep3.forensics.pacing.is_some());
     assert_ne!(rep3.forensics.production_hints.len(), 0);
     Ok(())
+}
+
+#[test]
+fn vph_hourly_velocity_boundaries_and_sub_day_accuracy() -> TestResult {
+    use outspike_core::scoring::{MIN_VELOCITY_AGE_HOURS, compute_video_velocity};
+
+    let now_utc = Utc
+        .with_ymd_and_hms(2026, 12, 22, 18, 0, 0)
+        .single()
+        .ok_or("valid timestamp")?;
+
+    // 1. Sub-24h video (3 hours old, 30,000 views) must NOT be flattened to 1 day
+    let v3h = compute_video_velocity("2026-12-22T15:00:00Z", now_utc, 30, 30_000);
+    assert!((v3h.age_hours - 3.0).abs() < 0.01);
+    assert!((v3h.age_days - 0.13).abs() < 0.01);
+    assert_eq!(v3h.views_per_hour, 10_000);
+    assert_eq!(v3h.views_per_day, 240_000);
+
+    // 2. 12-hour video (24,000 views -> 2,000 VPH, 48,000/day)
+    let v12h = compute_video_velocity("2026-12-22T06:00:00Z", now_utc, 30, 24_000);
+    assert!((v12h.age_hours - 12.0).abs() < 0.01);
+    assert!((v12h.age_days - 0.5).abs() < 0.01);
+    assert_eq!(v12h.views_per_hour, 2_000);
+    assert_eq!(v12h.views_per_day, 48_000);
+
+    // 3. Very fresh (<15m) & future clock-skew timestamps clamp safely to MIN_VELOCITY_AGE_HOURS
+    let v_5min = compute_video_velocity("2026-12-22T17:55:00Z", now_utc, 30, 1_000);
+    assert!((v_5min.age_hours - MIN_VELOCITY_AGE_HOURS).abs() < 0.01);
+    assert_eq!(v_5min.views_per_hour, 4_000);
+
+    let v_future = compute_video_velocity("2026-12-22T19:00:00Z", now_utc, 30, 500);
+    assert!((v_future.age_hours - MIN_VELOCITY_AGE_HOURS).abs() < 0.01);
+    assert_eq!(v_future.views_per_hour, 2_000);
+
+    // 4. Zero views yields 0 VPH and 0 VPD without division issues
+    let v_zero = compute_video_velocity("2026-12-22T14:00:00Z", now_utc, 30, 0);
+    assert!((v_zero.age_hours - 4.0).abs() < 0.01);
+    assert_eq!(v_zero.views_per_hour, 0);
+    assert_eq!(v_zero.views_per_day, 0);
+
+    // 5. Invalid timestamp falls back cleanly to default_days
+    let v_invalid = compute_video_velocity("not-a-timestamp", now_utc, 7, 16_800);
+    assert!((v_invalid.age_hours - 168.0).abs() < 0.01);
+    assert!((v_invalid.age_days - 7.0).abs() < 0.01);
+    assert_eq!(v_invalid.views_per_hour, 100);
+    assert_eq!(v_invalid.views_per_day, 2_400);
+
+    // 6. Fresh-hot <= 48h boundary helper
+    let mut item = (*sample_outlier(
+        "v_hot_bound",
+        "ch_b",
+        50_000,
+        5_000,
+        10.0,
+        10.0,
+        ContentStyle::Teardown,
+    ))
+    .clone();
+    item.age_hours = 47.5;
+    assert!(item.is_fresh_hot_video());
+    item.age_hours = 48.0;
+    assert!(item.is_fresh_hot_video());
+    item.age_hours = 48.5;
+    assert!(!item.is_fresh_hot_video());
+
+    Ok(())
+}
+
+#[test]
+fn legacy_video_outlier_json_deserializes_with_hourly_vph_fallbacks() -> TestResult {
+    // Legacy v1.0 cached JSON omitting `age_hours` and `views_per_hour` completely
+    let legacy_json = r#"{
+        "video_id": "legacy_v1_01",
+        "url": "https://www.youtube.com/watch?v=legacy_v1_01",
+        "title": "Legacy Cached Outlier",
+        "description": "Older cached record",
+        "channel_id": "UC_LEGACY",
+        "channel_title": "Legacy Lab",
+        "channel_handle": "@legacylab",
+        "channel_url": "https://www.youtube.com/@legacylab",
+        "published_at": "2026-12-01",
+        "age_days": 10.0,
+        "duration_sec": 780,
+        "duration_fmt": "13:00",
+        "views": 240000,
+        "likes": 9600,
+        "comments": 410,
+        "views_per_day": 24000,
+        "thumbnail_url": "https://i.ytimg.com/vi/legacy_v1_01/hqdefault.jpg",
+        "pack_id": "indie_saas",
+        "lane_label": "Indie SaaS & Apps",
+        "matched_query": "boring app makes month",
+        "source_mode": "search",
+        "content_style": "teardown",
+        "subs": 8000,
+        "channel_video_count": 14,
+        "median_views": 6000,
+        "recent_longform_count": 10,
+        "outlier_multiplier": 40.0,
+        "views_to_subs": 30.0,
+        "is_consistent_winner": false,
+        "effective_outlier_score": 40.0,
+        "teardown_priority_score": 46.0
+    }"#;
+
+    let decoded: VideoOutlier = serde_json::from_str(legacy_json)?;
+    assert_eq!(decoded.video_id, "legacy_v1_01");
+    assert!((decoded.age_hours - 240.0).abs() < 0.01);
+    assert_eq!(decoded.views_per_hour, 1_000);
+    assert_eq!(decoded.effective_views_per_hour(), 1_000);
+
+    // Legacy record with zeroed age_days falls back from published_at and views_per_day
+    let fallback_pub_json = legacy_json.replace("\"age_days\": 10.0", "\"age_days\": 0.0");
+    let decoded_pub: VideoOutlier = serde_json::from_str(&fallback_pub_json)?;
+    assert!(decoded_pub.age_hours >= 1.0);
+    assert_eq!(decoded_pub.views_per_hour, 1_000);
+
+    // New JSON with explicit sub-day age_hours & views_per_hour round-trips verbatim
+    let mut modern = decoded;
+    modern.age_days = 0.25;
+    modern.age_hours = 6.0;
+    modern.views_per_hour = 8_500;
+    let reserialized = serde_json::to_string(&modern)?;
+    let roundtripped: VideoOutlier = serde_json::from_str(&reserialized)?;
+    assert!((roundtripped.age_hours - 6.0).abs() < 0.01);
+    assert_eq!(roundtripped.views_per_hour, 8_500);
+    assert!(roundtripped.is_fresh_hot_video());
+
+    Ok(())
+}
+
+#[test]
+fn short_window_published_after_and_fresh_breakout_funnel_unlock_caps() -> TestResult {
+    use outspike_core::models::{RadarMode, UNLIMITED_MAX_SUBS};
+    use outspike_core::youtube_api::build_published_after_rfc3339;
+
+    let now_utc = Utc
+        .with_ymd_and_hms(2026, 12, 22, 15, 37, 0)
+        .single()
+        .ok_or("valid timestamp")?;
+
+    // 24h keeps exact rolling hour precision; 5d/7d/14d/90d snap to UTC midnight for cache reuse
+    assert_eq!(
+        build_published_after_rfc3339(now_utc, 1),
+        "2026-12-21T15:00:00Z"
+    );
+    assert_eq!(
+        build_published_after_rfc3339(now_utc, 5),
+        "2026-12-17T00:00:00Z"
+    );
+    assert_eq!(
+        build_published_after_rfc3339(now_utc, 7),
+        "2026-12-15T00:00:00Z"
+    );
+    assert_eq!(
+        build_published_after_rfc3339(now_utc, 14),
+        "2026-12-08T00:00:00Z"
+    );
+    assert_eq!(
+        build_published_after_rfc3339(now_utc, 90),
+        "2026-09-23T00:00:00Z"
+    );
+
+    let pack = NichePack {
+        id: PACK_TECH_AI.to_owned(),
+        name_en: "Tech, AI & Coding".to_owned(),
+        name_zh: "科技 AI 与开源工程".to_owned(),
+        icon: "Cpu".to_owned(),
+        queries: vec!["ai coding agent workflow tested".to_owned()],
+        default_lang: "en".to_owned(),
+        default_max_subs: 50_000,
+        is_builtin: true,
+        sort_order: 20,
+    };
+
+    // Outlier mode preserves canonical 90d / 50K / 3.5x defaults
+    let outlier_params =
+        ScanParams::for_pack_with_mode(&pack, RadarMode::Outlier, &FilterSpec::default(), "en");
+    assert_eq!(outlier_params.days, 90);
+    assert_eq!(outlier_params.max_subs, 50_000);
+    assert!((outlier_params.min_multiplier - 3.5).abs() < 0.01);
+
+    // Fresh Breakout 24h mode propagates days=1, unlimited subs, and >=1.5x multiplier
+    let mut fresh_filters = RadarMode::FreshBreakout.default_filter_spec();
+    fresh_filters.max_age_days = 1;
+    let fresh_params =
+        ScanParams::for_pack_with_mode(&pack, RadarMode::FreshBreakout, &fresh_filters, "en");
+    assert_eq!(fresh_params.days, 1);
+    assert_eq!(fresh_params.mine_days, 1);
+    assert_eq!(fresh_params.max_subs, UNLIMITED_MAX_SUBS);
+    assert!((fresh_params.min_multiplier - 1.5).abs() < 0.01);
+
+    // Offline 4-stage funnel proves 24h publishedAfter + unlimited subs + real <24h VPH
+    let mut cache = MemoryApiCache::default();
+    let search_key = build_api_cache_key(
+        "search",
+        &[
+            ("part", "id"),
+            ("q", "ai coding agent workflow tested"),
+            ("type", "video"),
+            ("videoDuration", "medium"),
+            ("relevanceLanguage", "en"),
+            ("publishedAfter", "2026-12-21T15:00:00Z"),
+            ("maxResults", "50"),
+            ("order", "relevance"),
+        ],
+    );
+    cache.entries.insert(
+        search_key,
+        r#"{"items":[{"id":{"videoId":"vid_fresh_4h"}}]}"#.to_owned(),
+    );
+
+    let stage2_key = build_api_cache_key(
+        "videos",
+        &[
+            ("part", "snippet,contentDetails,statistics"),
+            ("id", "vid_fresh_4h"),
+        ],
+    );
+    cache.entries.insert(
+        stage2_key,
+        r#"{
+            "items": [{
+                "id": "vid_fresh_4h",
+                "snippet": {
+                    "publishedAt": "2026-12-22T11:37:00Z",
+                    "channelId": "UC_BIG_AI",
+                    "title": "New AI Coding Agent Benchmark Breakdown",
+                    "description": "Testing local coding agents on real repos.",
+                    "channelTitle": "Big AI Engineering",
+                    "defaultAudioLanguage": "en"
+                },
+                "contentDetails": {"duration": "PT14M10S"},
+                "statistics": {"viewCount": "40000", "likeCount": "2200", "commentCount": "310"}
+            }]
+        }"#
+        .to_owned(),
+    );
+
+    let stage3_key = build_api_cache_key(
+        "channels",
+        &[
+            ("part", "snippet,statistics,contentDetails"),
+            ("id", "UC_BIG_AI"),
+        ],
+    );
+    cache.entries.insert(
+        stage3_key,
+        r#"{
+            "items": [{
+                "id": "UC_BIG_AI",
+                "snippet": {"title": "Big AI Engineering", "customUrl": "@bigaieng"},
+                "statistics": {"subscriberCount": "320000", "hiddenSubscriberCount": false, "videoCount": "95"},
+                "contentDetails": {"relatedPlaylists": {"uploads": "UU_BIG_AI"}}
+            }]
+        }"#
+        .to_owned(),
+    );
+
+    let pl_key = build_api_cache_key(
+        "playlistItems",
+        &[
+            ("part", "contentDetails"),
+            ("playlistId", "UU_BIG_AI"),
+            ("maxResults", "15"),
+        ],
+    );
+    cache.entries.insert(
+        pl_key,
+        r#"{
+            "items": [
+                {"contentDetails": {"videoId": "vid_fresh_4h"}},
+                {"contentDetails": {"videoId": "vid_old_base1"}},
+                {"contentDetails": {"videoId": "vid_old_base2"}}
+            ]
+        }"#
+        .to_owned(),
+    );
+
+    let stage4_vids_key = build_api_cache_key(
+        "videos",
+        &[
+            ("part", "snippet,contentDetails,statistics"),
+            ("id", "vid_old_base1,vid_old_base2"),
+        ],
+    );
+    cache.entries.insert(
+        stage4_vids_key,
+        r#"{
+            "items": [
+                {
+                    "id": "vid_old_base1",
+                    "snippet": {"publishedAt": "2026-12-10T10:00:00Z", "channelId": "UC_BIG_AI", "title": "Older AI Tool Review", "description": "AI benchmark", "channelTitle": "Big AI Engineering", "defaultAudioLanguage": "en"},
+                    "contentDetails": {"duration": "PT11M00S"},
+                    "statistics": {"viewCount": "20000", "likeCount": "900", "commentCount": "50"}
+                },
+                {
+                    "id": "vid_old_base2",
+                    "snippet": {"publishedAt": "2026-12-01T10:00:00Z", "channelId": "UC_BIG_AI", "title": "Older Coding Setup", "description": "Developer workflow", "channelTitle": "Big AI Engineering", "defaultAudioLanguage": "en"},
+                    "contentDetails": {"duration": "PT12M00S"},
+                    "statistics": {"viewCount": "20000", "likeCount": "850", "commentCount": "45"}
+                }
+            ]
+        }"#
+        .to_owned(),
+    );
+
+    let agent = build_proxied_agent("none")?;
+    let client = YouTubeApiClient::new(&agent, "fake-key")?;
+    let (hits, spends) =
+        run_four_stage_funnel_with_client(&client, &pack, &fresh_params, now_utc, &mut cache)?;
+
+    assert!(
+        spends.is_empty(),
+        "all mock calls served from MemoryApiCache"
+    );
+    // Only the 4h-old video qualifies; 12d/21d baseline uploads are NOT deep-mined into a 24h scan
+    assert_eq!(hits.len(), 1);
+    let fresh_hit = &hits[0];
+    assert_eq!(fresh_hit.video_id, "vid_fresh_4h");
+    assert_eq!(fresh_hit.subs, 320_000);
+    assert!((fresh_hit.age_hours - 4.0).abs() < 0.01);
+    assert_eq!(fresh_hit.views_per_hour, 10_000);
+    assert_eq!(fresh_hit.views_per_day, 240_000);
+    assert!((fresh_hit.outlier_multiplier - 2.0).abs() < 0.01);
+    assert!(fresh_hit.is_fresh_hot_video());
+
+    Ok(())
+}
+
+#[test]
+fn dual_mode_filters_vph_sorting_and_curated_ai_cs_app_startup_presets() {
+    use outspike_core::models::{RadarMode, UNLIMITED_MAX_SUBS};
+    use outspike_core::niche_presets::{
+        CURATED_PACK_ICONS, contains_forbidden_emoji, fresh_breakout_queries_for_pack,
+        starter_niche_templates,
+    };
+
+    // 1. All SortBy variants (including ViewsPerHour and TotalViews) have bilingual zero-emoji labels
+    assert!(SortBy::ALL.contains(&SortBy::ViewsPerHour));
+    assert!(SortBy::ALL.contains(&SortBy::TotalViews));
+    for sort in SortBy::ALL {
+        let en = sort.label(Locale::En);
+        let zh = sort.label(Locale::ZhCn);
+        assert!(!en.is_empty() && !zh.is_empty() && en != zh);
+        assert!(!contains_forbidden_emoji(en));
+        assert!(!contains_forbidden_emoji(zh));
+    }
+
+    // 2. Dual-mode local filtering + ViewsPerHour / TotalViews / hour-precise Newest sorting
+    let mut v_fresh_big = (*sample_outlier(
+        "v_fresh_big",
+        "ch_big",
+        60_000,
+        240_000,
+        2.2,
+        0.25,
+        ContentStyle::Teardown,
+    ))
+    .clone();
+    v_fresh_big.age_hours = 4.0;
+    v_fresh_big.age_days = 0.17;
+    v_fresh_big.views_per_hour = 15_000;
+    v_fresh_big.views_per_day = 360_000;
+
+    let mut v_fresh_mid = (*sample_outlier(
+        "v_fresh_mid",
+        "ch_mid",
+        40_000,
+        85_000,
+        1.2,
+        0.47,
+        ContentStyle::Teardown,
+    ))
+    .clone();
+    v_fresh_mid.age_hours = 10.0;
+    v_fresh_mid.age_days = 0.42;
+    v_fresh_mid.views_per_hour = 4_000;
+    v_fresh_mid.views_per_day = 96_000;
+
+    let mut v_outlier_small = (*sample_outlier(
+        "v_outlier_small",
+        "ch_small",
+        420_000,
+        9_000,
+        55.0,
+        46.6,
+        ContentStyle::Teardown,
+    ))
+    .clone();
+    v_outlier_small.age_hours = 600.0; // 25 days
+    v_outlier_small.age_days = 25.0;
+    v_outlier_small.views_per_hour = 700;
+    v_outlier_small.views_per_day = 16_800;
+
+    let pool = vec![
+        Arc::new(v_fresh_big),
+        Arc::new(v_fresh_mid),
+        Arc::new(v_outlier_small),
+    ];
+
+    // Default Outlier mode keeps ONLY low-sub high-multiplier outlier
+    let outlier_hits = apply_local_filters(&pool, &RadarMode::Outlier.default_filter_spec());
+    assert_eq!(outlier_hits.len(), 1);
+    assert_eq!(outlier_hits[0].video_id, "v_outlier_small");
+
+    // Default Fresh Breakout mode (7d, unlimited subs, >= 1.5x, VPH sort) surfaces v_fresh_big
+    let fresh_hits = apply_local_filters(&pool, &RadarMode::FreshBreakout.default_filter_spec());
+    assert_eq!(fresh_hits.len(), 1);
+    assert_eq!(fresh_hits[0].video_id, "v_fresh_big");
+
+    // Unlimited subs + unlimited mult + 24h window surfaces both <24h videos sorted by VPH
+    let open_24h = FilterSpec {
+        max_subs: UNLIMITED_MAX_SUBS,
+        min_views: 5_000,
+        min_multiplier: 0.0,
+        min_views_to_subs: 0.0,
+        max_age_days: 1,
+        sort_by: SortBy::ViewsPerHour,
+        ..FilterSpec::default()
+    };
+    let vph_sorted = apply_local_filters(&pool, &open_24h);
+    assert_eq!(vph_sorted.len(), 2);
+    assert_eq!(vph_sorted[0].video_id, "v_fresh_big");
+    assert_eq!(vph_sorted[1].video_id, "v_fresh_mid");
+
+    // <= 100K subs cap excludes 240K channel while keeping 85K & 9K channels
+    let cap_100k = FilterSpec {
+        max_subs: 100_000,
+        min_views: 5_000,
+        min_multiplier: 0.0,
+        min_views_to_subs: 0.0,
+        max_age_days: 30,
+        sort_by: SortBy::TotalViews,
+        ..FilterSpec::default()
+    };
+    let total_sorted = apply_local_filters(&pool, &cap_100k);
+    assert_eq!(total_sorted.len(), 2);
+    assert_eq!(total_sorted[0].video_id, "v_outlier_small");
+    assert_eq!(total_sorted[1].video_id, "v_fresh_mid");
+
+    // 3. Mode-aware Fresh Breakout queries and 5 AI / CS / App / Startup / Business starter templates
+    for pack in builtin_niche_packs() {
+        let fresh_qs = fresh_breakout_queries_for_pack(&pack.id);
+        assert!(
+            fresh_qs.is_some_and(|qs| !qs.is_empty()),
+            "missing Fresh Breakout queries for built-in pack {}",
+            pack.id
+        );
+        if let Some(qs) = fresh_qs {
+            for q in qs {
+                assert_ne!(q.trim(), "");
+                assert!(!contains_forbidden_emoji(q));
+            }
+        }
+    }
+
+    let templates = starter_niche_templates();
+    assert_eq!(templates.len(), 5);
+    for tpl in &templates {
+        assert!(
+            CURATED_PACK_ICONS.contains(&tpl.icon.as_str()),
+            "starter template {} icon `{}` must be registered in CURATED_PACK_ICONS",
+            tpl.id,
+            tpl.icon
+        );
+        assert!(!contains_forbidden_emoji(&tpl.name_en));
+        assert!(!contains_forbidden_emoji(&tpl.name_zh));
+        assert!(
+            !tpl.queries.is_empty(),
+            "starter template {} must provide seed queries",
+            tpl.id
+        );
+        for q in &tpl.queries {
+            assert!(!contains_forbidden_emoji(q));
+        }
+    }
 }

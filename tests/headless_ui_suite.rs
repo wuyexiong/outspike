@@ -14,10 +14,10 @@ use outspike::{
         export::{CSV_UTF8_BOM, ExportFormat, OutlierExportRow},
         i18n::{Locale, PRIMARY_MOD},
         models::{
-            ContentStyle, FilterSpec, HotComment, NichePack, SortBy, SourceMode, TranscriptSegment,
-            VideoOutlier,
+            ContentStyle, FilterSpec, HotComment, NichePack, RadarMode, SortBy, SourceMode,
+            TranscriptSegment, UNLIMITED_MAX_SUBS, VideoOutlier,
         },
-        niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_PETS_ANIMALS},
+        niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_PETS_ANIMALS, PACK_TECH_AI},
     },
     dialogs::{open_pack_editor_dialog_with_handle, open_settings_dialog},
     image_cache::{INSPECTOR_THUMB_MAX_BYTES, INSPECTOR_THUMB_MAX_ENTRIES},
@@ -107,12 +107,14 @@ fn make_fixture_outlier(
         channel_url: format!("https://www.youtube.com/@{channel_id}"),
         published_at: "2026-12-08".to_owned(),
         age_days: 10.0,
+        age_hours: 240.0,
         duration_sec: 840,
         duration_fmt: "14:00".to_owned(),
         views,
         likes: views / 25,
         comments: 320,
         views_per_day: views / 10,
+        views_per_hour: views / 240,
         thumbnail_url: format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"),
         local_thumb_path: None,
         pack_id: pack_id.to_owned(),
@@ -4319,4 +4321,207 @@ fn regression_script_tab_revisit_hits_session_and_sqlite_negative_cache_without_
         );
     });
     assert!(step4.is_ok());
+}
+
+#[gpui_kit::test]
+fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highlights(
+    cx: &mut TestAppContext,
+) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, _paths, window, _ws) = mount_isolated_workspace(cx);
+
+    let mut v_fresh_big = (*make_fixture_outlier(
+        "vid_fresh_big_ai",
+        "New Coding Agent Benchmark Beats Everything (6h Breakout)",
+        "ch_big_ai",
+        PACK_TECH_AI,
+        240_000,
+        60_000,
+        2.2,
+    ))
+    .clone();
+    v_fresh_big.age_days = 0.25;
+    v_fresh_big.age_hours = 6.0;
+    v_fresh_big.views_per_hour = 10_000;
+    v_fresh_big.views_per_day = 240_000;
+    v_fresh_big.views_to_subs = 0.25;
+
+    let mut v_fresh_small = (*make_fixture_outlier(
+        "vid_fresh_small_ai",
+        "Solo Dev Built Local MCP Tool in 48 Hours",
+        "ch_small_ai",
+        PACK_TECH_AI,
+        8_000,
+        36_000,
+        7.2,
+    ))
+    .clone();
+    v_fresh_small.age_days = 0.5;
+    v_fresh_small.age_hours = 12.0;
+    v_fresh_small.views_per_hour = 3_000;
+    v_fresh_small.views_per_day = 72_000;
+    v_fresh_small.views_to_subs = 4.5;
+
+    let mut v_evergreen = (*make_fixture_outlier(
+        "vid_evergreen_outlier",
+        "How This Boring Utility App Quietly Makes $80K/Mo",
+        "ch_evergreen",
+        PACK_TECH_AI,
+        12_000,
+        540_000,
+        60.0,
+    ))
+    .clone();
+    v_evergreen.age_days = 45.0;
+    v_evergreen.age_hours = 1_080.0;
+    v_evergreen.views_per_hour = 500;
+    v_evergreen.views_per_day = 12_000;
+    v_evergreen.views_to_subs = 45.0;
+
+    let step_dual_mode = cx.update_window(window.into(), |_, window, cx| {
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_auto_network_fetch(false);
+            store.seed_test_outliers(
+                &[
+                    Arc::new(v_fresh_big),
+                    Arc::new(v_fresh_small),
+                    Arc::new(v_evergreen),
+                ],
+                cx,
+            );
+        });
+        window.render_frame(cx);
+
+        // 1. Default mode is Outlier: preserves strict <=50K / >=3.5x purity (excludes 240K / 2.2x big video)
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.radar_mode, RadarMode::Outlier);
+            assert_eq!(store.filters.max_subs, 50_000);
+            assert!((store.filters.min_multiplier - 3.5).abs() < 0.01);
+            assert_eq!(store.filters.max_age_days, 180);
+            assert_eq!(store.filters.sort_by, SortBy::TeardownPriority);
+            assert_eq!(store.visible_outliers.len(), 2);
+            assert!(
+                store
+                    .visible_outliers
+                    .iter()
+                    .all(|v| v.video_id != "vid_fresh_big_ai"),
+                "Outlier mode must exclude high-sub/low-mult fresh videos by default"
+            );
+        }
+
+        // Verify mode switcher geometry obeys FILTER_CONTROL_HEIGHT and top 2-row filter bar bounds
+        let switcher_b = window.find("radar-mode-switcher").bounds();
+        assert_eq!(switcher_b.size.height, FILTER_CONTROL_HEIGHT);
+        assert!(switcher_b.bottom() <= px(132.0));
+        let subs_b = window.find("filter-select-max-subs").bounds();
+        let mult_b = window.find("filter-select-min-mult").bounds();
+        assert_eq!(subs_b.origin.y, mult_b.origin.y);
+        assert!(mult_b.origin.x > subs_b.right());
+
+        // Customize Outlier mode's max_subs to 15K to verify independent persistence across mode toggles
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            let mut custom_outlier = store.filters.clone();
+            custom_outlier.max_subs = 15_000;
+            store.update_filters(custom_outlier, cx);
+        });
+        window.render_frame(cx);
+
+        // 2. One-click switch to Fresh Breakout mode via live UI button
+        window.click("btn-mode-fresh", cx);
+        window.render_frame(cx);
+
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.radar_mode, RadarMode::FreshBreakout);
+            assert_eq!(store.filters.max_subs, UNLIMITED_MAX_SUBS);
+            assert!((store.filters.min_multiplier - 1.5).abs() < 0.01);
+            assert_eq!(store.filters.max_age_days, 7);
+            assert_eq!(store.filters.sort_by, SortBy::ViewsPerHour);
+            // 45d evergreen video is excluded by 7d window; remaining 2 fresh hits sort by VPH descending
+            assert_eq!(store.visible_outliers.len(), 2);
+            assert_eq!(store.visible_outliers[0].video_id, "vid_fresh_big_ai");
+            assert_eq!(store.visible_outliers[1].video_id, "vid_fresh_small_ai");
+        }
+
+        // <48h fresh breakout card renders both VPH surge pill and VPH velocity metric cell
+        assert!(window.find("outlier-vph-pill-vid_fresh_big_ai").visible());
+        assert!(window.find("outlier-velocity-vid_fresh_big_ai").visible());
+        assert!(window.find("outlier-vph-pill-vid_fresh_small_ai").visible());
+
+        // Customize Fresh Breakout to 24h + TotalViews and ensure clicking a sidebar pack does NOT clobber unlimited subs
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            let mut fresh_custom = store.filters.clone();
+            fresh_custom.max_age_days = 1;
+            fresh_custom.sort_by = SortBy::TotalViews;
+            store.update_filters(fresh_custom, cx);
+            let tech_id: gpui_kit::SharedString = PACK_TECH_AI.into();
+            store.select_niche_pack(&tech_id, cx);
+        });
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.radar_mode, RadarMode::FreshBreakout);
+            assert_eq!(
+                store.filters.max_subs, UNLIMITED_MAX_SUBS,
+                "selecting a Niche Pack in Fresh Breakout mode must not reset unlimited subs to 50K"
+            );
+            assert_eq!(store.filters.max_age_days, 1);
+            assert_eq!(store.filters.sort_by, SortBy::TotalViews);
+        }
+
+        // 3. Click back to Outlier mode: Outlier's own customized 15K / 180d / TeardownPriority is intact
+        window.click("btn-mode-outlier", cx);
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.radar_mode, RadarMode::Outlier);
+            assert_eq!(store.filters.max_subs, 15_000);
+            assert_eq!(store.filters.max_age_days, 180);
+            assert_eq!(store.filters.sort_by, SortBy::TeardownPriority);
+        }
+
+        // 4. Switch back to Fresh Breakout: Fresh's own customized 24h / TotalViews is intact,
+        // and Reset restores Fresh Breakout's own preset (7d / unlimited / VPH) without touching Outlier!
+        window.click("btn-mode-fresh", cx);
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.filters.max_age_days, 1);
+            assert_eq!(store.filters.sort_by, SortBy::TotalViews);
+        }
+        GlobalStore::get(cx).update(cx, AppStore::reset_all_filters);
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.radar_mode, RadarMode::FreshBreakout);
+            assert_eq!(store.filters.max_age_days, 7);
+            assert_eq!(store.filters.max_subs, UNLIMITED_MAX_SUBS);
+            assert_eq!(store.filters.sort_by, SortBy::ViewsPerHour);
+            assert_eq!(
+                store.filters_for_mode(RadarMode::Outlier).max_subs,
+                15_000,
+                "resetting Fresh Breakout filters must not alter saved Outlier filters"
+            );
+        }
+
+        // 5. Pack Editor exposes 1-click AI/CS/App/Startup/Business starter templates with registered Lucide icons
+        let form = open_pack_editor_dialog_with_handle(None, window, cx);
+        window.render_frame(cx);
+        assert!(window.has_active_dialog(cx));
+        window.click("pack-tpl-tpl_ai_agents_radar", cx);
+        window.render_frame(cx);
+        let draft = form.read(cx).build_draft(None, cx);
+        assert_eq!(draft.name_en, "AI Agents & Coding Tools");
+        assert_eq!(draft.icon, "Sparkles");
+        assert!(
+            !draft.queries.is_empty(),
+            "starter template must populate seed queries"
+        );
+        window.close_dialog(cx);
+        window.render_frame(cx);
+    });
+    assert!(step_dual_mode.is_ok());
 }

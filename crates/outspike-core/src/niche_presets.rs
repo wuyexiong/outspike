@@ -277,6 +277,188 @@ pub fn find_builtin_pack(pack_id: &str) -> Option<NichePack> {
     builtin_niche_packs().into_iter().find(|p| p.id == pack_id)
 }
 
+/// High-signal timely seed queries used when scanning built-in Niche Packs in
+/// `RadarMode::FreshBreakout` (`24h / 5d / 7d / 14d` short windows).
+///
+/// Optimized for AI, Computer Science, Indie Apps, Startups, and Business coverage while
+/// keeping `Outlier` mode's evergreen low-subscriber seed hooks untouched.
+pub fn fresh_breakout_queries_for_pack(pack_id: &str) -> Option<&'static [&'static str]> {
+    match pack_id {
+        PACK_INDIE_SAAS => Some(FRESH_INDIE_SAAS_QUERIES),
+        PACK_TECH_AI => Some(FRESH_TECH_AI_QUERIES),
+        PACK_BIZ_FINANCE => Some(FRESH_BIZ_FINANCE_QUERIES),
+        PACK_ENGLISH_LANG => Some(FRESH_ENGLISH_LANG_QUERIES),
+        PACK_TRAVEL_VLOG => Some(FRESH_TRAVEL_VLOG_QUERIES),
+        PACK_CYCLING_GEAR => Some(FRESH_CYCLING_GEAR_QUERIES),
+        PACK_PETS_ANIMALS => Some(FRESH_PETS_ANIMALS_QUERIES),
+        PACK_GAMING_DEV => Some(FRESH_GAMING_DEV_QUERIES),
+        PACK_PRODUCTIVITY => Some(FRESH_PRODUCTIVITY_QUERIES),
+        _ => None,
+    }
+}
+
+const FRESH_INDIE_SAAS_QUERIES: &[&str] = &[
+    "built an app making money",
+    "indie app launch revenue breakdown",
+    "solo founder micro saas growth",
+    "mobile app store marketing strategy",
+    "how this app grew fast",
+    "bootstrapped saas founder story",
+];
+
+const FRESH_TECH_AI_QUERIES: &[&str] = &[
+    "ai coding agent workflow tested",
+    "new ai model benchmark breakdown",
+    "why developers are switching to",
+    "open source github project exploding",
+    "software engineering architecture explained",
+    "local ai OR mcp developer workflow",
+];
+
+const FRESH_BIZ_FINANCE_QUERIES: &[&str] = &[
+    "startup business model breakdown",
+    "tech company strategy explained",
+    "why this company quietly makes millions",
+    "founder startup growth case study",
+    "pricing strategy unit economics explained",
+    "the real math behind startup",
+];
+
+const FRESH_ENGLISH_LANG_QUERIES: &[&str] = &[
+    "english fluency method that works",
+    "speak english naturally breakdown",
+    "language learning routine results",
+    "stop studying english like this",
+];
+
+const FRESH_TRAVEL_VLOG_QUERIES: &[&str] = &[
+    "honest travel guide before visiting",
+    "solo travel cost breakdown",
+    "underrated destination guide",
+    "travel mistakes to avoid",
+];
+
+const FRESH_CYCLING_GEAR_QUERIES: &[&str] = &[
+    "road bike gear worth buying",
+    "gravel bike setup review",
+    "bikepacking gear breakdown",
+    "cycling tech review honest",
+];
+
+const FRESH_PETS_ANIMALS_QUERIES: &[&str] = &[
+    "vet explains pet behavior",
+    "cat behavior explained science",
+    "dog training mistakes explained",
+    "aquascape build step by step",
+];
+
+const FRESH_GAMING_DEV_QUERIES: &[&str] = &[
+    "indie game steam launch postmortem",
+    "why this game blew up",
+    "solo game devlog results",
+    "game design breakdown explained",
+];
+
+const FRESH_PRODUCTIVITY_QUERIES: &[&str] = &[
+    "productivity workflow system explained",
+    "note taking system obsidian OR notion",
+    "deep work habits honest results",
+    "digital minimalism routine breakdown",
+];
+
+/// Curated high-signal starter templates focused on AI, Computer Science, Mobile/Indie Apps,
+/// Startups, and Business Forensics for 1-click creation inside the Custom Niche Pack Builder.
+/// All icons strictly belong to [`CURATED_PACK_ICONS`] and contain zero Unicode Emoji.
+pub fn starter_niche_templates() -> Vec<NichePack> {
+    vec![
+        NichePack {
+            id: "tpl_ai_agents_radar".to_owned(),
+            name_en: "AI Agents & Coding Tools".to_owned(),
+            name_zh: "AI 智能体与编程工具".to_owned(),
+            icon: "Sparkles".to_owned(),
+            queries: vec![
+                "ai coding agent workflow tested".to_owned(),
+                "claude OR cursor OR mcp real workflow".to_owned(),
+                "new ai model benchmark breakdown".to_owned(),
+                "local llm setup developer review".to_owned(),
+                "ai automation tool makes money".to_owned(),
+            ],
+            default_lang: "en".to_owned(),
+            default_max_subs: 50_000,
+            is_builtin: false,
+            sort_order: 110,
+        },
+        NichePack {
+            id: "tpl_cs_systems_eng".to_owned(),
+            name_en: "CS, Systems & Open Source".to_owned(),
+            name_zh: "计算机底层与开源架构".to_owned(),
+            icon: "Terminal".to_owned(),
+            queries: vec![
+                "software architecture breakdown explained".to_owned(),
+                "why engineers rewrote in rust".to_owned(),
+                "open source github repo blowing up".to_owned(),
+                "database OR compiler internals explained".to_owned(),
+                "system design real world breakdown".to_owned(),
+            ],
+            default_lang: "en".to_owned(),
+            default_max_subs: 50_000,
+            is_builtin: false,
+            sort_order: 120,
+        },
+        NichePack {
+            id: "tpl_mobile_indie_apps".to_owned(),
+            name_en: "Mobile & Indie Apps".to_owned(),
+            name_zh: "独立 App 与出海增长".to_owned(),
+            icon: "Rocket".to_owned(),
+            queries: vec![
+                "ios app making month breakdown".to_owned(),
+                "indie app growth marketing case study".to_owned(),
+                "simple utility app revenue breakdown".to_owned(),
+                "app store paywall onboarding teardown".to_owned(),
+                "solo developer built viral app".to_owned(),
+            ],
+            default_lang: "en".to_owned(),
+            default_max_subs: 50_000,
+            is_builtin: false,
+            sort_order: 130,
+        },
+        NichePack {
+            id: "tpl_startup_founders".to_owned(),
+            name_en: "Startups & Solo Founders".to_owned(),
+            name_zh: "创业实战与一人公司".to_owned(),
+            icon: "Radar".to_owned(),
+            queries: vec![
+                "bootstrapped founder million breakdown".to_owned(),
+                "one person software business case study".to_owned(),
+                "how startup got first customers".to_owned(),
+                "micro saas acquisition exit math".to_owned(),
+                "y combinator startup breakdown".to_owned(),
+            ],
+            default_lang: "en".to_owned(),
+            default_max_subs: 50_000,
+            is_builtin: false,
+            sort_order: 140,
+        },
+        NichePack {
+            id: "tpl_business_strategy".to_owned(),
+            name_en: "Business Models & Tech Shifts".to_owned(),
+            name_zh: "商业模式与科技变局".to_owned(),
+            icon: "ChartColumn".to_owned(),
+            queries: vec![
+                "the hidden business model of".to_owned(),
+                "tech giant strategy breakdown".to_owned(),
+                "pricing psychology case study".to_owned(),
+                "why company beat competitors explained".to_owned(),
+                "unit economics breakdown startup".to_owned(),
+            ],
+            default_lang: "en".to_owned(),
+            default_max_subs: 50_000,
+            is_builtin: false,
+            sort_order: 150,
+        },
+    ]
+}
+
 /// Returns domain-specific anchor terms for a built-in pack ID, or `None` for custom/unlocked packs.
 pub fn domain_anchors_for_pack(pack_id: &str) -> Option<&'static [&'static str]> {
     match pack_id {
@@ -373,6 +555,35 @@ pub const TECH_BIZ_ANCHORS: &[&str] = &[
     "shopee",
     "stripe",
     "shopify",
+    "cursor",
+    "mcp",
+    "openai",
+    "anthropic",
+    "rust",
+    "python",
+    "typescript",
+    "system design",
+    "architecture",
+    "database",
+    "compiler",
+    "algorithm",
+    "ios",
+    "android",
+    "app store",
+    "paywall",
+    "bootstrapped",
+    "indie hacker",
+    "y combinator",
+    "acquisition",
+    "valuation",
+    "benchmark",
+    "model",
+    "models",
+    "reasoning",
+    "workflow",
+    "automation",
+    "monetization",
+    "growth",
 ];
 
 const ENGLISH_LANG_ANCHORS: &[&str] = &[

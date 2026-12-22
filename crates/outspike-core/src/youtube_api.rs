@@ -3,13 +3,13 @@ use crate::{
     creator_lab::{ChannelDnaInput, ChannelDnaProfile, analyze_channel_dna},
     models::{
         ChannelRecentUpload, HotComment, NichePack, ProxyPingReport, QuotaSpendEntry, ScanParams,
-        SourceMode, VideoOutlier, WatchedChannel,
+        SourceMode, UNLIMITED_MAX_SUBS, VideoOutlier, WatchedChannel,
     },
     niche_presets::find_builtin_pack,
     scoring::{
         OutlierThresholds, check_on_topic_and_organic, classify_content_style,
-        evaluate_outlier_metrics, format_duration, is_english_video, parse_iso8601_duration,
-        round2, sort_outliers,
+        compute_video_velocity, evaluate_outlier_metrics, format_duration, is_english_video,
+        parse_iso8601_duration, round2, sort_outliers,
     },
 };
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -957,12 +957,14 @@ struct RawCandidateRecord {
     channel_title: String,
     published_at: String,
     age_days: f64,
+    age_hours: f64,
     duration_sec: u32,
     duration_fmt: String,
     views: u64,
     likes: u64,
     comments: u64,
     views_per_day: u64,
+    views_per_hour: u64,
     thumbnail_url: String,
     pack_id: String,
     lane_label: String,
@@ -1041,15 +1043,7 @@ fn build_candidate_record_inner(
         .map_or(0, parse_iso8601_duration);
 
     let pub_raw = sn.published_at.as_deref().unwrap_or("");
-    let age_days = DateTime::parse_from_rfc3339(pub_raw).map_or_else(
-        |_| f64::from(default_days.max(1)),
-        |dt| {
-            let secs = (now_utc - dt.with_timezone(&Utc)).num_seconds();
-            (secs as f64 / 86_400.0).max(1.0)
-        },
-    );
-    let age_days_rounded = (age_days * 10.0).round() / 10.0;
-    let views_per_day = (views as f64 / age_days).round().max(0.0) as u64;
+    let velocity = compute_video_velocity(pub_raw, now_utc, default_days, views);
     // Preserve up to 5,000 chars (YouTube's description limit) so official chapters at the bottom stay intact.
     let description: String = sn
         .description
@@ -1068,13 +1062,15 @@ fn build_candidate_record_inner(
         channel_id: channel_id.to_owned(),
         channel_title: sn.channel_title.clone().unwrap_or_default(),
         published_at,
-        age_days: age_days_rounded,
+        age_days: velocity.age_days,
+        age_hours: velocity.age_hours,
         duration_sec,
         duration_fmt: format_duration(duration_sec),
         views,
         likes,
         comments,
-        views_per_day,
+        views_per_day: velocity.views_per_day,
+        views_per_hour: velocity.views_per_hour,
         thumbnail_url: select_best_thumbnail(&item.id, sn.thumbnails.as_ref()),
         pack_id: pack_id.to_owned(),
         lane_label: lane_label.to_owned(),
@@ -1172,6 +1168,22 @@ pub fn run_four_stage_funnel_with_client(
     run_four_stage_funnel_with_client_and_progress(client, pack, params, now_utc, cache, |_| {})
 }
 
+/// Constructs the RFC 3339 `publishedAfter` query value passed to YouTube `search.list`.
+///
+/// - For `days <= 1` (`24h` rolling window), retains UTC hour precision (`YYYY-MM-DDTHH:00:00Z`)
+///   so short-window scans do not accidentally widen up to 47 hours.
+/// - For multi-day windows (`5d / 7d / 14d / 30d / 90d / 180d / 365d`), snaps to UTC midnight
+///   (`YYYY-MM-DDT00:00:00Z`) to maximize same-day 24h SQLite cache reuse.
+pub fn build_published_after_rfc3339(now_utc: DateTime<Utc>, days: u32) -> String {
+    let clamped_days = days.max(1);
+    let cutoff = now_utc - ChronoDuration::days(i64::from(clamped_days));
+    if clamped_days == 1 {
+        cutoff.format("%Y-%m-%dT%H:00:00Z").to_string()
+    } else {
+        cutoff.format("%Y-%m-%dT00:00:00Z").to_string()
+    }
+}
+
 /// Inner testable 4-stage funnel with real-time `ScanStage` callback support.
 pub fn run_four_stage_funnel_with_client_and_progress(
     client: &YouTubeApiClient<'_>,
@@ -1182,9 +1194,7 @@ pub fn run_four_stage_funnel_with_client_and_progress(
     mut on_progress: impl FnMut(ScanStage),
 ) -> CoreResult<(Vec<Arc<VideoOutlier>>, Vec<QuotaSpendEntry>)> {
     let mut spent_entries: Vec<QuotaSpendEntry> = Vec::new();
-    let published_after = (now_utc - ChronoDuration::days(i64::from(params.days)))
-        .format("%Y-%m-%dT00:00:00Z")
-        .to_string();
+    let published_after = build_published_after_rfc3339(now_utc, params.days);
     let durations: &[&str] = if params.include_long {
         &["medium", "long"]
     } else {
@@ -1298,20 +1308,25 @@ pub fn run_four_stage_funnel_with_client_and_progress(
     let (channel_items, stage3_spends) = client.channels_list(&channel_ids_vec, cache)?;
     spent_entries.extend(stage3_spends);
 
+    let unlimited_subs = params.max_subs == UNLIMITED_MAX_SUBS;
     let mut small_channels: HashMap<String, QualifyingSmallChannel> = HashMap::new();
     for ch in channel_items {
         let Some(ref st) = ch.statistics else {
             continue;
         };
-        if st.hidden_subscriber_count.unwrap_or(false) {
+        let hidden_subs = st.hidden_subscriber_count.unwrap_or(false);
+        if hidden_subs && !unlimited_subs {
             continue;
         }
-        let subs = st
-            .subscriber_count
-            .as_deref()
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0);
-        if subs == 0 || subs > params.max_subs {
+        let subs = if hidden_subs {
+            0
+        } else {
+            st.subscriber_count
+                .as_deref()
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        if !unlimited_subs && (subs == 0 || subs > params.max_subs) {
             continue;
         }
         let video_count = st
@@ -1430,7 +1445,7 @@ pub fn run_four_stage_funnel_with_client_and_progress(
                 SourceMode::Mined,
             ) && rec.views >= params.min_views
                 && rec.duration_sec >= params.min_duration_sec
-                && rec.age_days <= f64::from(params.mine_days)
+                && rec.age_hours <= f64::from(params.mine_days.max(1)) * 24.0
             {
                 candidate_order.push(vid.clone());
                 candidates_by_vid.insert(vid.clone(), rec);
@@ -1539,12 +1554,14 @@ pub fn run_four_stage_funnel_with_client_and_progress(
             channel_url: ch_info.channel_url.clone(),
             published_at: cand.published_at,
             age_days: round2(cand.age_days),
+            age_hours: round2(cand.age_hours),
             duration_sec: cand.duration_sec,
             duration_fmt: cand.duration_fmt,
             views: cand.views,
             likes: cand.likes,
             comments: cand.comments,
             views_per_day: cand.views_per_day,
+            views_per_hour: cand.views_per_hour,
             thumbnail_url: cand.thumbnail_url,
             local_thumb_path: None,
             pack_id: cand.pack_id,
@@ -1930,12 +1947,14 @@ fn assemble_direct_outlier(
         channel_url: ch_meta.channel_url.clone(),
         published_at: cand.published_at,
         age_days: round2(cand.age_days),
+        age_hours: round2(cand.age_hours),
         duration_sec: cand.duration_sec,
         duration_fmt: cand.duration_fmt,
         views: cand.views,
         likes: cand.likes,
         comments: cand.comments,
         views_per_day: cand.views_per_day,
+        views_per_hour: cand.views_per_hour,
         thumbnail_url: cand.thumbnail_url,
         local_thumb_path: None,
         pack_id: cand.pack_id,
@@ -2302,12 +2321,14 @@ pub fn fetch_channel_dna_profile_with_client(
                     channel_url: ch_meta.channel_url.clone(),
                     published_at: cand.published_at,
                     age_days: round2(cand.age_days),
+                    age_hours: round2(cand.age_hours),
                     duration_sec: cand.duration_sec,
                     duration_fmt: cand.duration_fmt,
                     views: cand.views,
                     likes: cand.likes,
                     comments: cand.comments,
                     views_per_day: cand.views_per_day,
+                    views_per_hour: cand.views_per_hour,
                     thumbnail_url: cand.thumbnail_url,
                     local_thumb_path: None,
                     pack_id: cand.pack_id,

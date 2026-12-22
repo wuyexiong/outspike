@@ -221,6 +221,7 @@ pub struct OutlierCard {
     item: Arc<VideoOutlier>,
     selected: bool,
     compare_selected: bool,
+    emphasize_vph: bool,
     locale: Locale,
     layout: CardLayoutMetrics,
     image_cache: Option<Entity<BoundedImageCache>>,
@@ -233,6 +234,7 @@ impl OutlierCard {
             item,
             selected,
             compare_selected: false,
+            emphasize_vph: false,
             locale,
             layout: CardLayoutMetrics::default(),
             image_cache: None,
@@ -243,6 +245,12 @@ impl OutlierCard {
     #[must_use]
     pub const fn with_compare_selected(mut self, compare_selected: bool) -> Self {
         self.compare_selected = compare_selected;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_emphasize_vph(mut self, emphasize_vph: bool) -> Self {
+        self.emphasize_vph = emphasize_vph;
         self
     }
 
@@ -265,8 +273,23 @@ impl OutlierCard {
     }
 }
 
-fn format_age_label(age_days: f64, locale: Locale) -> SharedString {
-    let days = (age_days.round().max(1.0)) as u32;
+fn format_age_label(age_hours: f64, locale: Locale) -> SharedString {
+    let clamped = age_hours.max(0.0);
+    if clamped > 0.0 && clamped < 1.0 {
+        let mins = (clamped * 60.0).round().max(1.0) as u32;
+        return match locale {
+            Locale::En => format!("{mins}m ago").into(),
+            Locale::ZhCn => format!("{mins}分钟前").into(),
+        };
+    }
+    if clamped > 0.0 && clamped < 48.0 {
+        let hours = clamped.round().max(1.0) as u32;
+        return match locale {
+            Locale::En => format!("{hours}h ago").into(),
+            Locale::ZhCn => format!("{hours}小时前").into(),
+        };
+    }
+    let days = ((clamped / 24.0).round().max(1.0)) as u32;
     match locale {
         Locale::En => format!("{days}d ago").into(),
         Locale::ZhCn => format!("{days}天前").into(),
@@ -276,6 +299,7 @@ fn format_age_label(age_days: f64, locale: Locale) -> SharedString {
 fn render_metric_cell(
     value: String,
     label: &'static str,
+    val_color: gpui_kit::Hsla,
     val_size: Pixels,
     lbl_size: Pixels,
     mono_font: SharedString,
@@ -290,7 +314,7 @@ fn render_metric_cell(
                 .font_family(mono_font)
                 .text_size(val_size)
                 .font_bold()
-                .text_color(pal.text)
+                .text_color(val_color)
                 .truncate()
                 .child(value),
         )
@@ -311,6 +335,7 @@ impl RenderOnce for OutlierCard {
         let item = self.item;
         let selected = self.selected;
         let compare_selected = self.compare_selected;
+        let emphasize_vph = self.emphasize_vph;
         let layout = self.layout;
         let image_cache = self.image_cache;
         let study_badge = self.study_badge;
@@ -319,6 +344,9 @@ impl RenderOnce for OutlierCard {
         let compare_id = ElementId::Name(format!("outlier-cmp-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
         let channel_link_id = ElementId::Name(format!("outlier-channel-{}", item.video_id).into());
+        let vph_pill_id = ElementId::Name(format!("outlier-vph-pill-{}", item.video_id).into());
+        let velocity_cell_id =
+            ElementId::Name(format!("outlier-velocity-{}", item.video_id).into());
 
         let bookmark_radius = pill_radius(4.0, cx);
         let metrics_radius = control_radius(cx);
@@ -414,11 +442,28 @@ impl RenderOnce for OutlierCard {
             format_compact_views(item.subs),
             strings.metric_subs
         );
-        let age_text = format_age_label(item.age_days, self.locale);
+        let age_hours = item.effective_age_hours();
+        let vph = item.effective_views_per_hour();
+        let is_fresh_hot = item.is_fresh_hot_video();
+        let show_vph_metric = is_fresh_hot || emphasize_vph;
+        let age_text = format_age_label(age_hours, self.locale);
 
         let views_str = format_compact_views(item.views);
         let median_str = format_compact_views(item.median_views);
-        let velocity_str = format!("{}/d", format_compact_views(item.views_per_day));
+        let (velocity_str, velocity_label, velocity_color) = if show_vph_metric {
+            (
+                format!("{}/h", format_compact_views(vph)),
+                strings.metric_views_per_hour,
+                if is_fresh_hot { pal.hot } else { pal.cyan },
+            )
+        } else {
+            (
+                format!("{}/d", format_compact_views(item.views_per_day)),
+                strings.metric_views_per_day,
+                pal.text,
+            )
+        };
+        let show_vph_overlay = layout.show_mined_pill && is_fresh_hot && vph > 0;
         let inset = layout.overlay_inset;
 
         v_flex()
@@ -475,8 +520,14 @@ impl RenderOnce for OutlierCard {
                                         )
                                         .scale(layout.pill_scale),
                                     )
+                                    .when(show_vph_overlay, |el| {
+                                        el.child(div().id(vph_pill_id).test_support().child(
+                                            MetricPill::vph_surge(vph).scale(layout.pill_scale),
+                                        ))
+                                    })
                                     .when(
-                                        layout.show_mined_pill
+                                        !show_vph_overlay
+                                            && layout.show_mined_pill
                                             && item.source_mode == SourceMode::Mined,
                                         |el| {
                                             el.child(
@@ -692,7 +743,15 @@ impl RenderOnce for OutlierCard {
                                     .child(
                                         div()
                                             .flex_shrink_0()
-                                            .text_color(pal.text_muted)
+                                            .text_color(if is_fresh_hot {
+                                                pal.hot
+                                            } else {
+                                                pal.text_muted
+                                            })
+                                            .when(
+                                                is_fresh_hot,
+                                                gpui_kit::component::StyledExt::font_semibold,
+                                            )
                                             .child(age_text),
                                     ),
                             ),
@@ -709,6 +768,7 @@ impl RenderOnce for OutlierCard {
                             .child(render_metric_cell(
                                 views_str,
                                 strings.metric_views,
+                                pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
                                 mono_font.clone(),
@@ -717,19 +777,28 @@ impl RenderOnce for OutlierCard {
                             .child(render_metric_cell(
                                 median_str,
                                 strings.metric_channel_median,
+                                pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
                                 mono_font.clone(),
                                 &pal,
                             ))
-                            .child(render_metric_cell(
-                                velocity_str,
-                                strings.metric_views_per_day,
-                                layout.metric_val_size,
-                                layout.metric_lbl_size,
-                                mono_font,
-                                &pal,
-                            )),
+                            .child(
+                                div()
+                                    .id(velocity_cell_id)
+                                    .test_support()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(render_metric_cell(
+                                        velocity_str,
+                                        velocity_label,
+                                        velocity_color,
+                                        layout.metric_val_size,
+                                        layout.metric_lbl_size,
+                                        mono_font,
+                                        &pal,
+                                    )),
+                            ),
                     ),
             )
     }
@@ -1055,6 +1124,7 @@ impl RenderOnce for ShadowBoxDraftCard {
                             .child(render_metric_cell(
                                 fake_views,
                                 strings.metric_views,
+                                pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
                                 mono_font.clone(),
@@ -1063,6 +1133,7 @@ impl RenderOnce for ShadowBoxDraftCard {
                             .child(render_metric_cell(
                                 fake_median,
                                 strings.metric_channel_median,
+                                pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
                                 mono_font.clone(),
@@ -1071,6 +1142,7 @@ impl RenderOnce for ShadowBoxDraftCard {
                             .child(render_metric_cell(
                                 fake_vel,
                                 strings.metric_views_per_day,
+                                pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
                                 mono_font,
@@ -1102,12 +1174,14 @@ mod tests {
             channel_url: "https://www.youtube.com/@unitcreator".to_owned(),
             published_at: "2026-12-10".to_owned(),
             age_days: 6.4,
+            age_hours: 153.6,
             duration_sec: 720,
             duration_fmt: "12:00".to_owned(),
             views: 420_000,
             likes: 18_000,
             comments: 950,
             views_per_day: 65_000,
+            views_per_hour: 2_734,
             thumbnail_url: String::new(),
             local_thumb_path: None,
             pack_id: "indie_saas".to_owned(),
@@ -1205,7 +1279,9 @@ mod tests {
             "https://www.youtube.com/watch?v=vid_unit_1"
         );
 
-        assert_eq!(format_age_label(0.1, Locale::En).as_ref(), "1d ago");
-        assert_eq!(format_age_label(6.4, Locale::ZhCn).as_ref(), "6天前");
+        assert_eq!(format_age_label(0.5, Locale::En).as_ref(), "30m ago");
+        assert_eq!(format_age_label(6.0, Locale::En).as_ref(), "6h ago");
+        assert_eq!(format_age_label(6.0, Locale::ZhCn).as_ref(), "6小时前");
+        assert_eq!(format_age_label(153.6, Locale::ZhCn).as_ref(), "6天前");
     }
 }

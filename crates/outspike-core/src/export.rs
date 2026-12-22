@@ -43,12 +43,16 @@ pub struct OutlierExportRow {
     pub outlier_multiplier: f64,
     pub views_to_subs: f64,
     pub views_per_day: u64,
+    #[serde(default)]
+    pub views_per_hour: u64,
     pub likes: u64,
     pub comments: u64,
     pub duration_sec: u32,
     pub duration_fmt: String,
     pub published_at: String,
     pub age_days: f64,
+    #[serde(default)]
+    pub age_hours: f64,
     pub is_consistent_winner: bool,
     pub source_mode: String,
     pub content_style: String,
@@ -79,12 +83,14 @@ pub fn build_export_rows(outliers: &[Arc<VideoOutlier>]) -> Vec<OutlierExportRow
             outlier_multiplier: (v.outlier_multiplier * 100.0).round() / 100.0,
             views_to_subs: (v.views_to_subs * 100.0).round() / 100.0,
             views_per_day: v.views_per_day,
+            views_per_hour: v.effective_views_per_hour(),
             likes: v.likes,
             comments: v.comments,
             duration_sec: v.duration_sec,
             duration_fmt: v.duration_fmt.clone(),
             published_at: v.published_at.clone(),
-            age_days: (v.age_days * 10.0).round() / 10.0,
+            age_days: (v.age_days * 100.0).round() / 100.0,
+            age_hours: (v.effective_age_hours() * 100.0).round() / 100.0,
             is_consistent_winner: v.is_consistent_winner,
             source_mode: v.source_mode.as_code().to_owned(),
             content_style: v.content_style.as_code().to_owned(),
@@ -148,12 +154,14 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
         "outlier_multiplier",
         "views_to_subs",
         "views_per_day",
+        "views_per_hour",
         "likes",
         "comments",
         "duration_sec",
         "duration_fmt",
         "published_at",
         "age_days",
+        "age_hours",
         "is_consistent_winner",
         "source_mode",
         "content_style",
@@ -188,13 +196,14 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
         push_csv_cell(&mut out, &r.channel_url);
         let _ = write!(
             out,
-            ",{},{},{},{:.2},{:.2},{},{},{},{},",
+            ",{},{},{},{:.2},{:.2},{},{},{},{},{},",
             r.subs,
             r.views,
             r.median_views,
             r.outlier_multiplier,
             r.views_to_subs,
             r.views_per_day,
+            r.views_per_hour,
             r.likes,
             r.comments,
             r.duration_sec,
@@ -202,7 +211,11 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
         push_csv_cell(&mut out, &r.duration_fmt);
         out.push(',');
         push_csv_cell(&mut out, &r.published_at);
-        let _ = write!(out, ",{:.1},{},", r.age_days, r.is_consistent_winner);
+        let _ = write!(
+            out,
+            ",{:.2},{:.2},{},",
+            r.age_days, r.age_hours, r.is_consistent_winner
+        );
         push_csv_cell(&mut out, &r.source_mode);
         out.push(',');
         push_csv_cell(&mut out, &r.content_style);

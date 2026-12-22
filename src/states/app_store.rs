@@ -18,13 +18,14 @@ use outspike_core::{
     forensics::{extract_comment_insights, parse_description_chapters},
     i18n::{Locale, PRIMARY_MOD},
     models::{
-        FilterSpec, HotComment, NichePack, PLATFORM_YOUTUBE, QuotaStatus, RecentLookup,
+        FilterSpec, HotComment, NichePack, PLATFORM_YOUTUBE, QuotaStatus, RadarMode, RecentLookup,
         RecentLookupKind, ScanParams, SortBy, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind,
-        TeardownMaterials, TranscriptSegment, VideoOutlier, VideoStudyNote, WatchedChannel,
+        TeardownMaterials, TranscriptSegment, UNLIMITED_MAX_SUBS, VideoOutlier, VideoStudyNote,
+        WatchedChannel,
     },
     niche_presets::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
-        generate_custom_pack_id,
+        fresh_breakout_queries_for_pack, generate_custom_pack_id,
     },
     retention::{
         VideoForensicsExt, bind_retention_peaks, build_video_forensics_ext,
@@ -49,12 +50,13 @@ use outspike_storage::{
         get_cached_outlier_by_id, get_channel_dna_profile, get_video_forensics_ext,
         list_all_cached_outliers, list_all_video_study_notes, list_bookmarked_outliers,
         list_channel_dna_profiles, list_niche_packs, list_recent_lookups, list_watched_channels,
-        load_cached_pack_outliers, load_cached_teardown_record, open_db, purge_expired_api_cache,
-        read_today_pt_quota, record_quota_spend_at, remove_watched_channel,
-        reset_builtin_niche_packs, save_hot_comments, save_transcript, search_swipe_atoms,
-        set_outlier_bookmarked, set_self_channel_dna_flag, upsert_channel_dna_profile,
-        upsert_custom_niche_pack, upsert_recent_lookup, upsert_swipe_atom,
-        upsert_video_forensics_ext, upsert_video_study_note, upsert_watched_channel,
+        load_cached_pack_outliers, load_cached_pack_outliers_at, load_cached_teardown_record,
+        open_db, purge_expired_api_cache, read_today_pt_quota, record_quota_spend_at,
+        remove_watched_channel, reset_builtin_niche_packs, save_hot_comments, save_transcript,
+        search_swipe_atoms, set_outlier_bookmarked, set_self_channel_dna_flag,
+        upsert_channel_dna_profile, upsert_custom_niche_pack, upsert_recent_lookup,
+        upsert_swipe_atom, upsert_video_forensics_ext, upsert_video_study_note,
+        upsert_watched_channel,
     },
     exporter::{
         write_outlier_export_file, write_outlier_export_to_path, write_text_export_file,
@@ -316,7 +318,10 @@ pub struct AppStore {
     pub active_custom_query: Option<SharedString>,
     pub active_direct_banner: Option<DirectInspectBanner>,
     pub packs: Arc<[NichePack]>,
+    pub radar_mode: RadarMode,
     pub filters: FilterSpec,
+    outlier_mode_filters: FilterSpec,
+    fresh_mode_filters: FilterSpec,
     all_cached_outliers: Vec<Arc<VideoOutlier>>,
     current_pack_outliers: Vec<Arc<VideoOutlier>>,
     pub bookmarked_outliers: Vec<Arc<VideoOutlier>>,
@@ -429,7 +434,10 @@ impl AppStore {
             active_custom_query: None,
             active_direct_banner: None,
             packs: Arc::from(builtin),
+            radar_mode: RadarMode::Outlier,
             filters: FilterSpec::default(),
+            outlier_mode_filters: FilterSpec::default(),
+            fresh_mode_filters: RadarMode::FreshBreakout.default_filter_spec(),
             all_cached_outliers: Vec::new(),
             current_pack_outliers: Vec::new(),
             bookmarked_outliers: Vec::new(),
@@ -922,6 +930,42 @@ impl AppStore {
 
     /// Left sidebar Niche Pack click: switch active pack immediately from local pool without auto-triggering a live scan.
     /// Users explicitly trigger scanning via `Scout Active Pack`, right-click `Scout This Pack`, or `Cmd+R`.
+    pub fn filters_for_mode(&self, mode: RadarMode) -> &FilterSpec {
+        match mode {
+            RadarMode::Outlier => &self.outlier_mode_filters,
+            RadarMode::FreshBreakout => &self.fresh_mode_filters,
+        }
+    }
+
+    /// Switches between `RadarMode::Outlier` (low-subscriber anomalies) and
+    /// `RadarMode::FreshBreakout` (short-window VPH surging hits) while keeping each mode's
+    /// filter parameters completely isolated.
+    pub fn set_radar_mode(&mut self, next_mode: RadarMode, cx: &mut Context<Self>) {
+        if self.radar_mode == next_mode {
+            return;
+        }
+        let shared_keyword = self.filters.keyword.clone();
+        match self.radar_mode {
+            RadarMode::Outlier => self.outlier_mode_filters = self.filters.clone(),
+            RadarMode::FreshBreakout => self.fresh_mode_filters = self.filters.clone(),
+        }
+        self.radar_mode = next_mode;
+        let mut next_filters = match next_mode {
+            RadarMode::Outlier => self.outlier_mode_filters.clone(),
+            RadarMode::FreshBreakout => self.fresh_mode_filters.clone(),
+        };
+        next_filters.keyword = shared_keyword;
+        self.filters = next_filters;
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+        cx.emit(StoreEvent::FiltersSynced);
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
     pub fn select_niche_pack(&mut self, pack_id: &SharedString, cx: &mut Context<Self>) {
         self.active_pack_id = pack_id.clone();
         self.active_custom_query = None;
@@ -934,8 +978,11 @@ impl AppStore {
                 self.search_lang = next_lang;
                 filters_changed = true;
             }
-            if self.filters.max_subs != pack.default_max_subs {
+            if self.radar_mode == RadarMode::Outlier
+                && self.filters.max_subs != pack.default_max_subs
+            {
                 self.filters.max_subs = pack.default_max_subs;
+                self.outlier_mode_filters.max_subs = pack.default_max_subs;
                 filters_changed = true;
             }
             if filters_changed {
@@ -1094,7 +1141,10 @@ impl AppStore {
         self.active_custom_query = None;
         self.active_nav = NavTarget::NichePack(pid_shared);
         self.search_lang = clean_lang.into();
-        self.filters.max_subs = clean_max_subs;
+        self.outlier_mode_filters.max_subs = clean_max_subs;
+        if self.radar_mode == RadarMode::Outlier {
+            self.filters.max_subs = clean_max_subs;
+        }
         self.current_pack_outliers = self
             .all_cached_outliers
             .iter()
@@ -3289,7 +3339,8 @@ impl AppStore {
         let paths = self.paths.clone();
         let proxy_uri = self.proxy_uri.to_string();
         let search_lang = self.search_lang.to_string();
-        let max_subs = self.filters.max_subs;
+        let radar_mode = self.radar_mode;
+        let scan_filters = self.filters.clone();
         let progress_slot: Arc<Mutex<SharedString>> = Arc::new(Mutex::new(initial_msg));
         let finished_flag = Arc::new(AtomicBool::new(false));
 
@@ -3345,7 +3396,8 @@ impl AppStore {
                         &pack,
                         &proxy_uri,
                         &search_lang,
-                        max_subs,
+                        radar_mode,
+                        &scan_filters,
                         force_refresh,
                         locale,
                         &progress_writer,
@@ -3389,8 +3441,15 @@ impl AppStore {
                                 cx,
                             );
                         }
-                        if is_custom_blitz || store.active_pack_id.as_ref() == scanned_pack_id {
+                        if is_custom_blitz {
                             store.current_pack_outliers = outliers;
+                        } else if store.active_pack_id.as_ref() == scanned_pack_id {
+                            store.current_pack_outliers = store
+                                .all_cached_outliers
+                                .iter()
+                                .filter(|v| v.pack_id == scanned_pack_id)
+                                .cloned()
+                                .collect();
                         }
                         store.recompute_pack_counts();
                         store.recompute_visible_snapshot();
@@ -3475,7 +3534,11 @@ impl AppStore {
 
     /// Center pane filter bar action: pure in-memory millisecond filtering (0 API quota).
     pub fn update_filters(&mut self, next: FilterSpec, cx: &mut Context<Self>) {
-        self.filters = next;
+        self.filters = next.clone();
+        match self.radar_mode {
+            RadarMode::Outlier => self.outlier_mode_filters = next,
+            RadarMode::FreshBreakout => self.fresh_mode_filters = next,
+        }
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
             let first = self.visible_outliers.front().cloned();
@@ -3486,9 +3549,15 @@ impl AppStore {
         cx.notify();
     }
 
-    /// Resets all local filter thresholds AND clears the topbar keyword filter (`StoreEvent::FiltersReset`).
+    /// Resets the active radar mode's local filter thresholds back to its own preset defaults
+    /// (preserving the inactive mode's independent parameters) AND clears the topbar keyword filter.
     pub fn reset_all_filters(&mut self, cx: &mut Context<Self>) {
-        self.filters = FilterSpec::default();
+        let defaults = self.radar_mode.default_filter_spec();
+        self.filters = defaults.clone();
+        match self.radar_mode {
+            RadarMode::Outlier => self.outlier_mode_filters = defaults,
+            RadarMode::FreshBreakout => self.fresh_mode_filters = defaults,
+        }
         self.saved_status_filter = None;
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
@@ -3506,6 +3575,10 @@ impl AppStore {
             return;
         }
         trimmed.clone_into(&mut self.filters.keyword);
+        match self.radar_mode {
+            RadarMode::Outlier => trimmed.clone_into(&mut self.outlier_mode_filters.keyword),
+            RadarMode::FreshBreakout => trimmed.clone_into(&mut self.fresh_mode_filters.keyword),
+        }
         self.recompute_visible_snapshot();
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
@@ -4887,14 +4960,15 @@ fn format_stage_progress(stage: ScanStage, locale: Locale) -> SharedString {
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Background scan job explicitly captures isolated paths, pack config, proxy, and progress slot without borrowing AppStore."
+    reason = "Background scan job explicitly captures isolated paths, pack config, dual-mode params, proxy, and progress slot without borrowing AppStore."
 )]
 fn execute_scan_job(
     paths: &AppPaths,
     pack: &NichePack,
     proxy_uri: &str,
     search_lang: &str,
-    max_subs_override: u64,
+    radar_mode: RadarMode,
+    scan_filters: &FilterSpec,
     force_refresh: bool,
     locale: Locale,
     progress_slot: &Arc<Mutex<SharedString>>,
@@ -4910,13 +4984,44 @@ fn execute_scan_job(
     } else {
         norm_lang
     };
-    let cache_pack_key = if effective_lang.eq_ignore_ascii_case("en") {
+
+    let params = ScanParams::for_pack_with_mode(pack, radar_mode, scan_filters, &effective_lang);
+    let base_cache_key = if effective_lang.eq_ignore_ascii_case("en") {
         pack.id.clone()
     } else {
         format!("{}:{}", pack.id, effective_lang)
     };
+    let is_legacy_default_scan = radar_mode == RadarMode::Outlier
+        && params.days == 90
+        && params.max_subs == pack.default_max_subs
+        && params.max_subs != UNLIMITED_MAX_SUBS
+        && (params.min_multiplier - 3.5).abs() < 0.05;
+    let cache_pack_key = if is_legacy_default_scan {
+        base_cache_key
+    } else {
+        let mult_tenths = (params.min_multiplier.max(0.0) * 10.0).round() as u32;
+        format!(
+            "{base_cache_key}:{}:{}d:s{}:m{mult_tenths}",
+            radar_mode.as_code(),
+            params.days,
+            params.max_subs
+        )
+    };
+    // Short 24h scans refresh hourly so today's surging breakouts do not stay stale all day.
+    let cache_ttl_secs = if params.days <= 1 {
+        3_600
+    } else {
+        DEFAULT_CACHE_TTL_SECS
+    };
 
-    if !force_refresh && let Some(mut cached) = load_cached_pack_outliers(&conn, &cache_pack_key)? {
+    if !force_refresh
+        && let Some(mut cached) = load_cached_pack_outliers_at(
+            &conn,
+            &cache_pack_key,
+            Utc::now().timestamp(),
+            cache_ttl_secs,
+        )?
+    {
         hydrate_existing_local_thumbnails(&thumb_dir, &mut cached);
         let missing_thumbs = cached.iter().any(|v| v.local_thumb_path.is_none());
         if missing_thumbs && let Ok(agent) = build_proxied_agent(proxy_uri) {
@@ -4936,24 +5041,24 @@ fn execute_scan_job(
         Err(err) => return Err(err.into()),
     };
 
-    let mut params = if pack.id.starts_with("custom:") {
-        ScanParams::for_custom_query(&effective_lang)
-    } else {
-        let mut p = ScanParams::for_pack(pack);
-        p.lang.clone_from(&effective_lang);
-        p.allow_non_en = !effective_lang.eq_ignore_ascii_case("en");
-        p
-    };
-    params.max_subs = max_subs_override.max(pack.default_max_subs);
+    // In Fresh Breakout mode on built-in packs, use high-SNR timely queries for short windows
+    // while keeping pack.id / display names intact so hits merge cleanly into the pack pool.
+    let mut effective_pack = pack.clone();
+    if radar_mode == RadarMode::FreshBreakout
+        && pack.is_builtin
+        && let Some(fresh_queries) = fresh_breakout_queries_for_pack(&pack.id)
+    {
+        effective_pack.queries = fresh_queries.iter().map(|q| (*q).to_owned()).collect();
+    }
 
     let agent = build_proxied_agent(proxy_uri)?;
-    let ttl = if force_refresh { 0 } else { 86_400 };
+    let ttl = if force_refresh { 0 } else { cache_ttl_secs };
     let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
 
     let (mut outliers, spent_entries) = run_four_stage_funnel_with_progress(
         &agent,
         &api_key,
-        pack,
+        &effective_pack,
         &params,
         &mut sqlite_cache,
         |stage| {
@@ -4976,7 +5081,12 @@ fn execute_scan_job(
     }
 
     // Re-load from SQLite pack cache so existing bookmark flags on previously saved videos are preserved.
-    if let Some(mut synced) = load_cached_pack_outliers(&conn, &cache_pack_key)? {
+    if let Some(mut synced) = load_cached_pack_outliers_at(
+        &conn,
+        &cache_pack_key,
+        Utc::now().timestamp(),
+        cache_ttl_secs,
+    )? {
         hydrate_existing_local_thumbnails(&thumb_dir, &mut synced);
         outliers = synced;
     }

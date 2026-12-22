@@ -22,6 +22,8 @@ pub enum PillTone {
     Duration,
     /// Zero-extra-quota channel deep-mined sibling badge.
     Mined,
+    /// Fresh `<48h` surging hourly velocity (`VPH`) badge (Zero-Green warm flame).
+    VphSurge,
 }
 
 /// Pure vector tabular metric badge rendered over 16:9 video thumbnails (strictly zero Emoji).
@@ -102,6 +104,16 @@ impl MetricPill {
             scale: 1.0,
         }
     }
+
+    pub fn vph_surge(views_per_hour: u64) -> Self {
+        let formatted = outspike_core::scoring::format_compact_views(views_per_hour);
+        Self {
+            label: format!("{formatted}/h").into(),
+            icon: Some(IconName::Flame),
+            tone: PillTone::VphSurge,
+            scale: 1.0,
+        }
+    }
 }
 
 impl RenderOnce for MetricPill {
@@ -124,6 +136,11 @@ impl RenderOnce for MetricPill {
                 rgba(0x0a0c_10e0).into(),
                 rgb(0x0038_bdf8).into(),
                 Some(rgba(0x38bd_f866).into()),
+            ),
+            PillTone::VphSurge => (
+                rgba(0x0a0c_10e6).into(),
+                pal.hot,
+                Some(pal.hot.opacity(0.55)),
             ),
         };
 

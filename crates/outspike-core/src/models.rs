@@ -1,6 +1,66 @@
 use crate::i18n::Locale;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+
+/// Unlimited subscriber cap sentinel (`0` means no upper subscriber bound, matching `max_per_channel == 0`).
+pub const UNLIMITED_MAX_SUBS: u64 = 0;
+
+/// Supported short API scan windows in days (`24h`, `5d`, `7d`, `14d`).
+pub const SHORT_SCAN_WINDOW_DAYS: [u32; 4] = [1, 5, 7, 14];
+
+/// Full ordered list of discovery time windows in days (`24h` through `365d`).
+pub const ALL_WINDOW_DAYS: [u32; 8] = [1, 5, 7, 14, 30, 90, 180, 365];
+
+/// Dual-mode discovery radar preset (`Outlier` low-sub anomalies vs `FreshBreakout` short-window surges).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RadarMode {
+    /// Default low-subscriber outlier mode (`<= 50K` subs, `>= 3.5x` median, `180d` filter / `90d` scan).
+    #[default]
+    Outlier,
+    /// Short-window fresh breakout mode (`7d` default window, unlimited subs, `>= 1.5x` median, `ViewsPerHour` sort).
+    FreshBreakout,
+}
+
+impl RadarMode {
+    pub const ALL: [Self; 2] = [Self::Outlier, Self::FreshBreakout];
+
+    pub const fn as_code(self) -> &'static str {
+        match self {
+            Self::Outlier => "outlier",
+            Self::FreshBreakout => "fresh",
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        let s = locale.strings();
+        match self {
+            Self::Outlier => s.mode_outlier,
+            Self::FreshBreakout => s.mode_fresh_breakout,
+        }
+    }
+
+    /// Returns the canonical independent default [`FilterSpec`] preset for this radar mode.
+    pub fn default_filter_spec(self) -> FilterSpec {
+        match self {
+            Self::Outlier => FilterSpec::default(),
+            Self::FreshBreakout => FilterSpec {
+                max_subs: UNLIMITED_MAX_SUBS,
+                min_views: 5_000,
+                min_multiplier: 1.5,
+                min_views_to_subs: 1.5,
+                max_age_days: 7,
+                max_per_channel: 2,
+                style: None,
+                pack_id: None,
+                keyword: String::new(),
+                only_streak_winners: false,
+                sort_by: SortBy::ViewsPerHour,
+            },
+        }
+    }
+}
 
 /// Content presentation archetype inferred from third-person vs first-person framing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -75,8 +135,13 @@ pub struct ChannelBaseline {
     pub recent_uploads: Vec<ChannelRecentUpload>,
 }
 
-/// Scored low-subscriber YouTube outlier video record.
+/// Scored YouTube outlier / fresh breakout video record.
+///
+/// `age_hours` and `views_per_hour` are backward-compatible (`#[serde(default)]` on the wire)
+/// and fall back automatically from `age_days` / `published_at` / `views_per_day` when
+/// deserializing legacy SQLite `saved_outliers` or `api_cache` JSON snapshots.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "VideoOutlierWire")]
 pub struct VideoOutlier {
     pub video_id: String,
     pub url: String,
@@ -88,12 +153,16 @@ pub struct VideoOutlier {
     pub channel_url: String,
     pub published_at: String,
     pub age_days: f64,
+    #[serde(default)]
+    pub age_hours: f64,
     pub duration_sec: u32,
     pub duration_fmt: String,
     pub views: u64,
     pub likes: u64,
     pub comments: u64,
     pub views_per_day: u64,
+    #[serde(default)]
+    pub views_per_hour: u64,
     pub thumbnail_url: String,
     #[serde(default)]
     pub local_thumb_path: Option<PathBuf>,
@@ -115,6 +184,214 @@ pub struct VideoOutlier {
     pub recent_uploads: Vec<ChannelRecentUpload>,
     #[serde(default)]
     pub is_bookmarked: bool,
+}
+
+#[derive(Deserialize)]
+struct VideoOutlierWire {
+    video_id: String,
+    url: String,
+    title: String,
+    description: String,
+    channel_id: String,
+    channel_title: String,
+    channel_handle: String,
+    channel_url: String,
+    published_at: String,
+    age_days: f64,
+    #[serde(default)]
+    age_hours: Option<f64>,
+    duration_sec: u32,
+    duration_fmt: String,
+    views: u64,
+    likes: u64,
+    comments: u64,
+    views_per_day: u64,
+    #[serde(default)]
+    views_per_hour: Option<u64>,
+    thumbnail_url: String,
+    #[serde(default)]
+    local_thumb_path: Option<PathBuf>,
+    pack_id: String,
+    lane_label: String,
+    matched_query: String,
+    source_mode: SourceMode,
+    content_style: ContentStyle,
+    subs: u64,
+    channel_video_count: u64,
+    median_views: u64,
+    recent_longform_count: usize,
+    outlier_multiplier: f64,
+    views_to_subs: f64,
+    is_consistent_winner: bool,
+    effective_outlier_score: f64,
+    teardown_priority_score: f64,
+    #[serde(default)]
+    recent_uploads: Vec<ChannelRecentUpload>,
+    #[serde(default)]
+    is_bookmarked: bool,
+}
+
+fn round2_local(val: f64) -> f64 {
+    (val * 100.0).round() / 100.0
+}
+
+fn parse_fallback_age_hours_from_published_at(published_at: &str) -> Option<f64> {
+    let trimmed = published_at.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let now = Utc::now();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        let secs = (now - dt.with_timezone(&Utc)).num_seconds().max(900);
+        return Some(round2_local(secs as f64 / 3_600.0));
+    }
+    let ymd = trimmed.get(..10)?;
+    let date = NaiveDate::parse_from_str(ymd, "%Y-%m-%d").ok()?;
+    let dt = date.and_hms_opt(0, 0, 0)?.and_utc();
+    let secs = (now - dt).num_seconds().max(3_600);
+    Some(round2_local(secs as f64 / 3_600.0))
+}
+
+fn derive_fallback_age_hours(
+    age_days: f64,
+    published_at: &str,
+    views: u64,
+    views_per_day: u64,
+) -> f64 {
+    if age_days.is_finite() && age_days > 0.0 {
+        return round2_local(age_days * 24.0);
+    }
+    if let Some(hours) = parse_fallback_age_hours_from_published_at(published_at) {
+        return hours;
+    }
+    if views > 0 && views_per_day > 0 {
+        let est_days = (views as f64 / views_per_day as f64).max(0.25 / 24.0);
+        return round2_local(est_days * 24.0);
+    }
+    if views > 0 { 24.0 } else { 0.0 }
+}
+
+fn derive_fallback_vph(
+    explicit_age_hours: Option<f64>,
+    resolved_age_hours: f64,
+    views: u64,
+    views_per_day: u64,
+) -> u64 {
+    if views == 0 {
+        return 0;
+    }
+    if let Some(h) = explicit_age_hours
+        && h.is_finite()
+        && h > 0.0
+    {
+        return (views as f64 / h.max(0.25)).round().max(0.0) as u64;
+    }
+    if views_per_day > 0 {
+        return (views_per_day as f64 / 24.0).round().max(0.0) as u64;
+    }
+    if resolved_age_hours.is_finite() && resolved_age_hours > 0.0 {
+        return (views as f64 / resolved_age_hours.max(0.25))
+            .round()
+            .max(0.0) as u64;
+    }
+    0
+}
+
+impl From<VideoOutlierWire> for VideoOutlier {
+    fn from(wire: VideoOutlierWire) -> Self {
+        let explicit_age = wire.age_hours.filter(|h| h.is_finite() && *h > 0.0);
+        let resolved_age_hours = explicit_age.unwrap_or_else(|| {
+            derive_fallback_age_hours(
+                wire.age_days,
+                &wire.published_at,
+                wire.views,
+                wire.views_per_day,
+            )
+        });
+        let resolved_vph = wire.views_per_hour.unwrap_or_else(|| {
+            derive_fallback_vph(
+                explicit_age,
+                resolved_age_hours,
+                wire.views,
+                wire.views_per_day,
+            )
+        });
+
+        Self {
+            video_id: wire.video_id,
+            url: wire.url,
+            title: wire.title,
+            description: wire.description,
+            channel_id: wire.channel_id,
+            channel_title: wire.channel_title,
+            channel_handle: wire.channel_handle,
+            channel_url: wire.channel_url,
+            published_at: wire.published_at,
+            age_days: wire.age_days,
+            age_hours: resolved_age_hours,
+            duration_sec: wire.duration_sec,
+            duration_fmt: wire.duration_fmt,
+            views: wire.views,
+            likes: wire.likes,
+            comments: wire.comments,
+            views_per_day: wire.views_per_day,
+            views_per_hour: resolved_vph,
+            thumbnail_url: wire.thumbnail_url,
+            local_thumb_path: wire.local_thumb_path,
+            pack_id: wire.pack_id,
+            lane_label: wire.lane_label,
+            matched_query: wire.matched_query,
+            source_mode: wire.source_mode,
+            content_style: wire.content_style,
+            subs: wire.subs,
+            channel_video_count: wire.channel_video_count,
+            median_views: wire.median_views,
+            recent_longform_count: wire.recent_longform_count,
+            outlier_multiplier: wire.outlier_multiplier,
+            views_to_subs: wire.views_to_subs,
+            is_consistent_winner: wire.is_consistent_winner,
+            effective_outlier_score: wire.effective_outlier_score,
+            teardown_priority_score: wire.teardown_priority_score,
+            recent_uploads: wire.recent_uploads,
+            is_bookmarked: wire.is_bookmarked,
+        }
+    }
+}
+
+impl VideoOutlier {
+    /// Returns accurate publish age in hours, falling back from `age_days` / `published_at` / `views_per_day`
+    /// when `age_hours` was unset on legacy or synthetic records.
+    pub fn effective_age_hours(&self) -> f64 {
+        if self.age_hours.is_finite() && self.age_hours > 0.0 {
+            self.age_hours
+        } else {
+            derive_fallback_age_hours(
+                self.age_days,
+                &self.published_at,
+                self.views,
+                self.views_per_day,
+            )
+        }
+    }
+
+    /// Returns accurate hourly velocity (`VPH`), falling back from `views_per_day / 24` or
+    /// `views / effective_age_hours()` when `views_per_hour` was unset on legacy or synthetic records.
+    pub fn effective_views_per_hour(&self) -> u64 {
+        if self.views_per_hour > 0 {
+            self.views_per_hour
+        } else {
+            let explicit =
+                (self.age_hours.is_finite() && self.age_hours > 0.0).then_some(self.age_hours);
+            let age_h = self.effective_age_hours();
+            derive_fallback_vph(explicit, age_h, self.views, self.views_per_day)
+        }
+    }
+
+    /// Returns `true` when this video was uploaded within the last 48 hours and merits VPH surge highlighting.
+    pub fn is_fresh_hot_video(&self) -> bool {
+        let hours = self.effective_age_hours();
+        hours > 0.0 && hours <= 48.0
+    }
 }
 
 /// Built-in or user-created Niche Pack definition.
@@ -148,6 +425,7 @@ pub enum SortBy {
     #[default]
     TeardownPriority,
     OutlierMultiplier,
+    ViewsPerHour,
     ViewsToSubs,
     TotalViews,
     ViewsPerDay,
@@ -156,9 +434,10 @@ pub enum SortBy {
 }
 
 impl SortBy {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::TeardownPriority,
         Self::OutlierMultiplier,
+        Self::ViewsPerHour,
         Self::ViewsToSubs,
         Self::TotalViews,
         Self::ViewsPerDay,
@@ -171,6 +450,7 @@ impl SortBy {
         match self {
             Self::TeardownPriority => s.sort_teardown_priority,
             Self::OutlierMultiplier => s.sort_outlier_multiplier,
+            Self::ViewsPerHour => s.sort_views_per_hour,
             Self::ViewsToSubs => s.sort_views_to_subs,
             Self::TotalViews => s.sort_total_views,
             Self::ViewsPerDay => s.sort_views_per_day,
@@ -280,6 +560,70 @@ impl ScanParams {
             enforce_domain_anchor: false,
             ..Self::default()
         }
+    }
+
+    /// Builds YouTube Data API v3 scan parameters from the active Niche Pack, [`RadarMode`],
+    /// and user's current [`FilterSpec`]:
+    /// - Short windows (`24h / 5d / 7d / 14d / 30d`) propagate directly to `days` (`publishedAfter`).
+    /// - `RadarMode::Outlier` preserves canonical `90d` search / `180d` mine defaults for wide windows
+    ///   while honoring unlocked `max_subs` (`<= 100K` or `UNLIMITED_MAX_SUBS`) and relaxed multipliers.
+    /// - `RadarMode::FreshBreakout` passes the selected short window, open subscriber cap, and
+    ///   lower view/multiplier floors straight into the 4-stage funnel.
+    pub fn for_pack_with_mode(
+        pack: &NichePack,
+        mode: RadarMode,
+        filters: &FilterSpec,
+        lang_override: &str,
+    ) -> Self {
+        let clean_lang = lang_override.trim().to_ascii_lowercase();
+        let mut params = if pack.id.starts_with("custom:") {
+            Self::for_custom_query(if clean_lang.is_empty() {
+                &pack.default_lang
+            } else {
+                &clean_lang
+            })
+        } else {
+            let mut p = Self::for_pack(pack);
+            if !clean_lang.is_empty() {
+                p.lang = clean_lang;
+                p.allow_non_en = !p.lang.eq_ignore_ascii_case("en");
+            }
+            p
+        };
+
+        let requested_days = filters.max_age_days.max(1);
+        match mode {
+            RadarMode::Outlier => {
+                if requested_days <= 90 {
+                    params.days = requested_days;
+                    params.mine_days = if requested_days <= 30 {
+                        requested_days
+                    } else {
+                        180
+                    };
+                } else {
+                    params.days = 90;
+                    params.mine_days = requested_days.min(365);
+                }
+                params.max_subs = if filters.max_subs == UNLIMITED_MAX_SUBS {
+                    UNLIMITED_MAX_SUBS
+                } else {
+                    filters.max_subs.max(pack.default_max_subs)
+                };
+                params.min_views = filters.min_views;
+                params.min_multiplier = filters.min_multiplier.min(3.5);
+                params.min_views_to_subs = filters.min_views_to_subs.min(3.0);
+            }
+            RadarMode::FreshBreakout => {
+                params.days = requested_days;
+                params.mine_days = requested_days.min(30);
+                params.max_subs = filters.max_subs;
+                params.min_views = filters.min_views;
+                params.min_multiplier = filters.min_multiplier;
+                params.min_views_to_subs = filters.min_views_to_subs;
+            }
+        }
+        params
     }
 }
 

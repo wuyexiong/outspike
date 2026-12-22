@@ -33,7 +33,10 @@ use outspike_core::{
     briefing::{MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS},
     export::ExportFormat,
     i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
-    models::{ContentStyle, FilterSpec, SortBy, StudyWorkflowStatus, VideoOutlier, WatchedChannel},
+    models::{
+        ContentStyle, FilterSpec, RadarMode, SortBy, StudyWorkflowStatus, UNLIMITED_MAX_SUBS,
+        VideoOutlier, WatchedChannel,
+    },
     scoring::format_compact_views,
 };
 use std::collections::{HashMap, HashSet};
@@ -152,7 +155,7 @@ impl<V: Clone + PartialEq + 'static> SelectItem for FilterOption<V> {
     }
 }
 
-fn build_max_subs_options() -> Vec<FilterOption<u64>> {
+fn build_max_subs_options(locale: Locale) -> Vec<FilterOption<u64>> {
     vec![
         FilterOption {
             label: "<= 5K".into(),
@@ -174,12 +177,24 @@ fn build_max_subs_options() -> Vec<FilterOption<u64>> {
             label: "<= 100K".into(),
             value: 100_000,
         },
+        FilterOption {
+            label: locale.strings().filter_unlimited.into(),
+            value: UNLIMITED_MAX_SUBS,
+        },
     ]
 }
 
-/// Uses tenths (`35` -> `3.5x`, `100` -> `10.0x`, `500` -> `50.0x`) for exact `Eq` value matching.
-fn build_min_mult_options() -> Vec<FilterOption<u32>> {
+/// Uses tenths (`0` -> Unlimited, `15` -> `1.5x`, `35` -> `3.5x`, `100` -> `10.0x`, `500` -> `50.0x`) for exact `Eq` value matching.
+fn build_min_mult_options(locale: Locale) -> Vec<FilterOption<u32>> {
     vec![
+        FilterOption {
+            label: locale.strings().filter_unlimited.into(),
+            value: 0,
+        },
+        FilterOption {
+            label: ">= 1.5x".into(),
+            value: 15,
+        },
         FilterOption {
             label: ">= 3.5x".into(),
             value: 35,
@@ -193,6 +208,20 @@ fn build_min_mult_options() -> Vec<FilterOption<u32>> {
             value: 500,
         },
     ]
+}
+
+fn min_mult_tenths_from_f64(mult: f64) -> u32 {
+    if mult <= 0.05 {
+        0
+    } else if mult < 2.5 {
+        15
+    } else if mult < 6.5 {
+        35
+    } else if mult < 25.0 {
+        100
+    } else {
+        500
+    }
 }
 
 fn build_lang_options(locale: Locale) -> Vec<FilterOption<SharedString>> {
@@ -226,6 +255,22 @@ fn build_lang_options(locale: Locale) -> Vec<FilterOption<SharedString>> {
 
 fn build_window_options(locale: Locale) -> Vec<FilterOption<u32>> {
     vec![
+        FilterOption {
+            label: locale.pick("24h", "24小时").into(),
+            value: 1,
+        },
+        FilterOption {
+            label: locale.pick("5d", "5天").into(),
+            value: 5,
+        },
+        FilterOption {
+            label: locale.pick("7d", "7天").into(),
+            value: 7,
+        },
+        FilterOption {
+            label: locale.pick("14d", "14天").into(),
+            value: 14,
+        },
         FilterOption {
             label: locale.pick("30d", "30天").into(),
             value: 30,
@@ -337,7 +382,7 @@ impl RadarGridView {
 
         let max_subs_select = cx.new(|cx| {
             SelectState::new(
-                build_max_subs_options(),
+                build_max_subs_options(initial_locale),
                 Some(IndexPath::default().row(3)), // Default: <= 50K
                 window,
                 cx,
@@ -345,8 +390,8 @@ impl RadarGridView {
         });
         let min_mult_select = cx.new(|cx| {
             SelectState::new(
-                build_min_mult_options(),
-                Some(IndexPath::default().row(0)), // Default: >= 3.5x
+                build_min_mult_options(initial_locale),
+                Some(IndexPath::default().row(2)), // Default: >= 3.5x
                 window,
                 cx,
             )
@@ -362,7 +407,7 @@ impl RadarGridView {
         let window_select = cx.new(|cx| {
             SelectState::new(
                 build_window_options(initial_locale),
-                Some(IndexPath::default().row(2)), // Default: 180d
+                Some(IndexPath::default().row(6)), // Default: 180d
                 window,
                 cx,
             )
@@ -420,16 +465,11 @@ impl RadarGridView {
                     cx.notify();
                 }
                 StoreEvent::FiltersSynced => {
-                    let (max_subs, lang) = {
+                    let (filters, lang) = {
                         let s = cx.global::<GlobalStore>().read(cx);
-                        (s.filters.max_subs, s.search_lang.clone())
+                        (s.filters.clone(), s.search_lang.clone())
                     };
-                    this.max_subs_select.update(cx, |sel, cx| {
-                        sel.set_selected_value(&max_subs, window, cx);
-                    });
-                    this.lang_select.update(cx, |sel, cx| {
-                        sel.set_selected_value(&lang, window, cx);
-                    });
+                    this.sync_selects_from_filter_spec(&filters, &lang, window, cx);
                     cx.notify();
                 }
                 StoreEvent::NavChanged(_) => {
@@ -470,7 +510,13 @@ impl RadarGridView {
                     let mult = f64::from(*tenths) / 10.0;
                     Self::mutate_filter_spec(cx, |spec| {
                         spec.min_multiplier = mult;
-                        spec.min_views_to_subs = if mult <= 3.5 { 3.0 } else { mult };
+                        spec.min_views_to_subs = if mult <= 0.0 {
+                            0.0
+                        } else if (mult - 3.5).abs() < 0.05 {
+                            3.0
+                        } else {
+                            mult
+                        };
                     });
                 }
             },
@@ -793,25 +839,47 @@ impl RadarGridView {
         GlobalStore::get(cx).update(cx, |store, cx| store.update_filters(next, cx));
     }
 
-    fn reset_all_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let defaults = FilterSpec::default();
-        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+    fn sync_selects_from_filter_spec(
+        &mut self,
+        spec: &FilterSpec,
+        lang: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mult_tenths = min_mult_tenths_from_f64(spec.min_multiplier);
         self.max_subs_select.update(cx, |s, cx| {
-            s.set_selected_value(&defaults.max_subs, window, cx);
+            s.set_selected_value(&spec.max_subs, window, cx);
         });
-        self.min_mult_select
-            .update(cx, |s, cx| s.set_selected_value(&35_u32, window, cx));
+        self.min_mult_select.update(cx, |s, cx| {
+            s.set_selected_value(&mult_tenths, window, cx);
+        });
+        self.lang_select.update(cx, |s, cx| {
+            s.set_selected_value(lang, window, cx);
+        });
         self.window_select.update(cx, |s, cx| {
-            s.set_selected_value(&defaults.max_age_days, window, cx);
+            s.set_selected_value(&spec.max_age_days, window, cx);
         });
         self.per_channel_select.update(cx, |s, cx| {
-            s.set_selected_value(&defaults.max_per_channel, window, cx);
+            s.set_selected_value(&spec.max_per_channel, window, cx);
         });
-        self.style_select
-            .update(cx, |s, cx| s.set_selected_value(&None, window, cx));
+        self.style_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.style, window, cx);
+        });
         self.sort_select.update(cx, |s, cx| {
-            s.set_selected_value(&defaults.sort_by, window, cx);
+            s.set_selected_value(&spec.sort_by, window, cx);
         });
+    }
+
+    fn reset_all_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (defaults, lang) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            (
+                store.radar_mode.default_filter_spec(),
+                store.search_lang.clone(),
+            )
+        };
+        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+        self.sync_selects_from_filter_spec(&defaults, &lang, window, cx);
         GlobalStore::get(cx).update(cx, crate::states::AppStore::reset_all_filters);
     }
 
@@ -821,6 +889,20 @@ impl RadarGridView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.max_subs_select.update(cx, |s, cx| {
+            let cur = s.selected_value().copied();
+            s.set_items(build_max_subs_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
+        self.min_mult_select.update(cx, |s, cx| {
+            let cur = s.selected_value().copied();
+            s.set_items(build_min_mult_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
         self.lang_select.update(cx, |s, cx| {
             let cur = s.selected_value().cloned();
             s.set_items(build_lang_options(locale), window, cx);
@@ -926,8 +1008,8 @@ impl RadarGridView {
         (cols, self.cached_card_layout)
     }
 
-    fn has_non_default_filters(filters: &FilterSpec) -> bool {
-        let defaults = FilterSpec::default();
+    fn has_non_default_filters(mode: RadarMode, filters: &FilterSpec) -> bool {
+        let defaults = mode.default_filter_spec();
         !filters.keyword.trim().is_empty()
             || filters.max_subs != defaults.max_subs
             || (filters.min_multiplier - defaults.min_multiplier).abs() > 0.05
@@ -937,8 +1019,92 @@ impl RadarGridView {
             || filters.sort_by != defaults.sort_by
     }
 
+    fn render_mode_switcher(
+        radar_mode: RadarMode,
+        locale: Locale,
+        ctrl_h: Pixels,
+        pal: &OutspikePalette,
+        cx: &App,
+    ) -> impl IntoElement {
+        let s = locale.strings();
+        let r_ctrl = control_radius(cx);
+        let r_inner = pill_radius(4.0, cx);
+        let fs_mode = scaled_f32(11.2, cx);
+        let icon_sz = scaled_f32(11.5, cx);
+        let is_outlier = radar_mode == RadarMode::Outlier;
+        let is_fresh = radar_mode == RadarMode::FreshBreakout;
+
+        h_flex()
+            .id("radar-mode-switcher")
+            .test_support()
+            .flex_shrink_0()
+            .h(ctrl_h)
+            .items_center()
+            .gap(px(2.0))
+            .p(px(2.0))
+            .rounded(r_ctrl)
+            .bg(pal.bg_elevated)
+            .border_1()
+            .border_color(pal.border)
+            .child(
+                h_flex()
+                    .id("btn-mode-outlier")
+                    .test_support()
+                    .h_full()
+                    .items_center()
+                    .gap(px(4.0))
+                    .px(px(7.0))
+                    .rounded(r_inner)
+                    .cursor_pointer()
+                    .text_size(fs_mode)
+                    .when(is_outlier, |el| {
+                        el.bg(pal.accent).text_color(pal.accent_fg).font_bold()
+                    })
+                    .when(!is_outlier, |el| {
+                        el.text_color(pal.text_sec)
+                            .hover(|st| st.text_color(pal.text))
+                    })
+                    .on_click(|_, _, cx| {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.set_radar_mode(RadarMode::Outlier, cx);
+                        });
+                    })
+                    .child(Icon::new(IconName::Crosshair).size(icon_sz))
+                    .child(s.mode_outlier),
+            )
+            .child(
+                h_flex()
+                    .id("btn-mode-fresh")
+                    .test_support()
+                    .h_full()
+                    .items_center()
+                    .gap(px(4.0))
+                    .px(px(7.0))
+                    .rounded(r_inner)
+                    .cursor_pointer()
+                    .text_size(fs_mode)
+                    .when(is_fresh, |el| {
+                        el.bg(pal.mega_bg)
+                            .text_color(gpui_kit::rgb(0x00ff_ffff))
+                            .font_bold()
+                    })
+                    .when(!is_fresh, |el| {
+                        el.text_color(pal.text_sec)
+                            .hover(|st| st.text_color(pal.text))
+                    })
+                    .on_click(|_, _, cx| {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.set_radar_mode(RadarMode::FreshBreakout, cx);
+                        });
+                    })
+                    .child(Icon::new(IconName::Flame).size(icon_sz))
+                    .child(s.mode_fresh_breakout),
+            )
+    }
+
     fn render_filter_bar(
         &self,
+        radar_mode: RadarMode,
         locale: Locale,
         has_filter_overrides: bool,
         pal: &OutspikePalette,
@@ -949,22 +1115,22 @@ impl RadarGridView {
         let sw = |w: f32| scaled_px(px(w), cx);
         let (subs_w, mult_w, lang_w, win_w, cap_w, style_w, sort_w) = match locale {
             Locale::En => (
-                sw(124.0),
-                sw(124.0),
-                sw(108.0),
-                sw(122.0),
-                sw(134.0),
-                sw(158.0),
-                sw(184.0),
+                sw(118.0),
+                sw(118.0),
+                sw(100.0),
+                sw(114.0),
+                sw(126.0),
+                sw(152.0),
+                sw(178.0),
             ),
             Locale::ZhCn => (
-                sw(140.0),
-                sw(140.0),
                 sw(128.0),
-                sw(132.0),
-                sw(150.0),
-                sw(172.0),
-                sw(192.0),
+                sw(128.0),
+                sw(116.0),
+                sw(124.0),
+                sw(134.0),
+                sw(156.0),
+                sw(182.0),
             ),
         };
 
@@ -980,6 +1146,9 @@ impl RadarGridView {
             .bg(pal.bg_panel)
             .border_b_1()
             .border_color(pal.border)
+            .child(Self::render_mode_switcher(
+                radar_mode, locale, ctrl_h, pal, cx,
+            ))
             .child(fixed_select_box(
                 subs_w,
                 ctrl_h,
@@ -2275,6 +2444,8 @@ impl Render for RadarGridView {
         let pal = OutspikePalette::current(cx);
         let (
             locale,
+            radar_mode,
+            active_sort_by,
             outliers,
             selected_id,
             active_nav,
@@ -2325,6 +2496,8 @@ impl Render for RadarGridView {
             let cmp_set: HashSet<String> = store.compare_selected_ids.iter().cloned().collect();
             (
                 store.locale,
+                store.radar_mode,
+                store.filters.sort_by,
                 store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
                 store
                     .selected_video
@@ -2338,7 +2511,7 @@ impl Render for RadarGridView {
                 store.active_custom_query.clone(),
                 store.active_direct_banner.clone(),
                 direct_watched,
-                Self::has_non_default_filters(&store.filters),
+                Self::has_non_default_filters(store.radar_mode, &store.filters),
                 store.saved_status_filter,
                 store.saved_status_counts(),
                 Arc::new(badges),
@@ -2348,6 +2521,8 @@ impl Render for RadarGridView {
                 insp_w,
             )
         };
+        let emphasize_vph =
+            radar_mode == RadarMode::FreshBreakout || active_sort_by == SortBy::ViewsPerHour;
 
         let show_watchlist_banner =
             matches!(active_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
@@ -2413,7 +2588,7 @@ impl Render for RadarGridView {
             .size_full()
             .bg(pal.bg_app)
             .child(width_sensor)
-            .child(self.render_filter_bar(locale, has_filter_overrides, &pal, cx))
+            .child(self.render_filter_bar(radar_mode, locale, has_filter_overrides, &pal, cx))
             .when(self.shadowbox_open, |el| {
                 el.child(self.render_shadowbox_bar(real_count, is_dark, locale, &pal, cx))
             })
@@ -2713,6 +2888,7 @@ impl Render for RadarGridView {
                                                             locale,
                                                         )
                                                         .with_compare_selected(is_cmp)
+                                                        .with_emphasize_vph(emphasize_vph)
                                                         .with_layout(card_layout)
                                                         .with_image_cache(grid_thumb_cache.clone())
                                                         .with_study_badge(badge);

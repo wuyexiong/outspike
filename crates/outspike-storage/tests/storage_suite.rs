@@ -54,12 +54,14 @@ fn make_test_outlier(video_id: &str, channel_id: &str, thumb_url: &str) -> Arc<V
         channel_url: "https://www.youtube.com/@roughcutpete".to_owned(),
         published_at: "2026-12-10".to_owned(),
         age_days: 7.0,
+        age_hours: 168.0,
         duration_sec: 969,
         duration_fmt: "16:09".to_owned(),
         views: 1_890_000,
         likes: 74_000,
         comments: 4_100,
         views_per_day: 270_000,
+        views_per_hour: 11_250,
         thumbnail_url: thumb_url.to_owned(),
         local_thumb_path: None,
         pack_id: PACK_INDIE_SAAS.to_owned(),
@@ -1206,5 +1208,90 @@ fn swipe_atoms_study_notes_search_cached_lookups_and_text_exports_work() -> Test
     let explicit = temp.path().join("custom").join("brief.md");
     write_text_export_to_path(&explicit, "# Explicit\n")?;
     assert_eq!(std::fs::read_to_string(&explicit)?, "# Explicit\n");
+    Ok(())
+}
+
+#[test]
+fn legacy_sqlite_cached_outliers_without_vph_fields_hydrate_with_fallbacks() -> TestResult {
+    use outspike_storage::db::{
+        get_cached_outlier_by_id, list_all_cached_outliers, open_in_memory_db,
+    };
+
+    let conn = open_in_memory_db()?;
+    let now_unix = Utc::now().timestamp();
+
+    // Exact legacy v1.0 JSON payload missing `age_hours` and `views_per_hour`
+    let legacy_outlier_json = r#"{
+        "video_id": "vid_legacy_sql_1",
+        "url": "https://www.youtube.com/watch?v=vid_legacy_sql_1",
+        "title": "Legacy SQLite Cached Outlier",
+        "description": "Stored prior to Stage 4 VPH fields",
+        "channel_id": "UC_LEGACY_SQL",
+        "channel_title": "Legacy Channel",
+        "channel_handle": "@legacych",
+        "channel_url": "https://www.youtube.com/@legacych",
+        "published_at": "2026-12-05",
+        "age_days": 5.0,
+        "duration_sec": 720,
+        "duration_fmt": "12:00",
+        "views": 120000,
+        "likes": 5200,
+        "comments": 280,
+        "views_per_day": 24000,
+        "thumbnail_url": "https://i.ytimg.com/vi/vid_legacy_sql_1/hqdefault.jpg",
+        "pack_id": "tech_ai",
+        "lane_label": "Tech, AI & Coding",
+        "matched_query": "github repos blowing up",
+        "source_mode": "search",
+        "content_style": "teardown",
+        "subs": 11000,
+        "channel_video_count": 21,
+        "median_views": 4000,
+        "recent_longform_count": 12,
+        "outlier_multiplier": 30.0,
+        "views_to_subs": 10.91,
+        "is_consistent_winner": false,
+        "effective_outlier_score": 30.0,
+        "teardown_priority_score": 34.5
+    }"#;
+
+    conn.execute(
+        "INSERT INTO saved_outliers (video_id, channel_id, payload_json, is_bookmarked, last_pack_id, updated_at_unix)
+         VALUES (?1, ?2, ?3, 1, ?4, ?5)",
+        rusqlite::params![
+            "vid_legacy_sql_1",
+            "UC_LEGACY_SQL",
+            legacy_outlier_json,
+            "tech_ai",
+            now_unix
+        ],
+    )?;
+
+    let legacy_pack_array = format!("[{legacy_outlier_json}]");
+    put_api_cache_at(
+        &conn,
+        "pack_outliers:tech_ai",
+        "pack_outliers",
+        &legacy_pack_array,
+        now_unix,
+    )?;
+
+    let all_cached = list_all_cached_outliers(&conn)?;
+    assert_eq!(all_cached.len(), 1);
+    assert!((all_cached[0].age_hours - 120.0).abs() < 0.01);
+    assert_eq!(all_cached[0].views_per_hour, 1_000);
+
+    let single =
+        get_cached_outlier_by_id(&conn, "vid_legacy_sql_1")?.ok_or("expected cached row")?;
+    assert!((single.age_hours - 120.0).abs() < 0.01);
+    assert_eq!(single.views_per_hour, 1_000);
+
+    let pack_cached = load_cached_pack_outliers_at(&conn, "tech_ai", now_unix + 30, 86_400)?
+        .ok_or("expected legacy pack cache hit")?;
+    assert_eq!(pack_cached.len(), 1);
+    assert!((pack_cached[0].age_hours - 120.0).abs() < 0.01);
+    assert_eq!(pack_cached[0].views_per_hour, 1_000);
+    assert!(pack_cached[0].is_bookmarked);
+
     Ok(())
 }

@@ -93,6 +93,10 @@ pub struct UiStrings {
     pub action_edit_pack: &'static str,
     pub action_delete_pack: &'static str,
 
+    // Radar Mode Switcher (Step 4.1)
+    pub mode_outlier: &'static str,
+    pub mode_fresh_breakout: &'static str,
+
     // Filter Bar
     pub filter_max_subs: &'static str,
     pub filter_min_multiplier: &'static str,
@@ -104,12 +108,14 @@ pub struct UiStrings {
     pub filter_sort_by: &'static str,
     pub filter_keyword_placeholder: &'static str,
     pub filter_all: &'static str,
+    pub filter_unlimited: &'static str,
     pub style_teardown: &'static str,
     pub style_vlog: &'static str,
 
     // Sort labels
     pub sort_teardown_priority: &'static str,
     pub sort_outlier_multiplier: &'static str,
+    pub sort_views_per_hour: &'static str,
     pub sort_views_to_subs: &'static str,
     pub sort_total_views: &'static str,
     pub sort_views_per_day: &'static str,
@@ -122,6 +128,7 @@ pub struct UiStrings {
     pub metric_views: &'static str,
     pub metric_channel_median: &'static str,
     pub metric_views_per_day: &'static str,
+    pub metric_views_per_hour: &'static str,
     pub metric_subs: &'static str,
     pub metric_views_to_subs: &'static str,
 
@@ -185,6 +192,9 @@ pub const EN_STRINGS: UiStrings = UiStrings {
     action_edit_pack: "Edit Niche Pack",
     action_delete_pack: "Delete Niche Pack",
 
+    mode_outlier: "Outlier",
+    mode_fresh_breakout: "Fresh Breakout",
+
     filter_max_subs: "Subs",
     filter_min_multiplier: "Mult",
     filter_min_v2s: "V/Sub",
@@ -195,11 +205,13 @@ pub const EN_STRINGS: UiStrings = UiStrings {
     filter_sort_by: "Sort",
     filter_keyword_placeholder: "Filter title or channel...",
     filter_all: "All",
+    filter_unlimited: "Any",
     style_teardown: "Case Teardown",
     style_vlog: "Creator Vlog",
 
     sort_teardown_priority: "Teardown Score",
     sort_outlier_multiplier: "Outlier Multiplier",
+    sort_views_per_hour: "VPH Velocity",
     sort_views_to_subs: "Views / Subs",
     sort_total_views: "Total Views",
     sort_views_per_day: "Daily Velocity",
@@ -211,6 +223,7 @@ pub const EN_STRINGS: UiStrings = UiStrings {
     metric_views: "Views",
     metric_channel_median: "Median",
     metric_views_per_day: "Velocity",
+    metric_views_per_hour: "VPH",
     metric_subs: "subs",
     metric_views_to_subs: "Sub",
 
@@ -271,6 +284,9 @@ pub const ZH_CN_STRINGS: UiStrings = UiStrings {
     action_edit_pack: "编辑赛道包",
     action_delete_pack: "删除赛道包",
 
+    mode_outlier: "低粉黑马",
+    mode_fresh_breakout: "最新爆款",
+
     filter_max_subs: "订阅上限",
     filter_min_multiplier: "均值倍数",
     filter_min_v2s: "播粉比",
@@ -281,11 +297,13 @@ pub const ZH_CN_STRINGS: UiStrings = UiStrings {
     filter_sort_by: "排序方式",
     filter_keyword_placeholder: "搜索标题或频道关键词...",
     filter_all: "全部",
+    filter_unlimited: "不限",
     style_teardown: "商业/案例拆解",
     style_vlog: "个人经验/Vlog",
 
     sort_teardown_priority: "拆解综合优先度",
     sort_outlier_multiplier: "中位数异常倍数",
+    sort_views_per_hour: "小时飙升 (VPH)",
     sort_views_to_subs: "播粉比 (播放/订阅)",
     sort_total_views: "单条总播放量",
     sort_views_per_day: "日均播放增速",
@@ -297,6 +315,7 @@ pub const ZH_CN_STRINGS: UiStrings = UiStrings {
     metric_views: "该片总播放",
     metric_channel_median: "平时长片中位数",
     metric_views_per_day: "日均增速",
+    metric_views_per_hour: "小时增速",
     metric_subs: "订",
     metric_views_to_subs: "播粉比",
 
