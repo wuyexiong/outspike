@@ -40,7 +40,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # Cross-build Apple Silicon (aarch64) on macos-15-intel via Xcode's Apple
+          # Universal macOS SDK to avoid GitHub-hosted macOS arm64 pool 15-minute
+          # runner acquisition timeouts ("job was not acquired by Runner").
+          - os: macos-15-intel
             target: aarch64-apple-darwin
           - os: macos-15-intel
             target: x86_64-apple-darwin
@@ -54,7 +57,8 @@ jobs:
       - name: Install packaging tools
         run: |
           cargo install --locked cargo-bundle@0.11.0
-          brew install create-dmg
+          git clone --depth 1 --branch v1.3.0 https://github.com/create-dmg/create-dmg.git /tmp/create-dmg
+          sudo make -C /tmp/create-dmg install
       - name: Build and package DMG
         run: ./scripts/package-macos.sh "${{ matrix.target }}" --skip-smoke
       - name: Upload macOS artifacts for verification
