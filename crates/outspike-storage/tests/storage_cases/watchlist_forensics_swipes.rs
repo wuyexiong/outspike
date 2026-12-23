@@ -578,9 +578,9 @@ fn step_5_2_curated_seed_import_entries_and_merge_preserve_user_renamed_groups_a
         },
         // Already tracked as Ungrouped ("") with rich baseline -> upgrades group to "AI & Agents" at 0 quota
         WatchedChannel {
-            channel_id: "UC_KARPATHY_000000000002".to_owned(),
-            channel_title: "Andrej Karpathy".to_owned(),
-            channel_handle: "@AndrejKarpathy".to_owned(),
+            channel_id: "UC_TWOMINPAPERS_00000002".to_owned(),
+            channel_title: "Two Minute Papers".to_owned(),
+            channel_handle: "@TwoMinutePapers".to_owned(),
             subs: 920_000,
             median_views: 1_400_000,
             group_name: String::new(),
@@ -596,7 +596,7 @@ fn step_5_2_curated_seed_import_entries_and_merge_preserve_user_renamed_groups_a
     assert_eq!(plan.preserved_existing_count, 1);
     assert_eq!(plan.upgraded_ungrouped_count, 1);
     assert_eq!(plan.newly_added_count, 16);
-    // Neither UC_FIRESHIP nor UC_KARPATHY requires online API resolution!
+    // Neither UC_FIRESHIP nor UC_TWOMINPAPERS requires online API resolution!
     assert_eq!(plan.to_resolve_online.len(), 16);
 
     let _ = merge_resolved_watchlist_channels(&mut existing, plan.immediate_channels.clone());
@@ -612,13 +612,13 @@ fn step_5_2_curated_seed_import_entries_and_merge_preserve_user_renamed_groups_a
     assert_eq!(fireship.subs, 3_500_000);
     assert_eq!(fireship.median_views, 820_000);
 
-    let karpathy = stored
+    let twomin = stored
         .iter()
-        .find(|c| c.channel_id == "UC_KARPATHY_000000000002")
-        .ok_or("expected Karpathy row")?;
-    assert_eq!(karpathy.group_name, "AI & Agents");
-    assert_eq!(karpathy.subs, 920_000);
-    assert_eq!(karpathy.median_views, 1_400_000);
+        .find(|c| c.channel_id == "UC_TWOMINPAPERS_00000002")
+        .ok_or("expected Two Minute Papers row")?;
+    assert_eq!(twomin.group_name, "AI & Agents");
+    assert_eq!(twomin.subs, 920_000);
+    assert_eq!(twomin.median_views, 1_400_000);
 
     // 3. Resolving an `@handle` stub (`@indydevdan`) online upgrades it cleanly to `UC...` with zero orphan stub
     let resolved_indy = WatchedChannel {
