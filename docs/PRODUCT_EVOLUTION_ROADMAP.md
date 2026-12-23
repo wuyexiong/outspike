@@ -1,6 +1,6 @@
 # Outspike v2.0 产品与数据挖掘演进路线图 (Active Execution Roadmap)
 
-> **文档状态**：Rev 2.9 -- Stage 1--5 主线全部完成（`[DONE]`），模块化减脂重构已落地（代码与测试以 `HEAD` 为唯一权威基线）  
+> **文档状态**：Rev 3.0 -- Stage 1--5 主线与 V1 意图优先导航 + 双轨赛道架构均已完成（`[DONE]`，代码与测试以 `HEAD` 为唯一权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
 > **历史规格与验收记录**：Stage 1--5 历史详细规格与分步提交记录保存在 Git 提交历史中，工作区仅保留当前活跃架构护栏与待办边界。  
 > **架构基线**：严格遵循 [AGENTS.md](../AGENTS.md) 全部工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、单文件 `<= 900` 行、BYOK 零月费、100% 本地优先）。
@@ -40,7 +40,7 @@
 | **Stage 2**（2.1--2.3） | `[DONE]` | `CreatorLab` 50 期清洗与 Top/Bottom 20% 对照、`My Channel` 对标、`recent_lookups`、`Most Replayed` 双路径波峰 + `PacingTelemetry`、2--5 片横向对比简报、`StoryBlueprint`、`outspike-cli` | `outspike-core/src/{creator_lab.rs,retention/*,briefing/*}`、`outspike-cli/src/*`、`src/states/app_store/{creator_lab,forensics,compare_export}.rs`、`src/views/creator_lab/*` |
 | **Stage 3**（3.1--3.3） | `[DONE]` | `180px` 封面 x 标题盲测沙盒（`ShadowBox`）、右栏 40 槽留存 + Storyboard 悬停裁切联动条、4 类原子级爆款元件库（`SwipeAtom`） | `src/views/radar_grid/shadowbox_bar.rs`、`src/views/inspector/film_strip.rs`、`src/views/swipe_library.rs`、`src/dialogs/swipe_atom_dialog.rs` |
 | **Stage 4**（4.1--4.3） | `[DONE]` | 小时级 `VPH` 与双模式雷达（低粉黑马 / 最新爆款）、Watchlist 分组 + 0 配额官方 RSS 快扫 + 50 期强刷、工具无关 `SourceDossier`（单片/跨源）与 CLI 发现命令 | `outspike-core/src/{youtube_api/watchlist_rss.rs,dossier/*}`、`outspike-storage/src/watchlist_io.rs`、`src/views/radar_grid/{watchlist_banner,compare_bar}.rs` |
-| **Stage 5**（5.1--5.3） | `[DONE]` | `relevance`/`viewCount` 双引擎检索、`velocity_multiplier`、Top-45 高 VPH 配额护栏、内置 5 组 80 精选频道种子与 SNR 健康徽章、模式语境与配额预估条、120Hz 紧凑热榜 Table 视图 | `outspike-core/src/{watchlist.rs,niche_presets.rs,models/scan_quota.rs,youtube_api/funnel.rs}`、`src/views/radar_grid/{filter_bar,compact_table}.rs`、`src/dialogs/watchlist_dialog/*` |
+| **Stage 5**（5.1--5.3 + V1 Nav） | `[DONE]` | `relevance`/`viewCount` 双轨独立种子检索、`velocity_multiplier`、Top-45 高 VPH 配额护栏、内置 5 组 80 精选频道种子与 SNR 健康徽章、V1 左侧 7 项意图导航 + 顶部置顶赛道胶囊栏（含同排配额预估与主扫描按钮）、双池物理隔离（`in_outlier_pool` / `in_fresh_pool`）与四套场景解耦顶栏、120Hz 紧凑热榜 Table 视图 | `outspike-core/src/{watchlist.rs,niche_presets.rs,niche_presets/anchors.rs,models/scan_quota.rs,youtube_api/funnel.rs}`、`src/views/{sidebar.rs,radar_grid/{scope_bar,filter_bar,compact_table}.rs}`、`src/dialogs/{pack_editor_dialog/*,watchlist_dialog/*}` |
 
 ---
 
@@ -65,6 +65,7 @@
 6. **上游情报与下游制作严格解耦（Tool-Agnostic）**：`SourceDossier` 与 CLI 输出纯客观事实、时间戳原话、清洗外链与观众痛点，零下游工具或话术绑定。
 7. **检索精准度与召回率双轨治理**：`低粉黑马` 走 `relevance` + 句式/细分双层词保小号纯度；`最新爆款` 走短窗 `viewCount` + 短主题词 + `velocity_multiplier` 捞头部热片；核心垂类零漏网监控由「80 精选分组频道池 + 0 配额官方 RSS 快扫」兜底。
 8. **编译期强类型五语种架构（`en / zh-CN / zh-TW / ja / ko`）**：按业务域分片 `crates/outspike-core/locales/*.toml` 由 `build.rs` 在编译期做五语完备性、具名占位符与 Zero-Emoji 校验并生成 `&'static str` 零拷贝访问器，搭配 `LocalizedOption` 动态 `SelectItem` 实现 GPUI 120Hz 零分配多语热切换。
+9. **V1 意图优先一级导航与双池物理隔离架构**：左侧栏收敛为 2 组 7 项固定意图与资产入口（`低粉爆款 / 最新热门 / 关注频道` + `收藏样板 / 爆款元件 / 我的频道 / 最近直拆`），赛道包上移至工作台顶部可置顶胶囊栏（默认置顶 3 个核心赛道，支持 `更多赛道` 快速置顶切换与同排配额+扫描按钮）；SQLite（`in_outlier_pool` / `in_fresh_pool`）与内存双池物理隔离防止百万粉热片或 RSS/直拆污染低粉池，内置/自建赛道均支持并排双轨种子词（`queries` + `fresh_queries`）编辑与单包出厂重置，且四类主工作台拥有各自零冗余的专属顶栏与独立视图记忆（`outlier_view_mode` 默认封面墙，`fresh_view_mode` 默认紧凑热榜）。
 
 ---
 

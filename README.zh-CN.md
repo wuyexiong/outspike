@@ -82,7 +82,7 @@ Outspike 开箱即提供：
 | :--- | :--- | :--- | :--- |
 | **使用成本** | `$29 -- $79 / 月` 持续订阅费 | 免费，但依赖手工跑脚本与拼表 | **$0 / 月（BYOK 自带免费 YouTube 官方 API Key）** |
 | **基线纯净度** | 常被 Shorts 拉偏均值，或混入买量广告视频 | 缺乏频道历史穿透与中位数基线核算 | **剔除 Shorts (`<180s`)、拦截买量假爆款（`<0.15%`）、穿透核算近 15 期真实长片中位数** |
-| **拆解闭环度** | 仅停留在看卡片，验字、热评、字幕需跨工具搬运 | 只有冰冷 JSON/CSV，无法验看封面层级 | **四合一法医拆解台：15 期对比柱状图、`180px` 手机验字、Top 20 热评、`00:00-00:45` 钩子逐字稿、4 套 AI 指令一键复制** |
+| **拆解闭环度** | 仅停留在看卡片，验字、热评、字幕需跨工具搬运 | 只有冰冷 JSON/CSV，无法验看封面层级 | **全宽沉浸式独立视频详情页（`1080px` Hero + 4 宽幅标签页）：可点击 15 期对比柱状图、简介清洗外链库、`180px` 手机验字、Top 20 热评、`StoryBlueprint` 分幕蓝图 + `?t=` 精准跳秒、4 套 AI 指令一键复制** |
 | **性能与质感** | 百张高清封面滚动掉帧、网页内存占用高 | 无图形界面 | **Rust + GPUI 原生 Metal / Direct3D 11 / Vulkan 120Hz 虚拟化网格** |
 | **数据与隐私** | 搜索词与关注列表上传第三方云端 | API Key 明文散落在 `.env` 文件 | **100% 本地 SQLite (`WAL`) + 本机加密密钥库 / 环境变量零落盘 + 零遥测上报** |
 
@@ -100,12 +100,12 @@ Outspike 开箱即提供：
     <td width="48%">
       <b>四步省配额黑马漏斗</b>
       <ul>
-        <li><b>双引擎全时效雷达、小时增速（VPH）与相对流速倍数（Velocity Multiplier）</b>：中栏一键切换<b>「低粉黑马」</b>（维持 <code>order=relevance</code> + 句式钩子/细分主题双层混合种子词、默认 <code>&lt;= 50K</code> 订阅与 <code>&gt;= 3.5x</code> 倍数）与<b>「最新爆款」</b>（<code>24h / 5d / 7d / 14d</code> 短窗直通 YouTube API <code>publishedAfter</code> 并自动切换 <code>order=viewCount</code> + 1--3 词高召回主题词、默认放开累计倍数为 <code>不限 (0.0)</code> 避免 <code>&lt;7d</code> 新热片被老片中位数误杀、支持可选 <code>含&gt;20分</code> 深度长片检索开关，以及 <b>Stage 4 Top-45 高 VPH 频道配额护栏</b>将单次不限订阅扫描稳定锁在 <code>~650--700 点</code>）；同步核算累计异常倍数与<b>相对流速倍数</b>（当前 <code>VPH</code> 对比近 15 期长片中位流速）并接入排序、卡片、拆解台与导出</li>
+        <li><b>意图优先左侧 7 项主导航与双池物理隔离引擎</b>：左侧栏收敛为一屏 7 项固定意图与资产入口（<b>低粉爆款 / 最新热门 / 关注频道</b> + <b>收藏样板 / 爆款元件 / 我的频道 / 最近直拆</b>）；<b>「低粉爆款」</b>（<code>order=relevance</code> + 句式钩子/细分主题双层种子词、默认 <code>&lt;= 50K</code> 订阅与 <code>&gt;= 3.5x</code> 倍数、默认<b>封面墙 Grid</b>）与<b>「最新热门」</b>（专属极简 <code>24h / 5d / 7d / 14d</code> 胶囊顶栏直通 YouTube API <code>publishedAfter</code> 并采用 <code>order=viewCount</code> + 显式 1--3 词高召回主题词、默认不限订阅与累计倍数、可选 <code>含&gt;20分</code> 深度长片开关、<b>Top-45 高 VPH 频道配额护栏</b>稳定锁在 <code>~650--700 点</code>、默认 120Hz <b>紧凑热榜 Table</b>）在 SQLite（<code>in_outlier_pool</code> / <code>in_fresh_pool</code>）与内存中完全物理隔离、零跨池污染；同步核算累计异常倍数与<b>相对流速倍数</b>（当前 <code>VPH</code> 对比近 15 期长片中位流速）并接入排序、卡片、详情页与导出</li>
         <li><b>双轨捕获引擎</b>：同时锁定单条飙升 <code>3.5x--500x+</code> 的单点王炸，以及刚起号连续 4 期以上高播粉比的 <b>STREAK</b> 连爆新号</li>
         <li><b>0 额外搜索配额顺藤摸瓜（<code>MINED</code>）</b>：在核验频道近 15 期长片作品时，顺带收割该频道同期隐藏爆款</li>
         <li><b>Creator Lab 作者实验室、内置 80 精选频道种子库、0 配额 RSS 快扫、信噪比健康诊断与「我的频道」对标</b>：点击任意关注作者或用 <code>Cmd+K</code> 粘贴 <code>@handle</code>，仅耗 <code>3 点</code> 配额生成近 50 期长片档案（<code>Top 20% vs Bottom 20%</code> 控制变量对照、固定栏目聚类、破圈拐点、近 20 期封面视觉墙及「我的频道」对标）；Watchlist 导入弹窗内置编译期零外部路径依赖的<b>「5 大主题组 / 80 个核验精选频道种子包」</b>（<code>AI &amp; Agents</code>、<code>CS &amp; Systems</code>、<code>Indie App &amp; SaaS</code>、<code>Startups &amp; Founders</code>、<code>Business &amp; Tech Forensics</code>，按组勾选一键去重导入且保留用户已改名分组与已有统计基线），同时支持自定义 TXT / JSON 清单导入导出、从中栏视频卡片或多选对比栏<b>一键去重批量加入观察分组</b>，以及基于本地缓存的 <code>0</code> 配额<b>频道信噪比健康徽章</b>（<code>停更 &gt;90天</code>、<code>Shorts &gt;=60%</code>、<code>低有机互动</code>，拒绝 0--100 黑盒打分）；提供 <code>今日(24h) / 5日 / 7日 / 30日 / 全部</code> 时间窗、<code>VPH 小时飙升 / 日均流速 / 频道倍数 / 总播放量</code> 排序、时长模式切换（<code>&gt;=3分</code> / <code>&gt;=1分</code> / <code>全部含 Shorts</code>），以及<b>「RSS 今日快扫」</b>（0 配额官方频道 RSS 探测、429/超时优雅降级 + 批量 <code>videos.list</code> 50 条仅 1 点）与<b>「深度强刷」</b>（单频道扩至 50 期仍仅 1 点）双通道</li>
         <li><b>最近直拆历史与一键转正赛道包</b>：自动留存最近 20 条 <code>Cmd+K</code> 视频/频道/关键词直查记录（24h 缓存内 0 配额一键回看），关键词突击横幅支持 <code>+ 存为赛道包</code> 一键固化至左侧栏</li>
-        <li><b>模式语境提示条、扫描前配额透明预估与「封面墙 / 紧凑热榜」120Hz 双视图</b>：筛选栏下方内置极紧凑单行状态条，明确区分「<code>90d 低粉合并池</code>」本地过滤态与「<code>最新 24h/5d/7d 实扫结果</code>」精确快照态，实时显示缓存新鲜度与本次扫描预估配额（如 <code>~660 点 &middot; 剩余 9,340 点</code> 或 <code>0 点缓存命中</code>）并提供一键「按当前模式/窗口实扫」行动入口；支持在 16:9 <b>封面墙 Grid</b> 与 120Hz 虚拟化<b>紧凑热榜 Table</b> 间一键切换，单屏同屏对比 15--20 条视频的微缩封面（严格绑定 <code>BoundedImageCache</code> 零显存泄漏）、标题/频道、<code>VPH</code>、相对流速倍数、频道倍数、总播放、频道订阅与发布小时数（支持表头点击本地排序、点击行联动右侧拆解台、勾选对比与收藏）</li>
+        <li><b>顶部置顶赛道胶囊栏、同排配额透明预估与四场景解耦工作台</b>：发现工作台顶部内置单行置顶赛道胶囊栏（<code>全部</code> + 默认置顶 3 个核心赛道 + 未置顶赛道临时预览与一键置顶 + <code>+K</code> 更多赛道置顶下拉菜单），右侧同排紧邻缓存来源标签、紧凑配额预估胶囊（如 <code>~660 点</code> 或 <code>0 点缓存</code>，悬停查看剩余配额与算式明细）与主扫描按钮；<b>「关注频道」</b>与<b>「收藏样板」</b>彻底剥离发现筛选栏噪声，各自配备纯净专属顶栏（内置独立封面墙/紧凑列表切换与一键导出），且「低粉爆款」与「最新热门」各自独立记忆偏好的 16:9 <b>封面墙 Grid</b> 或 120Hz 虚拟化<b>紧凑热榜 Table</b>（单屏同屏对比 15--20 条视频的 <code>BoundedImageCache</code> 微缩封面、标题/频道、<code>VPH</code>、相对流速倍数、频道倍数、总播放、频道订阅与发布小时数，支持表头点击本地排序、勾选对比与收藏）</li>
         <li><b>24 小时 SQLite WAL 缓存</b>：切换订阅上限、倍数、语种、时间窗、同号限流与排序均在 <code>&lt;1 ms</code> 内纯内存重算，<code>0</code> 配额消耗</li>
         <li><b>多片横向对比选题简报、批量归入观察分组与跨源原始素材档案（勾选 2--5 条 · 0 额外配额）</b>：在中栏卡片直接勾选 <code>2--5</code> 条同主题爆款，顶部浮现轻量对比行动条，支持将所选视频所属频道自动去重并一键批量归入已有或新建观察分组，一键复制横向对比简报（Markdown）或 <b>AI 差异化定题指令</b>、导出 <code>.md</code> / <code>.json</code>，或一键复制/导出严格<b>工具无关跨源原始素材档案（<code>outspike.source_dossier.v1</code>）</b>，纯客观汇总对比指标（含 VPH 与倍数）、简介清洗去重产品/工具/代码库外链、共享观众痛点、留存波峰与分章全量逐字稿</li>
         <li><b>180px 信息流封面 × 标题盲测沙盒（Feed Shadow-Boxing）</b>：在筛选栏点击「盲测草稿」，载入本地 PNG/JPG/WebP 封面草图（经 <code>BoundedImageCache</code> 限流下采样，零显存泄漏）并输入 1--2 个候选标题，将草稿随机混排进同赛道真实爆款网格，支持一键洗牌换位、<code>180px</code> 手机小图切换、「盲测伪装」隐藏草稿标记以及一键明暗主题对照</li>
@@ -116,32 +116,31 @@ Outspike 开箱即提供：
   </tr>
 </table>
 
-### 四合一法医拆解台（Teardown Inspector）
+### 全宽沉浸式独立视频详情页（Focused Video Detail Studio）
 
 <table>
   <tr>
-    <td width="52%"><img src="docs/assets/screenshots/card-math-180px.png" width="440" alt="Outspike 法医拆解台：180px 手机信息流封面微缩验字舞台、频道近 15 期播放量对比柱状图与 SQLite 离线缓存 Top 20 高赞观众热评" /></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-math-180px.png" width="440" alt="Outspike 全宽独立视频详情页：180px 手机信息流封面微缩验字舞台、可点击频道近 15 期播放量对比柱状图、简介清洗外链库与 Top 20 高赞观众热评" /></td>
     <td width="48%">
-      <b>Tab 1 &amp; 2 &mdash; 异常图谱、180px 验字台与高赞热评</b>
+      <b>全宽双栏 Hero 舞台 &amp; Tab 1--2 &mdash; 异常数据、简介清洗外链与高赞热评</b>
       <ul>
-        <li><b>180px 手机微缩验字台</b>：一键在 <code>Full HD</code> 与真实 <code>180x101</code> 手机信息流尺寸间切换，瞬间校验封面大字层级与对比度</li>
-        <li><b>15 期长片基线柱状图</b>：<code>gpui-kit</code> 原生绘制频道近 15 期播放量对比，直观隔离黑马峰值与真实中位数基线，并实时标注有机推荐健康度</li>
-        <li><b>Top 20 高赞热评与信号矿脉</b>：按需仅耗 <code>1 点</code> 配额拉取并离线缓存于 SQLite（二次查看 <code>0</code> 配额），自动按 10 秒窗口聚类评论时间戳共鸣热点（点击直跳字幕），并提炼观众追问、遗漏争议与下期催更选题</li>
-        <li><b>一句话复盘笔记与选题推进状态</b>：为视频记录一句话拉片心得并标记 <code>待拆解 / 可改编 / 已制作</code>，支持收藏页按状态筛选并自动注入 AI 拆解 Prompt</li>
+        <li><b>全宽沉浸式详情页与无损秒回</b>：点击任意卡片、紧凑热榜行或 Creator Lab 封面即进入 <code>1080px</code> 居中全宽精拆工作台（列表态释放全部横向宽度以排布 4--5 列封面墙）；按 <code>Esc</code> / <code>Cmd+[</code> 秒回原列表且 <b>100% 保留滚动位置、筛选与勾选状态</b>，顶栏内置同批次 <code>上一条 [K] / 下一条 [J]</code> 切换与 <code>+ 加入对比 (N/5)</code></li>
+        <li><b>双栏 Hero 验真舞台与 180px 手机微缩验字</b>：左侧 <code>356x200</code> 高清封面验字台（一键切换 <code>Full HD</code> 与真实 <code>180x101</code> 手机信息流小图），右侧完整展示无截断标题、频道主页跳转、4 张硬核 KPI 卡片（<code>中位数异常倍数</code>、<code>总播放 vs 基线</code>、<code>VPH 小时增速 + 流速倍数</code>、<code>赞播比有机验真</code>）及快捷动作</li>
+        <li><b>多行复盘笔记、自定义 <code>#标签</code> 与 <code>本片已剪藏 (N)</code> 抽屉</b>：支持 <code>待拆解 / 可改编 / 已制作</code> 三态流转、多行自适应心得记录与自定义 <code>#标签</code>（持久化至 SQLite，支持收藏库输入 <code>#标签</code> 秒搜并自动注入 AI 指令），并可直接在详情页展开查看、编辑或移除从本片剪藏的全部爆款元件</li>
+        <li><b>可点击近 15 期长片柱状图与简介清洗外链库</b>：点击图表下方任意 <code>#1..#15</code> 历史柱位即可零配额直拆该期兄弟视频；Tab 1 自动清洗去重简介中的代码库、产品工具与参考外链（自动剥离 UTM 追踪参数与短链噪音），并附带可折叠完整简介原文框</li>
+        <li><b>Top 20 高赞热评与双列信号矿脉</b>：按需仅耗 <code>1 点</code> 配额拉取并离线缓存于 SQLite（二次查看 <code>0</code> 配额），自动聚类评论时间戳共鸣热点并以双列卡片提炼观众追问、争议与下期催更选题</li>
       </ul>
     </td>
   </tr>
   <tr>
-    <td width="52%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="440" alt="Outspike 法医拆解台：0 配额 00:00-00:45 黄金开场留存钩子逐字稿与四套 AI 法医拆解指令工作台" /></td>
+    <td width="52%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="440" alt="Outspike 全宽独立视频详情页：StoryBlueprint 分幕叙事蓝图、00:00-00:45 黄金开场留存钩子逐字稿、?t= 秒级跳转与双栏 AI 拆解指令工作台" /></td>
     <td width="48%">
-      <b>Tab 3 &amp; 4 &mdash; 00:00-00:45 钩子逐字稿、真实留存波峰与 AI 指令工作台</b>
+      <b>Tab 3--4 &mdash; StoryBlueprint 分幕叙事蓝图、<code>?t=</code> 秒级跳原片与双栏 AI 指令台</b>
       <ul>
-        <li><b>官方章节骨架与 0 配额逐字稿</b>：零请求解析简介官方 Chapters，零配额提取时间轴字幕（含本地 <code>yt-dlp</code> 静默兜底），高亮切分 <code>00:00 - 00:45</code> 钩子区并支持关键词或 <code>+-15s</code> 时间戳检索</li>
-        <li><b>渐进式留存曲线与 Storyboard 悬停联动条（单视频懒加载 · 0 配额）</b>：双路径解析 YouTube <code>Most Replayed</code> 热力曲线（<code>macroMarkersListEntity</code> + <code>heatMarkerRenderer</code>），在字幕页绘制 40 槽交互式留存条（叠加官方章节刻度与评论时间戳热点），鼠标悬停按需裁切展示对应 YouTube Storyboard 画面帧（<code>BoundedImageCache</code> 严格限流），点击直跳对应逐字稿；同步绑定 Top 3 回看波峰、可选 <code>SponsorBlock</code> 干货占比与离线 <code>PacingTelemetry</code>（英文 <code>WPM</code> / 中文 <code>字/分</code> 与前 15 秒 Click-to-Hook 兑现速览）</li>
-        <li><b>拆解台一键剪藏原子元件</b>：在右侧拆解台、黄金开场区、留存波峰卡片及联动条预览区一键剪藏开头钩子、自动挖空标题母版、封面视觉骨架与高留存波峰片段至本地原子爆款元件库</li>
-        <li><b>工具无关「原始素材档案（Source Dossier）」一键复制/导出（0 配额）</b>：在右侧拆解台一键复制或导出 Markdown / JSON 事实档案，客观汇总硬指标（含 <code>VPH</code>）、简介清洗去重产品/工具/代码库外链、官方章节、零截断按章分段逐字稿、<code>Most Replayed</code> Top 3 波峰原话及评论区追问争议，零下游话术或特定工具绑定</li>
-        <li><b>4 套全量五语种 AI 拆解指令模板</b>（<b>English / 简体中文 / 繁體中文 / 日本語 / 한국어</b>）：自动打包 15 期硬指标、官方章节、<code>Most Replayed</code> 波峰原话、节奏参考、评论信号矿脉、个人复盘笔记与完整按章节分段逐字稿（支持 <code>完整逐字稿 / 精简 12K</code> 自由切换）</li>
-        <li>一键复制 Markdown 档案，直接粘贴至 <b>Claude / ChatGPT / Gemini / Cursor / Antigravity</b> 开箱深拆</li>
+        <li><b>左侧 <code>StoryBlueprint</code> 分幕叙事蓝图 + 右侧全量逐字稿</b>：Tab 3 采用 <code>316px + 1fr</code> 双栏结构，左栏将官方章节（无章节视频自动由留存波峰推导分幕）融合为带心理意图（<code>ActIntentKind</code>）、时长占比 <code>%</code>、波峰标记与推荐视觉载体（<code>VisualCarrierKind</code>）的分幕蓝图（点击任意分幕即定位右侧台词，支持一键复制 <code>StoryBlueprint .md</code>），右栏呈现隔离高亮的 <code>00:00 - 00:45</code> 黄金开场钩子区与完整时间轴逐字稿</li>
+        <li><b>全链路 <code>?t=</code> 精准秒数跳原片与逐行 <code>+ 剪藏此句</code></b>：在 <code>208x117</code> Storyboard 帧预览栏、横向并排的 Top 3 <code>Most Replayed</code> 波峰卡片、黄金开场区表头以及逐字稿每一行均提供 <code>?t=MM:SS</code> 精准跳原片按钮，任意单句台词均可一键 <code>+ 剪藏此句</code> 存入原子元件库</li>
+        <li><b>渐进式留存曲线与 Storyboard 悬停联动条（0 配额）</b>：40 槽交互式 <code>Most Replayed</code> 热力条叠加章节与评论热点、<code>BoundedImageCache</code> 本地懒裁切 Storyboard 画面帧、可选 <code>SponsorBlock</code> 干货占比与离线 <code>PacingTelemetry</code> 语速参考</li>
+        <li><b>双栏 AI 指令工作台、原始素材档案与叙事蓝图导出</b>：左栏汇集 4 套五语种母版选择、目标改编赛道、证据就绪胶囊（含 <code>分幕蓝图</code>、<code>简介外链</code>、<code>留存波峰</code>）、<code>完整 / 精简 12K</code> 开关及一键复制/导出工具无关 <code>SourceDossier</code>（<code>.md</code> / <code>.json</code>）与 <code>StoryBlueprint</code>（<code>.md</code>），右栏并排实时展示宽幅 Markdown 预览</li>
       </ul>
     </td>
   </tr>
@@ -213,7 +212,7 @@ Outspike 开箱即提供：
       <b>9 大内置赛道 + 自定义赛道包编辑器</b>
       <ul>
         <li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li>
-        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范）、5 套面向 AI / 计算机 / 独立 App / 创业 / 商业的高信噪比一键模板、<b>单条种子词一键启用/暂停切换与实时扫描配额预估</b>（精细控制每日配额而不丢失原词），自由配置赛道包名称、默认语种与订阅上限</li>
+        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆自建赛道包——亦支持直接就地定制任一内置赛道的双轨种子词并一键恢复单包出厂种子——内置<b>双轨并排种子词编辑器</b>（左列配置 <code>relevance</code> 低粉钩子句式、右列配置 <code>viewCount</code> 1--3 词热门主题锚点）、<b>单条种子词一键启用/暂停切换与双模式实时配额预估</b>、顶部赛道栏一键置顶开关、<b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范）及 5 套面向 AI / 计算机 / 独立 App / 创业 / 商业的高信噪比一键模板</li>
         <li>原生内置 <b>5 大界面与 AI 拆解语言</b>（<b>English / 简体中文 / 繁體中文 / 日本語 / 한국어</b> + 自动跟随系统语言，支持 <code>Cmd+L</code> / <code>Ctrl+L</code> 在最近使用的两种语言间零刷新瞬切）</li>
       </ul>
     </td>
@@ -253,7 +252,10 @@ Outspike 开箱即提供：
 | `Cmd+Shift+E` / `Ctrl+Shift+E` | 一键导出当前筛选结果为 UTF-8 JSON 至下载目录 |
 | `Cmd+,` / `Ctrl+,` | 打开双页偏好设置工作台（通用与网络 + 外观与图标，支持全量实时预览与取消一键回滚） |
 | `Cmd+B` / `Ctrl+B` | 折叠 / 展开左侧导航栏 |
-| `Cmd+I` / `Ctrl+I` | 折叠 / 展开右侧法医拆解工作台 |
+| `Cmd+I` / `Ctrl+I` | 打开 / 关闭当前选中视频的全宽沉浸式独立详情页 |
+| `Esc` 或 `Cmd+[` / `Ctrl+[` | 从独立视频详情页无损返回原列表（100% 保留滚动位置、筛选与勾选对比状态） |
+| `1` / `2` / `3` / `4` | 详情页非输入框焦点下瞬切 4 个宽幅标签页（`异常数据与简介外链` / `高赞热评矿脉` / `留存蓝图与逐字稿` / `AI 拆解指令工作台`） |
+| `J` / `K` | 在独立视频详情页内切换当前批次 `下一条` / `上一条` 视频 |
 | `Cmd+L` / `Ctrl+L` | 在最近使用的两种界面与拆解 Prompt 语言（`English / 简体中文 / 繁體中文 / 日本語 / 한국어`）之间零刷新瞬切 |
 | `Cmd+Shift+L` / `Ctrl+Shift+L` | 一键反转当前生效的深色 / 浅色外观主题 |
 
