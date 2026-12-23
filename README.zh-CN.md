@@ -140,7 +140,7 @@ Outspike 开箱即提供：
         <li><b>渐进式留存曲线与 Storyboard 悬停联动条（单视频懒加载 · 0 配额）</b>：双路径解析 YouTube <code>Most Replayed</code> 热力曲线（<code>macroMarkersListEntity</code> + <code>heatMarkerRenderer</code>），在字幕页绘制 40 槽交互式留存条（叠加官方章节刻度与评论时间戳热点），鼠标悬停按需裁切展示对应 YouTube Storyboard 画面帧（<code>BoundedImageCache</code> 严格限流），点击直跳对应逐字稿；同步绑定 Top 3 回看波峰、可选 <code>SponsorBlock</code> 干货占比与离线 <code>PacingTelemetry</code>（英文 <code>WPM</code> / 中文 <code>字/分</code> 与前 15 秒 Click-to-Hook 兑现速览）</li>
         <li><b>拆解台一键剪藏原子元件</b>：在右侧拆解台、黄金开场区、留存波峰卡片及联动条预览区一键剪藏开头钩子、自动挖空标题母版、封面视觉骨架与高留存波峰片段至本地原子爆款元件库</li>
         <li><b>工具无关「原始素材档案（Source Dossier）」一键复制/导出（0 配额）</b>：在右侧拆解台一键复制或导出 Markdown / JSON 事实档案，客观汇总硬指标（含 <code>VPH</code>）、简介清洗去重产品/工具/代码库外链、官方章节、零截断按章分段逐字稿、<code>Most Replayed</code> Top 3 波峰原话及评论区追问争议，零下游话术或特定工具绑定</li>
-        <li><b>4 套全量双语 AI 拆解指令模板</b>：自动打包 15 期硬指标、官方章节、<code>Most Replayed</code> 波峰原话、节奏参考、评论信号矿脉、个人复盘笔记与完整按章节分段逐字稿（支持 <code>完整逐字稿 / 精简 12K</code> 自由切换）</li>
+        <li><b>4 套全量五语种 AI 拆解指令模板</b>（<b>English / 简体中文 / 繁體中文 / 日本語 / 한국어</b>）：自动打包 15 期硬指标、官方章节、<code>Most Replayed</code> 波峰原话、节奏参考、评论信号矿脉、个人复盘笔记与完整按章节分段逐字稿（支持 <code>完整逐字稿 / 精简 12K</code> 自由切换）</li>
         <li>一键复制 Markdown 档案，直接粘贴至 <b>Claude / ChatGPT / Gemini / Cursor / Antigravity</b> 开箱深拆</li>
       </ul>
     </td>
@@ -213,8 +213,8 @@ Outspike 开箱即提供：
       <b>9 大内置赛道 + 自定义赛道包编辑器</b>
       <ul>
         <li>开箱覆盖 9 大主流创作者赛道，并支持 <code>Cmd+K</code> / <code>Ctrl+K</code> 全网任意关键词突击扫描</li>
-        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范）、5 套面向 AI / 计算机 / 独立 App / 创业 / 商业的高信噪比一键模板、<b>单条种子词一键启用/暂停切换与实时扫描配额预估</b>（精细控制每日配额而不丢失原词），自由配置中英名称、默认语种与订阅上限</li>
-        <li>内置 <b>EN / 简体中文</b> 界面与 AI 拆解指令零刷新瞬切（<code>Cmd+L</code> / <code>Ctrl+L</code>）</li>
+        <li>按 <code>Cmd+N</code> / <code>Ctrl+N</code> 随时新建、编辑或克隆赛道包，内置 <b>24 枚纯 Lucide 矢量图标选择器</b>（全仓严格 Zero-Emoji 规范）、5 套面向 AI / 计算机 / 独立 App / 创业 / 商业的高信噪比一键模板、<b>单条种子词一键启用/暂停切换与实时扫描配额预估</b>（精细控制每日配额而不丢失原词），自由配置赛道包名称、默认语种与订阅上限</li>
+        <li>原生内置 <b>5 大界面与 AI 拆解语言</b>（<b>English / 简体中文 / 繁體中文 / 日本語 / 한국어</b> + 自动跟随系统语言，支持 <code>Cmd+L</code> / <code>Ctrl+L</code> 在最近使用的两种语言间零刷新瞬切）</li>
       </ul>
     </td>
   </tr>
@@ -254,7 +254,7 @@ Outspike 开箱即提供：
 | `Cmd+,` / `Ctrl+,` | 打开双页偏好设置工作台（通用与网络 + 外观与图标，支持全量实时预览与取消一键回滚） |
 | `Cmd+B` / `Ctrl+B` | 折叠 / 展开左侧导航栏 |
 | `Cmd+I` / `Ctrl+I` | 折叠 / 展开右侧法医拆解工作台 |
-| `Cmd+L` / `Ctrl+L` | `EN / 简体中文` 界面与拆解 Prompt 语言零刷新瞬切 |
+| `Cmd+L` / `Ctrl+L` | 在最近使用的两种界面与拆解 Prompt 语言（`English / 简体中文 / 繁體中文 / 日本語 / 한국어`）之间零刷新瞬切 |
 | `Cmd+Shift+L` / `Ctrl+Shift+L` | 一键反转当前生效的深色 / 浅色外观主题 |
 
 </details>
@@ -284,7 +284,7 @@ cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
 
 - **端到端无头发现与素材管线**：通过 `watchlist hot`（`--days 1|5|7|30`、`--group`、`--duration long|short|all`、`--sort vph|vel_mult|velocity|mult|views`、`--rss-fast | --refresh | --offline`）与 `scan <query-or-pack>`（`--days 1|5|7|14|30`、`--mode outlier|fresh`、`--include-long`，与桌面端共享 SQLite 缓存键、短窗 `order=viewCount`、Top-45 频道配额护栏并在 JSON/Markdown 输出 `velocity_multiplier`）捕获热片，直接衔接 `dossier <video-id-or-url...>` 导出结构化素材包。
 - **工具无关 `SourceDossier` 契约（`outspike.source_dossier.v1`）**：`dossier` 为单片或 `2--5` 条跨源视频输出纯客观事实包——硬指标（`VPH`、日均流速、频道倍数、时长、发布时间）、从简介清洗去重提取的产品/工具/代码库/参考外链清单、官方章节、按章分段完整逐字稿、`Most Replayed` Top 3 留存波峰原话及评论区追问与争议（多片自动聚合共享外链与共享痛点），不绑定任何下游叙事模板、Agent 或渲染工具。
-- **本地缓存优先与离线模式**：默认优先命中 SQLite 缓存；支持 `--offline`（严格零联网）与 `--refresh`（强制穿透刷新 24h 缓存）。
+- **本地缓存优先与离线模式**：默认优先命中 SQLite 缓存；支持 `--offline`（严格零联网）、`--refresh`（强制穿透刷新 24h 缓存）与 `--lang en|zh-CN|zh-TW|ja|ko`（五语种 Markdown 报告与 AI 简报输出）。
 - **`StoryBlueprint` 与本地元件检索**：`blueprint <video-url-or-id>` 输出含 `"platform": "youtube"` 预留字段的分幕心理意图蓝图，`atoms search` 支持按 `--kind`、`--tag`、`--status`、`--query` 检索本地 `video_study_notes` 与 `swipe_atoms`。
 
 ### 跨平台支持矩阵

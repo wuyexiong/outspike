@@ -213,8 +213,8 @@ What Outspike gives you out of the box:
       <b>9 Built-in Verticals + Custom Pack Builder</b>
       <ul>
         <li>Ships with 9 ready-to-scout creator verticals plus <code>Cmd+K</code> / <code>Ctrl+K</code> universal keyword blitz for any topic worldwide</li>
-        <li>Create, edit, or clone custom packs (<code>Cmd+N</code> / <code>Ctrl+N</code>) with a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), 5 one-click high-SNR starter templates (AI Agents, CS &amp; Systems, Mobile &amp; Indie Apps, Startups &amp; Solo Founders, Business Models), <b>per-seed enable/pause toggles with live scan quota preview</b> (fine-tune daily API quota without deleting seed phrases), bilingual names, default language, and subscriber cap</li>
-        <li>Instant zero-reload <b>EN / 简体中文</b> UI &amp; Prompt Studio language switching (<code>Cmd+L</code> / <code>Ctrl+L</code>)</li>
+        <li>Create, edit, or clone custom packs (<code>Cmd+N</code> / <code>Ctrl+N</code>) with a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), 5 one-click high-SNR starter templates (AI Agents, CS &amp; Systems, Mobile &amp; Indie Apps, Startups &amp; Solo Founders, Business Models), <b>per-seed enable/pause toggles with live scan quota preview</b> (fine-tune daily API quota without deleting seed phrases), unified display name, default language, and subscriber cap</li>
+        <li>Native 5-language UI, CLI &amp; Prompt Studio localization (<b>English / 简体中文 / 繁體中文 / 日本語 / 한국어</b> + OS Follow System, with instant <code>Cmd+L</code> / <code>Ctrl+L</code> MRU two-language quick toggle)</li>
       </ul>
     </td>
   </tr>
@@ -254,7 +254,7 @@ What Outspike gives you out of the box:
 | `Cmd+,` / `Ctrl+,` | Open Preferences (General &amp; Network + Appearance &amp; Icon with live preview and atomic Cancel rollback) |
 | `Cmd+B` / `Ctrl+B` | Toggle Left Navigation Sidebar |
 | `Cmd+I` / `Ctrl+I` | Toggle Right Forensic Teardown Inspector |
-| `Cmd+L` / `Ctrl+L` | Instant `EN / 简体中文` UI &amp; Prompt Studio language switch |
+| `Cmd+L` / `Ctrl+L` | Instant zero-reload toggle between your two most recently used UI &amp; Prompt Studio languages (`English / 简体中文 / 繁體中文 / 日本語 / 한국어`) |
 | `Cmd+Shift+L` / `Ctrl+Shift+L` | Toggle effective Dark / Light theme |
 
 </details>
@@ -284,7 +284,7 @@ cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
 
 - **End-to-end discovery-to-dossier pipeline**: combine `watchlist hot` (`--days 1|5|7|30`, `--group`, `--duration long|short|all`, `--sort vph|vel_mult|velocity|mult|views`, `--rss-fast | --refresh | --offline`) and `scan <query-or-pack>` (`--days 1|5|7|14|30`, `--mode outlier|fresh`, `--include-long`, sharing desktop SQLite cache keys, short-window `order=viewCount`, Top-45 channel quota guardrail, and `velocity_multiplier` in JSON/Markdown) with `dossier <video-id-or-url...>` for zero-GUI automation.
 - **Tool-agnostic `SourceDossier` contract (`outspike.source_dossier.v1`)**: `dossier` exports pure, objective evidence for `1` video or `2--5` merged videos -- hard metrics (`VPH`, daily velocity, channel multiplier, duration, publish time), cleaned & deduplicated product/tool/repo links extracted from video descriptions, official chapters, full chapter-segmented transcripts, `Most Replayed` Top 3 quotes, and viewer questions/debates (plus shared links and pain points across multi-video cohorts) without locking into any specific storytelling template, agent, or video renderer.
-- **Cache-first & offline-ready**: hits local SQLite cache by default; pass `--offline` for guaranteed zero-network runs or `--refresh` to bypass the 24h cache.
+- **Cache-first & offline-ready**: hits local SQLite cache by default; pass `--offline` for guaranteed zero-network runs, `--refresh` to bypass the 24h cache, or `--lang en|zh-CN|zh-TW|ja|ko` to localize Markdown reports and AI briefs.
 - **`StoryBlueprint` & local knowledge search**: `blueprint <video-url-or-id>` outputs an act-by-act psychological intent blueprint (pre-tagged with `"platform": "youtube"`), and `atoms search` queries both `video_study_notes` and `swipe_atoms` by `--kind`, `--tag`, `--status`, and `--query`.
 
 ### Platform Support

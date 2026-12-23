@@ -64,6 +64,7 @@
 5. **100% 本地零云端**：不做桌面后台改版轮询，包装打磨聚焦作者封面视觉墙与 `180px` 盲测沙盒。
 6. **上游情报与下游制作严格解耦（Tool-Agnostic）**：`SourceDossier` 与 CLI 输出纯客观事实、时间戳原话、清洗外链与观众痛点，零下游工具或话术绑定。
 7. **检索精准度与召回率双轨治理**：`低粉黑马` 走 `relevance` + 句式/细分双层词保小号纯度；`最新爆款` 走短窗 `viewCount` + 短主题词 + `velocity_multiplier` 捞头部热片；核心垂类零漏网监控由「80 精选分组频道池 + 0 配额官方 RSS 快扫」兜底。
+8. **编译期强类型五语种架构（`en / zh-CN / zh-TW / ja / ko`）**：按业务域分片 `crates/outspike-core/locales/*.toml` 由 `build.rs` 在编译期做五语完备性、具名占位符与 Zero-Emoji 校验并生成 `&'static str` 零拷贝访问器，搭配 `LocalizedOption` 动态 `SelectItem` 实现 GPUI 120Hz 零分配多语热切换。
 
 ---
 
