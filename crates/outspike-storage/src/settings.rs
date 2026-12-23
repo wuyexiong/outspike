@@ -104,6 +104,8 @@ pub struct WindowGeometry {
     pub maximized: bool,
     pub left_sidebar_width: f32,
     pub left_sidebar_collapsed: bool,
+    #[serde(default)]
+    pub watchlist_roster_collapsed: bool,
 }
 
 impl Default for WindowGeometry {
@@ -116,6 +118,7 @@ impl Default for WindowGeometry {
             maximized: false,
             left_sidebar_width: 236.0,
             left_sidebar_collapsed: false,
+            watchlist_roster_collapsed: false,
         }
     }
 }

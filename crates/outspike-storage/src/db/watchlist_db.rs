@@ -295,6 +295,49 @@ pub fn remove_watched_channel(conn: &Connection, channel_id: &str) -> StorageRes
     Ok(removed > 0)
 }
 
+/// Atomically deletes a batch of tracked Watchlist channels inside a single SQLite `SAVEPOINT`,
+/// returning the exact count of deleted rows (`0` when `channel_ids` is empty).
+///
+/// Rolls back the entire savepoint if any entry in `channel_ids` is blank after trimming.
+pub fn remove_watched_channels_batch(
+    conn: &Connection,
+    channel_ids: &[String],
+) -> StorageResult<usize> {
+    if channel_ids.is_empty() {
+        return Ok(0);
+    }
+    conn.execute_batch("SAVEPOINT sp_watchlist_remove_batch;")?;
+    let mut removed = 0usize;
+    let res: StorageResult<()> = (|| {
+        for raw_id in channel_ids {
+            let clean_id = raw_id.trim();
+            if clean_id.is_empty() {
+                return Err(StorageError::Validation(
+                    "Watched channel ID must not be empty".to_owned(),
+                ));
+            }
+            removed += conn.execute(
+                "DELETE FROM watched_channels WHERE channel_id = ?1",
+                params![clean_id],
+            )?;
+        }
+        Ok(())
+    })();
+
+    match res {
+        Ok(()) => {
+            conn.execute_batch("RELEASE SAVEPOINT sp_watchlist_remove_batch;")?;
+            Ok(removed)
+        }
+        Err(err) => {
+            let _ = conn.execute_batch(
+                "ROLLBACK TO SAVEPOINT sp_watchlist_remove_batch; RELEASE SAVEPOINT sp_watchlist_remove_batch;",
+            );
+            Err(err)
+        }
+    }
+}
+
 /// Returns `true` if `channel_id` is currently tracked in `watched_channels`.
 pub fn is_channel_watched(conn: &Connection, channel_id: &str) -> StorageResult<bool> {
     let exists: Option<i64> = conn

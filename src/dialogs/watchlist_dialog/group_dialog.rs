@@ -6,7 +6,7 @@ use crate::theme::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Sizable as _, StyledExt as _, WindowExt as _,
+    StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::DialogFooter,
     form::{Field, Form},
@@ -18,7 +18,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, TestSupportExt as _, Window, div, px,
 };
 use outspike_core::i18n::{
     Locale,
@@ -173,26 +174,41 @@ impl Render for WatchlistGroupEditorFormView {
                             .text_color(pal.text_sec)
                             .child(watchlist::grp_step1_select_channel(locale)),
                     )
-                    .child(h_flex().w_full().flex_wrap().gap_1p5().children(
-                        watched_channels.iter().enumerate().map(|(idx, ch)| {
-                            let is_sel = active_cid.as_deref() == Some(ch.channel_id.as_str());
-                            let cid = ch.channel_id.clone();
-                            let grp = ch.group_name.clone();
-                            let label = if grp.trim().is_empty() {
-                                ch.channel_title.clone()
-                            } else {
-                                format!("{} [{}]", ch.channel_title, grp.trim())
-                            };
-                            Button::new(SharedString::from(format!("wl-grp-ch-{idx}")))
-                                .xsmall()
-                                .when(is_sel, Button::primary)
-                                .when(!is_sel, Button::outline)
-                                .label(label)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.select_channel(cid.clone(), &grp, window, cx);
-                                }))
-                        }),
-                    )),
+                    .child(
+                        div()
+                            .id("wl-grp-channel-scroll")
+                            .test_support()
+                            .w_full()
+                            .max_h(scaled_px(px(168.0), cx))
+                            .overflow_y_scroll()
+                            .p_2()
+                            .rounded(r_ctrl)
+                            .bg(pal.bg_elevated)
+                            .border_1()
+                            .border_color(pal.border)
+                            .child(h_flex().w_full().flex_wrap().gap_1p5().children(
+                                watched_channels.iter().enumerate().map(|(idx, ch)| {
+                                    let is_sel =
+                                        active_cid.as_deref() == Some(ch.channel_id.as_str());
+                                    let cid = ch.channel_id.clone();
+                                    let grp = ch.group_name.clone();
+                                    let label = if grp.trim().is_empty() {
+                                        ch.channel_title.clone()
+                                    } else {
+                                        format!("{} [{}]", ch.channel_title, grp.trim())
+                                    };
+                                    Button::new(SharedString::from(format!("wl-grp-ch-{idx}")))
+                                        .h(pill_h)
+                                        .px(px(9.0))
+                                        .when(is_sel, Button::primary)
+                                        .when(!is_sel, Button::outline)
+                                        .label(label)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.select_channel(cid.clone(), &grp, window, cx);
+                                        }))
+                                }),
+                            )),
+                    ),
             )
             .child(
                 Form::new().gap_2().child(
@@ -220,7 +236,8 @@ impl Render for WatchlistGroupEditorFormView {
                     )
                     .child(
                         Button::new("wl-grp-clear")
-                            .xsmall()
+                            .h(pill_h)
+                            .px(px(9.0))
                             .outline()
                             .label(watchlist::group_ungrouped(locale))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -234,7 +251,8 @@ impl Render for WatchlistGroupEditorFormView {
                             .map(|(idx, (name, cnt))| {
                                 let pick_name = name.clone();
                                 Button::new(SharedString::from(format!("wl-grp-pick-{idx}")))
-                                    .xsmall()
+                                    .h(pill_h)
+                                    .px(px(9.0))
                                     .outline()
                                     .label(format!("{name} ({cnt})"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -273,7 +291,8 @@ impl Render for WatchlistGroupEditorFormView {
                                         Button::new(SharedString::from(format!(
                                             "wl-grp-rename-src-{idx}"
                                         )))
-                                        .xsmall()
+                                        .h(pill_h)
+                                        .px(px(9.0))
                                         .when(is_sel, Button::primary)
                                         .when(!is_sel, Button::outline)
                                         .label(format!("{name} ({cnt})"))

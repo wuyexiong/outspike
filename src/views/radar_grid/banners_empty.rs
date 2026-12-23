@@ -277,6 +277,7 @@ impl RadarGridView {
             watchlist_total,
             watchlist_window_days,
             watchlist_has_group_filter,
+            watchlist_has_focused_channel,
             watchlist_duration_mode,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
@@ -309,6 +310,7 @@ impl RadarGridView {
                 store.watchlist_count(),
                 store.watchlist_window_days,
                 store.watchlist_group_filter.is_some(),
+                store.watchlist_focused_channel_id.is_some(),
                 store.watchlist_duration_mode,
             )
         };
@@ -408,6 +410,7 @@ impl RadarGridView {
             && watchlist_total > 0
             && (watchlist_window_days.is_some()
                 || watchlist_has_group_filter
+                || watchlist_has_focused_channel
                 || watchlist_duration_mode != WatchlistDurationMode::All);
         let show_wl_refresh_cta =
             !scanning && matches!(active_nav, NavTarget::ChannelWatchlist) && watchlist_total > 0;
@@ -545,6 +548,7 @@ impl RadarGridView {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.set_watchlist_window(None, cx);
                                                 store.set_watchlist_group_filter(None, cx);
+                                                store.set_watchlist_focused_channel(None, cx);
                                                 store.set_watchlist_duration_mode(
                                                     WatchlistDurationMode::All,
                                                     cx,

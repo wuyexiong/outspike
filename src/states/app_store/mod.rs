@@ -13,6 +13,7 @@ mod watchlist_jobs;
 
 pub use scan_filters::DiscoveryModeContext;
 pub use settings_prefs::clear_all_local_caches_blocking;
+use watchlist_jobs::WatchlistDbQueue;
 
 use crate::theme::theme_mode_from_pref;
 use chrono::Utc;
@@ -301,11 +302,13 @@ pub struct AppStore {
     pub watchlist_window_days: Option<u32>,
     pub watchlist_sort: SortBy,
     pub watchlist_group_filter: Option<String>,
+    pub watchlist_focused_channel_id: Option<String>,
     pub watchlist_duration_mode: WatchlistDurationMode,
     pub watchlist_refreshing: bool,
     pub watchlist_rss_refreshing: bool,
     pub watchlist_importing: bool,
     pub last_watchlist_export_path: Option<std::path::PathBuf>,
+    watchlist_db_queue: Arc<std::sync::Mutex<WatchlistDbQueue>>,
     pub outlier_pack_counts: HashMap<String, usize>,
     pub fresh_pack_counts: HashMap<String, usize>,
     /// Filtered & sorted O(1)-cloneable snapshot read directly by 120Hz `RadarGridView::render()`.
@@ -440,11 +443,13 @@ impl AppStore {
             watchlist_window_days: None,
             watchlist_sort: SortBy::ViewsPerDay,
             watchlist_group_filter: None,
+            watchlist_focused_channel_id: None,
             watchlist_duration_mode: WatchlistDurationMode::LongformOnly,
             watchlist_refreshing: false,
             watchlist_rss_refreshing: false,
             watchlist_importing: false,
             last_watchlist_export_path: None,
+            watchlist_db_queue: Arc::new(std::sync::Mutex::new(WatchlistDbQueue::default())),
             outlier_pack_counts: HashMap::new(),
             fresh_pack_counts: HashMap::new(),
             visible_outliers: Vector::new(),

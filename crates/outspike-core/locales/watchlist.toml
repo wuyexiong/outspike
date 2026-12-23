@@ -790,3 +790,243 @@ zh_cn = "频道已存入本地分组；按 {mod_key}+, 配置 YouTube API 密钥
 zh_tw = "頻道已存入本機分組；按 {mod_key}+, 設定 YouTube API 金鑰後即可連線解析 @handle。"
 ja = "チャンネルをローカル保存しました。@handle を解決するには設定 ({mod_key}+,) で API キーを保存してください。"
 ko = "채널을 로컬 그룹에 저장했습니다. 설정({mod_key}+,)에서 YouTube API 키를 등록하면 @handle을 온라인으로 확인할 수 있습니다."
+
+# Split Master-Detail Watchlist Roster, Health Filter & Dormant Batch Cleanup (`views/radar_grid/watchlist_roster.rs`)
+
+[group_all]
+en = "All Channels"
+zh_cn = "全部频道"
+zh_tw = "全部頻道"
+ja = "全チャンネル"
+ko = "전체 채널"
+
+[btn_collapse_roster]
+en = "Hide Channels"
+zh_cn = "收起频道栏"
+zh_tw = "收起頻道欄"
+ja = "CH一覧を隠す"
+ko = "채널 목록 접기"
+
+[btn_expand_roster_count]
+en = "Channels ({count})"
+zh_cn = "展开频道栏 ({count})"
+zh_tw = "展開頻道欄 ({count})"
+ja = "CH一覧 ({count})"
+ko = "채널 목록 ({count})"
+
+[roster_search_placeholder]
+en = "Search channel or @handle..."
+zh_cn = "搜索频道名或 @handle..."
+zh_tw = "搜尋頻道名或 @handle..."
+ja = "CH名または @handle を検索..."
+ko = "채널명 또는 @handle 검색..."
+
+[roster_sort_recent_active]
+en = "Recently Active"
+zh_cn = "最近更新"
+zh_tw = "最近更新"
+ja = "最近更新"
+ko = "최근 업로드"
+
+[roster_sort_dormant_longest]
+en = "Longest Dormant"
+zh_cn = "停更最久"
+zh_tw = "停更最久"
+ja = "休止期間順"
+ko = "장기 휴면순"
+
+[roster_sort_median_views]
+en = "Median Views"
+zh_cn = "中位播放"
+zh_tw = "中位觀看"
+ja = "中央値再生順"
+ko = "중앙값 조회순"
+
+[roster_sort_subscribers]
+en = "Subscribers"
+zh_cn = "订阅数"
+zh_tw = "訂閱數"
+ja = "登録者数順"
+ko = "구독자순"
+
+[roster_sort_title_az]
+en = "Name A-Z"
+zh_cn = "名称 A-Z"
+zh_tw = "名稱 A-Z"
+ja = "名前 A-Z"
+ko = "이름 A-Z"
+
+[health_tab_all]
+en = "All {count}"
+zh_cn = "全部 {count}"
+zh_tw = "全部 {count}"
+ja = "全 {count}"
+ko = "전체 {count}"
+
+[health_tab_active]
+en = "Active {count}"
+zh_cn = "活跃 {count}"
+zh_tw = "活躍 {count}"
+ja = "稼働 {count}"
+ko = "활성 {count}"
+
+[health_tab_dormant]
+en = "Dormant {count}"
+zh_cn = "停更 {count}"
+zh_tw = "停更 {count}"
+ja = "休止 {count}"
+ko = "휴면 {count}"
+
+[health_tab_low_snr]
+en = "Low SNR {count}"
+zh_cn = "低信噪 {count}"
+zh_tw = "低訊噪 {count}"
+ja = "低SNR {count}"
+ko = "저신호 {count}"
+
+[recency_today]
+en = "Today"
+zh_cn = "今日更新"
+zh_tw = "今日更新"
+ja = "本日更新"
+ko = "오늘 업로드"
+
+[recency_yesterday]
+en = "Yesterday"
+zh_cn = "昨天更新"
+zh_tw = "昨天更新"
+ja = "昨日更新"
+ko = "어제 업로드"
+
+[recency_days_ago]
+en = "{days}d ago"
+zh_cn = "{days}天前"
+zh_tw = "{days}天前"
+ja = "{days}日前"
+ko = "{days}일 전"
+
+[recency_pending_sync]
+en = "Pending"
+zh_cn = "待同步"
+zh_tw = "待同步"
+ja = "未同期"
+ko = "대기 중"
+
+[prune_callout_detected]
+en = "{count} dormant (>90d)"
+zh_cn = "检测到 {count} 个 >90天停更号"
+zh_tw = "偵測到 {count} 個 >90天停更號"
+ja = "90日超の休止 {count} CH"
+ko = "90일 초과 휴면 {count}개"
+
+[btn_enter_prune]
+en = "Clean Up"
+zh_cn = "清理停更"
+zh_tw = "清理停更"
+ja = "休止整理"
+ko = "휴면 정리"
+
+[btn_prune_select_90d]
+en = ">90d ({count})"
+zh_cn = "选 >90天 ({count})"
+zh_tw = "選 >90天 ({count})"
+ja = ">90日 ({count})"
+ko = ">90일 ({count})"
+
+[btn_prune_select_180d]
+en = ">180d ({count})"
+zh_cn = "选 >180天 ({count})"
+zh_tw = "選 >180天 ({count})"
+ja = ">180日 ({count})"
+ko = ">180일 ({count})"
+
+[btn_prune_add_low_snr]
+en = "+Low SNR ({count})"
+zh_cn = "+低信噪 ({count})"
+zh_tw = "+低訊噪 ({count})"
+ja = "+低SNR ({count})"
+ko = "+저신호 ({count})"
+
+[btn_exit_prune]
+en = "Done"
+zh_cn = "完成"
+zh_tw = "完成"
+ja = "完了"
+ko = "완료"
+
+[prune_footer_summary]
+en = "Selected {count} (-{count} pt)"
+zh_cn = "已选 {count} 个 (省 {count} 点配额)"
+zh_tw = "已選 {count} 個 (省 {count} 點配額)"
+ja = "{count} 件選択 (-{count} pt)"
+ko = "{count}개 선택 (-{count} 유닛)"
+
+[btn_confirm_batch_prune]
+en = "Remove ({count})"
+zh_cn = "批量剔除 ({count})"
+zh_tw = "批次剔除 ({count})"
+ja = "一括削除 ({count})"
+ko = "일괄 제거 ({count})"
+
+[toast_batch_removed_channels]
+en = "Removed {count} channel(s) from Watchlist (saves {count} Deep Refresh quota units)."
+zh_cn = "已从关注频道批量剔除 {count} 个频道（每次深度强刷可省 {count} 点配额）。"
+zh_tw = "已從追蹤頻道批次剔除 {count} 個頻道（每次深度強刷可省 {count} 點配額）。"
+ja = "{count} チャンネルを一括削除しました（深層更新ごとに {count} pt 節約）。"
+ko = "워치리스트에서 {count}개 채널을 일괄 제거했습니다 (심층 새로고침 시 쿼터 {count} 유닛 절약)."
+
+[roster_empty_filtered]
+en = "No channels match the current search or health filter."
+zh_cn = "当前搜索或健康筛选下无匹配频道"
+zh_tw = "目前搜尋或健康篩選下無符合頻道"
+ja = "現在の検索・状態フィルタに一致するCHはありません"
+ko = "현재 검색 또는 상태 필터와 일치하는 채널이 없습니다"
+
+[btn_row_lab]
+en = "Lab"
+zh_cn = "Lab"
+zh_tw = "Lab"
+ja = "Lab"
+ko = "Lab"
+
+[tooltip_open_creator_lab]
+en = "Open Creator Lab (50-upload DNA teardown)"
+zh_cn = "进入 Creator Lab（50 期频道基因拆解）"
+zh_tw = "進入 Creator Lab（50 支頻道基因拆解）"
+ja = "チャンネル研究室を開く（直近50本DNA解剖）"
+ko = "크리에이터 랩 열기 (최근 50편 DNA 분석)"
+
+[tooltip_remove_channel]
+en = "Remove from Watchlist"
+zh_cn = "从关注频道移除"
+zh_tw = "從追蹤頻道移除"
+ja = "ウォッチリストから削除"
+ko = "워치리스트에서 제거"
+
+[focus_strip_author]
+en = "Focused: {channel}"
+zh_cn = "聚焦作者：{channel}"
+zh_tw = "聚焦創作者：{channel}"
+ja = "絞り込み: {channel}"
+ko = "집중 채널: {channel}"
+
+[focus_strip_videos_count]
+en = "{count} video(s)"
+zh_cn = "命中 {count} 条视频"
+zh_tw = "命中 {count} 支影片"
+ja = "{count} 本"
+ko = "영상 {count}개"
+
+[btn_focus_show_all]
+en = "Show All"
+zh_cn = "显示全部"
+zh_tw = "顯示全部"
+ja = "すべて表示"
+ko = "전체 보기"
+
+[btn_focus_open_lab]
+en = "Creator Lab"
+zh_cn = "Creator Lab"
+zh_tw = "Creator Lab"
+ja = "チャンネル研究室"
+ko = "크리에이터 랩"

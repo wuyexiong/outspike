@@ -663,7 +663,7 @@ impl AppStore {
             .any(|item| item.video_id == sel.video_id)
     }
 
-    fn filter_curated_pool_without_discovery_caps(
+    pub(super) fn filter_curated_pool_without_discovery_caps(
         pool: &[Arc<VideoOutlier>],
         spec: &FilterSpec,
         study_notes: &HashMap<String, VideoStudyNote>,
@@ -747,51 +747,10 @@ impl AppStore {
         }
 
         // Watchlist tracks explicitly chosen benchmark creators (including >50K channels discovered
-        // via Cmd+K @handle), so bypass discovery subs/multiplier caps and apply group, duration,
-        // hourly recency, and user-chosen Watchlist sort over `known_outliers`.
+        // via Cmd+K @handle), so bypass discovery subs/multiplier caps and apply group, single-creator
+        // focus, duration, hourly recency, and user-chosen Watchlist sort over `known_outliers`.
         if matches!(list_nav, NavTarget::ChannelWatchlist) {
-            let mut watched_ids: HashSet<&str> = HashSet::new();
-            let mut watched_handles_lower: HashSet<String> = HashSet::new();
-            for ch in self
-                .watched_channels
-                .iter()
-                .filter(|c| self.channel_matches_watchlist_group(c))
-            {
-                if !ch.is_handle_stub() && !ch.channel_id.trim().is_empty() {
-                    watched_ids.insert(ch.channel_id.as_str());
-                }
-                if ch.channel_handle.trim().starts_with('@') {
-                    watched_handles_lower.insert(ch.channel_handle.trim().to_ascii_lowercase());
-                } else if ch.is_handle_stub() {
-                    watched_handles_lower.insert(ch.channel_id.trim().to_ascii_lowercase());
-                }
-            }
-            let watched_pool: Vec<Arc<VideoOutlier>> = self
-                .known_outliers
-                .iter()
-                .filter(|v| {
-                    watched_ids.contains(v.channel_id.as_str())
-                        || (v.channel_handle.trim().starts_with('@')
-                            && watched_handles_lower
-                                .contains(&v.channel_handle.trim().to_ascii_lowercase()))
-                })
-                .filter(|v| {
-                    self.watchlist_duration_mode
-                        .matches_video(v.duration_sec, &v.title)
-                })
-                .filter(|v| {
-                    self.watchlist_window_days
-                        .is_none_or(|max_d| v.effective_age_hours() <= f64::from(max_d) * 24.0)
-                })
-                .cloned()
-                .collect();
-            let mut wl_spec = effective_spec;
-            wl_spec.sort_by = self.watchlist_sort;
-            let wl_items = Self::filter_curated_pool_without_discovery_caps(
-                &watched_pool,
-                &wl_spec,
-                &self.study_notes,
-            );
+            let wl_items = self.compute_watchlist_visible_outliers(&effective_spec);
             let unique_channels: HashSet<&str> =
                 wl_items.iter().map(|v| v.channel_id.as_str()).collect();
             self.visible_channel_count = unique_channels.len();

@@ -11,13 +11,14 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     menu::{DropdownMenu as _, PopupMenuItem},
-    select::Select,
+    select::{Select, SelectEvent, SelectState},
     tooltip::Tooltip,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, px,
+    Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    Window, point, px,
 };
 use outspike_core::{
     export::ExportFormat,
@@ -697,5 +698,141 @@ impl RadarGridView {
                     ))
                     .child(Self::render_export_dropdown_button(locale, ctrl_h)),
             )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Binds all 7 pre-constructed discovery filter SelectState entities in one helper before constructing RadarGridView."
+    )]
+    pub(super) fn attach_filter_select_subscriptions(
+        max_subs_select: &Entity<SelectState<Vec<FilterOption<u64>>>>,
+        min_mult_select: &Entity<SelectState<Vec<FilterOption<u32>>>>,
+        lang_select: &Entity<SelectState<Vec<FilterOption<SharedString>>>>,
+        window_select: &Entity<SelectState<Vec<FilterOption<u32>>>>,
+        per_channel_select: &Entity<SelectState<Vec<FilterOption<usize>>>>,
+        style_select: &Entity<SelectState<Vec<FilterOption<Option<ContentStyle>>>>>,
+        sort_select: &Entity<SelectState<Vec<FilterOption<SortBy>>>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        subscriptions: &mut Vec<Subscription>,
+    ) {
+        subscriptions.push(cx.subscribe_in(
+            max_subs_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<u64>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(max_subs)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.max_subs = *max_subs);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            min_mult_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<u32>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(tenths)) = ev {
+                    let mult = f64::from(*tenths) / 10.0;
+                    Self::mutate_filter_spec(cx, |spec| {
+                        spec.min_multiplier = mult;
+                        spec.min_views_to_subs = if mult <= 0.0 {
+                            0.0
+                        } else if (mult - 3.5).abs() < 0.05 {
+                            3.0
+                        } else {
+                            mult
+                        };
+                    });
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            lang_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<SharedString>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(lang)) = ev {
+                    GlobalStore::get(cx)
+                        .update(cx, |store, cx| store.set_search_language(lang.clone(), cx));
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            window_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<u32>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(days)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.max_age_days = *days);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            per_channel_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<usize>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(cap)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.max_per_channel = *cap);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            style_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<Option<ContentStyle>>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(style)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.style = *style);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
+            sort_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<SortBy>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(sort_by)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.sort_by = *sort_by);
+                }
+            },
+        ));
+    }
+
+    pub(super) fn sync_selects_from_filter_spec(
+        &mut self,
+        spec: &FilterSpec,
+        lang: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mult_tenths = min_mult_tenths_from_f64(spec.min_multiplier);
+        self.max_subs_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.max_subs, window, cx);
+        });
+        self.min_mult_select.update(cx, |s, cx| {
+            s.set_selected_value(&mult_tenths, window, cx);
+        });
+        self.lang_select.update(cx, |s, cx| {
+            s.set_selected_value(lang, window, cx);
+        });
+        self.window_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.max_age_days, window, cx);
+        });
+        self.per_channel_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.max_per_channel, window, cx);
+        });
+        self.style_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.style, window, cx);
+        });
+        self.sort_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.sort_by, window, cx);
+        });
+    }
+
+    pub(super) fn reset_all_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (defaults, lang) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            (
+                store.radar_mode.default_filter_spec(),
+                store.search_lang.clone(),
+            )
+        };
+        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+        self.sync_selects_from_filter_spec(&defaults, &lang, window, cx);
+        GlobalStore::get(cx).update(cx, crate::states::AppStore::reset_all_filters);
     }
 }

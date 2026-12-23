@@ -9,3 +9,4 @@ mod settings_theme;
 mod shadowbox_swipe;
 mod video_detail_studio;
 mod watchlist;
+mod watchlist_split_roster;

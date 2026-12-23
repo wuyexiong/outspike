@@ -421,5 +421,20 @@ fn aead_vault_env_override_legacy_migration_and_tamper_guards_work() -> TestResu
 
     // Keep legacy wrapper exercised cleanly when env var is unset
     let _ = read_youtube_api_key_with_paths(&paths);
+
+    // 6. Legacy settings.json without `watchlist_roster_collapsed` defaults to `false`, and `true` round-trips cleanly
+    let roster_settings_path = temp.path().join("watchlist_roster_settings.json");
+    std::fs::write(
+        &roster_settings_path,
+        r#"{"window":{"width":1280.0,"height":800.0}}"#,
+    )?;
+    let legacy_roster = load_settings_from(&roster_settings_path)?;
+    assert!(!legacy_roster.window.watchlist_roster_collapsed);
+
+    let mut collapsed_roster = legacy_roster;
+    collapsed_roster.window.watchlist_roster_collapsed = true;
+    save_settings_to(&roster_settings_path, &collapsed_roster)?;
+    let reloaded_roster = load_settings_from(&roster_settings_path)?;
+    assert!(reloaded_roster.window.watchlist_roster_collapsed);
     Ok(())
 }

@@ -313,13 +313,63 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
                 },
                 cx,
             );
+            store.toggle_watch_channel_entry(
+                WatchedChannel {
+                    channel_id: "UC_MY_CHANNEL".to_owned(),
+                    channel_title: "My Indie Channel".to_owned(),
+                    channel_handle: "@mychannel".to_owned(),
+                    subs: 4_200,
+                    median_views: self_profile.median_views,
+                    group_name: String::new(),
+                    added_at_unix: now.timestamp() + 1,
+                },
+                cx,
+            );
             store.select_discover_nav(NavTarget::ChannelWatchlist, cx);
         });
         window.render_frame(cx);
 
-        // 1. Clickable Watchlist card opens Creator Lab directly (0 quota from cache)
+        // 1a. Clicking a left-roster Watchlist row (`watch-card-*`) focuses the right video stream on that creator
+        let unfiltered_wl_count = cx.global::<GlobalStore>().read(cx).visible_outliers.len();
+        assert!(unfiltered_wl_count > peer_profile.recent_uploads.len());
         assert!(window.find("watch-card-UC_EMERGING_PEER").visible());
         window.click("watch-card-UC_EMERGING_PEER", cx);
+        window.render_frame(cx);
+        {
+            let store = cx.global::<GlobalStore>().read(cx);
+            assert_eq!(store.active_nav, NavTarget::ChannelWatchlist);
+            assert_eq!(
+                store.watchlist_focused_channel_id.as_deref(),
+                Some("UC_EMERGING_PEER")
+            );
+            assert!(
+                store
+                    .visible_outliers
+                    .iter()
+                    .all(|v| v.channel_id == "UC_EMERGING_PEER")
+            );
+        }
+        assert!(window.find("watchlist-focus-strip").visible());
+        assert!(window.find("btn-wl-focus-lab").visible());
+        assert!(window.find("btn-wl-focus-clear").visible());
+
+        // Clicking Show All restores the full multi-creator Watchlist video feed
+        window.click("btn-wl-focus-clear", cx);
+        window.render_frame(cx);
+        assert!(
+            cx.global::<GlobalStore>()
+                .read(cx)
+                .watchlist_focused_channel_id
+                .is_none()
+        );
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
+            unfiltered_wl_count
+        );
+
+        // 1b. Explicit row `Lab` button (`lab-watch-*`) opens Creator Lab directly (0 quota from cache)
+        assert!(window.find("lab-watch-UC_EMERGING_PEER").visible());
+        window.click("lab-watch-UC_EMERGING_PEER", cx);
         window.render_frame(cx);
 
         assert_eq!(

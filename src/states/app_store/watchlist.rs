@@ -1,17 +1,13 @@
-use super::{AppStore, NavTarget, StoreEvent};
+use super::{AppStore, NavTarget, StoreEvent, watchlist_jobs::WatchlistDbOp};
 use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
 use outspike_core::{
     i18n::tr::watchlist as tr_wl,
-    models::{SortBy, VideoOutlier, WatchedChannel, WatchlistDurationMode},
+    models::{FilterSpec, SortBy, VideoOutlier, WatchedChannel, WatchlistDurationMode},
     niche_presets::contains_forbidden_emoji,
     watchlist::{ChannelHealthReport, diagnose_watchlist_channel_health},
 };
 use outspike_storage::{
-    db::{
-        apply_watchlist_batch_with_stub_cleanup, open_db, remove_watched_channel,
-        rename_watchlist_group, update_watched_channel_group, upsert_watched_channel,
-    },
     exporter::write_text_export_file,
     watchlist_io::{
         WatchlistImportEntry, assign_channels_to_group_deduped, curated_seed_entries_for_groups,
@@ -61,13 +57,142 @@ impl AppStore {
             .collect()
     }
 
+    pub const fn is_watchlist_roster_collapsed(&self) -> bool {
+        self.settings.window.watchlist_roster_collapsed
+    }
+
+    pub fn set_watchlist_roster_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        if self.settings.window.watchlist_roster_collapsed == collapsed {
+            return;
+        }
+        self.settings.window.watchlist_roster_collapsed = collapsed;
+        self.persist_preferences_async(cx);
+        cx.emit(StoreEvent::SettingsUpdated);
+        cx.notify();
+    }
+
+    pub fn toggle_watchlist_roster_collapsed(&mut self, cx: &mut Context<Self>) {
+        let next = !self.settings.window.watchlist_roster_collapsed;
+        self.set_watchlist_roster_collapsed(next, cx);
+    }
+
+    pub fn watchlist_focused_channel(&self) -> Option<&WatchedChannel> {
+        let fcid = self.watchlist_focused_channel_id.as_deref()?;
+        self.watched_channels
+            .iter()
+            .find(|ch| ch.channel_id == fcid)
+    }
+
+    /// Focuses the right-hand Watchlist video stream on a single tracked creator (`None` restores full group stream).
+    pub fn set_watchlist_focused_channel(
+        &mut self,
+        channel_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let normalized = channel_id.map(|id| id.trim().to_owned()).filter(|id| {
+            !id.is_empty() && self.watched_channels.iter().any(|c| c.channel_id == *id)
+        });
+        if self.watchlist_focused_channel_id == normalized {
+            return;
+        }
+        self.watchlist_focused_channel_id = normalized;
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Toggles single-creator focus on the right-hand Watchlist video stream when clicking a left-roster channel row.
+    pub fn toggle_watchlist_focused_channel(&mut self, channel_id: &str, cx: &mut Context<Self>) {
+        let clean = channel_id.trim();
+        let next = if self.watchlist_focused_channel_id.as_deref() == Some(clean) {
+            None
+        } else {
+            Some(clean.to_owned())
+        };
+        self.set_watchlist_focused_channel(next, cx);
+    }
+
+    fn reconcile_watchlist_group_and_focus(&mut self) {
+        if let Some(ref target) = self.watchlist_group_filter {
+            let wanted = target.trim();
+            let has_any = self
+                .watched_channels
+                .iter()
+                .any(|ch| ch.normalized_group() == wanted);
+            if !has_any {
+                self.watchlist_group_filter = None;
+            }
+        }
+        if let Some(ref fcid) = self.watchlist_focused_channel_id {
+            let valid = self
+                .watched_channels
+                .iter()
+                .any(|ch| ch.channel_id == *fcid && self.channel_matches_watchlist_group(ch));
+            if !valid {
+                self.watchlist_focused_channel_id = None;
+            }
+        }
+    }
+
+    pub(super) fn compute_watchlist_visible_outliers(
+        &self,
+        base_spec: &FilterSpec,
+    ) -> Vec<Arc<VideoOutlier>> {
+        let mut watched_ids: HashSet<&str> = HashSet::new();
+        let mut watched_handles_lower: HashSet<String> = HashSet::new();
+        let focused_cid = self.watchlist_focused_channel_id.as_deref();
+        for ch in self
+            .watched_channels
+            .iter()
+            .filter(|c| self.channel_matches_watchlist_group(c))
+            .filter(|c| focused_cid.is_none_or(|fcid| c.channel_id == fcid))
+        {
+            if !ch.is_handle_stub() && !ch.channel_id.trim().is_empty() {
+                watched_ids.insert(ch.channel_id.as_str());
+            }
+            if ch.channel_handle.trim().starts_with('@') {
+                watched_handles_lower.insert(ch.channel_handle.trim().to_ascii_lowercase());
+            } else if ch.is_handle_stub() {
+                watched_handles_lower.insert(ch.channel_id.trim().to_ascii_lowercase());
+            }
+        }
+        let watched_pool: Vec<Arc<VideoOutlier>> = self
+            .known_outliers
+            .iter()
+            .filter(|v| {
+                watched_ids.contains(v.channel_id.as_str())
+                    || (v.channel_handle.trim().starts_with('@')
+                        && watched_handles_lower
+                            .contains(&v.channel_handle.trim().to_ascii_lowercase()))
+            })
+            .filter(|v| {
+                self.watchlist_duration_mode
+                    .matches_video(v.duration_sec, &v.title)
+            })
+            .filter(|v| {
+                self.watchlist_window_days
+                    .is_none_or(|max_d| v.effective_age_hours() <= f64::from(max_d) * 24.0)
+            })
+            .cloned()
+            .collect();
+        let mut wl_spec = base_spec.clone();
+        wl_spec.sort_by = self.watchlist_sort;
+        Self::filter_curated_pool_without_discovery_caps(&watched_pool, &wl_spec, &self.study_notes)
+    }
+
     /// Switches the active Watchlist channel group filter (`None` = All, `Some("")` = Ungrouped, `Some(group)`).
     pub fn set_watchlist_group_filter(&mut self, group: Option<String>, cx: &mut Context<Self>) {
         let normalized = group.map(|g| g.trim().to_owned());
-        if self.watchlist_group_filter == normalized {
+        if self.watchlist_group_filter == normalized && self.watchlist_focused_channel_id.is_none()
+        {
             return;
         }
         self.watchlist_group_filter = normalized;
+        self.watchlist_focused_channel_id = None;
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
             let first = self.visible_outliers.front().cloned();
@@ -120,6 +245,7 @@ impl AppStore {
         };
         let ch_title = target.channel_title.clone();
         target.group_name.clone_from(&clean_group);
+        self.reconcile_watchlist_group_and_focus();
 
         if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
             self.recompute_visible_snapshot();
@@ -140,14 +266,13 @@ impl AppStore {
         });
         cx.notify();
 
-        let db_path = self.paths.sqlite_db_path();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = open_db(&db_path) {
-                    let _ = update_watched_channel_group(&conn, &cid, &clean_group);
-                }
-            })
-            .detach();
+        self.enqueue_watchlist_db_op(
+            WatchlistDbOp::UpdateGroup {
+                channel_id: cid,
+                group_name: clean_group,
+            },
+            cx,
+        );
         Ok(())
     }
 
@@ -204,14 +329,13 @@ impl AppStore {
         });
         cx.notify();
 
-        let db_path = self.paths.sqlite_db_path();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = open_db(&db_path) {
-                    let _ = rename_watchlist_group(&conn, &clean_old, &clean_new);
-                }
-            })
-            .detach();
+        self.enqueue_watchlist_db_op(
+            WatchlistDbOp::RenameGroup {
+                old_group: clean_old,
+                new_group: clean_new,
+            },
+            cx,
+        );
         Ok(moved)
     }
 
@@ -219,7 +343,19 @@ impl AppStore {
         &mut self,
         incoming: Vec<WatchedChannel>,
     ) -> Vec<String> {
-        merge_resolved_watchlist_channels(&mut self.watched_channels, incoming)
+        let prev_focus = self.watchlist_focused_channel_id.clone();
+        let obsolete = merge_resolved_watchlist_channels(&mut self.watched_channels, incoming);
+        if let Some(ref fcid) = prev_focus
+            && !self.watched_channels.iter().any(|c| c.channel_id == *fcid)
+            && let Some(upgraded) = self
+                .watched_channels
+                .iter()
+                .find(|c| c.matches_id_or_handle(fcid, fcid))
+        {
+            self.watchlist_focused_channel_id = Some(upgraded.channel_id.clone());
+        }
+        self.reconcile_watchlist_group_and_focus();
+        obsolete
     }
 
     /// Computes 0-quota SNR health diagnostics (`Dormant >90d`, `ShortsHeavy >=60%`,
@@ -441,19 +577,14 @@ impl AppStore {
         });
         cx.notify();
 
-        let db_path = self.paths.sqlite_db_path();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = open_db(&db_path) {
-                    let _ = apply_watchlist_batch_with_stub_cleanup(
-                        &conn,
-                        &obsolete_stubs,
-                        &upserted,
-                        true,
-                    );
-                }
-            })
-            .detach();
+        self.enqueue_watchlist_db_op(
+            WatchlistDbOp::ApplyBatchWithStubCleanup {
+                obsolete_stubs,
+                channels: upserted,
+                overwrite_group: true,
+            },
+            cx,
+        );
 
         Ok(count)
     }
@@ -569,14 +700,7 @@ impl AppStore {
         });
         cx.notify();
 
-        let db_path = self.paths.sqlite_db_path();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = open_db(&db_path) {
-                    let _ = upsert_watched_channel(&conn, &entry);
-                }
-            })
-            .detach();
+        self.enqueue_watchlist_db_op(WatchlistDbOp::UpsertOne(entry), cx);
     }
 
     /// Adds or removes a channel from `Channel Watchlist` (`watched_channels`).
@@ -605,10 +729,19 @@ impl AppStore {
     }
 
     pub fn remove_watched_channel_by_id(&mut self, channel_id: &str, cx: &mut Context<Self>) {
-        let cid = channel_id.to_owned();
+        let cid = channel_id.trim().to_owned();
+        let before = self.watched_channels.len();
         self.watched_channels.retain(|c| c.channel_id != cid);
+        if self.watched_channels.len() == before {
+            return;
+        }
+        self.reconcile_watchlist_group_and_focus();
         if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
             self.recompute_visible_snapshot();
+            if !self.selection_in_visible() {
+                let first = self.visible_outliers.front().cloned();
+                self.apply_selected_video(first, cx);
+            }
         }
         cx.emit(StoreEvent::OutliersUpdated);
         let msg = SharedString::new_static(tr_wl::toast_removed_channel(self.locale));
@@ -618,13 +751,55 @@ impl AppStore {
         });
         cx.notify();
 
-        let db_path = self.paths.sqlite_db_path();
-        cx.background_executor()
-            .spawn(async move {
-                if let Ok(conn) = open_db(&db_path) {
-                    let _ = remove_watched_channel(&conn, &cid);
-                }
-            })
-            .detach();
+        self.enqueue_watchlist_db_op(WatchlistDbOp::RemoveOne(cid), cx);
+    }
+
+    /// Atomically removes a batch of dormant / low-SNR channels from Watchlist in memory and inside
+    /// a single SQLite `SAVEPOINT` transaction, falling back to All Channels if the active group
+    /// becomes empty and clearing single-creator focus if the focused creator was removed.
+    pub fn remove_watched_channels_batch(
+        &mut self,
+        channel_ids: &[String],
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let mut ids_for_db = Vec::new();
+        let mut remove_set = HashSet::new();
+        for raw in channel_ids {
+            let clean = raw.trim();
+            if !clean.is_empty() && remove_set.insert(clean.to_owned()) {
+                ids_for_db.push(clean.to_owned());
+            }
+        }
+        if remove_set.is_empty() {
+            return 0;
+        }
+
+        let before = self.watched_channels.len();
+        self.watched_channels
+            .retain(|ch| !remove_set.contains(&ch.channel_id));
+        let removed_count = before.saturating_sub(self.watched_channels.len());
+        if removed_count == 0 {
+            return 0;
+        }
+
+        self.reconcile_watchlist_group_and_focus();
+        if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
+            self.recompute_visible_snapshot();
+            if !self.selection_in_visible() {
+                let first = self.visible_outliers.front().cloned();
+                self.apply_selected_video(first, cx);
+            }
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        let msg: SharedString =
+            tr_wl::toast_batch_removed_channels(self.locale, removed_count).into();
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: msg,
+        });
+        cx.notify();
+
+        self.enqueue_watchlist_db_op(WatchlistDbOp::RemoveBatch(ids_for_db), cx);
+        removed_count
     }
 }

@@ -135,15 +135,10 @@ impl RadarGridView {
         fallback_width: Pixels,
         ui_scale: f32,
     ) -> (Pixels, TableLayoutMetrics) {
-        let scroll_w = self.scroll_handle.bounds().size.width;
         let viewport_w = self
             .measured_viewport_width
             .filter(|w| *w > px(64.0))
-            .unwrap_or(if scroll_w > px(64.0) {
-                scroll_w
-            } else {
-                fallback_width
-            });
+            .unwrap_or(fallback_width);
         let width_bucket = viewport_w.as_f32().round() as i32;
         let scale_bucket = (ui_scale * 100.0).round() as i32;
         if self.cached_table_shape != (total_items, width_bucket, scale_bucket) {

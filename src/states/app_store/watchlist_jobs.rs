@@ -17,14 +17,42 @@ use outspike_storage::{
     db::{
         DEFAULT_CACHE_TTL_SECS, SqliteApiCache, apply_watchlist_batch_with_stub_cleanup,
         commit_non_discovery_results, load_cached_pack_outliers, open_db, read_today_pt_quota,
-        record_quota_spend_at, sync_watched_channels_resolving_stubs,
-        upsert_watched_channels_batch,
+        record_quota_spend_at, remove_watched_channel, remove_watched_channels_batch,
+        rename_watchlist_group, sync_watched_channels_resolving_stubs,
+        update_watched_channel_group, upsert_watched_channel, upsert_watched_channels_batch,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
     thumb_cache::{hydrate_existing_local_thumbnails, populate_outlier_thumbnails},
     watchlist_io::{WatchlistImportEntry, plan_watchlist_import_merge},
 };
+use std::{collections::VecDeque, sync::Arc};
+
+pub(super) enum WatchlistDbOp {
+    UpsertOne(WatchedChannel),
+    UpsertBatch(Vec<WatchedChannel>),
+    ApplyBatchWithStubCleanup {
+        obsolete_stubs: Vec<String>,
+        channels: Vec<WatchedChannel>,
+        overwrite_group: bool,
+    },
+    UpdateGroup {
+        channel_id: String,
+        group_name: String,
+    },
+    RenameGroup {
+        old_group: String,
+        new_group: String,
+    },
+    RemoveOne(String),
+    RemoveBatch(Vec<String>),
+}
+
+#[derive(Default)]
+pub(super) struct WatchlistDbQueue {
+    ops: VecDeque<WatchlistDbOp>,
+    draining: bool,
+}
 
 enum WatchlistRefreshOutcome {
     Loaded {
@@ -44,6 +72,88 @@ enum WatchlistImportResolveOutcome {
 }
 
 impl AppStore {
+    /// Serializes Watchlist SQLite mutations in strict causal FIFO order on a single background
+    /// drainer so rapid add/import/prune bursts never race out of order across worker threads.
+    pub(super) fn enqueue_watchlist_db_op(&self, op: WatchlistDbOp, cx: &mut Context<Self>) {
+        let should_spawn = {
+            let mut q = self
+                .watchlist_db_queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            q.ops.push_back(op);
+            if q.draining {
+                false
+            } else {
+                q.draining = true;
+                true
+            }
+        };
+        if !should_spawn {
+            return;
+        }
+        let queue = Arc::clone(&self.watchlist_db_queue);
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                let conn_opt = open_db(&db_path).ok();
+                loop {
+                    let next_op = {
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if let Some(op) = q.ops.pop_front() {
+                            op
+                        } else {
+                            q.draining = false;
+                            break;
+                        }
+                    };
+                    if let Some(ref conn) = conn_opt {
+                        match next_op {
+                            WatchlistDbOp::UpsertOne(entry) => {
+                                let _ = upsert_watched_channel(conn, &entry);
+                            }
+                            WatchlistDbOp::UpsertBatch(batch) => {
+                                let _ = upsert_watched_channels_batch(conn, &batch);
+                            }
+                            WatchlistDbOp::ApplyBatchWithStubCleanup {
+                                obsolete_stubs,
+                                channels,
+                                overwrite_group,
+                            } => {
+                                let _ = apply_watchlist_batch_with_stub_cleanup(
+                                    conn,
+                                    &obsolete_stubs,
+                                    &channels,
+                                    overwrite_group,
+                                );
+                            }
+                            WatchlistDbOp::UpdateGroup {
+                                channel_id,
+                                group_name,
+                            } => {
+                                let _ =
+                                    update_watched_channel_group(conn, &channel_id, &group_name);
+                            }
+                            WatchlistDbOp::RenameGroup {
+                                old_group,
+                                new_group,
+                            } => {
+                                let _ = rename_watchlist_group(conn, &old_group, &new_group);
+                            }
+                            WatchlistDbOp::RemoveOne(cid) => {
+                                let _ = remove_watched_channel(conn, &cid);
+                            }
+                            WatchlistDbOp::RemoveBatch(ids) => {
+                                let _ = remove_watched_channels_batch(conn, &ids);
+                            }
+                        }
+                    }
+                }
+            })
+            .detach();
+    }
+
     /// Zero-quota RSS Today Fast Scan: probes YouTube's official channel Atom RSS feeds (`0` quota)
     /// for tracked channels in the active group (or all tracked channels) and batch-queries `videos.list`
     /// (`1` unit per 50 videos) for live views, VPH, and channel multiplier.
@@ -337,14 +447,7 @@ impl AppStore {
                 self.recompute_visible_snapshot();
             }
             cx.emit(StoreEvent::OutliersUpdated);
-            let db_path = self.paths.sqlite_db_path();
-            cx.background_executor()
-                .spawn(async move {
-                    if let Ok(conn) = open_db(&db_path) {
-                        let _ = upsert_watched_channels_batch(&conn, &batch_to_save);
-                    }
-                })
-                .detach();
+            self.enqueue_watchlist_db_op(WatchlistDbOp::UpsertBatch(batch_to_save), cx);
         }
 
         let can_resolve_online =
@@ -399,19 +502,14 @@ impl AppStore {
                         let failed_cnt = result.failed_inputs.len();
                         let obsolete_stubs = store.merge_updated_watched_channels(result.resolved);
                         let snapshot_rows = store.watched_channels.clone();
-                        let db_path = store.paths.sqlite_db_path();
-                        cx.background_executor()
-                            .spawn(async move {
-                                if let Ok(conn) = open_db(&db_path) {
-                                    let _ = apply_watchlist_batch_with_stub_cleanup(
-                                        &conn,
-                                        &obsolete_stubs,
-                                        &snapshot_rows,
-                                        false,
-                                    );
-                                }
-                            })
-                            .detach();
+                        store.enqueue_watchlist_db_op(
+                            WatchlistDbOp::ApplyBatchWithStubCleanup {
+                                obsolete_stubs,
+                                channels: snapshot_rows,
+                                overwrite_group: false,
+                            },
+                            cx,
+                        );
                         if matches!(store.active_nav, NavTarget::ChannelWatchlist) {
                             store.recompute_visible_snapshot();
                         }

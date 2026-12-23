@@ -37,8 +37,8 @@ pub use outliers_packs::{
 pub use watchlist_db::{
     apply_watchlist_batch_with_stub_cleanup, is_channel_watched, list_watched_channels,
     list_watched_channels_by_group, list_watchlist_groups, remove_watched_channel,
-    rename_watchlist_group, sync_watched_channels_resolving_stubs, update_watched_channel_group,
-    upsert_watched_channel, upsert_watched_channels_batch,
+    remove_watched_channels_batch, rename_watchlist_group, sync_watched_channels_resolving_stubs,
+    update_watched_channel_group, upsert_watched_channel, upsert_watched_channels_batch,
 };
 
 use crate::StorageResult;

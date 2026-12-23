@@ -715,3 +715,71 @@ fn step_5_2_curated_seed_import_entries_and_merge_preserve_user_renamed_groups_a
 
     Ok(())
 }
+
+#[test]
+fn remove_watched_channels_batch_atomic_savepoint_and_rollback_work() -> TestResult {
+    use outspike_storage::db::{
+        open_in_memory_db, remove_watched_channels_batch, upsert_watched_channels_batch,
+    };
+
+    let conn = open_in_memory_db()?;
+    let seed_rows = vec![
+        WatchedChannel {
+            channel_id: "UC_PRUNE_BATCH_01".to_owned(),
+            channel_title: "Batch One".to_owned(),
+            channel_handle: "@batchone".to_owned(),
+            subs: 20_000,
+            median_views: 8_000,
+            group_name: "AI & Agents".to_owned(),
+            added_at_unix: 1_766_100_001,
+        },
+        WatchedChannel {
+            channel_id: "UC_PRUNE_BATCH_02".to_owned(),
+            channel_title: "Batch Two".to_owned(),
+            channel_handle: "@batchtwo".to_owned(),
+            subs: 45_000,
+            median_views: 19_000,
+            group_name: "AI & Agents".to_owned(),
+            added_at_unix: 1_766_100_002,
+        },
+        WatchedChannel {
+            channel_id: "UC_PRUNE_BATCH_03".to_owned(),
+            channel_title: "Batch Three".to_owned(),
+            channel_handle: "@batchthree".to_owned(),
+            subs: 12_000,
+            median_views: 4_500,
+            group_name: "CS & Systems".to_owned(),
+            added_at_unix: 1_766_100_003,
+        },
+    ];
+    assert_eq!(upsert_watched_channels_batch(&conn, &seed_rows)?, 3);
+
+    // 1. Empty slice is a zero-op
+    assert_eq!(remove_watched_channels_batch(&conn, &[])?, 0);
+    assert_eq!(list_watched_channels(&conn)?.len(), 3);
+
+    // 2. Invalid blank ID mid-batch triggers SAVEPOINT rollback so earlier rows stay intact
+    let invalid_batch = vec!["UC_PRUNE_BATCH_01".to_owned(), "   ".to_owned()];
+    assert!(matches!(
+        remove_watched_channels_batch(&conn, &invalid_batch),
+        Err(StorageError::Validation(_))
+    ));
+    assert_eq!(
+        list_watched_channels(&conn)?.len(),
+        3,
+        "SAVEPOINT rollback must preserve UC_PRUNE_BATCH_01 when a subsequent ID fails validation"
+    );
+
+    // 3. Valid batch deletes matching IDs atomically and ignores already-absent IDs
+    let valid_batch = vec![
+        "UC_PRUNE_BATCH_01".to_owned(),
+        "UC_PRUNE_BATCH_03".to_owned(),
+        "UC_PRUNE_NONEXISTENT".to_owned(),
+    ];
+    assert_eq!(remove_watched_channels_batch(&conn, &valid_batch)?, 2);
+
+    let remaining = list_watched_channels(&conn)?;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].channel_id, "UC_PRUNE_BATCH_02");
+    Ok(())
+}

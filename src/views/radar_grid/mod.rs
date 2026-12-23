@@ -5,27 +5,35 @@ mod filter_bar;
 mod scope_bar;
 mod shadowbox_bar;
 mod watchlist_banner;
+mod watchlist_roster;
 
 pub use self::compact_table::TableLayoutMetrics;
 pub use self::filter_bar::FilterOption;
 pub use self::shadowbox_bar::compute_shadowbox_insert_indices;
+pub use self::watchlist_roster::{WatchlistHealthFilter, WatchlistRosterSort};
 
 use self::compact_table::CompactTableRenderProps;
 use self::filter_bar::{
     build_lang_options, build_max_subs_options, build_min_mult_options, build_per_channel_options,
-    build_sort_options, build_style_options, build_window_options, min_mult_tenths_from_f64,
+    build_sort_options, build_style_options, build_window_options,
 };
 use self::scope_bar::ScopeBarProps;
 use self::shadowbox_bar::{GridSlot, GridSlotRenderCtx, mix_shadowbox_slots};
 use self::watchlist_banner::{WatchlistBannerProps, build_watched_lookup_sets};
+use self::watchlist_roster::{
+    WATCHLIST_ROSTER_NARROW_WIDTH, WATCHLIST_ROSTER_WIDTH, WatchlistRosterProps,
+    WatchlistRosterState,
+};
 use crate::components::CardLayoutMetrics;
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
 use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, PackScope, StoreEvent};
-use crate::theme::{OutspikePalette, SIDEBAR_DEFAULT_WIDTH, card_radius, ui_scale_factor};
+use crate::theme::{
+    OutspikePalette, SIDEBAR_DEFAULT_WIDTH, card_radius, scaled_px, ui_scale_factor,
+};
 use gpui_kit::component::{
-    IndexPath, VirtualListScrollHandle,
+    IndexPath, VirtualListScrollHandle, h_flex,
     input::{InputEvent, InputState},
-    select::{SelectEvent, SelectState},
+    select::SelectState,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -73,6 +81,7 @@ pub struct RadarGridView {
     shadowbox_image_path: Option<PathBuf>,
     shadowbox_title_a: Entity<InputState>,
     shadowbox_title_b: Entity<InputState>,
+    wl_roster: WatchlistRosterState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -156,7 +165,8 @@ impl RadarGridView {
                 .clean_on_escape()
         });
 
-        let mut subscriptions = Vec::with_capacity(10);
+        let mut subscriptions = Vec::with_capacity(12);
+        let wl_roster = WatchlistRosterState::new(initial_locale, window, cx, &mut subscriptions);
 
         subscriptions.push(cx.subscribe_in(
             &store_entity,
@@ -169,6 +179,13 @@ impl RadarGridView {
                     this.shadowbox_title_b.update(cx, |s, cx| {
                         s.set_placeholder(Self::shadowbox_title_b_placeholder(*locale), window, cx);
                     });
+                    this.wl_roster.search_input.update(cx, |s, cx| {
+                        s.set_placeholder(
+                            outspike_core::i18n::tr::watchlist::roster_search_placeholder(*locale),
+                            window,
+                            cx,
+                        );
+                    });
                     cx.notify();
                 }
                 StoreEvent::FiltersSynced => {
@@ -180,6 +197,7 @@ impl RadarGridView {
                     cx.notify();
                 }
                 StoreEvent::NavChanged(next_nav) => {
+                    this.wl_roster.health_dirty = true;
                     if !matches!(next_nav, NavTarget::VideoDetail(_)) {
                         let next_identity = {
                             let s = cx.global::<GlobalStore>().read(cx);
@@ -187,6 +205,7 @@ impl RadarGridView {
                         };
                         if next_identity != this.last_list_identity {
                             this.last_list_identity = next_identity;
+                            this.measured_viewport_width = None;
                             this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
                         }
                     }
@@ -197,12 +216,20 @@ impl RadarGridView {
                     cx.notify();
                 }
                 StoreEvent::CachesCleared => {
+                    this.wl_roster.health_dirty = true;
                     this.thumb_cache
                         .update(cx, |cache, cx| cache.clear(window, cx));
                     cx.notify();
                 }
-                StoreEvent::OutliersUpdated
-                | StoreEvent::PacksUpdated
+                StoreEvent::OutliersUpdated | StoreEvent::CreatorLabUpdated => {
+                    this.wl_roster.health_dirty = true;
+                    cx.notify();
+                }
+                StoreEvent::SettingsUpdated => {
+                    this.measured_viewport_width = None;
+                    cx.notify();
+                }
+                StoreEvent::PacksUpdated
                 | StoreEvent::QuotaUpdated(_)
                 | StoreEvent::VideoSelected(_)
                 | StoreEvent::CompareSelectionChanged
@@ -211,87 +238,6 @@ impl RadarGridView {
                     cx.notify();
                 }
                 _ => {}
-            },
-        ));
-
-        subscriptions.push(cx.subscribe_in(
-            &max_subs_select,
-            window,
-            |_this, _, ev: &SelectEvent<Vec<FilterOption<u64>>>, _, cx| {
-                if let SelectEvent::Confirm(Some(max_subs)) = ev {
-                    Self::mutate_filter_spec(cx, |spec| spec.max_subs = *max_subs);
-                }
-            },
-        ));
-
-        subscriptions.push(cx.subscribe_in(
-            &min_mult_select,
-            window,
-            |_this, _, ev: &SelectEvent<Vec<FilterOption<u32>>>, _, cx| {
-                if let SelectEvent::Confirm(Some(tenths)) = ev {
-                    let mult = f64::from(*tenths) / 10.0;
-                    Self::mutate_filter_spec(cx, |spec| {
-                        spec.min_multiplier = mult;
-                        spec.min_views_to_subs = if mult <= 0.0 {
-                            0.0
-                        } else if (mult - 3.5).abs() < 0.05 {
-                            3.0
-                        } else {
-                            mult
-                        };
-                    });
-                }
-            },
-        ));
-
-        subscriptions.push(cx.subscribe_in(
-            &lang_select,
-            window,
-            |_this, _, ev: &SelectEvent<Vec<FilterOption<SharedString>>>, _, cx| {
-                if let SelectEvent::Confirm(Some(lang)) = ev {
-                    GlobalStore::get(cx)
-                        .update(cx, |store, cx| store.set_search_language(lang.clone(), cx));
-                }
-            },
-        ));
-
-        subscriptions.push(cx.subscribe_in(
-            &window_select,
-            window,
-            |_this, _, ev: &SelectEvent<Vec<FilterOption<u32>>>, _, cx| {
-                if let SelectEvent::Confirm(Some(days)) = ev {
-                    Self::mutate_filter_spec(cx, |spec| spec.max_age_days = *days);
-                }
-            },
-        ));
-
-        subscriptions.push(cx.subscribe_in(
-            &per_channel_select,
-            window,
-            |_this, _, ev: &SelectEvent<Vec<FilterOption<usize>>>, _, cx| {
-                if let SelectEvent::Confirm(Some(cap)) = ev {
-                    Self::mutate_filter_spec(cx, |spec| spec.max_per_channel = *cap);
-                }
-            },
-        ));
-
-        subscriptions.push(cx.subscribe_in(
-            &style_select,
-            window,
-            |_this, _, ev: &SelectEvent<Vec<FilterOption<Option<ContentStyle>>>>, _, cx| {
-                if let SelectEvent::Confirm(Some(style)) = ev {
-                    Self::mutate_filter_spec(cx, |spec| spec.style = *style);
-                }
-            },
-        ));
-
-        subscriptions.push(cx.subscribe_in(
-            &sort_select,
-            window,
-            |_this, _, ev: &SelectEvent<Vec<FilterOption<SortBy>>>, _, cx| {
-                if let SelectEvent::Confirm(Some(sort_by)) = ev {
-                    Self::mutate_filter_spec(cx, |spec| spec.sort_by = *sort_by);
-                }
             },
         ));
 
@@ -314,6 +260,19 @@ impl RadarGridView {
                 }
             },
         ));
+
+        Self::attach_filter_select_subscriptions(
+            &max_subs_select,
+            &min_mult_select,
+            &lang_select,
+            &window_select,
+            &per_channel_select,
+            &style_select,
+            &sort_select,
+            window,
+            cx,
+            &mut subscriptions,
+        );
 
         Self {
             scroll_handle: VirtualListScrollHandle::new(),
@@ -340,6 +299,7 @@ impl RadarGridView {
             shadowbox_image_path: None,
             shadowbox_title_a,
             shadowbox_title_b,
+            wl_roster,
             _subscriptions: subscriptions,
         }
     }
@@ -366,50 +326,6 @@ impl RadarGridView {
         GlobalStore::get(cx).update(cx, |store, cx| store.update_filters(next, cx));
     }
 
-    fn sync_selects_from_filter_spec(
-        &mut self,
-        spec: &FilterSpec,
-        lang: &SharedString,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mult_tenths = min_mult_tenths_from_f64(spec.min_multiplier);
-        self.max_subs_select.update(cx, |s, cx| {
-            s.set_selected_value(&spec.max_subs, window, cx);
-        });
-        self.min_mult_select.update(cx, |s, cx| {
-            s.set_selected_value(&mult_tenths, window, cx);
-        });
-        self.lang_select.update(cx, |s, cx| {
-            s.set_selected_value(lang, window, cx);
-        });
-        self.window_select.update(cx, |s, cx| {
-            s.set_selected_value(&spec.max_age_days, window, cx);
-        });
-        self.per_channel_select.update(cx, |s, cx| {
-            s.set_selected_value(&spec.max_per_channel, window, cx);
-        });
-        self.style_select.update(cx, |s, cx| {
-            s.set_selected_value(&spec.style, window, cx);
-        });
-        self.sort_select.update(cx, |s, cx| {
-            s.set_selected_value(&spec.sort_by, window, cx);
-        });
-    }
-
-    pub(super) fn reset_all_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (defaults, lang) = {
-            let store = cx.global::<GlobalStore>().read(cx);
-            (
-                store.radar_mode.default_filter_spec(),
-                store.search_lang.clone(),
-            )
-        };
-        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
-        self.sync_selects_from_filter_spec(&defaults, &lang, window, cx);
-        GlobalStore::get(cx).update(cx, crate::states::AppStore::reset_all_filters);
-    }
-
     fn sync_row_geometry(
         &mut self,
         total_items: usize,
@@ -418,15 +334,10 @@ impl RadarGridView {
         active_card_radius: Pixels,
         compact_180px: bool,
     ) -> (usize, CardLayoutMetrics) {
-        let scroll_w = self.scroll_handle.bounds().size.width;
         let viewport_w = self
             .measured_viewport_width
             .filter(|w| *w > px(64.0))
-            .unwrap_or(if scroll_w > px(64.0) {
-                scroll_w
-            } else {
-                fallback_width
-            });
+            .unwrap_or(fallback_width);
         let (cols, card_layout) = if compact_180px {
             let usable = (viewport_w.as_f32() - GRID_PAD_X).max(SHADOWBOX_180PX_CARD_WIDTH);
             let c = ((usable + GRID_GAP.as_f32())
@@ -503,6 +414,9 @@ impl Render for RadarGridView {
             watched_handle_set,
             watchlist_health_map,
             watchlist_group_filter,
+            watchlist_focused_channel_id,
+            watchlist_focused_channel,
+            watchlist_roster_collapsed,
             watchlist_named_groups,
             watchlist_ungrouped_count,
             watchlist_window_days,
@@ -551,13 +465,9 @@ impl Render for RadarGridView {
             let (wl_named_groups, wl_ungrouped_cnt) = store.watchlist_groups_summary();
             let (wl_id_set, wl_handle_set) = build_watched_lookup_sets(&store.watched_channels);
             let eff_nav = store.effective_list_nav().clone();
-            let wl_health_map = if matches!(eff_nav, NavTarget::ChannelWatchlist)
-                && !store.watched_channels.is_empty()
-            {
-                store.watchlist_channel_health_map()
-            } else {
-                HashMap::new()
-            };
+            let wl_health_map = self
+                .wl_roster
+                .ensure_health_cache(store, matches!(eff_nav, NavTarget::ChannelWatchlist));
             (
                 store.locale,
                 store.radar_mode,
@@ -582,6 +492,9 @@ impl Render for RadarGridView {
                 wl_handle_set,
                 wl_health_map,
                 store.watchlist_group_filter.clone(),
+                store.watchlist_focused_channel_id.clone(),
+                store.watchlist_focused_channel().cloned(),
+                store.is_watchlist_roster_collapsed(),
                 wl_named_groups,
                 wl_ungrouped_cnt,
                 store.watchlist_window_days,
@@ -636,8 +549,22 @@ impl Render for RadarGridView {
         ));
         let real_count = real_outliers_vec.len();
 
-        let fallback_w = (window.viewport_size().width - sidebar_w).max(px(320.0));
+        let center_est_w = (window.viewport_size().width - sidebar_w).max(px(320.0));
         let scale_factor = ui_scale_factor(cx);
+        let roster_w = scaled_px(
+            if center_est_w < px(980.0) {
+                WATCHLIST_ROSTER_NARROW_WIDTH
+            } else {
+                WATCHLIST_ROSTER_WIDTH
+            },
+            cx,
+        );
+        let active_roster_w = if show_watchlist_banner && !watchlist_roster_collapsed {
+            roster_w
+        } else {
+            px(0.0)
+        };
+        let fallback_w = (center_est_w - active_roster_w).max(px(320.0));
         let (cols, card_layout) = self.sync_row_geometry(
             grid_slots.len(),
             fallback_w,
@@ -649,8 +576,9 @@ impl Render for RadarGridView {
             self.sync_table_geometry(real_count, fallback_w, scale_factor);
         let is_table_view = radar_view_mode == RadarViewMode::CompactTable && !self.shadowbox_open;
 
-        // Live zero-height layout width sensor: detects window resizes, splitter drags, and panel toggles
-        // immediately during prepaint so 2/3/4/5-column breakpoints and 16:9 card heights never lag behind.
+        // Live zero-height layout width sensor mounted inside the active video feed viewport:
+        // detects window resizes, splitter drags, and Watchlist roster toggles immediately during
+        // prepaint so 2/3/4/5-column breakpoints and 16:9 card heights never lag behind.
         let entity_for_measure = cx.entity();
         let prev_width_bucket = self
             .measured_viewport_width
@@ -679,6 +607,53 @@ impl Render for RadarGridView {
         .w_full()
         .h(px(0.0));
 
+        let video_feed_body =
+            if (is_table_view && real_count == 0) || (!is_table_view && grid_slots.is_empty()) {
+                Self::render_empty_state(&pal, cx).into_any_element()
+            } else if is_table_view {
+                let table_props = CompactTableRenderProps {
+                    rows: Arc::new(real_outliers_vec),
+                    selected_id,
+                    compare_selected_set,
+                    study_badges,
+                    table_layout,
+                    active_sort_by,
+                    locale,
+                };
+                self.render_compact_table_view(table_props, &pal, cx)
+            } else {
+                let slot_ctx = GridSlotRenderCtx {
+                    selected_id,
+                    compare_selected_set,
+                    watched_id_set,
+                    watched_handle_set,
+                    study_badges,
+                    thumb_cache: self.thumb_cache.clone(),
+                    card_layout,
+                    locale,
+                    emphasize_vph,
+                    compact_180px,
+                };
+                self.render_virtual_grid_canvas(grid_slots, cols, slot_ctx, cx)
+            };
+
+        let video_viewport = v_flex()
+            .id("radar-video-feed-viewport")
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .size_full()
+            .child(width_sensor)
+            .when(show_watchlist_banner, |el| {
+                el.when_some(watchlist_focused_channel.as_ref(), |el, focused_ch| {
+                    el.child(Self::render_watchlist_focus_strip(
+                        focused_ch, real_count, locale, &pal, cx,
+                    ))
+                })
+            })
+            .child(video_feed_body);
+
         v_flex()
             .id("center-radar-pane")
             .test_support()
@@ -687,7 +662,6 @@ impl Render for RadarGridView {
             .min_h_0()
             .size_full()
             .bg(pal.bg_app)
-            .child(width_sensor)
             .when(is_discovery_view, |el| {
                 let scope_props = ScopeBarProps {
                     packs: &packs,
@@ -750,10 +724,10 @@ impl Render for RadarGridView {
             .when(show_watchlist_banner, |el| {
                 let props = WatchlistBannerProps {
                     watched_all: &watched_channels,
-                    health_by_channel: &watchlist_health_map,
                     group_filter: watchlist_group_filter.as_deref(),
                     named_groups: &watchlist_named_groups,
                     ungrouped_count: watchlist_ungrouped_count,
+                    roster_collapsed: watchlist_roster_collapsed,
                     window_days: watchlist_window_days,
                     sort_by: watchlist_sort,
                     duration_mode: watchlist_duration_mode,
@@ -773,36 +747,35 @@ impl Render for RadarGridView {
                     cx,
                 ))
             })
-            .child(
-                if (is_table_view && real_count == 0) || (!is_table_view && grid_slots.is_empty()) {
-                    Self::render_empty_state(&pal, cx).into_any_element()
-                } else if is_table_view {
-                    let table_props = CompactTableRenderProps {
-                        rows: Arc::new(real_outliers_vec),
-                        selected_id,
-                        compare_selected_set,
-                        study_badges,
-                        table_layout,
-                        active_sort_by,
-                        locale,
-                    };
-                    self.render_compact_table_view(table_props, &pal, cx)
-                } else {
-                    let slot_ctx = GridSlotRenderCtx {
-                        selected_id,
-                        compare_selected_set,
-                        watched_id_set,
-                        watched_handle_set,
-                        study_badges,
-                        thumb_cache: self.thumb_cache.clone(),
-                        card_layout,
-                        locale,
-                        emphasize_vph,
-                        compact_180px,
-                    };
-                    self.render_virtual_grid_canvas(grid_slots, cols, slot_ctx, cx)
-                },
-            )
+            .child(if show_watchlist_banner {
+                let roster_pane = (!watchlist_roster_collapsed).then(|| {
+                    self.render_watchlist_roster_pane(
+                        &WatchlistRosterProps {
+                            watched_all: &watched_channels,
+                            group_filter: watchlist_group_filter.as_deref(),
+                            focused_channel_id: watchlist_focused_channel_id.as_deref(),
+                            health_map: watchlist_health_map,
+                            roster_w,
+                            ui_scale: scale_factor,
+                            locale,
+                        },
+                        &pal,
+                        cx,
+                    )
+                });
+                h_flex()
+                    .id("watchlist-split-workspace")
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .size_full()
+                    .when_some(roster_pane, gpui_kit::ParentElement::child)
+                    .child(video_viewport)
+                    .into_any_element()
+            } else {
+                video_viewport.into_any_element()
+            })
     }
 }
 
