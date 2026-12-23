@@ -1182,3 +1182,461 @@ zh_cn = "实时组装 Markdown 拆解指令预览"
 zh_tw = "即時組裝 Markdown 拆解指令預覽"
 ja = "組み立て済み Markdown プロンプトプレビュー"
 ko = "실시간 조립된 Markdown 프롬프트 미리보기"
+
+
+# ── Focused Video Detail Studio (V1 Full-Width Hero + 4 Wide Tabs) ──
+
+[btn_back_to_list]
+en = "Back to List"
+zh_cn = "返回列表"
+zh_tw = "返回列表"
+ja = "一覧に戻る"
+ko = "목록으로"
+
+[btn_prev_video]
+en = "Prev"
+zh_cn = "上一条"
+zh_tw = "上一支"
+ja = "前へ"
+ko = "이전"
+
+[btn_next_video]
+en = "Next"
+zh_cn = "下一条"
+zh_tw = "下一支"
+ja = "次へ"
+ko = "다음"
+
+[tooltip_prev_video]
+en = "Previous video in batch (K)"
+zh_cn = "切换同批次上一条视频 (K)"
+zh_tw = "切換同批次上一支影片 (K)"
+ja = "同じ一覧の前の動画へ (K)"
+ko = "현재 목록의 이전 영상 (K)"
+
+[tooltip_next_video]
+en = "Next video in batch (J)"
+zh_cn = "切换同批次下一条视频 (J)"
+zh_tw = "切換同批次下一支影片 (J)"
+ja = "同じ一覧の次の動画へ (J)"
+ko = "현재 목록의 다음 영상 (J)"
+
+[btn_add_compare_count]
+en = "+ Compare ({cnt}/{max})"
+zh_cn = "+ 加入对比 ({cnt}/{max})"
+zh_tw = "+ 加入對比 ({cnt}/{max})"
+ja = "+ 比較に追加 ({cnt}/{max})"
+ko = "+ 비교 담기 ({cnt}/{max})"
+
+[btn_in_compare_count]
+en = "In Compare ({cnt}/{max})"
+zh_cn = "已加入对比 ({cnt}/{max})"
+zh_tw = "已加入對比 ({cnt}/{max})"
+ja = "比較に追加済 ({cnt}/{max})"
+ko = "비교 담김 ({cnt}/{max})"
+
+[dossier_and_blueprint_btn]
+en = "Dossier & Blueprint"
+zh_cn = "素材档案 & 蓝图"
+zh_tw = "素材檔案 & 藍圖"
+ja = "素材資料 & 設計図"
+ko = "소재 자료 & 블루프린트"
+
+[menu_copy_story_blueprint]
+en = "Copy StoryBlueprint (.md)"
+zh_cn = "复制分幕叙事蓝图 (StoryBlueprint)"
+zh_tw = "複製分幕敘事藍圖 (StoryBlueprint)"
+ja = "分幕構成設計図をコピー (StoryBlueprint)"
+ko = "막별 서사 블루프린트 복사 (StoryBlueprint)"
+
+[toast_copied_story_blueprint]
+en = "Copied StoryBlueprint narrative arc (.md, 0 quota)"
+zh_cn = "已复制分幕叙事蓝图 StoryBlueprint (.md, 0 配额)"
+zh_tw = "已複製分幕敘事藍圖 StoryBlueprint (.md, 0 配額)"
+ja = "分幕構成設計図 StoryBlueprint (.md) をコピーしました"
+ko = "막별 서사 블루프린트 StoryBlueprint (.md)를 복사했습니다"
+
+[wide_tab_math_refs]
+en = "Outlier Math & Links"
+zh_cn = "异常数据与简介外链"
+zh_tw = "異常數據與簡介外鏈"
+ja = "異常データ・概要リンク"
+ko = "이상치 데이터 & 설명 링크"
+
+[wide_tab_hot_comments]
+en = "Hot Comments"
+zh_cn = "高赞热评矿脉"
+zh_tw = "高讚熱評礦脈"
+ja = "注目コメント鉱脈"
+ko = "인기 댓글 광맥"
+
+[wide_tab_hot_comments_count]
+en = "Hot Comments ({cnt})"
+zh_cn = "高赞热评矿脉 ({cnt})"
+zh_tw = "高讚熱評礦脈 ({cnt})"
+ja = "注目コメント鉱脈 ({cnt})"
+ko = "인기 댓글 광맥 ({cnt})"
+
+[wide_tab_retention_script]
+en = "Retention & Script"
+zh_cn = "留存蓝图与逐字稿"
+zh_tw = "留存藍圖與逐字稿"
+ja = "維持設計図・逐語台本"
+ko = "리텐션 블루프린트 & 스크립트"
+
+[wide_tab_prompt_studio]
+en = "AI Prompt Studio"
+zh_cn = "AI 拆解指令工作台"
+zh_tw = "AI 拆解指令工作台"
+ja = "AI 解剖プロンプト工房"
+ko = "AI 해부 프롬프트 스튜디오"
+
+[hero_published_date_age]
+en = "{date} ({age})"
+zh_cn = "{date} 发布 ({age})"
+zh_tw = "{date} 發布 ({age})"
+ja = "{date} 公開 ({age})"
+ko = "{date} 게시 ({age})"
+
+[hero_kpi_outlier_mult]
+en = "Median Outlier Mult"
+zh_cn = "中位数异常倍数"
+zh_tw = "中位數異常倍數"
+ja = "中央値異常倍率"
+ko = "중앙값 이상치 배수"
+
+[hero_kpi_views_baseline]
+en = "Total Views (Base {base})"
+zh_cn = "总播放 (基线 {base})"
+zh_tw = "總觀看 (基線 {base})"
+ja = "総再生 (基準 {base})"
+ko = "총 조회수 (기준 {base})"
+
+[hero_kpi_vph]
+en = "Hourly Velocity VPH"
+zh_cn = "小时增速 VPH"
+zh_tw = "小時增速 VPH"
+ja = "時間再生初速 VPH"
+ko = "시간당 조회 VPH"
+
+[hero_kpi_organic_like_ratio]
+en = "Like/View · Organic"
+zh_cn = "赞播比 · 自然推荐验真"
+zh_tw = "讚觀比 · 自然推薦驗真"
+ja = "高評価率 · 自然流入検証"
+ko = "좋아요율 · 자연 추천 검증"
+
+[hero_kpi_ad_risk_ratio]
+en = "Like/View · Paid-Ad Risk"
+zh_cn = "赞播比 · 疑似投流预警"
+zh_tw = "讚觀比 · 疑似投流預警"
+ja = "高評価率 · 広告流入注意"
+ko = "좋아요율 · 유료광고 주의"
+
+[hero_kpi_likes_hidden]
+en = "Likes Hidden · Audited"
+zh_cn = "隐藏点赞 · 播放已验真"
+zh_tw = "隱藏按讚 · 觀看已驗真"
+ja = "高評価非公開 · 検証済"
+ko = "좋아요 비공개 · 검증됨"
+
+[hero_action_open_yt]
+en = "Open on YouTube"
+zh_cn = "在 YouTube 打开"
+zh_tw = "在 YouTube 開啟"
+ja = "YouTube で開く"
+ko = "YouTube에서 열기"
+
+[hero_action_save_video]
+en = "Save Video"
+zh_cn = "收藏视频"
+zh_tw = "收藏影片"
+ja = "動画を保存"
+ko = "영상 저장"
+
+[hero_action_saved_video]
+en = "Saved"
+zh_cn = "已收藏"
+zh_tw = "已收藏"
+ja = "保存済"
+ko = "저장됨"
+
+[hero_action_watch_channel]
+en = "+ Watch Channel"
+zh_cn = "+ 盯梢频道"
+zh_tw = "+ 追蹤頻道"
+ja = "+ チャンネル追跡"
+ko = "+ 채널 추적"
+
+[hero_action_watching_channel]
+en = "Watching"
+zh_cn = "盯梢中"
+zh_tw = "追蹤中"
+ja = "追跡中"
+ko = "추적 중"
+
+[hero_action_creator_lab]
+en = "Creator Lab"
+zh_cn = "作者档案 Lab"
+zh_tw = "作者檔案 Lab"
+ja = "作者ラボ"
+ko = "채널 랩"
+
+[study_note_tags_title]
+en = "Study Notes & Tags"
+zh_cn = "复盘笔记与标签"
+zh_tw = "復盤筆記與標籤"
+ja = "解剖メモ＆タグ"
+ko = "복기 노트 및 태그"
+
+[study_note_multiline_placeholder]
+en = "Record core takeaways, reusable structures, or adaptation notes (auto-injected into AI prompts & exports)..."
+zh_cn = "记录核心偷师点、可迁移结构或避坑备注（自动注入 AI 拆解指令与导出档案）..."
+zh_tw = "記錄核心拆解要點、可遷移結構或避坑備註（自動注入 AI 拆解指令與匯出檔案）..."
+ja = "核となる構成ポイント、転用アイデア、注意点を記録（AIプロンプトと書き出し資料へ自動反映）..."
+ko = "핵심 벤치마킹 포인트, 이식할 구조 또는 주의점 기록 (AI 프롬프트 및 내보내기에 자동 반영)..."
+
+[btn_save_note]
+en = "Save Note"
+zh_cn = "保存笔记"
+zh_tw = "儲存筆記"
+ja = "メモ保存"
+ko = "노트 저장"
+
+[btn_clipped_from_video]
+en = "Clipped ({cnt})"
+zh_cn = "本片已剪藏 ({cnt})"
+zh_tw = "本片已剪藏 ({cnt})"
+ja = "抜粋済 ({cnt})"
+ko = "클리핑됨 ({cnt})"
+
+[btn_new_clip]
+en = "+ New Clip"
+zh_cn = "+ 新增剪藏"
+zh_tw = "+ 新增剪藏"
+ja = "+ 新規抜粋"
+ko = "+ 새 클립"
+
+[btn_add_tag]
+en = "+ Add Tag"
+zh_cn = "+ 添加标签"
+zh_tw = "+ 新增標籤"
+ja = "+ タグ追加"
+ko = "+ 태그 추가"
+
+[tag_input_placeholder]
+en = "#tag (Enter)..."
+zh_cn = "输入标签按回车..."
+zh_tw = "輸入標籤按 Enter..."
+ja = "タグ入力 (Enter)..."
+ko = "태그 입력 (Enter)..."
+
+[study_note_sync_hint]
+en = "Auto-synced to local SQLite · Filterable by #tag in Saved Bookmarks"
+zh_cn = "SQLite 本地自动同步 · 支持收藏库按标签检索"
+zh_tw = "SQLite 本機自動同步 · 支援收藏庫按標籤檢索"
+ja = "ローカル SQLite 自動同期 · 保存済み一覧でタグ検索可能"
+ko = "로컬 SQLite 자동 동기화 · 북마크에서 태그 검색 지원"
+
+[clipped_drawer_heading]
+en = "Viral atoms clipped from this video (edit or remove inline):"
+zh_cn = "从本视频剪藏的爆款元件（可直接编辑或移除，避免重复剪藏）："
+zh_tw = "從本影片剪藏的爆款元件（可直接編輯或移除，避免重複剪藏）："
+ja = "この動画から抜粋保存したスワイプ素材（その場で編集・削除可能）："
+ko = "이 영상에서 클리핑한 스와이프 원자 (여기서 바로 편집/제거 가능):"
+
+[clipped_drawer_empty]
+en = "No atoms clipped from this video yet. Use '+ New Clip' or clip any transcript line in Tab 3."
+zh_cn = "本视频暂未剪藏元件。可点击右上角「+ 新增剪藏」或在逐字稿任意行一键剪藏。"
+zh_tw = "本影片尚未剪藏元件。可點擊右上角「+ 新增剪藏」或在逐字稿任一行一鍵剪藏。"
+ja = "まだ抜粋素材がありません。「+ 新規抜粋」または台本行から保存できます。"
+ko = "아직 클리핑된 원자가 없습니다. '+ 새 클립'이나 스크립트 줄에서 바로 저장하세요."
+
+[btn_edit_atom]
+en = "Edit"
+zh_cn = "编辑"
+zh_tw = "編輯"
+ja = "編集"
+ko = "편집"
+
+[btn_remove_atom]
+en = "Remove"
+zh_cn = "移除"
+zh_tw = "移除"
+ja = "削除"
+ko = "제거"
+
+[chart_click_bar_hint]
+en = "Channel Last 15 Long-Form Uploads (click any historical bar to inspect)"
+zh_cn = "频道近 15 期长视频播放量对比图谱（点击任意历史柱子可直拆该期视频）"
+zh_tw = "頻道近 15 支長片觀看數對比圖譜（點擊任一歷史柱子可直拆該支影片）"
+ja = "直近15本の長尺再生比較（任意のバーをクリックして該当動画を直接解剖）"
+ko = "최근 장편 15개 조회수 비교 (막대를 클릭해 해당 영상 바로 해부)"
+
+[desc_refs_header]
+en = "DESCRIPTION REFERENCES & RAW DESCRIPTION"
+zh_cn = "简介清洗去重外链库 & 原文简介"
+zh_tw = "簡介清洗去重外鏈庫 & 原文簡介"
+ja = "概要欄クリーン外部リンク集 & 原文"
+ko = "설명란 정제 외부 링크 & 원문"
+
+[desc_refs_count_chip]
+en = "Cleaned · {cnt} links"
+zh_cn = "已过滤短链噪音 · {cnt} 条引用"
+zh_tw = "已過濾短鏈雜訊 · {cnt} 條引用"
+ja = "ノイズ除去済 · {cnt} 件の参照"
+ko = "노이즈 정제됨 · 참조 {cnt}개"
+
+[desc_refs_empty]
+en = "No external repository, app store, or tool/reference links detected in description."
+zh_cn = "该视频简介中未检测到外部代码仓库、应用商店或产品工具引用链接。"
+zh_tw = "該影片簡介中未偵測到外部程式碼儲存庫、應用商店或產品工具引用連結。"
+ja = "この動画の概要欄には外部リポジトリやツール参照リンクが含まれていません。"
+ko = "이 영상 설명란에서 외부 저장소나 도구/참고 링크가 감지되지 않았습니다."
+
+[btn_toggle_raw_desc_show]
+en = "Show Full Description"
+zh_cn = "展开完整简介原文"
+zh_tw = "展開完整簡介原文"
+ja = "概要欄の全文を表示"
+ko = "설명란 원문 펼치기"
+
+[btn_toggle_raw_desc_hide]
+en = "Hide Full Description"
+zh_cn = "收起完整简介原文"
+zh_tw = "收起完整簡介原文"
+ja = "概要欄の全文を隠す"
+ko = "설명란 원문 접기"
+
+[btn_copy_link]
+en = "Copy Link"
+zh_cn = "复制链接"
+zh_tw = "複製連結"
+ja = "リンクをコピー"
+ko = "링크 복사"
+
+[btn_open_link]
+en = "Open"
+zh_cn = "打开"
+zh_tw = "開啟"
+ja = "開く"
+ko = "열기"
+
+[toast_copied_ref_link]
+en = "Copied reference link to clipboard"
+zh_cn = "已复制外链地址到剪贴板"
+zh_tw = "已複製外鏈網址到剪貼簿"
+ja = "参照リンクをコピーしました"
+ko = "참조 링크를 클립보드에 복사했습니다"
+
+[raw_desc_empty]
+en = "(No description text on this video)"
+zh_cn = "（该视频无简介文本）"
+zh_tw = "（該影片無簡介文字）"
+ja = "（概要欄テキストなし）"
+ko = "（영상 설명 텍스트 없음）"
+
+[btn_jump_yt_at]
+en = "Watch {ts}"
+zh_cn = "跳原片 {ts}"
+zh_tw = "跳原片 {ts}"
+ja = "本編 {ts}"
+ko = "원본 {ts}"
+
+[tooltip_jump_yt_at]
+en = "Open YouTube at exact timestamp ?t={sec}s"
+zh_cn = "在浏览器精准打开 YouTube 原片 ?t={sec}s"
+zh_tw = "在瀏覽器精準開啟 YouTube 原片 ?t={sec}s"
+ja = "ブラウザで YouTube 本編の ?t={sec}s を直接開く"
+ko = "브라우저에서 YouTube 원본 ?t={sec}s 위치 바로 열기"
+
+[btn_clip_frame]
+en = "+ Clip Frame"
+zh_cn = "+ 剪藏此帧"
+zh_tw = "+ 剪藏此影格"
+ja = "+ フレーム抜粋"
+ko = "+ 프레임 클립"
+
+[btn_clip_line]
+en = "+ Clip"
+zh_cn = "+ 剪藏此句"
+zh_tw = "+ 剪藏此句"
+ja = "+ この行を抜粋"
+ko = "+ 이 문장 클립"
+
+[btn_clear_filter]
+en = "Clear"
+zh_cn = "清空"
+zh_tw = "清空"
+ja = "クリア"
+ko = "지우기"
+
+[transcript_row_actions_hint]
+en = "Click row to copy · Use ?t= to jump to YouTube or + Clip to save line"
+zh_cn = "点击行复制 · 右侧按钮可 ?t= 跳原片秒数或 + 剪藏此句"
+zh_tw = "點擊行複製 · 右側按鈕可 ?t= 跳原片秒數或 + 剪藏此句"
+ja = "行クリックでコピー · 右ボタンで ?t= 本編再生または + 抜粋保存"
+ko = "줄 클릭 시 복사 · 우측 버튼으로 ?t= 원본 이동 또는 + 문장 클립"
+
+[story_blueprint_header]
+en = "StoryBlueprint ({cnt})"
+zh_cn = "分幕叙事蓝图 ({cnt})"
+zh_tw = "分幕敘事藍圖 ({cnt})"
+ja = "分幕構成設計図 ({cnt})"
+ko = "서사 블루프린트 ({cnt})"
+
+[btn_copy_blueprint_short]
+en = "Copy .md"
+zh_cn = "复制蓝图"
+zh_tw = "複製藍圖"
+ja = "設計図コピー"
+ko = "블루프린트 복사"
+
+[bp_act_intent_prefix]
+en = "Intent: {intent}"
+zh_cn = "意图：{intent}"
+zh_tw = "意圖：{intent}"
+ja = "意図: {intent}"
+ko = "의도: {intent}"
+
+[bp_act_peak_badge]
+en = " [Peak {pct}%]"
+zh_cn = " [波峰 {pct}%]"
+zh_tw = " [波峰 {pct}%]"
+ja = " [ピーク {pct}%]"
+ko = " [피크 {pct}%]"
+
+[bp_act_carrier_prefix]
+en = "Carriers: {carriers}"
+zh_cn = "载体：{carriers}"
+zh_tw = "載體：{carriers}"
+ja = "表現媒体: {carriers}"
+ko = "시각 매체: {carriers}"
+
+[pill_story_blueprint]
+en = "StoryBlueprint ({cnt})"
+zh_cn = "分幕蓝图 ({cnt})"
+zh_tw = "分幕藍圖 ({cnt})"
+ja = "構成設計図 ({cnt})"
+ko = "블루프린트 ({cnt})"
+
+[pill_desc_refs]
+en = "Desc Links ({cnt})"
+zh_cn = "简介外链 ({cnt})"
+zh_tw = "簡介外鏈 ({cnt})"
+ja = "概要リンク ({cnt})"
+ko = "설명 링크 ({cnt})"
+
+[dossier_blueprint_box_title]
+en = "Fact Dossier & StoryBlueprint"
+zh_cn = "工具无关事实包 & 分幕叙事蓝图"
+zh_tw = "工具無關事實包 & 分幕敘事藍圖"
+ja = "事実ドシエ & 物語構成設計図"
+ko = "팩트 도시에 & 스토리 블루프린트"
+
+[btn_copy_story_blueprint]
+en = "Copy Blueprint"
+zh_cn = "复制叙事蓝图"
+zh_tw = "複製敘事藍圖"
+ja = "構成設計図コピー"
+ko = "블루프린트 복사"

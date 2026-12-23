@@ -81,6 +81,14 @@ fn secrets_fallback_0600_atomic_settings_and_concurrent_thumb_cache_work() -> Te
     assert_eq!(defaults.proxy_url, DEFAULT_LOCAL_PROXY);
     assert_eq!(defaults.locale, Locale::En);
     assert_eq!(defaults.theme, ThemePreference::Dark);
+    assert_eq!(
+        defaults.outlier_view_mode,
+        outspike_core::models::RadarViewMode::Grid
+    );
+    assert_eq!(
+        defaults.fresh_view_mode,
+        outspike_core::models::RadarViewMode::CompactTable
+    );
 
     let updated = AppSettings {
         proxy_url: String::new(), // Empty string persists to enable OS system proxy auto-detection
@@ -299,10 +307,10 @@ fn settings_v2_backward_compat_sanitization_and_full_roundtrip() -> TestResult {
         ThemePreference::Dark
     );
 
-    // 3. Blank theme name backfill and ui_radius upper-bound clamp (0..=16)
+    // 3. Blank theme name backfill, legacy right_inspector_* field ignore, and ui_radius clamp (0..=16)
     std::fs::write(
         &settings_path,
-        r#"{"theme":"system","theme_dark":"   ","theme_light":"","ui_radius":99,"ui_scale":"extra_large","app_icon":"prism"}"#,
+        r#"{"theme":"system","theme_dark":"   ","theme_light":"","ui_radius":99,"ui_scale":"extra_large","app_icon":"prism","window":{"width":1440.0,"height":900.0,"right_inspector_width":418.0,"right_inspector_open":true}}"#,
     )?;
     let sanitized = load_settings_from(&settings_path)?;
     assert_eq!(sanitized.theme, ThemePreference::System);
@@ -325,6 +333,8 @@ fn settings_v2_backward_compat_sanitization_and_full_roundtrip() -> TestResult {
         ui_radius: Some(12),
         ui_scale: UiScale::Large,
         app_icon: AppIcon::Obsidian,
+        outlier_view_mode: outspike_core::models::RadarViewMode::CompactTable,
+        fresh_view_mode: outspike_core::models::RadarViewMode::Grid,
         window: WindowGeometry::default(),
     };
     save_settings_to(&settings_path, &custom)?;

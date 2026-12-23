@@ -362,3 +362,68 @@ zh_cn = "一键扫描当前赛道"
 zh_tw = "一鍵掃描目前賽道"
 ja = "現在のパックをスキャン"
 ko = "현재 팩 원클릭 스캔"
+
+# V1 Intent-First 2-Group / 7-Item Primary Sidebar (`src/views/sidebar.rs`)
+
+[nav_group_discover]
+en = "DISCOVER"
+zh_cn = "内容挖掘"
+zh_tw = "內容挖掘"
+ja = "コンテンツ発掘"
+ko = "콘텐츠 발굴"
+
+[nav_group_studio]
+en = "STUDIO"
+zh_cn = "资产与诊断"
+zh_tw = "資產與診斷"
+ja = "資産・診断"
+ko = "자산 및 진단"
+
+[nav_outlier_scout]
+en = "Outlier Scout"
+zh_cn = "低粉爆款"
+zh_tw = "低粉爆款"
+ja = "低登録ヒット発掘"
+ko = "저구독 폭발작"
+
+[nav_fresh_breakouts]
+en = "Fresh Breakouts"
+zh_cn = "最新热门"
+zh_tw = "最新熱門"
+ja = "最新急上昇ヒット"
+ko = "최신 급상승 인기"
+
+[nav_watchlist_feed]
+en = "Watchlist"
+zh_cn = "关注频道"
+zh_tw = "關注頻道"
+ja = "注目チャンネル"
+ko = "관심 채널"
+
+[nav_saved_samples]
+en = "Saved"
+zh_cn = "收藏样板"
+zh_tw = "收藏樣板"
+ja = "保存済み手本"
+ko = "저장된 레퍼런스"
+
+[nav_swipe_elements]
+en = "Swipe Library"
+zh_cn = "灵感元件库"
+zh_tw = "靈感元件庫"
+ja = "スワイプ素材庫"
+ko = "스와이프 보관함"
+
+[nav_my_channel_short]
+en = "My Channel"
+zh_cn = "我的频道"
+zh_tw = "我的頻道"
+ja = "自チャンネル"
+ko = "내 채널"
+
+[nav_recent_direct]
+en = "Recent Lookups"
+zh_cn = "最近直拆"
+zh_tw = "最近直拆"
+ja = "最近の直解剖"
+ko = "최근 직해부"

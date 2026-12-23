@@ -77,11 +77,11 @@ fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
         name_zh: "篡改".to_owned(),
         icon: "Rocket".to_owned(),
         queries: vec!["test".to_owned()],
-        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 10_000,
         is_builtin: false,
         sort_order: 1,
+        ..NichePack::default()
     };
     assert!(upsert_custom_niche_pack(&conn, &illegal_overwrite).is_err());
 
@@ -95,11 +95,13 @@ fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
             "espresso setup mistakes".to_owned(),
             "home coffee roasting breakdown".to_owned(),
         ],
-        disabled_queries: Vec::new(),
+        fresh_queries: vec!["espresso machine".to_owned(), "coffee roasting".to_owned()],
         default_lang: "en".to_owned(),
         default_max_subs: 30_000,
         is_builtin: false,
+        is_pinned: true,
         sort_order: 110,
+        ..NichePack::default()
     };
     upsert_custom_niche_pack(&conn, &custom)?;
     assert_eq!(list_niche_packs(&conn)?.len(), 10);
@@ -632,6 +634,195 @@ fn step_5_3_niche_packs_disabled_queries_migration_roundtrip_and_snapshot_timest
             .copied(),
         Some(snap_dt.timestamp())
     );
+
+    Ok(())
+}
+
+#[test]
+fn v1_dual_pool_isolation_legacy_migration_pinning_and_builtin_seed_customization() -> TestResult {
+    use outspike_core::models::RadarMode;
+    use outspike_storage::db::{
+        commit_non_discovery_results, commit_scan_results_for_mode, init_connection,
+        list_bookmarked_outliers, list_cached_outliers_for_mode, list_persisted_outlier_entries,
+        reset_single_builtin_niche_pack, set_niche_pack_pinned, update_builtin_niche_pack_config,
+    };
+    use rusqlite::Connection;
+
+    // 1. Simulate a pre-V1 legacy SQLite database without `fresh_queries_json`, `is_pinned`, or `in_*_pool`
+    let temp = TempDir::new()?;
+    let db_path = temp.path().join("legacy_upgrade.db");
+    {
+        let raw_conn = Connection::open(&db_path)?;
+        raw_conn.execute_batch(
+            "CREATE TABLE niche_packs (
+                id               TEXT PRIMARY KEY,
+                name_en          TEXT NOT NULL,
+                name_zh          TEXT NOT NULL,
+                icon             TEXT NOT NULL,
+                queries_json     TEXT NOT NULL,
+                default_lang     TEXT NOT NULL DEFAULT 'en',
+                default_max_subs INTEGER NOT NULL DEFAULT 50000,
+                is_builtin       INTEGER NOT NULL DEFAULT 0,
+                sort_order       INTEGER NOT NULL DEFAULT 100
+            );
+            CREATE TABLE saved_outliers (
+                video_id         TEXT PRIMARY KEY,
+                channel_id       TEXT NOT NULL,
+                payload_json     TEXT NOT NULL,
+                is_bookmarked    INTEGER NOT NULL DEFAULT 0,
+                last_pack_id     TEXT,
+                updated_at_unix  INTEGER NOT NULL
+            );
+            INSERT INTO niche_packs VALUES ('indie_saas', 'Indie SaaS', '独立开发', 'Rocket', '[\"legacy\"]', 'en', 50000, 1, 10);
+            INSERT INTO niche_packs VALUES ('cycling_gear', 'Cycling', '骑行', 'Bike', '[\"legacy\"]', 'en', 50000, 1, 60);
+            INSERT INTO niche_packs VALUES ('user_custom_1', 'My Pack', '我的自建', 'Code', '[\"my seed\"]', 'en', 30000, 0, 120);",
+        )?;
+        let v_out = make_test_outlier("vid_leg_out", "UC_OUT", "https://example.com/1.jpg");
+        let v_fresh = make_test_outlier("vid_leg_fresh", "UC_MEGA", "https://example.com/2.jpg");
+        let v_wl = make_test_outlier("vid_leg_wl", "UC_WL", "https://example.com/3.jpg");
+        raw_conn.execute(
+            "INSERT INTO saved_outliers VALUES (?1, 'UC_OUT', ?2, 0, 'indie_saas', 100)",
+            rusqlite::params!["vid_leg_out", serde_json::to_string(v_out.as_ref())?],
+        )?;
+        raw_conn.execute(
+            "INSERT INTO saved_outliers VALUES (?1, 'UC_MEGA', ?2, 0, 'tech_ai:fresh:7d:s0:m0:o_viewCount', 101)",
+            rusqlite::params!["vid_leg_fresh", serde_json::to_string(v_fresh.as_ref())?],
+        )?;
+        raw_conn.execute(
+            "INSERT INTO saved_outliers VALUES (?1, 'UC_WL', ?2, 1, 'watchlist_rss_fast_radar', 102)",
+            rusqlite::params!["vid_leg_wl", serde_json::to_string(v_wl.as_ref())?],
+        )?;
+        init_connection(&raw_conn)?;
+    }
+
+    // Reopen via `open_db` to verify idempotence across multiple openings
+    let conn = open_db(&db_path)?;
+    let indie = get_niche_pack(&conn, "indie_saas")?.ok_or("indie_saas missing")?;
+    let cycling = get_niche_pack(&conn, "cycling_gear")?.ok_or("cycling_gear missing")?;
+    let custom = get_niche_pack(&conn, "user_custom_1")?.ok_or("user_custom_1 missing")?;
+    assert!(indie.is_pinned);
+    assert_eq!(indie.fresh_queries.len(), 6);
+    assert!(!cycling.is_pinned);
+    assert_eq!(cycling.fresh_queries.len(), 5);
+    assert!(
+        custom.is_pinned,
+        "legacy user custom packs must auto-pin on upgrade"
+    );
+
+    // Verify legacy `:fresh:` and `watchlist` rows were isolated out of `in_outlier_pool`!
+    let outlier_only = list_cached_outliers_for_mode(&conn, RadarMode::Outlier)?;
+    let fresh_only = list_cached_outliers_for_mode(&conn, RadarMode::FreshBreakout)?;
+    assert_eq!(outlier_only.len(), 1);
+    assert_eq!(outlier_only[0].video_id, "vid_leg_out");
+    assert_eq!(fresh_only.len(), 1);
+    assert_eq!(fresh_only[0].video_id, "vid_leg_fresh");
+    assert_eq!(list_bookmarked_outliers(&conn)?.len(), 1);
+
+    // 2. Pin/unpin persists across `open_db` without getting clobbered by `seed_builtin_niche_packs`
+    assert!(set_niche_pack_pinned(&conn, "indie_saas", false)?);
+    assert!(set_niche_pack_pinned(&conn, "cycling_gear", true)?);
+    drop(conn);
+
+    let conn = open_db(&db_path)?;
+    assert!(
+        !get_niche_pack(&conn, "indie_saas")?
+            .ok_or("indie")?
+            .is_pinned
+    );
+    assert!(
+        get_niche_pack(&conn, "cycling_gear")?
+            .ok_or("cycling")?
+            .is_pinned
+    );
+
+    // 3. Built-in dual-track seed customization survives `open_db` and restores cleanly via `reset_single_builtin_niche_pack`
+    let mut edited_cycling = get_niche_pack(&conn, "cycling_gear")?.ok_or("cycling")?;
+    edited_cycling.queries = vec!["custom gravel bike build breakdown".to_owned()];
+    edited_cycling.fresh_queries = vec!["gravel bike".to_owned(), "shimano di2".to_owned()];
+    edited_cycling.disabled_fresh_queries = vec!["SHIMANO DI2".to_owned()];
+    update_builtin_niche_pack_config(&conn, &edited_cycling)?;
+    drop(conn);
+
+    let conn = open_db(&db_path)?;
+    let persisted_cycling = get_niche_pack(&conn, "cycling_gear")?.ok_or("cycling")?;
+    assert_eq!(
+        persisted_cycling.queries,
+        vec!["custom gravel bike build breakdown".to_owned()]
+    );
+    assert_eq!(
+        persisted_cycling.fresh_queries,
+        vec!["gravel bike".to_owned(), "shimano di2".to_owned()]
+    );
+    assert_eq!(
+        persisted_cycling.disabled_fresh_queries,
+        vec!["shimano di2".to_owned()]
+    );
+
+    let restored = reset_single_builtin_niche_pack(&conn, "cycling_gear")?.ok_or("restored")?;
+    assert_eq!(restored.queries.len(), 6);
+    assert_eq!(restored.disabled_fresh_queries.len(), 0);
+    assert!(
+        restored.is_pinned,
+        "single-pack seed restore preserves current pin state"
+    );
+
+    // 4. Live scan dual-pool physical isolation: Mega-channel FreshBreakout hit NEVER enters Outlier pool,
+    //    while a video genuinely hit by both modes belongs to both pools (`MAX(...)`), and Watchlist stays out of both.
+    let v_mega = make_test_outlier(
+        "vid_mega_fresh",
+        "UC_3M_SUBS",
+        "https://example.com/mega.jpg",
+    );
+    let v_shared = make_test_outlier(
+        "vid_shared_gem",
+        "UC_20K_SUBS",
+        "https://example.com/gem.jpg",
+    );
+    let v_watch = make_test_outlier(
+        "vid_watch_only",
+        "UC_WATCH_CH",
+        "https://example.com/wl.jpg",
+    );
+
+    commit_scan_results_for_mode(
+        &conn,
+        "tech_ai:fresh:7d:s0:m0:o_viewCount",
+        RadarMode::FreshBreakout,
+        &[Arc::clone(&v_mega), Arc::clone(&v_shared)],
+        &[],
+    )?;
+    commit_scan_results_for_mode(
+        &conn,
+        "tech_ai",
+        RadarMode::Outlier,
+        &[Arc::clone(&v_shared)],
+        &[],
+    )?;
+    commit_non_discovery_results(
+        &conn,
+        "watchlist_rss_fast_radar",
+        &[Arc::clone(&v_watch)],
+        &[],
+    )?;
+
+    let entries = list_persisted_outlier_entries(&conn)?;
+    let find_pools = |vid: &str| {
+        entries
+            .iter()
+            .find(|e| e.outlier.video_id == vid)
+            .map(|e| e.pools)
+    };
+    let mega_pools = find_pools("vid_mega_fresh").ok_or("mega row")?;
+    assert!(!mega_pools.in_outlier_pool);
+    assert!(mega_pools.in_fresh_pool);
+
+    let shared_pools = find_pools("vid_shared_gem").ok_or("shared row")?;
+    assert!(shared_pools.in_outlier_pool);
+    assert!(shared_pools.in_fresh_pool);
+
+    let watch_pools = find_pools("vid_watch_only").ok_or("watch row")?;
+    assert!(!watch_pools.in_outlier_pool);
+    assert!(!watch_pools.in_fresh_pool);
 
     Ok(())
 }

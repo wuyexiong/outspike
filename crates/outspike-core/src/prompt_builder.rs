@@ -581,14 +581,30 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
     }
 
     if let Some(note) = ctx.study_note
-        && !note.takeaway_note.trim().is_empty()
+        && (!note.takeaway_note.trim().is_empty() || !note.tags.is_empty())
     {
+        let clean_note = note.takeaway_note.trim();
+        let formatted_tags = if note.tags.is_empty() {
+            String::new()
+        } else {
+            note.tags
+                .iter()
+                .map(|t| format!("#{}", t.trim().trim_start_matches('#')))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let body = match (!clean_note.is_empty(), !formatted_tags.is_empty()) {
+            (true, false) => clean_note.to_owned(),
+            (true, true) => format!("{clean_note} ({formatted_tags})"),
+            (false, true) => formatted_tags,
+            (false, false) => String::new(),
+        };
         let _ = writeln!(
             buf,
             "- {}: [{}] {}",
             tr::prompts::label_creator_study_note(loc),
             note.workflow_status.label(loc),
-            note.takeaway_note.trim()
+            body
         );
     }
 

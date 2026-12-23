@@ -194,9 +194,12 @@ pub fn run_four_stage_funnel(
             icon: "Search".to_owned(),
             queries: vec![pack_id.to_owned()],
             disabled_queries: Vec::new(),
+            fresh_queries: Vec::new(),
+            disabled_fresh_queries: Vec::new(),
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: false,
+            is_pinned: false,
             sort_order: 999,
         };
         let params = ScanParams::for_custom_query("en");

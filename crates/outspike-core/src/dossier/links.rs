@@ -118,6 +118,14 @@ const fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
+/// UTF-8-safe ASCII prefix check operating strictly on raw bytes so multi-byte characters
+/// (`中文`, `日本語`, `한국어`, `•`, `—`, or 4-byte UTF-8) never trigger `&str[..N]` boundary panics.
+fn starts_with_ascii_ignore_case(s: &str, ascii_prefix: &[u8]) -> bool {
+    s.as_bytes()
+        .get(..ascii_prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(ascii_prefix))
+}
+
 fn domain_matches_any(domain: &str, patterns: &[&str]) -> bool {
     patterns
         .iter()
@@ -189,12 +197,11 @@ pub(super) fn clean_and_parse_url(raw_candidate: &str) -> Option<CleanedUrl> {
         return None;
     }
 
-    let with_scheme = if trimmed.len() >= 8
-        && (trimmed[..7].eq_ignore_ascii_case("http://")
-            || trimmed[..8].eq_ignore_ascii_case("https://"))
+    let with_scheme = if (trimmed.len() > 7 && starts_with_ascii_ignore_case(trimmed, b"http://"))
+        || (trimmed.len() > 8 && starts_with_ascii_ignore_case(trimmed, b"https://"))
     {
         trimmed.to_owned()
-    } else if trimmed.len() > 4 && trimmed[..4].eq_ignore_ascii_case("www.") {
+    } else if trimmed.len() > 4 && starts_with_ascii_ignore_case(trimmed, b"www.") {
         format!("https://{trimmed}")
     } else {
         return None;
@@ -408,13 +415,12 @@ fn extract_urls_on_line(line: &str) -> Vec<(Option<String>, String)> {
             }
         }
 
-        // 2. Plain `http://`, `https://`, or `www.` URL token
+        // 2. Plain `http://`, `https://`, or `www.` URL token (byte-prefix check avoids mid-codepoint panics)
         let rest = &line[cursor..];
-        let is_url_start = (rest.len() >= 8
-            && (rest[..7].eq_ignore_ascii_case("http://")
-                || rest[..8].eq_ignore_ascii_case("https://")))
+        let is_url_start = (rest.len() > 7 && starts_with_ascii_ignore_case(rest, b"http://"))
+            || (rest.len() > 8 && starts_with_ascii_ignore_case(rest, b"https://"))
             || (rest.len() > 4
-                && rest[..4].eq_ignore_ascii_case("www.")
+                && starts_with_ascii_ignore_case(rest, b"www.")
                 && (cursor == 0
                     || !line[..cursor]
                         .chars()

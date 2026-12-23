@@ -165,8 +165,15 @@ impl ScanParams {
         };
         let raw_mode_queries = crate::niche_presets::raw_queries_for_pack_mode(pack, mode);
         let enabled_mode_queries = crate::niche_presets::resolve_queries_for_pack_mode(pack, mode);
+        let builtin_factory_matches = pack.is_builtin
+            && crate::niche_presets::factory_queries_match_for_mode(
+                &pack.id,
+                mode,
+                &enabled_mode_queries,
+            );
         let include_query_fingerprint = (!pack.is_builtin && !pack.id.starts_with("custom:"))
-            || enabled_mode_queries.len() != raw_mode_queries.len();
+            || enabled_mode_queries.len() != raw_mode_queries.len()
+            || (pack.is_builtin && !builtin_factory_matches);
 
         let is_legacy_default_scan = mode == RadarMode::Outlier
             && self.days == 90

@@ -177,6 +177,104 @@ zh_tw = "已儲存自訂賽道包「{name}」（啟用 {enabled_cnt}/{total_cnt}
 ja = "カスタムパック「{name}」を保存しました（有効シード {enabled_cnt}/{total_cnt} 件）。"
 ko = "커스텀 니치 팩 \"{name}\"을(를) 저장했습니다(활성 시드 {enabled_cnt}/{total_cnt}개)."
 
+[pack_dialog_title_new]
+en = "New Custom Niche Pack"
+zh_cn = "新建自定义赛道包"
+zh_tw = "新增自訂賽道包"
+ja = "カスタムジャンルパック新規作成"
+ko = "새 커스텀 니치 팩"
+
+[pack_dialog_title_edit_custom]
+en = "Edit Custom Niche Pack"
+zh_cn = "编辑自定义赛道包"
+zh_tw = "編輯自訂賽道包"
+ja = "カスタムジャンルパック編集"
+ko = "커스텀 니치 팩 편집"
+
+[pack_dialog_title_edit_builtin]
+en = "Configure Dual-Track Seeds — {name}"
+zh_cn = "配置双轨种子词 — {name}"
+zh_tw = "設定雙軌種子詞 — {name}"
+ja = "2系統シード設定 — {name}"
+ko = "듀얼 시드 설정 — {name}"
+
+[pack_builtin_notice]
+en = "Built-in Niche Pack: ID and icon are locked, while Outlier & Fresh seed tracks, language, subscriber cap, and top-bar pin can be customized freely."
+zh_cn = "内置精选赛道包：名称与图标锁定不可删除，你可自由启停或改写「低粉爆款」与「最新热门」双轨种子词，也可随时恢复此赛道出厂种子。"
+zh_tw = "內建精選賽道包：名稱與圖示鎖定不可刪除，你可自由啟停或改寫「低粉爆款」與「最新熱門」雙軌種子詞，也可隨時恢復此賽道原廠種子。"
+ja = "内蔵ジャンルパック：IDとアイコンは固定されていますが、「低登録ヒット」と「最新急上昇」の2系統シードや固定状態は自由に編集・初期化できます。"
+ko = "기본 니치 팩: ID와 아이콘은 잠겨 있으며, '저구독 폭발작' 및 '최신 급상승 인기' 듀얼 시드와 상단 고정 여부는 자유롭게 편집하거나 복원할 수 있습니다."
+
+[pack_outlier_col_title]
+en = "Outlier Scout Seeds (order=relevance)"
+zh_cn = "低粉爆款种子（句式钩子 + 细分词 · order=relevance）"
+zh_tw = "低粉爆款種子（句式鉤子 + 細分詞 · order=relevance）"
+ja = "低登録ヒット用シード（構文フック + 細分語 · order=relevance）"
+ko = "저구독 폭발작 시드 (문장형 훅 + 세부 키워드 · order=relevance)"
+
+[pack_outlier_col_desc]
+en = "3-6 word packaging hooks & specific pain-point phrases so <=50K small channels surface cleanly."
+zh_cn = "每行一条 3~6 词句式钩子或细分痛点词，用相关性排序保护 <=50K 素人小号不被大 V 淹没。"
+zh_tw = "每行一條 3~6 詞句式鉤子或細分痛點詞，用關聯性排序保護 <=50K 素人小號不被大 V 淹沒。"
+ja = "1行に1件、3〜6語の構文フックや具体的課題フレーズを入力（小規模CHが埋もれない関連度順）。"
+ko = "한 줄에 하나씩 3~6단어 문장형 훅이나 세부 문제 키워드를 입력하세요 (<=50K 소규모 채널 보호)."
+
+[pack_fresh_col_title]
+en = "Fresh Breakouts Seeds (order=viewCount)"
+zh_cn = "最新热门种子（1~3 词宽泛话题 · order=viewCount）"
+zh_tw = "最新熱門種子（1~3 詞寬泛話題 · order=viewCount）"
+ja = "最新急上昇用シード（1〜3語の広いトピック · order=viewCount）"
+ko = "최신 급상승 인기 시드 (1~3단어 넓은 토픽 · order=viewCount)"
+
+[pack_fresh_col_desc]
+en = "1-3 word broad niche keywords to catch top-velocity 24h-14d hits. Leave empty to fall back to Outlier seeds."
+zh_cn = "每行一条 1~3 词宽泛行业短词，按播放量直排捕获近 24h~14d 高 VPH 热片（留空则自动回退复用左侧种子）。"
+zh_tw = "每行一條 1~3 詞寬泛行業短詞，按觀看數直排捕獲近 24h~14d 高 VPH 熱片（留空則自動回退重用左側種子）。"
+ja = "1行に1件、1〜3語の広いジャンル語を入力し直近 24h〜14d の急上昇動画を取得（空欄時は左のシードを使用）。"
+ko = "한 줄에 하나씩 1~3단어 넓은 분야 키워드를 입력해 최근 24h~14d 고VPH 인기작을 포착합니다 (비워두면 좌측 시드로 대체)."
+
+[pack_fresh_queries_placeholder]
+en = "camera review\nfilmmaking gear\ncinematography"
+zh_cn = "camera review\nfilmmaking gear\ncinematography"
+zh_tw = "camera review\nfilmmaking gear\ncinematography"
+ja = "camera review\nfilmmaking gear\ncinematography"
+ko = "camera review\nfilmmaking gear\ncinematography"
+
+[pack_pin_toggle_label]
+en = "Pin to top Niche Scope Bar"
+zh_cn = "置顶常驻于主视图顶部赛道胶囊栏"
+zh_tw = "置頂常駐於主檢視頂部賽道膠囊欄"
+ja = "メイン画面上部のジャンルバーに常時固定"
+ko = "메인 화면 상단 니치 캡슐 바에 고정"
+
+[pack_btn_reset_this_builtin]
+en = "Restore Default Seeds"
+zh_cn = "恢复此赛道出厂种子"
+zh_tw = "恢復此賽道原廠種子"
+ja = "このパックの初期シードに戻す"
+ko = "이 팩 기본 시드 복원"
+
+[pack_btn_clone_custom]
+en = "Clone as Custom"
+zh_cn = "克隆为自建包"
+zh_tw = "複製為自訂包"
+ja = "カスタムとして複製"
+ko = "커스텀 팩으로 복제"
+
+[pack_toast_builtin_saved]
+en = "Updated dual-track seeds for \"{name}\" (Outlier {o_en}/{o_tot} · Fresh {f_en}/{f_tot})."
+zh_cn = "已更新「{name}」双轨种子词（低粉启用 {o_en}/{o_tot} · 热门启用 {f_en}/{f_tot}）。"
+zh_tw = "已更新「{name}」雙軌種子詞（低粉啟用 {o_en}/{o_tot} · 熱門啟用 {f_en}/{f_tot}）。"
+ja = "「{name}」の2系統シードを更新しました（低登録 {o_en}/{o_tot} · 急上昇 {f_en}/{f_tot}）。"
+ko = "\"{name}\" 듀얼 시드를 업데이트했습니다 (저구독 {o_en}/{o_tot} · 인기 {f_en}/{f_tot})."
+
+[pack_toast_builtin_restored]
+en = "Restored factory dual-track seeds for \"{name}\"."
+zh_cn = "已恢复「{name}」出厂双轨种子词。"
+zh_tw = "已恢復「{name}」原廠雙軌種子詞。"
+ja = "「{name}」の2系統シードを初期設定に戻しました。"
+ko = "\"{name}\"의 기본 듀얼 시드를 복원했습니다."
+
 # Settings Workbench (`src/dialogs/settings_dialog/*`)
 
 [settings_dialog_title]

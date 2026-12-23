@@ -23,7 +23,8 @@ use outspike_core::{
 };
 use outspike_storage::{
     db::{
-        SqliteApiCache, commit_scan_results, list_all_cached_outliers, list_channel_dna_profiles,
+        SqliteApiCache, commit_non_discovery_results, commit_scan_results_for_mode,
+        list_all_cached_outliers, list_cached_outliers_for_mode, list_channel_dna_profiles,
         list_niche_packs, list_watched_channels, load_cached_pack_outliers_at, open_db,
         search_swipe_atoms, search_video_study_notes, sync_watched_channels_resolving_stubs,
     },
@@ -151,7 +152,7 @@ pub(super) fn run_watchlist_hot<WOut: Write, WErr: Write>(
         .map_err(|e| CliError::Runtime(format!("Watchlist RSS fast scan failed: {e}")))?;
 
         let _ = sync_watched_channels_resolving_stubs(&conn, &targets, &result.updated_channels);
-        commit_scan_results(
+        commit_non_discovery_results(
             &conn,
             "watchlist_rss_fast_radar",
             &result.recent_outliers,
@@ -198,7 +199,7 @@ pub(super) fn run_watchlist_hot<WOut: Write, WErr: Write>(
         .map_err(|e| CliError::Runtime(format!("Watchlist deep refresh failed: {e}")))?;
 
         let _ = sync_watched_channels_resolving_stubs(&conn, &targets, &result.updated_channels);
-        commit_scan_results(
+        commit_non_discovery_results(
             &conn,
             "watchlist_weekly_radar",
             &result.recent_outliers,
@@ -276,6 +277,8 @@ pub(super) fn run_scan<WOut: Write>(
             icon: "Search".to_owned(),
             queries: vec![cmd.target.to_owned()],
             disabled_queries: Vec::new(),
+            fresh_queries: Vec::new(),
+            disabled_fresh_queries: Vec::new(),
             default_lang: norm_lang,
             default_max_subs: if cmd.mode == RadarMode::FreshBreakout {
                 UNLIMITED_MAX_SUBS
@@ -283,6 +286,7 @@ pub(super) fn run_scan<WOut: Write>(
                 50_000
             },
             is_builtin: false,
+            is_pinned: false,
             sort_order: 999,
         };
         (adhoc, "query".to_owned())
@@ -327,18 +331,24 @@ pub(super) fn run_scan<WOut: Write>(
         };
         (filtered, true, src.to_owned(), 0_u32)
     } else if global.offline {
-        // Offline fallback: inspect base pack snapshot or saved_outliers matching this pack/query.
-        let mut fallback_pool: Vec<Arc<VideoOutlier>> =
+        // Offline fallback: inspect base pack snapshot (Outlier mode only) or mode-isolated saved_outliers.
+        let mut fallback_pool: Vec<Arc<VideoOutlier>> = if cmd.mode == RadarMode::Outlier {
             load_cached_pack_outliers_at(&conn, &base_cache_key, now_unix, i64::MAX)
                 .map_err(|e| CliError::Runtime(format!("SQLite base cache lookup failed: {e}")))?
-                .unwrap_or_default();
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
 
         if fallback_pool.is_empty() {
             let needle = cmd.target.to_ascii_lowercase();
-            let all_cached = list_all_cached_outliers(&conn).map_err(|e| {
-                CliError::Runtime(format!("SQLite cached outliers lookup failed: {e}"))
-            })?;
-            fallback_pool = all_cached
+            let candidates = if target_kind == "pack" {
+                list_cached_outliers_for_mode(&conn, cmd.mode)
+            } else {
+                list_all_cached_outliers(&conn)
+            }
+            .map_err(|e| CliError::Runtime(format!("SQLite cached outliers lookup failed: {e}")))?;
+            fallback_pool = candidates
                 .into_iter()
                 .filter(|v| {
                     if target_kind == "pack" {
@@ -383,7 +393,7 @@ pub(super) fn run_scan<WOut: Write>(
         )
         .map_err(|e| CliError::Runtime(format!("scan failed for '{}': {e}", cmd.target)))?;
 
-        commit_scan_results(&conn, &cache_pack_key, &scanned, &spends)
+        commit_scan_results_for_mode(&conn, &cache_pack_key, cmd.mode, &scanned, &spends)
             .map_err(|e| CliError::Runtime(format!("failed to persist scan results: {e}")))?;
         let spent_units: u32 = spends.iter().map(|s| s.units).sum();
         let mut sorted = scanned;

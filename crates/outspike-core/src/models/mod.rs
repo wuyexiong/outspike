@@ -527,9 +527,12 @@ impl VideoOutlier {
 /// Built-in or user-created Niche Pack definition.
 /// Note: `icon` stores a Lucide `IconName` identifier string (e.g. `"PawPrint"`), strictly zero Emoji.
 ///
-/// `disabled_queries` (`#[serde(default)]`) stores paused seed phrases so creators can toggle
-/// individual seeds on/off to fine-tune daily API quota without deleting the original phrase.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// - `queries` + `disabled_queries`: high-purity sentence hooks & sub-niche phrases for
+///   `RadarMode::Outlier` (`order=relevance`).
+/// - `fresh_queries` + `disabled_fresh_queries`: 1--3 word broad topic phrases for
+///   `RadarMode::FreshBreakout` (`order=viewCount`). Falls back to `queries` when empty.
+/// - `is_pinned`: pins this pack to the center pane's top Niche Scope Pill Bar.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NichePack {
     pub id: String,
     pub name_en: String,
@@ -538,10 +541,67 @@ pub struct NichePack {
     pub queries: Vec<String>,
     #[serde(default)]
     pub disabled_queries: Vec<String>,
+    #[serde(default)]
+    pub fresh_queries: Vec<String>,
+    #[serde(default)]
+    pub disabled_fresh_queries: Vec<String>,
     pub default_lang: String,
     pub default_max_subs: u64,
     pub is_builtin: bool,
+    #[serde(default)]
+    pub is_pinned: bool,
     pub sort_order: i32,
+}
+
+fn is_phrase_in_disabled(disabled: &[String], query: &str) -> bool {
+    let needle = query.trim();
+    if needle.is_empty() {
+        return false;
+    }
+    disabled
+        .iter()
+        .any(|d| d.trim().eq_ignore_ascii_case(needle))
+}
+
+fn set_phrase_enabled_in_track(
+    queries: &[String],
+    disabled: &mut Vec<String>,
+    query: &str,
+    enabled: bool,
+) {
+    let clean = query.trim();
+    if clean.is_empty() {
+        return;
+    }
+    disabled.retain(|existing| !existing.trim().eq_ignore_ascii_case(clean));
+    if !enabled {
+        let canonical = queries
+            .iter()
+            .map(|q| q.trim())
+            .find(|q| q.eq_ignore_ascii_case(clean))
+            .unwrap_or(clean)
+            .to_owned();
+        disabled.push(canonical);
+    }
+}
+
+fn sanitize_track_disabled(queries: &[String], disabled: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw_dis in disabled {
+        let dis = raw_dis.trim();
+        if dis.is_empty() {
+            continue;
+        }
+        if let Some(canonical) = queries
+            .iter()
+            .map(|q| q.trim())
+            .find(|q| !q.is_empty() && q.eq_ignore_ascii_case(dis))
+            && !out.iter().any(|seen| seen.eq_ignore_ascii_case(canonical))
+        {
+            out.push(canonical.to_owned());
+        }
+    }
+    out
 }
 
 impl NichePack {
@@ -573,13 +633,12 @@ impl NichePack {
 
     /// Returns `true` when `query` (trimmed, case-insensitive) is marked paused in `disabled_queries`.
     pub fn is_query_disabled(&self, query: &str) -> bool {
-        let needle = query.trim();
-        if needle.is_empty() {
-            return false;
-        }
-        self.disabled_queries
-            .iter()
-            .any(|d| d.trim().eq_ignore_ascii_case(needle))
+        is_phrase_in_disabled(&self.disabled_queries, query)
+    }
+
+    /// Returns `true` when `query` (trimmed, case-insensitive) is marked paused in `disabled_fresh_queries`.
+    pub fn is_fresh_query_disabled(&self, query: &str) -> bool {
+        is_phrase_in_disabled(&self.disabled_fresh_queries, query)
     }
 
     /// Returns all non-empty trimmed seed phrases from `self.queries` that are NOT paused.
@@ -588,6 +647,16 @@ impl NichePack {
             .iter()
             .map(|q| q.trim())
             .filter(|q| !q.is_empty() && !self.is_query_disabled(q))
+            .map(ToOwned::to_owned)
+            .collect()
+    }
+
+    /// Returns all non-empty trimmed seed phrases from `self.fresh_queries` that are NOT paused.
+    pub fn enabled_fresh_queries(&self) -> Vec<String> {
+        self.fresh_queries
+            .iter()
+            .map(|q| q.trim())
+            .filter(|q| !q.is_empty() && !self.is_fresh_query_disabled(q))
             .map(ToOwned::to_owned)
             .collect()
     }
@@ -601,52 +670,52 @@ impl NichePack {
             .count()
     }
 
-    /// Enables or pauses `query` in `self.disabled_queries` without removing `query` from `self.queries`.
-    pub fn set_query_enabled(&mut self, query: &str, enabled: bool) {
-        let clean = query.trim();
-        if clean.is_empty() {
-            return;
-        }
-        self.disabled_queries
-            .retain(|existing| !existing.trim().eq_ignore_ascii_case(clean));
-        if !enabled {
-            let canonical = self
-                .queries
-                .iter()
-                .map(|q| q.trim())
-                .find(|q| q.eq_ignore_ascii_case(clean))
-                .unwrap_or(clean)
-                .to_owned();
-            self.disabled_queries.push(canonical);
-        }
+    /// Returns the number of active (non-paused) seed phrases in `self.fresh_queries`.
+    pub fn enabled_fresh_query_count(&self) -> usize {
+        self.fresh_queries
+            .iter()
+            .map(|q| q.trim())
+            .filter(|q| !q.is_empty() && !self.is_fresh_query_disabled(q))
+            .count()
     }
 
-    /// Toggles `query` between enabled and paused, returning `true` if now enabled (`false` if paused).
+    /// Enables or pauses `query` in `self.disabled_queries` without removing `query` from `self.queries`.
+    pub fn set_query_enabled(&mut self, query: &str, enabled: bool) {
+        set_phrase_enabled_in_track(&self.queries, &mut self.disabled_queries, query, enabled);
+    }
+
+    /// Enables or pauses `query` in `self.disabled_fresh_queries` without removing `query` from `self.fresh_queries`.
+    pub fn set_fresh_query_enabled(&mut self, query: &str, enabled: bool) {
+        set_phrase_enabled_in_track(
+            &self.fresh_queries,
+            &mut self.disabled_fresh_queries,
+            query,
+            enabled,
+        );
+    }
+
+    /// Toggles `query` between enabled and paused in `disabled_queries`, returning `true` if now enabled.
     pub fn toggle_query_enabled(&mut self, query: &str) -> bool {
         let now_enabled = self.is_query_disabled(query);
         self.set_query_enabled(query, now_enabled);
         now_enabled
     }
 
+    /// Toggles `query` between enabled and paused in `disabled_fresh_queries`, returning `true` if now enabled.
+    pub fn toggle_fresh_query_enabled(&mut self, query: &str) -> bool {
+        let now_enabled = self.is_fresh_query_disabled(query);
+        self.set_fresh_query_enabled(query, now_enabled);
+        now_enabled
+    }
+
     /// Returns deduplicated, trimmed `disabled_queries` restricted to phrases present in `self.queries`.
     pub fn sanitized_disabled_queries(&self) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for raw_dis in &self.disabled_queries {
-            let dis = raw_dis.trim();
-            if dis.is_empty() {
-                continue;
-            }
-            if let Some(canonical) = self
-                .queries
-                .iter()
-                .map(|q| q.trim())
-                .find(|q| !q.is_empty() && q.eq_ignore_ascii_case(dis))
-                && !out.iter().any(|seen| seen.eq_ignore_ascii_case(canonical))
-            {
-                out.push(canonical.to_owned());
-            }
-        }
-        out
+        sanitize_track_disabled(&self.queries, &self.disabled_queries)
+    }
+
+    /// Returns deduplicated, trimmed `disabled_fresh_queries` restricted to phrases present in `self.fresh_queries`.
+    pub fn sanitized_disabled_fresh_queries(&self) -> Vec<String> {
+        sanitize_track_disabled(&self.fresh_queries, &self.disabled_fresh_queries)
     }
 }
 

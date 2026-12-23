@@ -25,11 +25,11 @@ fn four_stage_funnel_executes_deep_mining_and_filters_offline() -> TestResult {
         name_zh: "独立开发与赚钱应用".to_owned(),
         icon: "Rocket".to_owned(),
         queries: vec!["boring app makes month".to_owned()],
-        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 50_000,
         is_builtin: true,
         sort_order: 10,
+        ..NichePack::default()
     };
     let params = ScanParams::for_pack(&pack);
     let published_after = "2026-09-18T00:00:00Z";
@@ -284,11 +284,11 @@ fn short_window_published_after_and_fresh_breakout_funnel_unlock_caps() -> TestR
         name_zh: "科技 AI 与开源工程".to_owned(),
         icon: "Cpu".to_owned(),
         queries: vec!["ai coding agent workflow tested".to_owned()],
-        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 50_000,
         is_builtin: true,
         sort_order: 20,
+        ..NichePack::default()
     };
 
     // Outlier mode preserves canonical 90d / 50K / 3.5x defaults
@@ -524,11 +524,11 @@ fn step_5_1_search_order_cache_isolation_include_long_and_dual_layer_presets() -
             "wgpu compute shader".to_owned(),
             "gpui native ui".to_owned(),
         ],
-        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 30_000,
         is_builtin: false,
         sort_order: 120,
+        ..NichePack::default()
     };
     assert_eq!(
         effective_pack_for_mode(&custom_pack, RadarMode::FreshBreakout).queries,

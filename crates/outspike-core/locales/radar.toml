@@ -1131,3 +1131,173 @@ zh_cn = "上次抓取未检测到公开字幕 · 如需复查可点击「重试�
 zh_tw = "上次抓取未偵測到公開字幕 · 如需複查可點擊「重試擷取」"
 ja = "前回取得時に公開字幕が見つかりませんでした · 再確認は「再抽出」をクリック"
 ko = "이전 수집에서 공개 자막이 감지되지 않았습니다 · 재확인은 '다시 추출' 클릭"
+
+# V1 Top Niche Scope Pill Bar & Decoupled Toolbars (`views/radar_grid/scope_bar.rs` & `filter_bar.rs`)
+
+[scope_all]
+en = "All"
+zh_cn = "全部"
+zh_tw = "全部"
+ja = "すべて"
+ko = "전체"
+
+[scope_more_packs]
+en = "More ({count})"
+zh_cn = "更多赛道 ({count})"
+zh_tw = "更多賽道 ({count})"
+ja = "他ジャンル ({count})"
+ko = "더보기 ({count})"
+
+[scope_more_packs_plain]
+en = "All Packs"
+zh_cn = "全部赛道"
+zh_tw = "全部賽道"
+ja = "全ジャンル"
+ko = "전체 팩"
+
+[scope_pin]
+en = "Pin"
+zh_cn = "置顶"
+zh_tw = "置頂"
+ja = "固定"
+ko = "고정"
+
+[scope_pinned]
+en = "Pinned"
+zh_cn = "已置顶"
+zh_tw = "已置頂"
+ja = "固定済"
+ko = "고정됨"
+
+[scope_unpin]
+en = "Unpin from Top Bar"
+zh_cn = "从顶栏取消置顶"
+zh_tw = "從頂欄取消置頂"
+ja = "上部バーの固定を解除"
+ko = "상단 바 고정 해제"
+
+[scope_pin_to_bar]
+en = "Pin to Top Bar"
+zh_cn = "置顶到赛道栏"
+zh_tw = "置頂到賽道欄"
+ja = "上部バーに固定"
+ko = "상단 바에 고정"
+
+[scope_btn_new_or_seeds]
+en = "+ New / Seeds"
+zh_cn = "+ 新建 / 种子词"
+zh_tw = "+ 新增 / 種子詞"
+ja = "+ 新規 / シード"
+ko = "+ 새로 만들기 / 시드"
+
+[scope_btn_edit_seeds]
+en = "Seeds"
+zh_cn = "种子词"
+zh_tw = "種子詞"
+ja = "シード語"
+ko = "시드 편집"
+
+[scope_menu_edit_active_seeds]
+en = "Edit Dual-Track Seeds: \"{pack}\"..."
+zh_cn = "编辑「{pack}」双轨种子词..."
+zh_tw = "編輯「{pack}」雙軌種子詞..."
+ja = "「{pack}」の2系統シードを編集..."
+ko = "\"{pack}\" 듀얼 시드 편집..."
+
+[scope_menu_new_custom_pack]
+en = "+ New Custom Niche Pack..."
+zh_cn = "+ 新建自定义赛道包..."
+zh_tw = "+ 新增自訂賽道包..."
+ja = "+ カスタムパックを新規作成..."
+ko = "+ 새 커스텀 니치 팩..."
+
+[scope_cta_scan_outlier]
+en = "Scan \"{pack}\" Outliers"
+zh_cn = "扫描「{pack}」低粉爆款"
+zh_tw = "掃描「{pack}」低粉爆款"
+ja = "「{pack}」低登録ヒットをスキャン"
+ko = "\"{pack}\" 저구독 폭발작 스캔"
+
+[scope_cta_scan_fresh]
+en = "Scan \"{pack}\" {win} Hot"
+zh_cn = "扫描「{pack}」近 {win} 热门"
+zh_tw = "掃描「{pack}」近 {win} 熱門"
+ja = "「{pack}」直近 {win} 急上昇をスキャン"
+ko = "\"{pack}\" 최근 {win} 인기작 스캔"
+
+[scope_cta_load_cache]
+en = "Load \"{pack}\" Cache (0 pts)"
+zh_cn = "加载「{pack}」缓存 (0点)"
+zh_tw = "載入「{pack}」快取 (0點)"
+ja = "「{pack}」キャッシュ読込 (0pt)"
+ko = "\"{pack}\" 캐시 불러오기 (0유닛)"
+
+[scope_cta_rescan]
+en = "Rescan \"{pack}\""
+zh_cn = "重扫「{pack}」"
+zh_tw = "重掃「{pack}」"
+ja = "「{pack}」再スキャン"
+ko = "\"{pack}\" 재스캔"
+
+[scope_all_summary_outlier]
+en = "Merged Outlier Pool ({count})"
+zh_cn = "低粉已扫汇总 ({count})"
+zh_tw = "低粉已掃匯總 ({count})"
+ja = "低登録スキャン統合 ({count})"
+ko = "저구독 스캔 통합 ({count})"
+
+[scope_all_summary_fresh]
+en = "Merged Fresh Pool ({count})"
+zh_cn = "热门已扫汇总 ({count})"
+zh_tw = "熱門已掃匯總 ({count})"
+ja = "急上昇スキャン統合 ({count})"
+ko = "인기작 스캔 통합 ({count})"
+
+[fresh_win_1d]
+en = "24h"
+zh_cn = "近 24h"
+zh_tw = "近 24h"
+ja = "直近 24h"
+ko = "최근 24h"
+
+[fresh_win_5d]
+en = "5d"
+zh_cn = "近 5d"
+zh_tw = "近 5d"
+ja = "直近 5d"
+ko = "최근 5d"
+
+[fresh_win_7d]
+en = "7d"
+zh_cn = "近 7d"
+zh_tw = "近 7d"
+ja = "直近 7d"
+ko = "최근 7d"
+
+[fresh_win_14d]
+en = "14d"
+zh_cn = "近 14d"
+zh_tw = "近 14d"
+ja = "直近 14d"
+ko = "최근 14d"
+
+[saved_filter_all]
+en = "All Saved"
+zh_cn = "全部收藏"
+zh_tw = "全部收藏"
+ja = "保存済すべて"
+ko = "전체 저장본"
+
+[empty_fresh_ready_headline]
+en = "Ready to Scan Short-Window Fresh Breakouts"
+zh_cn = "就绪：一键扫描近期高增速热门视频"
+zh_tw = "就緒：一鍵掃描近期高增速熱門影片"
+ja = "準備完了：直近の急上昇ヒット動画をスキャン"
+ko = "준비 완료: 최근 급상승 인기 영상 스캔"
+
+[empty_fresh_ready_sub]
+en = "Fresh Breakouts scans 24h--14d surges across all subscriber tiers (sorted by VPH) in an isolated pool that never pollutes Outlier Scout."
+zh_cn = "最新热门专注捕获近 24h~14d 高 VPH 飙升热片（不限粉丝体量），与低粉爆款池物理隔离、互不污染。在顶部选择赛道点击右侧按钮即可开扫。"
+zh_tw = "最新熱門專注捕獲近 24h~14d 高 VPH 飆升熱片（不限粉絲體量），與低粉爆款池物理隔離、互不污染。在頂部選擇賽道點擊右側按鈕即可開掃。"
+ja = "最新急上昇ヒットは直近 24h〜14d の高 VPH 動画を独立プールで収集し、低登録ヒット発掘プールを汚染しません。上部からジャンルを選んでスキャンできます。"
+ko = "최신 급상승 인기는 최근 24h~14d 고VPH 영상을 저구독 풀과 물리적으로 분리된 전용 풀에서 스캔합니다. 상단에서 팩을 선택하고 스캔을 시작하세요."

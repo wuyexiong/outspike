@@ -1,6 +1,6 @@
 use crate::{StorageResult, paths::AppPaths};
 use atomic_write_file::AtomicWriteFile;
-use outspike_core::{i18n::Locale, youtube_api::DEFAULT_LOCAL_PROXY};
+use outspike_core::{i18n::Locale, models::RadarViewMode, youtube_api::DEFAULT_LOCAL_PROXY};
 use serde::{Deserialize, Serialize};
 use std::{io::Write as _, path::Path};
 
@@ -95,6 +95,7 @@ impl AppIcon {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WindowGeometry {
     pub width: f32,
     pub height: f32,
@@ -102,9 +103,7 @@ pub struct WindowGeometry {
     pub y: Option<f32>,
     pub maximized: bool,
     pub left_sidebar_width: f32,
-    pub right_inspector_width: f32,
     pub left_sidebar_collapsed: bool,
-    pub right_inspector_open: bool,
 }
 
 impl Default for WindowGeometry {
@@ -115,10 +114,8 @@ impl Default for WindowGeometry {
             x: None,
             y: None,
             maximized: false,
-            left_sidebar_width: 232.0,
-            right_inspector_width: 418.0,
+            left_sidebar_width: 236.0,
             left_sidebar_collapsed: false,
-            right_inspector_open: true,
         }
     }
 }
@@ -130,7 +127,6 @@ impl WindowGeometry {
         self.width = self.width.max(1120.0);
         self.height = self.height.max(640.0);
         self.left_sidebar_width = self.left_sidebar_width.clamp(180.0, 360.0);
-        self.right_inspector_width = self.right_inspector_width.clamp(320.0, 640.0);
         self
     }
 }
@@ -153,6 +149,8 @@ pub struct AppSettings {
     pub ui_radius: Option<u8>,
     pub ui_scale: UiScale,
     pub app_icon: AppIcon,
+    pub outlier_view_mode: RadarViewMode,
+    pub fresh_view_mode: RadarViewMode,
     pub window: WindowGeometry,
 }
 
@@ -170,6 +168,8 @@ impl Default for AppSettings {
             ui_radius: None,
             ui_scale: UiScale::Normal,
             app_icon: AppIcon::AmberIce,
+            outlier_view_mode: RadarViewMode::Grid,
+            fresh_view_mode: RadarViewMode::CompactTable,
             window: WindowGeometry::default(),
         }
     }

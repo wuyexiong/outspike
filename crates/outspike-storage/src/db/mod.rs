@@ -25,11 +25,14 @@ pub use notes_swipes::{
     search_swipe_atoms, search_video_study_notes, upsert_swipe_atom, upsert_video_study_note,
 };
 pub use outliers_packs::{
-    clear_transient_scan_cache, commit_scan_results, commit_scan_results_at,
-    delete_custom_niche_pack, get_cached_outlier_by_id, get_niche_pack, is_outlier_bookmarked,
-    list_all_cached_outliers, list_bookmarked_outliers, list_niche_packs,
-    reset_builtin_niche_packs, save_cached_outlier, seed_builtin_niche_packs,
-    set_outlier_bookmarked, upsert_custom_niche_pack,
+    CachedOutlierPools, PersistedOutlierEntry, clear_transient_scan_cache,
+    commit_non_discovery_results, commit_scan_results, commit_scan_results_at,
+    commit_scan_results_for_mode, commit_scan_results_for_mode_at, delete_custom_niche_pack,
+    get_cached_outlier_by_id, get_niche_pack, is_outlier_bookmarked, list_all_cached_outliers,
+    list_bookmarked_outliers, list_cached_outliers_for_mode, list_niche_packs,
+    list_persisted_outlier_entries, reset_builtin_niche_packs, reset_single_builtin_niche_pack,
+    save_cached_outlier, seed_builtin_niche_packs, set_niche_pack_pinned, set_outlier_bookmarked,
+    update_builtin_niche_pack_config, upsert_custom_niche_pack,
 };
 pub use watchlist_db::{
     apply_watchlist_batch_with_stub_cleanup, is_channel_watched, list_watched_channels,
@@ -48,16 +51,20 @@ pub(super) const PACK_RESULT_CACHE_PREFIX: &str = "pack_outliers:";
 
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS niche_packs (
-    id                     TEXT PRIMARY KEY,
-    name_en                TEXT NOT NULL,
-    name_zh                TEXT NOT NULL,
-    icon                   TEXT NOT NULL,
-    queries_json           TEXT NOT NULL,
-    disabled_queries_json  TEXT NOT NULL DEFAULT '[]',
-    default_lang           TEXT NOT NULL DEFAULT 'en',
-    default_max_subs       INTEGER NOT NULL DEFAULT 50000,
-    is_builtin             INTEGER NOT NULL DEFAULT 0,
-    sort_order             INTEGER NOT NULL DEFAULT 100
+    id                          TEXT PRIMARY KEY,
+    name_en                     TEXT NOT NULL,
+    name_zh                     TEXT NOT NULL,
+    icon                        TEXT NOT NULL,
+    queries_json                TEXT NOT NULL,
+    disabled_queries_json       TEXT NOT NULL DEFAULT '[]',
+    fresh_queries_json          TEXT NOT NULL DEFAULT '[]',
+    disabled_fresh_queries_json TEXT NOT NULL DEFAULT '[]',
+    default_lang                TEXT NOT NULL DEFAULT 'en',
+    default_max_subs            INTEGER NOT NULL DEFAULT 50000,
+    is_builtin                  INTEGER NOT NULL DEFAULT 0,
+    is_pinned                   INTEGER NOT NULL DEFAULT 0,
+    seeds_customized            INTEGER NOT NULL DEFAULT 0,
+    sort_order                  INTEGER NOT NULL DEFAULT 100
 );
 
 CREATE TABLE IF NOT EXISTS api_cache (
@@ -82,6 +89,8 @@ CREATE TABLE IF NOT EXISTS saved_outliers (
     payload_json     TEXT NOT NULL,
     is_bookmarked    INTEGER NOT NULL DEFAULT 0,
     last_pack_id     TEXT,
+    in_outlier_pool  INTEGER NOT NULL DEFAULT 1,
+    in_fresh_pool    INTEGER NOT NULL DEFAULT 0,
     updated_at_unix  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_saved_outliers_bookmarked ON saved_outliers(is_bookmarked);
@@ -201,26 +210,104 @@ pub fn init_connection(conn: &Connection) -> StorageResult<()> {
     )?;
     conn.execute_batch(SCHEMA_SQL)?;
     migrate_niche_packs_disabled_queries_column(conn)?;
+    migrate_saved_outliers_pool_columns(conn)?;
     migrate_watched_channels_group_column(conn)?;
     seed_builtin_niche_packs(conn)?;
     Ok(())
 }
 
 /// Idempotently migrates legacy `niche_packs` tables via `PRAGMA table_info` to ensure
-/// `disabled_queries_json TEXT NOT NULL DEFAULT '[]'` exists (Step 5.3 per-seed toggle).
+/// `disabled_queries_json`, `fresh_queries_json`, `disabled_fresh_queries_json`, `is_pinned`,
+/// and `seeds_customized` columns exist, backfilling default pinned packs once on legacy DBs.
 pub fn migrate_niche_packs_disabled_queries_column(conn: &Connection) -> StorageResult<()> {
     let mut stmt = conn.prepare("PRAGMA table_info(niche_packs)")?;
     let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
-    let mut has_disabled_col = false;
+    let mut existing = HashSet::new();
     for col in columns {
-        if col?.eq_ignore_ascii_case("disabled_queries_json") {
-            has_disabled_col = true;
-            break;
-        }
+        existing.insert(col?.to_ascii_lowercase());
     }
-    if !has_disabled_col {
+    drop(stmt);
+
+    if !existing.contains("disabled_queries_json") {
         conn.execute(
             "ALTER TABLE niche_packs ADD COLUMN disabled_queries_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+    if !existing.contains("fresh_queries_json") {
+        conn.execute(
+            "ALTER TABLE niche_packs ADD COLUMN fresh_queries_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+    if !existing.contains("disabled_fresh_queries_json") {
+        conn.execute(
+            "ALTER TABLE niche_packs ADD COLUMN disabled_fresh_queries_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+    if !existing.contains("seeds_customized") {
+        conn.execute(
+            "ALTER TABLE niche_packs ADD COLUMN seeds_customized INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !existing.contains("is_pinned") {
+        conn.execute(
+            "ALTER TABLE niche_packs ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+        // One-time upgrade backfill: pin the 3 core built-ins and all existing user custom packs.
+        conn.execute(
+            "UPDATE niche_packs
+             SET is_pinned = 1
+             WHERE is_builtin = 0
+                OR id IN ('indie_saas', 'tech_ai', 'biz_finance')",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
+/// Idempotently migrates legacy `saved_outliers` tables via `PRAGMA table_info` to ensure
+/// `in_outlier_pool` and `in_fresh_pool` physical isolation flags exist, separating any prior
+/// `:fresh:` or non-discovery `watchlist` / `creator_lab` rows out of the low-sub Outlier pool.
+pub fn migrate_saved_outliers_pool_columns(conn: &Connection) -> StorageResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(saved_outliers)")?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let mut existing = HashSet::new();
+    for col in columns {
+        existing.insert(col?.to_ascii_lowercase());
+    }
+    drop(stmt);
+
+    let added_outlier = !existing.contains("in_outlier_pool");
+    let added_fresh = !existing.contains("in_fresh_pool");
+    if added_outlier {
+        conn.execute(
+            "ALTER TABLE saved_outliers ADD COLUMN in_outlier_pool INTEGER NOT NULL DEFAULT 1",
+            [],
+        )?;
+    }
+    if added_fresh {
+        conn.execute(
+            "ALTER TABLE saved_outliers ADD COLUMN in_fresh_pool INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if added_outlier || added_fresh {
+        conn.execute(
+            "UPDATE saved_outliers
+             SET in_outlier_pool = 0, in_fresh_pool = 1
+             WHERE last_pack_id LIKE '%:fresh:%'",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE saved_outliers
+             SET in_outlier_pool = 0, in_fresh_pool = 0
+             WHERE last_pack_id IN ('watchlist_rss_fast_radar', 'watchlist_weekly_radar')
+                OR last_pack_id LIKE 'creator_lab:%'
+                OR last_pack_id LIKE 'direct_lookup%'",
             [],
         )?;
     }

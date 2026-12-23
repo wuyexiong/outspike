@@ -1,3 +1,7 @@
+mod anchors;
+
+pub use anchors::{TECH_BIZ_ANCHORS, domain_anchors_for_pack};
+
 use crate::models::{NichePack, RadarMode};
 
 pub const PACK_INDIE_SAAS: &str = "indie_saas";
@@ -9,6 +13,21 @@ pub const PACK_CYCLING_GEAR: &str = "cycling_gear";
 pub const PACK_PETS_ANIMALS: &str = "pets_animals";
 pub const PACK_GAMING_DEV: &str = "gaming_dev";
 pub const PACK_PRODUCTIVITY: &str = "productivity";
+
+/// Factory-default pinned built-in Niche Packs shown in the center top Niche Scope Pill Bar.
+pub const DEFAULT_PINNED_BUILTIN_PACKS: &[&str] = &[
+    PACK_INDIE_SAAS,
+    PACK_TECH_AI,
+    PACK_BIZ_FINANCE,
+    PACK_PRODUCTIVITY,
+];
+
+/// Returns `true` if `pack_id` is pinned to the top Niche Scope Pill Bar by factory default.
+pub fn is_default_pinned_builtin_pack(pack_id: &str) -> bool {
+    DEFAULT_PINNED_BUILTIN_PACKS
+        .iter()
+        .any(|id| id.eq_ignore_ascii_case(pack_id.trim()))
+}
 
 /// Allowed Lucide `IconName` identifiers for Niche Packs (strictly zero Emoji).
 pub const CURATED_PACK_ICONS: &[&str] = &[
@@ -85,7 +104,6 @@ pub fn generate_custom_pack_id(name_en: &str, name_zh: &str, existing_ids: &[&st
     }
 
     let base_stem = if clean_slug.is_empty() {
-        // Stable deterministic hash suffix for CJK-only names
         let mut h: u32 = 2_166_136_261;
         for b in name_zh.trim().as_bytes() {
             h ^= u32::from(*b);
@@ -110,11 +128,13 @@ pub fn generate_custom_pack_id(name_en: &str, name_zh: &str, existing_ids: &[&st
     format!("{base_stem}_custom")
 }
 
-/// Returns the 9 built-in creator Niche Packs defined in PRD Section 7.
-///
-/// Upgraded in Stage 5 / Step 5.1 to a dual-layer mixed ratio for `RadarMode::Outlier`
-/// (`order=relevance`): 3 high-purity packaging sentence hooks + 3 medium-granularity sub-niche
-/// topic terms per pack (strictly Zero-Emoji).
+fn slice_to_owned_vec(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// Returns the 9 built-in creator Niche Packs defined in PRD Section 7 with explicit
+/// dual-track seeds (`queries` for `RadarMode::Outlier` + `fresh_queries` for `RadarMode::FreshBreakout`)
+/// and default top-bar `is_pinned` flags.
 pub fn builtin_niche_packs() -> Vec<NichePack> {
     vec![
         NichePack {
@@ -130,10 +150,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "indie app paywall onboarding".to_owned(),
                 "solo developer saas case study".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_INDIE_SAAS_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: true,
             sort_order: 10,
         },
         NichePack {
@@ -149,10 +172,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "open source github repo breakdown".to_owned(),
                 "local llm developer setup".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_TECH_AI_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: true,
             sort_order: 20,
         },
         NichePack {
@@ -168,10 +194,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "pricing psychology case study".to_owned(),
                 "bootstrapped company business breakdown".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_BIZ_FINANCE_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: true,
             sort_order: 30,
         },
         NichePack {
@@ -187,10 +216,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "comprehensible input language routine".to_owned(),
                 "advanced english listening practice".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_ENGLISH_LANG_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: false,
             sort_order: 40,
         },
         NichePack {
@@ -206,10 +238,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "digital nomad cost of living".to_owned(),
                 "backpacking itinerary honest guide".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_TRAVEL_VLOG_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: false,
             sort_order: 50,
         },
         NichePack {
@@ -225,10 +260,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "gravel bike wheelset tire review".to_owned(),
                 "endurance road bike fit guide".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_CYCLING_GEAR_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: false,
             sort_order: 60,
         },
         NichePack {
@@ -244,10 +282,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "vet pet nutrition breakdown".to_owned(),
                 "planted aquascape build guide".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_PETS_ANIMALS_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: false,
             sort_order: 70,
         },
         NichePack {
@@ -263,10 +304,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "roguelike game design breakdown".to_owned(),
                 "solo game devlog architecture".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_GAMING_DEV_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: false,
             sort_order: 80,
         },
         NichePack {
@@ -282,10 +326,13 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
                 "deep work focus routine".to_owned(),
                 "plain text note taking system".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(FRESH_PRODUCTIVITY_QUERIES),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: true,
+            is_pinned: false,
             sort_order: 90,
         },
     ]
@@ -296,11 +343,8 @@ pub fn find_builtin_pack(pack_id: &str) -> Option<NichePack> {
     builtin_niche_packs().into_iter().find(|p| p.id == pack_id)
 }
 
-/// High-recall 1--3 word topic queries tailored for `order=viewCount` short-window scans in
-/// `RadarMode::FreshBreakout` (`24h / 5d / 7d / 14d` across all 9 built-in Niche Packs).
-///
-/// Custom user-defined Niche Packs return `None` here and automatically fall back to their
-/// own `pack.queries` via [`resolve_queries_for_pack_mode`] / [`effective_pack_for_mode`].
+/// High-recall 1--3 word factory topic queries tailored for `order=viewCount` short-window scans in
+/// `RadarMode::FreshBreakout` across all 9 built-in Niche Packs.
 pub fn fresh_breakout_queries_for_pack(pack_id: &str) -> Option<&'static [&'static str]> {
     match pack_id {
         PACK_INDIE_SAAS => Some(FRESH_INDIE_SAAS_QUERIES),
@@ -316,16 +360,29 @@ pub fn fresh_breakout_queries_for_pack(pack_id: &str) -> Option<&'static [&'stat
     }
 }
 
-/// Returns all configured seed queries (trimmed, non-empty, including paused ones) for `pack`
-/// under `mode`, before filtering out `pack.disabled_queries`.
-pub fn raw_queries_for_pack_mode(pack: &NichePack, mode: RadarMode) -> Vec<String> {
-    if mode == RadarMode::FreshBreakout
-        && pack.is_builtin
-        && let Some(fresh) = fresh_breakout_queries_for_pack(&pack.id)
-    {
-        return fresh.iter().map(|q| (*q).to_owned()).collect();
-    }
-    pack.queries
+/// Returns `true` when `enabled_queries` exactly matches the factory-default seed track of
+/// built-in `pack_id` under `mode`.
+pub fn factory_queries_match_for_mode(
+    pack_id: &str,
+    mode: RadarMode,
+    enabled_queries: &[String],
+) -> bool {
+    let Some(factory) = find_builtin_pack(pack_id) else {
+        return false;
+    };
+    let expected = match mode {
+        RadarMode::Outlier => factory.queries,
+        RadarMode::FreshBreakout => factory.fresh_queries,
+    };
+    expected.len() == enabled_queries.len()
+        && expected
+            .iter()
+            .zip(enabled_queries.iter())
+            .all(|(a, b)| a.trim().eq_ignore_ascii_case(b.trim()))
+}
+
+fn clean_query_list(items: &[String]) -> Vec<String> {
+    items
         .iter()
         .map(|q| q.trim())
         .filter(|q| !q.is_empty())
@@ -333,23 +390,60 @@ pub fn raw_queries_for_pack_mode(pack: &NichePack, mode: RadarMode) -> Vec<Strin
         .collect()
 }
 
-/// Resolves the active (non-paused) seed queries for `pack` under `mode`, switching built-in packs
-/// to high-recall 1--3 word topic seeds in [`RadarMode::FreshBreakout`] while falling back cleanly
-/// to `pack.queries` for custom or unconfigured packs and excluding `pack.disabled_queries`.
+/// Selects which track (`Outlier` vs `FreshBreakout`) supplies `pack`'s configured seeds for `mode`,
+/// returning `(raw_track_queries, use_fresh_disabled_set)` with automatic cross-track fallback
+/// whenever one track is left empty.
+fn select_track_for_pack_mode(pack: &NichePack, mode: RadarMode) -> (Vec<String>, bool) {
+    let outlier_raw = clean_query_list(&pack.queries);
+    let fresh_raw = clean_query_list(&pack.fresh_queries);
+    match mode {
+        RadarMode::Outlier => {
+            if outlier_raw.is_empty() {
+                (fresh_raw, true)
+            } else {
+                (outlier_raw, false)
+            }
+        }
+        RadarMode::FreshBreakout => {
+            if fresh_raw.is_empty() {
+                (outlier_raw, false)
+            } else {
+                (fresh_raw, true)
+            }
+        }
+    }
+}
+
+/// Returns all configured seed queries (trimmed, non-empty, including paused ones) for `pack`
+/// under `mode`, before filtering out the track's disabled seeds.
+pub fn raw_queries_for_pack_mode(pack: &NichePack, mode: RadarMode) -> Vec<String> {
+    select_track_for_pack_mode(pack, mode).0
+}
+
+/// Resolves the active (non-paused) seed queries for `pack` under `mode`:
+/// - `RadarMode::Outlier`: reads `pack.queries` (minus `pack.disabled_queries`), falling back to `pack.fresh_queries` if empty;
+/// - `RadarMode::FreshBreakout`: reads `pack.fresh_queries` (minus `pack.disabled_fresh_queries`), falling back to `pack.queries` if empty.
 pub fn resolve_queries_for_pack_mode(pack: &NichePack, mode: RadarMode) -> Vec<String> {
-    raw_queries_for_pack_mode(pack, mode)
-        .into_iter()
-        .filter(|q| !pack.is_query_disabled(q))
+    let (raw, is_fresh_track) = select_track_for_pack_mode(pack, mode);
+    raw.into_iter()
+        .filter(|q| {
+            if is_fresh_track {
+                !pack.is_fresh_query_disabled(q)
+            } else {
+                !pack.is_query_disabled(q)
+            }
+        })
         .collect()
 }
 
-/// Returns a cloned [`NichePack`] with mode-resolved active `queries` (excluding `disabled_queries`)
-/// while preserving `id`, names, icon, language, and subscriber defaults so results merge into the
-/// same pack pool cleanly.
+/// Returns a cloned [`NichePack`] with mode-resolved active `queries` (excluding paused seeds)
+/// while preserving `id`, names, icon, language, and subscriber defaults.
 pub fn effective_pack_for_mode(pack: &NichePack, mode: RadarMode) -> NichePack {
     let mut resolved = pack.clone();
     resolved.queries = resolve_queries_for_pack_mode(pack, mode);
     resolved.disabled_queries.clear();
+    resolved.fresh_queries.clear();
+    resolved.disabled_fresh_queries.clear();
     resolved
 }
 
@@ -428,9 +522,8 @@ const FRESH_PRODUCTIVITY_QUERIES: &[&str] = &[
     "digital minimalism",
 ];
 
-/// Curated high-signal starter templates focused on AI, Computer Science, Mobile/Indie Apps,
-/// Startups, and Business Forensics for 1-click creation inside the Custom Niche Pack Builder.
-/// All icons strictly belong to [`CURATED_PACK_ICONS`] and contain zero Unicode Emoji.
+/// Curated high-signal starter templates with explicit dual-track seeds (`queries` + `fresh_queries`)
+/// for 1-click creation inside the Custom Niche Pack Builder.
 pub fn starter_niche_templates() -> Vec<NichePack> {
     vec![
         NichePack {
@@ -445,10 +538,19 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "local llm setup developer review".to_owned(),
                 "ai automation tool makes money".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(&[
+                "ai agents",
+                "cursor ai",
+                "claude code",
+                "local llm",
+                "mcp server",
+            ]),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: false,
+            is_pinned: true,
             sort_order: 110,
         },
         NichePack {
@@ -463,10 +565,19 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "database OR compiler internals explained".to_owned(),
                 "system design real world breakdown".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(&[
+                "rust programming",
+                "system design",
+                "open source",
+                "database internals",
+                "linux kernel",
+            ]),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: false,
+            is_pinned: true,
             sort_order: 120,
         },
         NichePack {
@@ -481,10 +592,19 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "app store paywall onboarding teardown".to_owned(),
                 "solo developer built viral app".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(&[
+                "ios app",
+                "indie hacker",
+                "app store revenue",
+                "mobile app marketing",
+                "swiftui app",
+            ]),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: false,
+            is_pinned: true,
             sort_order: 130,
         },
         NichePack {
@@ -499,10 +619,19 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "micro saas acquisition exit math".to_owned(),
                 "y combinator startup breakdown".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(&[
+                "solo founder",
+                "bootstrapped startup",
+                "y combinator",
+                "micro saas",
+                "saas growth",
+            ]),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: false,
+            is_pinned: true,
             sort_order: 140,
         },
         NichePack {
@@ -517,315 +646,20 @@ pub fn starter_niche_templates() -> Vec<NichePack> {
                 "why company beat competitors explained".to_owned(),
                 "unit economics breakdown startup".to_owned(),
             ],
-            default_lang: "en".to_owned(),
             disabled_queries: Vec::new(),
+            fresh_queries: slice_to_owned_vec(&[
+                "business strategy",
+                "tech economics",
+                "company breakdown",
+                "market monopoly",
+                "pricing psychology",
+            ]),
+            disabled_fresh_queries: Vec::new(),
+            default_lang: "en".to_owned(),
             default_max_subs: 50_000,
             is_builtin: false,
+            is_pinned: true,
             sort_order: 150,
         },
     ]
 }
-
-/// Returns domain-specific anchor terms for a built-in pack ID, or `None` for custom/unlocked packs.
-pub fn domain_anchors_for_pack(pack_id: &str) -> Option<&'static [&'static str]> {
-    match pack_id {
-        PACK_INDIE_SAAS | PACK_TECH_AI | PACK_BIZ_FINANCE => Some(TECH_BIZ_ANCHORS),
-        PACK_ENGLISH_LANG => Some(ENGLISH_LANG_ANCHORS),
-        PACK_TRAVEL_VLOG => Some(TRAVEL_VLOG_ANCHORS),
-        PACK_CYCLING_GEAR => Some(CYCLING_GEAR_ANCHORS),
-        PACK_PETS_ANIMALS => Some(PETS_ANIMALS_ANCHORS),
-        PACK_GAMING_DEV => Some(GAMING_DEV_ANCHORS),
-        PACK_PRODUCTIVITY => Some(PRODUCTIVITY_ANCHORS),
-        _ => None,
-    }
-}
-
-/// Exact 1:1 domain anchor vocabulary from `outlier_hunter.py` (`TECH_BIZ_ANCHOR_RE`).
-pub const TECH_BIZ_ANCHORS: &[&str] = &[
-    "app",
-    "apps",
-    "saas",
-    "software",
-    "startup",
-    "startups",
-    "tech",
-    "ai",
-    "claude",
-    "gpt",
-    "gemini",
-    "deepseek",
-    "qwen",
-    "llm",
-    "agent",
-    "agents",
-    "code",
-    "coding",
-    "coder",
-    "developer",
-    "developers",
-    "engineer",
-    "engineers",
-    "programming",
-    "programmer",
-    "github",
-    "repo",
-    "repos",
-    "open-source",
-    "open source",
-    "linux",
-    "macbook",
-    "apple",
-    "google",
-    "adobe",
-    "nvidia",
-    "gpu",
-    "chip",
-    "gamedev",
-    "game dev",
-    "indie game",
-    "roblox",
-    "minecraft",
-    "steam",
-    "wishlist",
-    "wishlists",
-    "website",
-    "websites",
-    "chrome extension",
-    "micro-saas",
-    "micro saas",
-    "founder",
-    "business",
-    "businesses",
-    "company",
-    "companies",
-    "billion",
-    "million",
-    "money",
-    "revenue",
-    "profit",
-    "profitable",
-    "arr",
-    "mrr",
-    "pricing",
-    "subscription",
-    "credit card",
-    "credit cards",
-    "finance",
-    "economy",
-    "economics",
-    "bankrupt",
-    "wall street",
-    "investor",
-    "investors",
-    "pinduoduo",
-    "pdd",
-    "shopee",
-    "stripe",
-    "shopify",
-    "cursor",
-    "mcp",
-    "openai",
-    "anthropic",
-    "rust",
-    "python",
-    "typescript",
-    "system design",
-    "architecture",
-    "database",
-    "compiler",
-    "algorithm",
-    "ios",
-    "android",
-    "app store",
-    "paywall",
-    "bootstrapped",
-    "indie hacker",
-    "y combinator",
-    "acquisition",
-    "valuation",
-    "benchmark",
-    "model",
-    "models",
-    "reasoning",
-    "workflow",
-    "automation",
-    "monetization",
-    "growth",
-];
-
-const ENGLISH_LANG_ANCHORS: &[&str] = &[
-    "english",
-    "language",
-    "languages",
-    "fluent",
-    "fluency",
-    "speaking",
-    "accent",
-    "pronunciation",
-    "vocabulary",
-    "grammar",
-    "shadowing",
-    "listening",
-    "ielts",
-    "toefl",
-    "spanish",
-    "japanese",
-    "french",
-    "korean",
-    "mandarin",
-    "chinese",
-    "polyglot",
-    "learn",
-    "learning",
-];
-
-const TRAVEL_VLOG_ANCHORS: &[&str] = &[
-    "travel",
-    "traveling",
-    "travelling",
-    "trip",
-    "visit",
-    "visiting",
-    "city",
-    "cities",
-    "country",
-    "countries",
-    "tourist",
-    "flight",
-    "flights",
-    "hotel",
-    "hostel",
-    "backpack",
-    "backpacking",
-    "solo travel",
-    "itinerary",
-    "budget",
-    "japan",
-    "tokyo",
-    "europe",
-    "asia",
-    "island",
-    "nomad",
-    "abroad",
-    "living in",
-];
-
-const CYCLING_GEAR_ANCHORS: &[&str] = &[
-    "bike",
-    "bikes",
-    "bicycle",
-    "cycling",
-    "cyclist",
-    "cyclists",
-    "gravel",
-    "road bike",
-    "bikepacking",
-    "mtb",
-    "shimano",
-    "sram",
-    "tires",
-    "tyres",
-    "wheels",
-    "wheelset",
-    "saddle",
-    "pedals",
-    "helmet",
-    "camping",
-    "hiking",
-    "ultralight",
-    "trail",
-    "outdoor",
-    "outdoors",
-    "gear",
-    "ride",
-    "riding",
-];
-
-const PETS_ANIMALS_ANCHORS: &[&str] = &[
-    "cat",
-    "cats",
-    "kitten",
-    "kittens",
-    "dog",
-    "dogs",
-    "puppy",
-    "puppies",
-    "pet",
-    "pets",
-    "vet",
-    "veterinarian",
-    "animal",
-    "animals",
-    "aquarium",
-    "aquascape",
-    "fish",
-    "tank",
-    "bird",
-    "parrot",
-    "rabbit",
-    "hamster",
-    "reptile",
-    "breed",
-    "training",
-    "leash",
-    "kibble",
-    "litter",
-];
-
-const GAMING_DEV_ANCHORS: &[&str] = &[
-    "game",
-    "games",
-    "gaming",
-    "gamer",
-    "gamers",
-    "gamedev",
-    "game dev",
-    "indie",
-    "steam",
-    "wishlist",
-    "wishlists",
-    "unity",
-    "unreal",
-    "godot",
-    "devlog",
-    "rpg",
-    "roguelike",
-    "nintendo",
-    "playstation",
-    "xbox",
-    "minecraft",
-    "roblox",
-    "boss",
-    "speedrun",
-    "multiplayer",
-    "gameplay",
-];
-
-const PRODUCTIVITY_ANCHORS: &[&str] = &[
-    "productivity",
-    "productive",
-    "habit",
-    "habits",
-    "routine",
-    "focus",
-    "dopamine",
-    "detox",
-    "obsidian",
-    "notion",
-    "note",
-    "notes",
-    "journal",
-    "journaling",
-    "calendar",
-    "time",
-    "organize",
-    "minimalism",
-    "minimalist",
-    "discipline",
-    "study",
-    "studying",
-    "workflow",
-    "system",
-    "deep work",
-    "schedule",
-];

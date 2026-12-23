@@ -157,18 +157,18 @@ ja = "テーブル"
 ko = "테이블"
 
 [radar_mode_outlier]
-en = "Outlier"
-zh_cn = "低粉黑马"
-zh_tw = "低粉黑馬"
-ja = "異常値発掘"
-ko = "저구독 다크호스"
+en = "Outlier Scout"
+zh_cn = "低粉爆款"
+zh_tw = "低粉爆款"
+ja = "低登録ヒット発掘"
+ko = "저구독 폭발작"
 
 [radar_mode_fresh_breakout]
-en = "Fresh Breakout"
-zh_cn = "最新爆款"
-zh_tw = "最新爆款"
-ja = "急上昇ヒット"
-ko = "최신 급상승"
+en = "Fresh Breakouts"
+zh_cn = "最新热门"
+zh_tw = "最新熱門"
+ja = "最新急上昇ヒット"
+ko = "최신 급상승 인기"
 
 [style_teardown]
 en = "Case Teardown"

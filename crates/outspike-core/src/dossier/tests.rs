@@ -143,6 +143,40 @@ Tools & Repos mentioned:
 }
 
 #[test]
+fn extract_description_references_handles_multibyte_cjk_and_4byte_utf8_boundaries_without_panic() {
+    let four_byte = char::from_u32(0x1F680).unwrap_or('X');
+    let mut desc = format!(
+        "本期视频完整拆解本地优先架构（没有任何云端依赖）\n\
+         • 开源仓库：https://github.com/outspike/outspike?utm_source=yt\n\
+         — 官方网站 — www.cursor.com/?ref=cn\n\
+         【工具下载】[桌面客户端](https://zed.dev/download?si=123)\n\
+         日本語テスト行：これはリンクなしの長い説明文です。\n\
+         한국어 설명 텍스트 줄입니다 — 경계 테스트\n\
+         {four_byte}{four_byte} Launch link: HTTP://DOCS.RS/gpui/latest\n"
+    );
+    // Sweep every possible prefix byte offset (1..=16) with 2-byte, 3-byte, and 4-byte codepoints
+    for n in 1..=16 {
+        desc.push_str(&"é".repeat(n));
+        desc.push('\n');
+        desc.push_str(&"中".repeat(n));
+        desc.push('\n');
+        desc.push_str(&four_byte.to_string().repeat(n));
+        desc.push('\n');
+    }
+
+    let refs = extract_description_references_for_video(&desc, Some("vid_cjk_01"));
+    assert_eq!(refs.len(), 4);
+    assert_eq!(refs[0].url, "https://github.com/outspike/outspike");
+    assert_eq!(refs[0].label, "开源仓库");
+    assert!(refs.iter().any(|r| r.url == "https://www.cursor.com"));
+    assert!(
+        refs.iter()
+            .any(|r| r.url == "https://zed.dev/download" && r.label == "桌面客户端")
+    );
+    assert!(refs.iter().any(|r| r.url == "http://docs.rs/gpui/latest"));
+}
+
+#[test]
 fn single_video_source_dossier_includes_full_chapter_transcript_peaks_links_and_is_tool_agnostic() {
     let desc = "\
 00:00 Problem Setup

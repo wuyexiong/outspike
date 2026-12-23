@@ -77,13 +77,6 @@ zh_tw = "系統偏好設定 ({mod_key}+,)"
 ja = "環境設定 ({mod_key}+,)"
 ko = "환경설정 ({mod_key}+,)"
 
-[tooltip_toggle_inspector]
-en = "Toggle Teardown Inspector ({mod_key}+I)"
-zh_cn = "显示/隐藏右侧拆解工作台 ({mod_key}+I)"
-zh_tw = "顯示/隱藏右側拆解工作台 ({mod_key}+I)"
-ja = "解剖インスペクター切替 ({mod_key}+I)"
-ko = "우측 해부 인스펙터 표시/숨기기 ({mod_key}+I)"
-
 [status_scanning]
 en = "Scanning YouTube outliers..."
 zh_cn = "正在穿透扫描 YouTube 低粉黑马爆款..."
@@ -318,11 +311,11 @@ ja = "サイドバーの表示切替"
 ko = "사이드바 표시/숨기기"
 
 [menu_toggle_inspector]
-en = "Toggle Teardown Inspector"
-zh_cn = "显示/隐藏右侧拆解工作台"
-zh_tw = "顯示/隱藏右側拆解工作台"
-ja = "解剖インスペクターの表示切替"
-ko = "해부 인스펙터 표시/숨기기"
+en = "Open / Close Video Detail Studio"
+zh_cn = "打开 / 关闭独立视频详情页"
+zh_tw = "開啟 / 關閉獨立影片詳情頁"
+ja = "動画詳細スタジオを開く / 閉じる"
+ko = "영상 상세 스튜디오 열기 / 닫기"
 
 [menu_switch_language]
 en = "Quick Toggle Language"

@@ -469,11 +469,11 @@ fn step_5_1_legacy_outlier_deserialization_derives_velocity_multiplier_and_top_4
         name_zh: "科技 AI 与开源工程".to_owned(),
         icon: "Cpu".to_owned(),
         queries: (0..6).map(|i| format!("seed_{i}")).collect(),
-        disabled_queries: Vec::new(),
         default_lang: "en".to_owned(),
         default_max_subs: 50_000,
         is_builtin: true,
         sort_order: 20,
+        ..NichePack::default()
     };
     let fresh_params = ScanParams::for_pack_with_mode(
         &six_seed_pack,
@@ -773,6 +773,74 @@ fn step_5_3_disabled_queries_filtering_cache_key_isolation_and_pure_quota_estima
             ));
         }
     }
+
+    // 6. V1 explicit dual-track `fresh_queries`, `disabled_fresh_queries`, `is_pinned` defaults & cache key invalidation
+    let builtins = outspike_core::niche_presets::builtin_niche_packs();
+    let pinned_ids: Vec<String> = builtins
+        .iter()
+        .filter(|p| p.is_pinned)
+        .map(|p| p.id.clone())
+        .collect();
+    assert_eq!(
+        pinned_ids,
+        vec![
+            "indie_saas".to_owned(),
+            "tech_ai".to_owned(),
+            "biz_finance".to_owned(),
+        ]
+    );
+    for tpl in outspike_core::niche_presets::starter_niche_templates() {
+        assert_eq!(tpl.queries.len(), 5);
+        assert_eq!(tpl.fresh_queries.len(), 5);
+        assert!(tpl.is_pinned);
+    }
+
+    let mut dual_custom = NichePack {
+        id: "user_dual_track".to_owned(),
+        name_en: "Dual Track".to_owned(),
+        name_zh: "双轨赛道".to_owned(),
+        icon: "Rocket".to_owned(),
+        queries: vec![
+            "how this app makes month".to_owned(),
+            "solo founder saas teardown".to_owned(),
+        ],
+        fresh_queries: vec![
+            "micro saas".to_owned(),
+            "indie app".to_owned(),
+            "cursor ai".to_owned(),
+        ],
+        default_lang: "en".to_owned(),
+        default_max_subs: 50_000,
+        is_pinned: true,
+        sort_order: 115,
+        ..NichePack::default()
+    };
+    assert!(!dual_custom.toggle_fresh_query_enabled("INDIE APP"));
+    assert_eq!(
+        resolve_queries_for_pack_mode(&dual_custom, RadarMode::Outlier),
+        vec![
+            "how this app makes month".to_owned(),
+            "solo founder saas teardown".to_owned()
+        ]
+    );
+    assert_eq!(
+        resolve_queries_for_pack_mode(&dual_custom, RadarMode::FreshBreakout),
+        vec!["micro saas".to_owned(), "cursor ai".to_owned()]
+    );
+
+    // Built-in pack cache key stays legacy `"tech_ai"` when unmodified, and invalidates immediately if Outlier or Fresh seeds are customized
+    let default_tech_params =
+        ScanParams::for_pack_with_mode(&tech_pack, RadarMode::Outlier, &outlier_filters, "en");
+    assert_eq!(
+        default_tech_params.pack_scan_cache_key(&tech_pack, RadarMode::Outlier, "en"),
+        "tech_ai"
+    );
+    let mut customized_tech = tech_pack.clone();
+    customized_tech.queries[0] = "why rust engineers are switching to gpui".to_owned();
+    let customized_key =
+        default_tech_params.pack_scan_cache_key(&customized_tech, RadarMode::Outlier, "en");
+    assert_ne!(customized_key, "tech_ai");
+    assert!(customized_key.contains(":q_"));
 
     Ok(())
 }
