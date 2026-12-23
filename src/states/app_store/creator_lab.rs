@@ -1,4 +1,4 @@
-use super::{AppStore, DirectInspectBanner, NavTarget, StoreEvent};
+use super::{AppStore, DirectInspectBanner, NavTarget, StoreEvent, watchlist_jobs::WatchlistDbOp};
 use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
 use outspike_core::{
@@ -17,8 +17,7 @@ use outspike_core::{
 use outspike_storage::{
     StorageError,
     db::{
-        DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, SqliteApiCache,
-        apply_watchlist_batch_with_stub_cleanup, clear_recent_lookups,
+        DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, SqliteApiCache, clear_recent_lookups,
         commit_non_discovery_results, delete_recent_lookup, get_channel_dna_profile, open_db,
         read_today_pt_quota, set_self_channel_dna_flag, upsert_channel_dna_profile,
         upsert_recent_lookup,
@@ -557,19 +556,14 @@ impl AppStore {
                 .find(|ch| ch.channel_id == cid)
                 .cloned();
             if let Some(row_to_save) = synced_row {
-                let db_path = self.paths.sqlite_db_path();
-                cx.background_executor()
-                    .spawn(async move {
-                        if let Ok(conn) = open_db(&db_path) {
-                            let _ = apply_watchlist_batch_with_stub_cleanup(
-                                &conn,
-                                &obsolete_stubs,
-                                &[row_to_save],
-                                false,
-                            );
-                        }
-                    })
-                    .detach();
+                self.enqueue_watchlist_db_op(
+                    WatchlistDbOp::ApplyBatchWithStubCleanup {
+                        obsolete_stubs,
+                        channels: vec![row_to_save],
+                        overwrite_group: false,
+                    },
+                    cx,
+                );
             }
         }
 

@@ -19,9 +19,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, SharedString, Size, StatefulInteractiveElement as _,
-    Styled as _, Subscription, TestSupportExt as _, Window, div, point, px, rgb, size,
+    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, SharedString, Size,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
+    point, px, rgb, size,
 };
 use outspike_core::{
     i18n::{Locale, tr::watchlist},
@@ -96,7 +97,6 @@ pub(in crate::views::radar_grid) struct WatchlistRosterState {
     pub cached_shape: (usize, i32, i32),
     pub search_input: Entity<InputState>,
     pub sort_select: Entity<SelectState<Vec<FilterOption<WatchlistRosterSort>>>>,
-    pub sort: WatchlistRosterSort,
     pub health_filter: WatchlistHealthFilter,
     pub prune_mode: bool,
     pub prune_selected_ids: HashSet<String>,
@@ -143,10 +143,7 @@ impl WatchlistRosterState {
             &sort_select,
             window,
             |this, _, ev: &SelectEvent<Vec<FilterOption<WatchlistRosterSort>>>, _, cx| {
-                if let SelectEvent::Confirm(Some(next_sort)) = ev
-                    && this.wl_roster.sort != *next_sort
-                {
-                    this.wl_roster.sort = *next_sort;
+                if matches!(ev, SelectEvent::Confirm(_)) {
                     this.wl_roster
                         .scroll_handle
                         .set_offset(point(px(0.0), px(0.0)));
@@ -161,7 +158,6 @@ impl WatchlistRosterState {
             cached_shape: (0, 0, 100),
             search_input,
             sort_select,
-            sort: WatchlistRosterSort::RecentActive,
             health_filter: WatchlistHealthFilter::All,
             prune_mode: false,
             prune_selected_ids: HashSet::new(),
@@ -316,8 +312,13 @@ impl RadarGridView {
         &self.wl_roster.sort_select
     }
 
-    pub const fn watchlist_roster_sort(&self) -> WatchlistRosterSort {
-        self.wl_roster.sort
+    pub fn watchlist_roster_sort(&self, cx: &App) -> WatchlistRosterSort {
+        self.wl_roster
+            .sort_select
+            .read(cx)
+            .selected_value()
+            .copied()
+            .unwrap_or_default()
     }
 
     pub const fn watchlist_health_filter(&self) -> WatchlistHealthFilter {
@@ -422,7 +423,7 @@ impl RadarGridView {
             .cloned()
             .collect();
 
-        let active_sort = self.wl_roster.sort;
+        let active_sort = self.watchlist_roster_sort(cx);
         filtered.sort_by(|a, b| compare_channels(a, b, &props.health_map, active_sort));
 
         self.wl_roster
@@ -743,7 +744,6 @@ impl RadarGridView {
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.wl_roster.prune_mode = true;
                                     this.wl_roster.health_filter = WatchlistHealthFilter::Dormant;
-                                    this.wl_roster.sort = WatchlistRosterSort::LongestDormant;
                                     this.wl_roster.sort_select.update(cx, |sel, cx| {
                                         sel.set_selected_value(
                                             &WatchlistRosterSort::LongestDormant,

@@ -2,7 +2,7 @@ use crate::{
     GLOBAL_LOCALE_LOCK, make_fixture_outlier, mount_isolated_workspace,
     mount_isolated_workspace_with_size,
 };
-use gpui_kit::component::{IndexPath, WindowExt as _};
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, ScrollDelta, TestAppContext, point, px, size};
 use outspike::core::{
@@ -333,22 +333,57 @@ fn watchlist_split_roster_88_channels_independent_scroll_search_sort_and_batch_p
             .read(cx)
             .watchlist_roster_sort_select_state()
             .clone();
-        for (row_ix, expected_sort) in [
-            (1, WatchlistRosterSort::LongestDormant),
-            (2, WatchlistRosterSort::MedianViewsDesc),
-            (3, WatchlistRosterSort::SubscribersDesc),
-            (4, WatchlistRosterSort::TitleAsc),
-            (0, WatchlistRosterSort::RecentActive),
-        ] {
-            sort_sel.update(cx, |sel, cx| {
-                sel.set_selected_index(Some(IndexPath::default().row(row_ix)), window, cx);
-            });
-            // Confirming via set_selected_value exercises SelectState synchronization cleanly
-            sort_sel.update(cx, |sel, cx| {
-                sel.set_selected_value(&expected_sort, window, cx);
-            });
-            window.render_frame(cx);
-        }
+        let set_roster_sort =
+            |target: WatchlistRosterSort, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+                grid_entity.update(cx, |grid, cx| {
+                    grid.watchlist_roster_scroll_handle()
+                        .set_offset(point(px(0.0), px(0.0)));
+                    cx.notify();
+                });
+                sort_sel.update(cx, |sel, cx| {
+                    sel.set_selected_value(&target, window, cx);
+                });
+                window.render_frame(cx);
+                assert_eq!(grid_entity.read(cx).watchlist_roster_sort(cx), target);
+            };
+
+        set_roster_sort(WatchlistRosterSort::LongestDormant, window, cx);
+        assert!(
+            window.find("watch-card-UC_ROSTER_DORMANT_06").bounds().top()
+                < window.find("watch-card-UC_ROSTER_DORMANT_05").bounds().top(),
+            "LongestDormant must rank 325d dormant creator above 268d dormant creator"
+        );
+
+        set_roster_sort(WatchlistRosterSort::MedianViewsDesc, window, cx);
+        assert!(
+            window.find("watch-card-UC_ROSTER_LOWORG_SNR").bounds().top()
+                < window.find("watch-card-UC_ROSTER_SHORTS_SNR").bounds().top(),
+            "MedianViewsDesc must rank 31K-median creator above 11K-median creator"
+        );
+
+        set_roster_sort(WatchlistRosterSort::SubscribersDesc, window, cx);
+        assert!(
+            window.find("watch-card-UC_ROSTER_SHORTS_SNR").bounds().top()
+                < window.find("watch-card-UC_ROSTER_LOWORG_SNR").bounds().top(),
+            "SubscribersDesc must flip 68K-sub creator above 51K-sub creator"
+        );
+
+        set_roster_sort(WatchlistRosterSort::TitleAsc, window, cx);
+        assert!(
+            window.find("watch-card-@3blue1brown").bounds().top()
+                < window.find("watch-card-UC_ROSTER_LOWORG_SNR").bounds().top(),
+            "TitleAsc must order 3Blue1Brown above AdBoost Funnel"
+        );
+
+        set_roster_sort(WatchlistRosterSort::RecentActive, window, cx);
+        assert!(
+            window.find("watch-card-UC_ROSTER_ACTIVE_01").bounds().top()
+                < window
+                    .find("watch-card-UC_ROSTER_LOWORG_SNR")
+                    .bounds()
+                    .top(),
+            "RecentActive must order 0d active creator above 4d creator"
+        );
 
         window.click("wl-health-tab-active", cx);
         window.render_frame(cx);
@@ -358,6 +393,15 @@ fn watchlist_split_roster_88_channels_independent_scroll_search_sort_and_batch_p
         );
         assert!(window.find("watch-card-UC_ROSTER_ACTIVE_01").visible());
         assert!(window.try_find("watch-card-UC_ROSTER_DORMANT_00").is_none());
+
+        window.click("wl-health-tab-dormant", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            grid_entity.read(cx).watchlist_health_filter(),
+            WatchlistHealthFilter::Dormant
+        );
+        assert!(window.find("watch-card-UC_ROSTER_DORMANT_00").visible());
+        assert!(window.try_find("watch-card-UC_ROSTER_ACTIVE_01").is_none());
 
         window.click("wl-health-tab-snr", cx);
         window.render_frame(cx);
@@ -381,6 +425,19 @@ fn watchlist_split_roster_88_channels_independent_scroll_search_sort_and_batch_p
             cx.global::<GlobalStore>().read(cx).visible_outliers.len(),
             6
         );
+        // Focus strip `Creator Lab` shortcut jumps straight to Creator Lab and `Back` returns cleanly
+        window.click("btn-wl-focus-lab", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).active_nav,
+            NavTarget::CreatorLab("UC_ROSTER_ACTIVE_01".into())
+        );
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.select_discover_nav(NavTarget::ChannelWatchlist, cx);
+        });
+        window.render_frame(cx);
+        assert!(window.find("watchlist-focus-strip").visible());
+
         // Clicking the same row again toggles focus OFF
         window.click("watch-card-UC_ROSTER_ACTIVE_01", cx);
         window.render_frame(cx);
@@ -397,7 +454,7 @@ fn watchlist_split_roster_88_channels_independent_scroll_search_sort_and_batch_p
         window.render_frame(cx);
         assert!(grid_entity.read(cx).is_watchlist_prune_mode());
         assert_eq!(
-            grid_entity.read(cx).watchlist_roster_sort(),
+            grid_entity.read(cx).watchlist_roster_sort(cx),
             WatchlistRosterSort::LongestDormant
         );
         assert_eq!(
