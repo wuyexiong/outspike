@@ -1,12 +1,18 @@
+mod blueprint_panel;
+mod description_refs;
 mod film_strip;
 mod legibility_stage;
 mod render_shell;
 mod retention_cards;
+mod study_note_panel;
 mod tab_comments;
 mod tab_math;
 mod tab_prompt;
 mod tab_script;
+#[cfg(test)]
+mod tests;
 
+pub use blueprint_panel::youtube_url_at_seconds;
 pub use film_strip::{FILM_STRIP_BIN_COUNT, FilmStudyBin, build_film_study_strip_bins};
 pub use tab_math::{UploadBarDatum, build_upload_chart_bars};
 pub use tab_script::{filter_transcript_segments, format_raw_transcript};
@@ -68,7 +74,10 @@ impl InspectorTab {
     }
 }
 
-/// Milestone 3 Right-Pane Forensic `Teardown Inspector` Workbench.
+/// Full-width Focused Video Detail Studio (`V1` Hero Stage + 4 Wide Tabs).
+pub type VideoDetailView = InspectorView;
+
+/// Focused Video Detail Studio & Forensic Teardown Workbench.
 pub struct InspectorView {
     scroll_handle: ScrollHandle,
     thumb_cache: Entity<BoundedImageCache>,
@@ -78,8 +87,11 @@ pub struct InspectorView {
     feed_180px_mode: bool,
     prompt_kind: PromptTemplateKind,
     transcript_budget: TranscriptBudget,
-    study_note_input: Entity<InputState>,
+    study_note_textarea: Entity<TextareaState>,
     study_note_video_id: Option<String>,
+    tag_input: Entity<InputState>,
+    clipped_drawer_open: bool,
+    raw_description_open: bool,
     transcript_filter_input: Entity<InputState>,
     prompt_template_select: Entity<SelectState<Vec<TemplateSelectOption>>>,
     target_niche_input: Entity<InputState>,
@@ -105,9 +117,15 @@ impl InspectorView {
         let storyboard_cache =
             BoundedImageCache::new(BoundedImageCacheConfig::storyboard_frames(), cx);
 
-        let study_note_input = cx.new(|cx| {
-            InputState::new(window, cx)
+        let study_note_textarea = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(2, 5)
                 .placeholder(Self::study_note_placeholder(initial_locale))
+        });
+
+        let tag_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(inspector::tag_input_placeholder(initial_locale))
                 .clean_on_escape()
         });
 
@@ -134,7 +152,7 @@ impl InspectorView {
 
         let prompt_preview_state = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 2_000));
 
-        let mut subscriptions = Vec::with_capacity(5);
+        let mut subscriptions = Vec::with_capacity(6);
 
         subscriptions.push(cx.subscribe_in(
             &store_entity,
@@ -142,6 +160,7 @@ impl InspectorView {
             |this, _store, event: &StoreEvent, window, cx| match event {
                 StoreEvent::VideoSelected(_) => {
                     this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+                    this.raw_description_open = false;
                     this.reset_film_study_strip(window, cx);
                     this.sync_study_note_input(true, window, cx);
                     this.sync_prompt_preview(window, cx);
@@ -169,6 +188,8 @@ impl InspectorView {
                     cx.notify();
                 }
                 StoreEvent::ForensicsLoaded { .. }
+                | StoreEvent::SwipeAtomsUpdated
+                | StoreEvent::CompareSelectionChanged
                 | StoreEvent::OutliersUpdated
                 | StoreEvent::QuotaUpdated(_)
                 | StoreEvent::ThemeChanged(_)
@@ -186,16 +207,22 @@ impl InspectorView {
         ));
 
         subscriptions.push(cx.subscribe_in(
-            &study_note_input,
+            &study_note_textarea,
             window,
-            |this, _state, event: &InputEvent, _window, cx| match event {
-                InputEvent::PressEnter { .. } => {
-                    this.commit_study_note(None, true, cx);
-                }
-                InputEvent::Blur => {
+            |this, _state, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Blur) {
                     this.commit_study_note(None, false, cx);
                 }
-                _ => {}
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &tag_input,
+            window,
+            |this, _state, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.commit_new_study_tag(window, cx);
+                }
             },
         ));
 
@@ -241,8 +268,11 @@ impl InspectorView {
             feed_180px_mode: false,
             prompt_kind: PromptTemplateKind::FullForensicTeardown,
             transcript_budget: TranscriptBudget::Full,
-            study_note_input,
+            study_note_textarea,
             study_note_video_id: None,
+            tag_input,
+            clipped_drawer_open: false,
+            raw_description_open: false,
             transcript_filter_input,
             prompt_template_select,
             target_niche_input,
@@ -263,8 +293,34 @@ impl InspectorView {
         view
     }
 
-    pub const fn study_note_input_state(&self) -> &Entity<InputState> {
-        &self.study_note_input
+    pub const fn study_note_input_state(&self) -> &Entity<TextareaState> {
+        &self.study_note_textarea
+    }
+
+    pub const fn tag_input_state(&self) -> &Entity<InputState> {
+        &self.tag_input
+    }
+
+    pub const fn is_clipped_drawer_open(&self) -> bool {
+        self.clipped_drawer_open
+    }
+
+    pub const fn is_raw_description_open(&self) -> bool {
+        self.raw_description_open
+    }
+
+    pub fn has_focused_text_input(&self, window: &Window, cx: &App) -> bool {
+        self.study_note_textarea.focus_handle(cx).is_focused(window)
+            || self.tag_input.focus_handle(cx).is_focused(window)
+            || self
+                .transcript_filter_input
+                .focus_handle(cx)
+                .is_focused(window)
+            || self.target_niche_input.focus_handle(cx).is_focused(window)
+            || self
+                .prompt_preview_state
+                .focus_handle(cx)
+                .is_focused(window)
     }
 
     pub const fn scroll_handle(&self) -> &ScrollHandle {
@@ -297,7 +353,7 @@ impl InspectorView {
         notify_toast: bool,
         cx: &mut Context<Self>,
     ) {
-        let note_text = self.study_note_input.read(cx).value().to_string();
+        let note_text = self.study_note_textarea.read(cx).value().to_string();
         let (selected, current_status) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let sel = store.selected_video.clone();
@@ -330,17 +386,36 @@ impl InspectorView {
         };
 
         let switched_video = self.study_note_video_id != next_vid;
-        let is_focused = self.study_note_input.focus_handle(cx).is_focused(window);
+        let is_focused = self.study_note_textarea.focus_handle(cx).is_focused(window);
         if !force && !switched_video && is_focused {
             return;
         }
         self.study_note_video_id = next_vid;
-        let current_val = self.study_note_input.read(cx).value();
+        let current_val = self.study_note_textarea.read(cx).value();
         if current_val.as_ref() != persisted_note.as_str() {
-            self.study_note_input.update(cx, |s, cx| {
+            self.study_note_textarea.update(cx, |s, cx| {
                 s.set_value(SharedString::from(persisted_note), window, cx);
             });
         }
+    }
+
+    pub fn commit_new_study_tag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.tag_input.read(cx).value().to_string();
+        if raw.trim().is_empty() {
+            self.tag_input.focus_handle(cx).focus(window, cx);
+            return;
+        }
+        let Some(video) = cx.global::<GlobalStore>().read(cx).selected_video.clone() else {
+            return;
+        };
+        let res =
+            GlobalStore::get(cx).update(cx, |store, cx| store.add_study_note_tag(&video, &raw, cx));
+        if res.is_ok() {
+            self.tag_input.update(cx, |s, cx| {
+                s.set_value(SharedString::default(), window, cx);
+            });
+        }
+        cx.notify();
     }
 
     pub(super) fn jump_to_script_timestamp(
@@ -612,7 +687,7 @@ impl InspectorView {
     }
 
     const fn study_note_placeholder(locale: Locale) -> &'static str {
-        inspector::study_note_placeholder(locale)
+        inspector::study_note_multiline_placeholder(locale)
     }
 
     const fn transcript_filter_placeholder(locale: Locale) -> &'static str {
@@ -625,8 +700,11 @@ impl InspectorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.study_note_input.update(cx, |state, cx| {
+        self.study_note_textarea.update(cx, |state, cx| {
             state.set_placeholder(Self::study_note_placeholder(locale), window, cx);
+        });
+        self.tag_input.update(cx, |state, cx| {
+            state.set_placeholder(inspector::tag_input_placeholder(locale), window, cx);
         });
         self.transcript_filter_input.update(cx, |state, cx| {
             state.set_placeholder(Self::transcript_filter_placeholder(locale), window, cx);
@@ -638,200 +716,5 @@ impl InspectorView {
                 cx,
             );
         });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::tab_comments::escape_markdown_literal;
-    use super::{
-        InspectorTab, build_upload_chart_bars, filter_transcript_segments, format_raw_transcript,
-    };
-    use outspike_core::{
-        i18n::Locale,
-        models::{ChannelRecentUpload, ContentStyle, SourceMode, TranscriptSegment, VideoOutlier},
-    };
-
-    fn make_outlier_with_uploads(uploads: Vec<ChannelRecentUpload>) -> VideoOutlier {
-        VideoOutlier {
-            video_id: "vid_spike".to_owned(),
-            url: "https://www.youtube.com/watch?v=vid_spike".to_owned(),
-            title: "Adobe Charged Him to Cancel".to_owned(),
-            description: "FTC complaint breakdown".to_owned(),
-            channel_id: "UC_pete".to_owned(),
-            channel_title: "Rough Cut Pete".to_owned(),
-            channel_handle: "@roughcutpete".to_owned(),
-            channel_url: "https://www.youtube.com/@roughcutpete".to_owned(),
-            published_at: "2026-11-20".to_owned(),
-            age_days: 28.0,
-            age_hours: 672.0,
-            duration_sec: 969,
-            duration_fmt: "16:09".to_owned(),
-            views: 1_890_000,
-            likes: 77_400,
-            comments: 3_100,
-            views_per_day: 67_500,
-            views_per_hour: 2_813,
-            thumbnail_url: "https://i.ytimg.com/vi/vid_spike/hqdefault.jpg".to_owned(),
-            local_thumb_path: None,
-            pack_id: "biz_finance".to_owned(),
-            lane_label: "Biz & Forensics".to_owned(),
-            matched_query: "the hidden business model of".to_owned(),
-            source_mode: SourceMode::Search,
-            content_style: ContentStyle::Teardown,
-            subs: 10_500,
-            channel_video_count: 32,
-            median_views: 7_660,
-            recent_longform_count: 15,
-            outlier_multiplier: 246.7,
-            velocity_multiplier: 246.7,
-            views_to_subs: 180.0,
-            is_consistent_winner: false,
-            effective_outlier_score: 246.7,
-            teardown_priority_score: 290.0,
-            recent_uploads: uploads,
-            is_bookmarked: false,
-        }
-    }
-
-    #[test]
-    fn upload_chart_bars_orders_chronologically_and_highlights_target_outlier() {
-        // Fallback when recent_uploads is empty
-        let fallback_outlier = make_outlier_with_uploads(Vec::new());
-        let two_bars = build_upload_chart_bars(&fallback_outlier, Locale::En);
-        assert_eq!(two_bars.len(), 2);
-        assert!(!two_bars[0].is_target_outlier);
-        assert!(two_bars[1].is_target_outlier);
-
-        // 15 uploads without target video -> target injected and capped at 15 bars
-        let mut fifteen: Vec<ChannelRecentUpload> = (1..=15)
-            .map(|i| ChannelRecentUpload {
-                video_id: format!("vid_base_{i}"),
-                title: format!("Baseline Upload {i}"),
-                views: 6_000 + (i as u64 * 100),
-                duration_sec: 640,
-                published_at: format!("2026-11-{i:02}"),
-            })
-            .collect();
-        fifteen.reverse(); // Simulate playlistItems newest-first order
-
-        let outlier = make_outlier_with_uploads(fifteen);
-        let bars = build_upload_chart_bars(&outlier, Locale::En);
-        assert_eq!(bars.len(), 15);
-        assert_eq!(bars[0].slot_label.as_ref(), "#1");
-        assert_eq!(bars[14].slot_label.as_ref(), "#15");
-        assert_eq!(bars.iter().filter(|b| b.is_target_outlier).count(), 1);
-        assert!(bars[14].is_target_outlier);
-        assert!((bars[14].views - 1_890_000.0).abs() < f64::EPSILON);
-    }
-
-    #[test]
-    fn transcript_filter_and_raw_export_isolate_golden_hook_cleanly() {
-        let segs = vec![
-            TranscriptSegment::new(0.0, 7.0, "When Mark clicked Cancel Plan on Creative Cloud."),
-            TranscriptSegment::new(14.0, 9.0, "A red popup demanded $294.80 termination fee."),
-            TranscriptSegment::new(68.0, 10.0, "Open page 41 of the FTC complaint filing."),
-        ];
-
-        let (hook_all, full_all) = filter_transcript_segments(&segs, "");
-        assert_eq!(hook_all.len(), 2);
-        assert_eq!(full_all.len(), 3);
-
-        let (hook_ftc, full_ftc) = filter_transcript_segments(&segs, "FTC");
-        assert_eq!(hook_ftc.len(), 0);
-        assert_eq!(full_ftc.len(), 1);
-        assert_eq!(full_ftc[0].timestamp_label(), "01:08");
-
-        // Timestamp filter matches a +-15s neighborhood even when caption starts 3s later
-        let (hook_ts, full_ts) = filter_transcript_segments(&segs, "01:05");
-        assert_eq!(hook_ts.len(), 0);
-        assert_eq!(full_ts.len(), 1);
-        assert_eq!(full_ts[0].timestamp_label(), "01:08");
-
-        let raw = format_raw_transcript(&segs);
-        assert!(raw.contains("[00:00] When Mark clicked Cancel Plan"));
-        assert!(raw.contains("[01:08] Open page 41 of the FTC complaint filing."));
-
-        let escaped = escape_markdown_literal("Great *hook* at <02:14> #1!");
-        assert!(escaped.contains("\\*hook\\*"));
-        assert!(escaped.contains("\\<02:14\\>"));
-
-        assert_eq!(
-            InspectorTab::from_index(InspectorTab::Prompt.index()),
-            InspectorTab::Prompt
-        );
-    }
-
-    #[test]
-    fn film_study_strip_bins_align_heatmap_chapters_and_comment_hotspots() {
-        use super::{FILM_STRIP_BIN_COUNT, build_film_study_strip_bins};
-        use outspike_core::forensics::{
-            CommentInsights, CommentQuote, CommentTimeAnchor, VideoChapter,
-        };
-        use outspike_core::retention::{HeatmapBucket, HeatmapCurve, HeatmapSource};
-
-        let curve = HeatmapCurve {
-            source: HeatmapSource::MacroMarkersListEntity,
-            buckets: vec![
-                HeatmapBucket {
-                    start_sec: 0.0,
-                    duration_sec: 150.0,
-                    intensity: 0.35,
-                },
-                HeatmapBucket {
-                    start_sec: 150.0,
-                    duration_sec: 150.0,
-                    intensity: 0.94,
-                },
-                HeatmapBucket {
-                    start_sec: 300.0,
-                    duration_sec: 300.0,
-                    intensity: 0.40,
-                },
-            ],
-            peak_windows: Vec::new(),
-        };
-        let chapters = vec![
-            VideoChapter {
-                start_sec: 0,
-                end_sec: Some(180),
-                title: "Opening Hook".to_owned(),
-            },
-            VideoChapter {
-                start_sec: 180,
-                end_sec: Some(600),
-                title: "Pricing Reveal".to_owned(),
-            },
-        ];
-        let insights = CommentInsights {
-            timestamp_anchors: vec![CommentTimeAnchor {
-                bucket_start_sec: 210,
-                anchor_sec: 210,
-                mention_count: 5,
-                total_likes: 320,
-                sample_quotes: vec![CommentQuote {
-                    comment_id: "c_quote_1".to_owned(),
-                    author: "indie_kai".to_owned(),
-                    like_count: 180,
-                    reply_count: 4,
-                    excerpt: "03:30 chart explains everything!".to_owned(),
-                }],
-            }],
-            demand_signals: Vec::new(),
-        };
-
-        let bins = build_film_study_strip_bins(600, Some(&curve), &chapters, &insights);
-        assert_eq!(bins.len(), FILM_STRIP_BIN_COUNT);
-        assert!(bins[0].is_chapter_start);
-        assert_eq!(bins[0].chapter_title.as_deref(), Some("Opening Hook"));
-        // 180s / 600s = 30% -> bin 12
-        assert!(bins[12].is_chapter_start);
-        assert_eq!(bins[12].chapter_title.as_deref(), Some("Pricing Reveal"));
-        // Peak intensity bucket covers 150..300s (bins 10..20)
-        assert!(bins[14].intensity >= 0.93);
-        // Comment anchor at 210s -> 35% -> bin 14
-        assert_eq!(bins[14].comment_mentions, 5);
-        assert_eq!(bins[14].comment_likes, 320);
-        assert_eq!(bins[14].comment_author.as_deref(), Some("indie_kai"));
     }
 }

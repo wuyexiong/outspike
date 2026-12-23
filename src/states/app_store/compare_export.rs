@@ -1,18 +1,22 @@
-use super::{AppStore, NavTarget, StoreEvent};
+use super::{AppStore, NavTarget, PackScope, StoreEvent};
 use chrono::{Local, Utc};
 use gpui_kit::{ClipboardItem, Context, SharedString, component::notification::NotificationType};
 use outspike_core::{
     briefing::{
-        CompareVideoInput, MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS, TopicComparisonBrief,
-        build_comparison_ai_prompt, build_topic_comparison_brief, render_comparison_brief_markdown,
-        serialize_comparison_brief_json,
+        CompareVideoInput, InspectDataSources, MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS,
+        TopicComparisonBrief, build_comparison_ai_prompt, build_story_blueprint,
+        build_topic_comparison_brief, build_video_inspect_report, render_comparison_brief_markdown,
+        render_story_blueprint_markdown, serialize_comparison_brief_json,
     },
     dossier::{
         MAX_DOSSIER_VIDEOS, MIN_DOSSIER_VIDEOS, SourceDossier, SourceDossierInput,
         build_source_dossier, render_source_dossier_markdown, serialize_source_dossier_json,
     },
     export::{ExportFormat, build_export_filename, build_scoped_export_filename},
-    i18n::{Locale, tr::radar},
+    i18n::{
+        Locale,
+        tr::{inspector, radar},
+    },
     models::{TeardownMaterials, VideoOutlier, VideoStudyNote},
     retention::VideoForensicsExt,
 };
@@ -44,11 +48,24 @@ impl AppStore {
         let snapshot: Vec<Arc<VideoOutlier>> = self.visible_outliers.iter().cloned().collect();
         let count = snapshot.len();
         let scope = match &self.active_nav {
-            NavTarget::AllOutliers => self
-                .active_custom_query
-                .as_deref()
-                .unwrap_or("all_outliers")
-                .to_owned(),
+            NavTarget::OutlierScout => match &self.outlier_scope {
+                PackScope::Pack(pid) if self.active_custom_query.is_none() => pid.to_string(),
+                _ => self
+                    .active_custom_query
+                    .as_deref()
+                    .unwrap_or("all_outliers")
+                    .to_owned(),
+            },
+            NavTarget::FreshBreakouts => match &self.fresh_scope {
+                PackScope::Pack(pid) if self.active_custom_query.is_none() => {
+                    format!("{pid}_fresh")
+                }
+                _ => self
+                    .active_custom_query
+                    .as_deref()
+                    .unwrap_or("fresh_breakouts")
+                    .to_owned(),
+            },
             NavTarget::SavedBookmarks => "saved_bookmarks".to_owned(),
             NavTarget::ChannelWatchlist => "watchlist".to_owned(),
             NavTarget::CreatorLab(cid) => {
@@ -60,7 +77,7 @@ impl AppStore {
             }
             NavTarget::RecentLookups => "recent_lookups".to_owned(),
             NavTarget::SwipeLibrary => "swipe_library".to_owned(),
-            NavTarget::NichePack(pid) => pid.to_string(),
+            NavTarget::VideoDetail(vid) => format!("video_{vid}"),
         };
         let paths = self.paths.clone();
         let scope_for_fallback = scope.clone();
@@ -184,7 +201,7 @@ impl AppStore {
                 .visible_outliers
                 .iter()
                 .find(|v| v.video_id == *vid)
-                .or_else(|| self.all_cached_outliers.iter().find(|v| v.video_id == *vid))
+                .or_else(|| self.known_outliers.iter().find(|v| v.video_id == *vid))
                 .or_else(|| self.bookmarked_outliers.iter().find(|v| v.video_id == *vid))
             {
                 resolved.push(Arc::clone(found));
@@ -329,6 +346,75 @@ impl AppStore {
         }
 
         build_source_dossier(&inputs, Utc::now().timestamp()).map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
+    /// Copies the 5-act [`StoryBlueprint`] narrative intent Markdown for the currently selected
+    /// video to the system clipboard at 0 API quota (Capability #2b).
+    pub fn copy_selected_story_blueprint(&mut self, cx: &mut Context<Self>) {
+        let Some(video) = self.selected_video.clone() else {
+            let msg = SharedString::new_static(radar::toast_select_video_copy_dossier(self.locale));
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: msg,
+            });
+            return;
+        };
+        let paths = self.paths.clone();
+        let study_note = self.study_notes.get(&video.video_id).cloned();
+        let active_mats = self.active_materials.clone();
+        let active_ext = self.active_forensics.clone();
+        let locale = self.locale;
+
+        cx.spawn(async move |this, cx| {
+            let markdown = cx
+                .background_executor()
+                .spawn(async move {
+                    let conn_opt = open_db(&paths.sqlite_db_path()).ok();
+                    let cached_mats = conn_opt
+                        .as_ref()
+                        .and_then(|c| {
+                            load_cached_teardown_record(c, &video.video_id)
+                                .ok()
+                                .flatten()
+                        })
+                        .map(CachedTeardownRecord::into_materials)
+                        .or_else(|| {
+                            active_mats
+                                .filter(|m| m.video_id == video.video_id)
+                                .map(|m| (*m).clone())
+                        });
+                    let cached_ext = conn_opt
+                        .as_ref()
+                        .and_then(|c| get_video_forensics_ext(c, &video.video_id).ok().flatten())
+                        .or_else(|| {
+                            active_ext
+                                .filter(|f| f.video_id == video.video_id)
+                                .map(|f| (*f).clone())
+                        });
+                    let report = build_video_inspect_report(
+                        (*video).clone(),
+                        cached_mats.as_ref(),
+                        cached_ext.as_ref(),
+                        study_note,
+                        InspectDataSources::default(),
+                        Utc::now().timestamp(),
+                    );
+                    let blueprint = build_story_blueprint(&report, locale);
+                    render_story_blueprint_markdown(&blueprint, locale)
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(markdown));
+                cx.emit(StoreEvent::Notify {
+                    kind: NotificationType::Success,
+                    message: SharedString::new_static(inspector::toast_copied_story_blueprint(
+                        store.locale,
+                    )),
+                });
+            });
+        })
+        .detach();
     }
 
     /// Copies the tool-agnostic [`SourceDossier`] (Markdown or JSON) for the currently selected

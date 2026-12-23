@@ -44,7 +44,7 @@ fn study_notes_workflow_status_persists_filters_saved_view_and_injects_into_prom
             store.seed_test_outliers(&[Arc::clone(&vid_a), Arc::clone(&vid_b)], cx);
             // Bookmark vid_b as default ToStudy; leave vid_a unbookmarked initially
             store.toggle_bookmark(&vid_b, cx);
-            store.select_video(Some(Arc::clone(&vid_a)), cx);
+            store.open_video_detail(Arc::clone(&vid_a), cx);
         });
         window.render_frame(cx);
 
@@ -306,6 +306,7 @@ fn step22_retention_peaks_pacing_sponsorblock_degradation_and_prompt_injection_w
     let step = cx.update_window(window.into(), |_, window, cx| {
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.seed_test_outliers(&[Arc::clone(&arc_a), Arc::clone(&arc_b)], cx);
+            store.open_video_detail(Arc::clone(&arc_a), cx);
             store.seed_test_materials(
                 &arc_a.video_id,
                 Some(comments_a.clone()),
@@ -324,6 +325,12 @@ fn step22_retention_peaks_pacing_sponsorblock_degradation_and_prompt_injection_w
         // 1. Script tab renders Retention Peaks card, sparkline, peak row, pacing card, SponsorBlock, and hints
         assert!(window.find("inspector-retention-peaks-card").visible());
         assert!(window.find("inspector-heatmap-sparkline").visible());
+        scroll_into_view(
+            window,
+            "inspector-tab-scroll-body",
+            "retention-peak-row-vid_ret_ui_1-0",
+            cx,
+        );
         assert!(window.find("retention-peak-row-vid_ret_ui_1-0").visible());
         scroll_into_view(
             window,
@@ -403,9 +410,9 @@ fn step22_retention_peaks_pacing_sponsorblock_degradation_and_prompt_injection_w
         assert!(degraded_prompt.contains("UI_PEAK_VERBATIM"));
         assert!(degraded_prompt.contains("WPM"));
 
-        // 4. Selecting vid_b hydrates cached video_forensics_ext from isolated SQLite with 0 network
+        // 4. Opening vid_b hydrates cached video_forensics_ext from isolated SQLite with 0 network
         GlobalStore::get(cx).update(cx, |store, cx| {
-            store.select_video(Some(Arc::clone(&arc_b)), cx);
+            store.open_video_detail(Arc::clone(&arc_b), cx);
         });
     });
     assert!(step.is_ok());
@@ -557,6 +564,7 @@ fn step32_progressive_film_study_strip_crops_storyboard_frame_and_jumps_transcri
     let step1 = cx.update_window(window.into(), |_, window, cx| {
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.seed_test_outliers(std::slice::from_ref(&outlier), cx);
+            store.open_video_detail(Arc::clone(&outlier), cx);
         });
         window.render_frame(cx);
     });
@@ -729,13 +737,14 @@ fn regression_script_tab_revisit_hits_session_and_sqlite_negative_cache_without_
             .unwrap_or_else(|e| panic!("save C forensics: {e}"));
     }
 
-    // 1. Seed 3 videos (A auto-selected) and hydrate A from SQLite
+    // 1. Seed 3 videos, open A in VideoDetail, and hydrate A from SQLite
     let step1 = cx.update_window(window.into(), |_, window, cx| {
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.seed_test_outliers(
                 &[Arc::clone(&vid_a), Arc::clone(&vid_b), Arc::clone(&vid_c)],
                 cx,
             );
+            store.open_video_detail(Arc::clone(&vid_a), cx);
         });
         let insp = ws.read(cx).inspector_view().clone();
         insp.update(cx, |view, cx| {
@@ -766,7 +775,7 @@ fn regression_script_tab_revisit_hits_session_and_sqlite_negative_cache_without_
         // triggers a network refetch loop on selection!
         GlobalStore::get(cx).update(cx, |s, cx| {
             s.set_auto_network_fetch(true);
-            s.select_video(Some(Arc::clone(&vid_b)), cx);
+            s.open_video_detail(Arc::clone(&vid_b), cx);
         });
     });
     assert!(step2.is_ok());
@@ -793,9 +802,9 @@ fn regression_script_tab_revisit_hits_session_and_sqlite_negative_cache_without_
         );
         assert!(window.find("inspector-film-study-strip").visible());
 
-        // Select C (legacy forensics cached, NULL transcript) -> must also settle to Unavailable without refetching
+        // Open C (legacy forensics cached, NULL transcript) -> must also settle to Unavailable without refetching
         GlobalStore::get(cx).update(cx, |s, cx| {
-            s.select_video(Some(Arc::clone(&vid_c)), cx);
+            s.open_video_detail(Arc::clone(&vid_c), cx);
         });
     });
     assert!(step3.is_ok());
@@ -821,7 +830,7 @@ fn regression_script_tab_revisit_hits_session_and_sqlite_negative_cache_without_
 
         // Switch back to A -> MUST be Loaded synchronously with zero NotLoaded/Extracting flash
         GlobalStore::get(cx).update(cx, |s, cx| {
-            s.select_video(Some(Arc::clone(&vid_a)), cx);
+            s.open_video_detail(Arc::clone(&vid_a), cx);
         });
         {
             let store = cx.global::<GlobalStore>().read(cx);

@@ -16,7 +16,7 @@ use outspike_storage::{
     StorageError,
     db::{
         DEFAULT_CACHE_TTL_SECS, SqliteApiCache, apply_watchlist_batch_with_stub_cleanup,
-        commit_scan_results, load_cached_pack_outliers, open_db, read_today_pt_quota,
+        commit_non_discovery_results, load_cached_pack_outliers, open_db, read_today_pt_quota,
         record_quota_spend_at, sync_watched_channels_resolving_stubs,
         upsert_watched_channels_batch,
     },
@@ -130,9 +130,8 @@ impl AppStore {
                             .count();
                         let probed = result.rss_probed_channels;
                         let failed = result.rss_failed_channels.len();
-                        store.merge_scanned_outliers(&result.recent_outliers);
+                        store.merge_known_outliers(&result.recent_outliers);
                         store.watchlist_sort = SortBy::ViewsPerHour;
-                        store.recompute_pack_counts();
                         store.recompute_visible_snapshot();
                         if !store.selection_in_visible() {
                             let first = store.visible_outliers.front().cloned();
@@ -271,11 +270,10 @@ impl AppStore {
                             .filter(|v| v.age_days <= 30.0)
                             .count();
                         let total_cnt = result.recent_outliers.len();
-                        store.merge_scanned_outliers(&result.recent_outliers);
+                        store.merge_known_outliers(&result.recent_outliers);
                         if fresh_30d_cnt > 0 && store.watchlist_window_days.is_none() {
                             store.watchlist_window_days = Some(30);
                         }
-                        store.recompute_pack_counts();
                         store.recompute_visible_snapshot();
                         if !store.selection_in_visible() {
                             let first = store.visible_outliers.front().cloned();
@@ -501,7 +499,7 @@ fn execute_watchlist_refresh_job(
     let from_cache = spends.is_empty();
 
     let _ = sync_watched_channels_resolving_stubs(&conn, watched, &result.updated_channels);
-    commit_scan_results(
+    commit_non_discovery_results(
         &conn,
         "watchlist_weekly_radar",
         &result.recent_outliers,
@@ -558,7 +556,7 @@ fn execute_watchlist_rss_job(
     let from_cache = spends.is_empty();
 
     let _ = sync_watched_channels_resolving_stubs(&conn, watched, &result.updated_channels);
-    commit_scan_results(
+    commit_non_discovery_results(
         &conn,
         "watchlist_rss_fast_radar",
         &result.recent_outliers,

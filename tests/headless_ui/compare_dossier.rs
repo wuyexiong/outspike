@@ -409,8 +409,10 @@ Links:
     assert!(seed_step.is_ok());
     cx.run_until_parked();
 
-    // 1b. Verify Right Inspector fixed header Dossier menu + Prompt tab Dossier strip
+    // 1b. Open VideoDetail and verify Detail Topbar Dossier menu + Prompt tab Dossier strip
     let step1 = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("outlier-card-vid_dos_ui_1", cx);
         window.render_frame(cx);
         assert!(window.find("btn-insp-dossier-menu").visible());
         assert!(window.find("insp-open-yt").visible());
@@ -517,8 +519,10 @@ Links:
         .unwrap_or_else(|e| panic!("exported single dossier json invalid: {e}"));
     assert_eq!(parsed_single_disk.scope, DossierScope::Single);
 
-    // 2. Check 2 videos on the center grid -> verify Compare Action Bar keeps existing buttons + Cross-Source Dossier row
+    // 2. Return to list and check 2 videos on the center grid -> verify Compare Action Bar keeps existing buttons + Cross-Source Dossier row
     let step5 = cx.update_window(window.into(), |_, window, cx| {
+        window.click("btn-detail-back", cx);
+        window.render_frame(cx);
         window.click("outlier-cmp-vid_dos_ui_1", cx);
         window.click("outlier-cmp-vid_dos_ui_2", cx);
         window.render_frame(cx);

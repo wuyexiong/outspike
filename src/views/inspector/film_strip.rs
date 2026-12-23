@@ -1,4 +1,5 @@
 use super::InspectorView;
+use super::blueprint_panel::youtube_url_at_seconds;
 use super::render_shell::{InspectorRenderTheme, InspectorVideoSnapshot};
 use crate::dialogs::open_swipe_atom_dialog;
 use crate::image_cache::crop_storyboard_frame_to_disk;
@@ -386,8 +387,9 @@ impl InspectorView {
 
         let active_ts = active_bin.timestamp_label();
         let active_ts_for_jump = active_ts.clone();
-        let active_spoken =
-            find_transcript_excerpt_at(transcript, active_bin.center_sec.max(0.0).floor() as u32);
+        let active_sec = active_bin.center_sec.max(0.0).floor() as u32;
+        let active_yt_url = youtube_url_at_seconds(&video.video_id, active_sec);
+        let active_spoken = find_transcript_excerpt_at(transcript, active_sec);
         let active_chapter = active_bin.chapter_title.clone();
         let active_comment =
             active_bin
@@ -416,8 +418,8 @@ impl InspectorView {
             .id("inspector-storyboard-frame-box")
             .test_support()
             .relative()
-            .w(px(144.0))
-            .h(px(81.0))
+            .w(px(208.0))
+            .h(px(117.0))
             .flex_shrink_0()
             .rounded(sb_frame_r)
             .overflow_hidden()
@@ -541,13 +543,13 @@ impl InspectorView {
                             h_flex()
                                 .id("inspector-film-strip-track")
                                 .w_full()
-                                .h(px(34.0))
+                                .h(px(52.0))
                                 .items_end()
-                                .gap(px(1.5))
+                                .gap(px(2.0))
                                 .children(bins.iter().map(|bin| {
                                     let ix = bin.index;
                                     let is_selected = ix == selected_idx;
-                                    let bar_h = ((bin.intensity as f32) * 24.0).clamp(3.0, 24.0);
+                                    let bar_h = ((bin.intensity as f32) * 40.0).clamp(4.0, 40.0);
                                     let bar_col = if is_selected {
                                         pal.accent
                                     } else if bin.has_heatmap_data && bin.intensity >= 0.80 {
@@ -715,6 +717,21 @@ impl InspectorView {
                                                 .items_center()
                                                 .gap_1()
                                                 .flex_shrink_0()
+                                                .child(
+                                                    Button::new("btn-strip-open-yt-ts")
+                                                        .outline()
+                                                        .xsmall()
+                                                        .icon(IconName::ExternalLink)
+                                                        .label(inspector::btn_jump_yt_at(
+                                                            locale, &active_ts,
+                                                        ))
+                                                        .tooltip(inspector::tooltip_jump_yt_at(
+                                                            locale, active_sec,
+                                                        ))
+                                                        .on_click(move |_, _, cx| {
+                                                            cx.open_url(&active_yt_url);
+                                                        }),
+                                                )
                                                 .child({
                                                     let vid_for_strip = video.clone();
                                                     let strip_title = format!(
@@ -741,7 +758,7 @@ impl InspectorView {
                                                         .outline()
                                                         .xsmall()
                                                         .icon(IconName::Scissors)
-                                                        .label(inspector::action_clip(locale))
+                                                        .label(inspector::btn_clip_frame(locale))
                                                         .on_click(move |_, window, cx| {
                                                             if !window.has_active_dialog(cx) {
                                                                 let draft =

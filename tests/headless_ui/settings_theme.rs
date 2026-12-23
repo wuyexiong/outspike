@@ -10,7 +10,7 @@ use outspike::actions;
 use outspike::core::i18n::Locale;
 use outspike::core::niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_PETS_ANIMALS};
 use outspike::dialogs::{open_settings_dialog, open_settings_dialog_with_handle};
-use outspike::states::{AppStore, GlobalStore, NavTarget};
+use outspike::states::{AppStore, GlobalStore, NavTarget, PackScope};
 use outspike::storage::settings::{
     AppIcon, AppSettings, DEFAULT_DARK_THEME_NAME, ThemePreference, UiScale, load_settings_from,
 };
@@ -58,14 +58,14 @@ fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_conf
         });
         window.render_frame(cx);
 
-        // Topbar controls all share TOPBAR_CONTROL_HEIGHT (30px)
+        // Topbar controls all share TOPBAR_CONTROL_HEIGHT (30px); right drawer toggle button is gone
+        assert!(window.try_find("btn-toggle-inspector").is_none());
         for id in [
             "btn-toggle-sidebar",
             "topbar-quick-search",
             "btn-toggle-locale",
             "btn-toggle-theme",
             "btn-open-settings",
-            "btn-toggle-inspector",
         ] {
             let b = window.find(id).bounds();
             assert_eq!(
@@ -77,7 +77,6 @@ fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_conf
             "btn-toggle-sidebar",
             "btn-toggle-theme",
             "btn-open-settings",
-            "btn-toggle-inspector",
         ] {
             let b = window.find(icon_id).bounds();
             assert_eq!(
@@ -86,10 +85,10 @@ fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_conf
             );
         }
 
-        // Left sidebar items all respect SIDEBAR_ITEM_HEIGHT (34px)
-        // 6 DISCOVER rows (All, Saved, Swipe Library, Watchlist, My Channel, Recent) + 9 built-in packs = 15
+        // Left sidebar items all respect SIDEBAR_ITEM_HEIGHT (34px):
+        // V1 Intent-First 2-Group / 7-Item Primary Navigation (Outlier Scout, Fresh Breakouts, Watchlist | Saved, Swipe Library, My Channel, Recent Lookups)
         let sidebar_items = window.find_all("sidebar-item");
-        assert_eq!(sidebar_items.len(), 15);
+        assert_eq!(sidebar_items.len(), 7);
         for item in &sidebar_items {
             assert_eq!(
                 item.bounds().size.height,
@@ -97,6 +96,18 @@ fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_conf
                 "sidebar item `{:?}` height too short: {:?}",
                 item.label(),
                 item.bounds()
+            );
+        }
+        for scope_pill in [
+            "scope-pill-all",
+            "scope-pill-indie_saas",
+            "scope-pill-tech_ai",
+            "scope-pill-biz_finance",
+        ] {
+            assert_eq!(
+                window.find(scope_pill).bounds().size.height,
+                FILTER_CONTROL_HEIGHT,
+                "top scope pill `{scope_pill}` must match FILTER_CONTROL_HEIGHT"
             );
         }
 
@@ -119,7 +130,7 @@ fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_conf
                 "filter control `{fid}` height mismatch: {fb:?}"
             );
             assert!(
-                fb.bottom() <= px(132.0),
+                fb.bottom() <= px(176.0),
                 "filter control `{fid}` overflowed vertically out of top filter bar: {fb:?}"
             );
         }
@@ -139,7 +150,8 @@ fn design_system_heights_filter_bar_layout_empty_pack_guard_and_clear_cache_conf
 
         {
             let store = cx.global::<GlobalStore>().read(cx);
-            assert_eq!(store.active_nav, NavTarget::NichePack(pets_pack_id));
+            assert_eq!(store.active_nav, NavTarget::OutlierScout);
+            assert_eq!(store.outlier_scope, PackScope::Pack(pets_pack_id));
             assert!(
                 !store.scanning,
                 "clicking an empty Niche Pack must NOT immediately trigger scanning"
@@ -244,7 +256,6 @@ fn titlebar_responsive_geometry_empty_proxy_persistence_and_logs_button_work_bil
                     "btn-toggle-locale",
                     "btn-toggle-theme",
                     "btn-open-settings",
-                    "btn-toggle-inspector",
                 ] {
                     let b = window.find(id).bounds();
                     assert_eq!(
@@ -256,7 +267,7 @@ fn titlebar_responsive_geometry_empty_proxy_persistence_and_logs_button_work_bil
                 let sidebar_btn_b = window.find("btn-toggle-sidebar").bounds();
                 let search_b = window.find("topbar-quick-search").bounds();
                 let locale_btn_b = window.find("btn-toggle-locale").bounds();
-                let inspector_btn_b = window.find("btn-toggle-inspector").bounds();
+                let settings_btn_b = window.find("btn-open-settings").bounds();
 
                 if expect_full_search {
                     assert!(
@@ -283,8 +294,8 @@ fn titlebar_responsive_geometry_empty_proxy_persistence_and_logs_button_work_bil
                     "[{win_w}x{win_h} {step_locale:?}] right controls ({locale_btn_b:?}) overlapped search box ({search_b:?})"
                 );
                 assert!(
-                    inspector_btn_b.right() <= px(win_w),
-                    "[{win_w}x{win_h} {step_locale:?}] btn-toggle-inspector ({inspector_btn_b:?}) overflowed window width {win_w}"
+                    settings_btn_b.right() <= px(win_w),
+                    "[{win_w}x{win_h} {step_locale:?}] btn-open-settings ({settings_btn_b:?}) overflowed window width {win_w}"
                 );
 
                 // On Windows/Linux, verify right-side controls never collide with TitleBar window-controls
@@ -292,8 +303,8 @@ fn titlebar_responsive_geometry_empty_proxy_persistence_and_logs_button_work_bil
                     let wc_b = wc.bounds();
                     if wc_b.size.width > px(0.0) {
                         assert!(
-                            inspector_btn_b.right() <= wc_b.left(),
-                            "[{win_w}x{win_h} {step_locale:?}] btn-toggle-inspector ({inspector_btn_b:?}) collided with window-controls ({wc_b:?})"
+                            settings_btn_b.right() <= wc_b.left(),
+                            "[{win_w}x{win_h} {step_locale:?}] btn-open-settings ({settings_btn_b:?}) collided with window-controls ({wc_b:?})"
                         );
                     }
                 }
@@ -645,9 +656,9 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
         let tb = window.find("title-bar").bounds();
         let search_b = window.find("topbar-quick-search").bounds();
         let locale_b = window.find("btn-toggle-locale").bounds();
-        let insp_b = window.find("btn-toggle-inspector").bounds();
+        let settings_b = window.find("btn-open-settings").bounds();
         assert!(search_b.right() <= locale_b.left());
-        assert!(insp_b.right() <= tb.right() + px(1.0));
+        assert!(settings_b.right() <= tb.right() + px(1.0));
         assert!(search_b.bottom() <= tb.bottom() + px(1.0));
 
         let f_subs = window.find("filter-select-max-subs").bounds();

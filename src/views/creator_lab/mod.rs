@@ -51,6 +51,7 @@ pub enum PackagingWallSort {
 /// - 20-cover Channel Packaging Wall backed by scoped `BoundedImageCache`
 pub struct CreatorLabView {
     scroll_handle: ScrollHandle,
+    last_channel_id: Option<SharedString>,
     thumb_cache: Entity<BoundedImageCache>,
     my_channel_input: Entity<InputState>,
     wall_sort: PackagingWallSort,
@@ -90,9 +91,12 @@ impl CreatorLabView {
                         .update(cx, |cache, cx| cache.clear(window, cx));
                     cx.notify();
                 }
-                StoreEvent::NavChanged(NavTarget::CreatorLab(_)) => {
-                    this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
-                    this.wall_show_all = false;
+                StoreEvent::NavChanged(NavTarget::CreatorLab(cid)) => {
+                    if this.last_channel_id.as_ref() != Some(cid) {
+                        this.last_channel_id = Some(cid.clone());
+                        this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+                        this.wall_show_all = false;
+                    }
                     cx.notify();
                 }
                 StoreEvent::CreatorLabUpdated
@@ -118,6 +122,7 @@ impl CreatorLabView {
 
         Self {
             scroll_handle: ScrollHandle::new(),
+            last_channel_id: None,
             thumb_cache,
             my_channel_input,
             wall_sort: PackagingWallSort::Multiplier,
@@ -128,6 +133,10 @@ impl CreatorLabView {
 
     pub const fn thumb_cache(&self) -> &Entity<BoundedImageCache> {
         &self.thumb_cache
+    }
+
+    pub const fn scroll_handle(&self) -> &ScrollHandle {
+        &self.scroll_handle
     }
 
     pub const fn wall_sort(&self) -> PackagingWallSort {
@@ -149,13 +158,13 @@ impl CreatorLabView {
         });
     }
 
-    fn select_video_for_inspector(video: VideoOutlier, cx: &mut App) {
+    fn select_video_for_inspector(
+        video: VideoOutlier,
+        context_ids: Option<Vec<String>>,
+        cx: &mut App,
+    ) {
         GlobalStore::get(cx).update(cx, |store, cx| {
-            store.select_video(Some(Arc::new(video)), cx);
-            if !store.settings.window.right_inspector_open {
-                store.settings.window.right_inspector_open = true;
-            }
-            cx.emit(StoreEvent::OpenInspectorRequested);
+            store.open_video_detail_with_context(Arc::new(video), context_ids, cx);
         });
     }
 

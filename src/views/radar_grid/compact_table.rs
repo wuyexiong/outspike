@@ -550,7 +550,7 @@ impl RadarGridView {
             .when(!selected, |el| el.hover(|s| s.border_color(pal.text_muted)))
             .on_click(move |_, _window, cx| {
                 let chosen = Arc::clone(&item_for_select);
-                GlobalStore::get(cx).update(cx, |store, cx| store.select_video(Some(chosen), cx));
+                GlobalStore::get(cx).update(cx, |store, cx| store.open_video_detail(chosen, cx));
             })
             .child(
                 // Compare checkbox + Bookmark action pair

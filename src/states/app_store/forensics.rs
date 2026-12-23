@@ -369,21 +369,21 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) {
         let mut updated_selected: Option<Arc<VideoOutlier>> = None;
-        for slot in &mut self.all_cached_outliers {
-            if slot.video_id == video_id {
-                let mut cloned = (**slot).clone();
-                cloned.local_thumb_path = Some(local_path.clone());
-                let arc = Arc::new(cloned);
-                *slot = Arc::clone(&arc);
-                updated_selected = Some(arc);
-            }
-        }
-        for slot in &mut self.current_pack_outliers {
-            if slot.video_id == video_id {
-                let mut cloned = (**slot).clone();
-                cloned.local_thumb_path = Some(local_path.clone());
-                *slot = Arc::new(cloned);
-            }
+        if let Some(existing) = self
+            .known_outliers
+            .iter()
+            .find(|v| v.video_id == video_id)
+            .or_else(|| {
+                self.bookmarked_outliers
+                    .iter()
+                    .find(|v| v.video_id == video_id)
+            })
+        {
+            let mut cloned = (**existing).clone();
+            cloned.local_thumb_path = Some(local_path.clone());
+            let arc = Arc::new(cloned);
+            let _ = self.replace_video_across_pools(&arc);
+            updated_selected = Some(arc);
         }
         for slot in &mut self.bookmarked_outliers {
             if slot.video_id == video_id {

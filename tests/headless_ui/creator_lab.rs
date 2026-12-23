@@ -2,10 +2,9 @@ use crate::{GLOBAL_LOCALE_LOCK, make_fixture_outlier, mount_isolated_workspace, 
 use gpui_kit::AppContext as _;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
-use outspike::states::{AppStore, GlobalStore, NavTarget};
+use outspike::states::{AppStore, GlobalStore, NavTarget, PackScope};
 use outspike::storage::db::open_db;
 use outspike::theme::FILTER_CONTROL_HEIGHT;
-use outspike::views::WorkspaceView;
 use std::sync::Arc;
 
 #[gpui_kit::test]
@@ -40,8 +39,7 @@ fn direct_url_inspect_bypasses_filters_reopens_inspector_and_channel_banner_watc
     );
 
     let res = cx.update_window(window.into(), |_, window, cx| {
-        // 1. Collapse right inspector first so we can verify direct inspect auto-reopens it
-        ws.update(cx, WorkspaceView::toggle_inspector);
+        // 1. Cold-start list mode has no right drawer; verify direct inspect opens full-width VideoDetail
         window.render_frame(cx);
         assert!(!ws.read(cx).is_inspector_open());
 
@@ -108,7 +106,7 @@ fn direct_url_inspect_bypasses_filters_reopens_inspector_and_channel_banner_watc
         // keeps it visible without being hidden by default 50K-sub / 3.5x discovery thresholds!
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.toggle_bookmark(&big_video, cx);
-            store.select_discover_nav(NavTarget::AllOutliers, cx);
+            store.select_discover_nav(NavTarget::OutlierScout, cx);
         });
         window.render_frame(cx);
         assert!(
@@ -358,12 +356,23 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
         window.click("wall-tile-peer_v08", cx);
         window.render_frame(cx);
         assert_eq!(
+            cx.global::<GlobalStore>().read(cx).active_nav,
+            NavTarget::VideoDetail("peer_v08".into())
+        );
+        assert_eq!(
             cx.global::<GlobalStore>()
                 .read(cx)
                 .selected_video
                 .as_ref()
                 .map(|v| v.video_id.as_str()),
             Some("peer_v08")
+        );
+        // Lossless return back to Creator Lab restores sidebar & Creator Lab pane
+        window.click("btn-detail-back", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).active_nav,
+            NavTarget::CreatorLab("UC_EMERGING_PEER".into())
         );
 
         // 3. Switch to ZhCn inside Creator Lab to verify bilingual copy renders cleanly
@@ -469,7 +478,7 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
         window.render_frame(cx);
         assert_eq!(
             cx.global::<GlobalStore>().read(cx).active_nav,
-            NavTarget::AllOutliers
+            NavTarget::VideoDetail("peer_v08".into())
         );
         assert_eq!(
             cx.global::<GlobalStore>()
@@ -480,7 +489,7 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
             Some("peer_v08")
         );
 
-        // 6. Clicking "Lab" button in Right Teardown Inspector jumps straight to the video's Creator Lab
+        // 6. Clicking "Creator Lab" button in VideoDetail Hero stage jumps straight to the video's Creator Lab
         window.click("insp-open-creator-lab", cx);
         window.render_frame(cx);
         assert_eq!(
@@ -502,7 +511,7 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
             store.seed_test_outliers(std::slice::from_ref(&blitz_hit), cx);
             store.active_custom_query = Some("rust desktop".into());
             store.active_direct_banner = None;
-            store.select_discover_nav(NavTarget::AllOutliers, cx);
+            store.select_discover_nav(NavTarget::OutlierScout, cx);
             store.active_custom_query = Some("rust desktop".into());
         });
         window.render_frame(cx);
@@ -511,7 +520,8 @@ fn creator_lab_watchlist_click_recent_lookups_my_channel_and_blitz_promote_work(
         window.render_frame(cx);
         {
             let store = cx.global::<GlobalStore>().read(cx);
-            assert!(matches!(store.active_nav, NavTarget::NichePack(_)));
+            assert_eq!(store.active_nav, NavTarget::OutlierScout);
+            assert!(matches!(store.outlier_scope, PackScope::Pack(_)));
             assert_eq!(store.visible_outliers.len(), 1);
             assert_eq!(store.visible_outliers[0].video_id, "blitz_rust_01");
         }

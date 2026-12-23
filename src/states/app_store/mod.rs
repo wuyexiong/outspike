@@ -3,13 +3,16 @@ mod creator_lab;
 mod forensics;
 mod notes_swipes;
 mod packs_settings;
+mod pools;
 mod scan_filters;
 mod scan_jobs;
+mod settings_prefs;
+mod video_detail;
 mod watchlist;
 mod watchlist_jobs;
 
-pub use packs_settings::clear_all_local_caches_blocking;
 pub use scan_filters::DiscoveryModeContext;
+pub use settings_prefs::clear_all_local_caches_blocking;
 
 use crate::theme::theme_mode_from_pref;
 use chrono::Utc;
@@ -31,11 +34,11 @@ use outspike_core::{
 };
 use outspike_storage::{
     db::{
-        DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, list_all_cached_outliers,
+        DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, PersistedOutlierEntry,
         list_all_video_study_notes, list_bookmarked_outliers, list_channel_dna_profiles,
-        list_niche_packs, list_pack_scan_cache_timestamps, list_recent_lookups,
-        list_watched_channels, open_db, purge_expired_api_cache, read_today_pt_quota,
-        search_swipe_atoms,
+        list_niche_packs, list_pack_scan_cache_timestamps, list_persisted_outlier_entries,
+        list_recent_lookups, list_watched_channels, open_db, purge_expired_api_cache,
+        read_today_pt_quota, search_swipe_atoms,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
@@ -58,18 +61,33 @@ struct SessionInspectionSnapshot {
     forensics_state: ForensicsLoadState,
 }
 
+/// Niche Pack scope within a primary discovery workbench (`OutlierScout` or `FreshBreakouts`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PackScope {
+    /// Union across all already-scanned packs in the current discovery mode's isolated pool (`[全部 N]`).
+    #[default]
+    AllScanned,
+    /// Single focused Niche Pack (`indie_saas`, `tech_ai`, `user_*`, etc.).
+    Pack(SharedString),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NavTarget {
-    AllOutliers,
-    SavedBookmarks,
+    /// Primary Intent 1: Low-subscriber Outlier Scout (`<=50K` subs, `>=3.5x` median, `90d-180d`).
+    OutlierScout,
+    /// Primary Intent 2: Short-window Fresh Breakouts (`24h-14d`, open subs, `VPH` sorted).
+    FreshBreakouts,
+    /// Primary Intent 3: Tracked Channel Watchlist (`0-quota RSS` + group monitoring).
     ChannelWatchlist,
+    SavedBookmarks,
     /// Dedicated Creator Lab channel DNA view (`""` when opening unbound `My Channel` setup).
     CreatorLab(SharedString),
     /// Recent `Cmd+K` lookups (last 20 non-bookmarked videos, channels, and keyword searches).
     RecentLookups,
     /// Atomic Swipe Library (`swipe_atoms`: hooks, title formulas, thumbnail frames, peak clips).
     SwipeLibrary,
-    NichePack(SharedString),
+    /// Dedicated full-width Focused Video Detail Studio for a single video ID.
+    VideoDetail(SharedString),
 }
 
 /// Provenance metadata for the most recent live or cached scan loaded into a pack's display pool.
@@ -188,7 +206,7 @@ struct ColdStartPayload {
     has_api_key: bool,
     packs: Vec<NichePack>,
     quota: QuotaStatus,
-    all_outliers: Vec<Arc<VideoOutlier>>,
+    persisted_entries: Vec<PersistedOutlierEntry>,
     bookmarked: Vec<Arc<VideoOutlier>>,
     watchlist: Vec<WatchedChannel>,
     study_notes: HashMap<String, VideoStudyNote>,
@@ -247,18 +265,27 @@ pub struct AppStore {
     pub has_api_key: bool,
     pub search_lang: SharedString,
     pub active_nav: NavTarget,
+    pub detail_return_nav: NavTarget,
+    pub detail_context_ids: Vec<String>,
+    pub outlier_scope: PackScope,
+    pub fresh_scope: PackScope,
     pub active_pack_id: SharedString,
     pub active_custom_query: Option<SharedString>,
     pub active_direct_banner: Option<DirectInspectBanner>,
     pub packs: Arc<[NichePack]>,
     pub radar_mode: RadarMode,
     pub radar_view_mode: RadarViewMode,
+    pub outlier_view_mode: RadarViewMode,
+    pub fresh_view_mode: RadarViewMode,
+    pub non_discovery_view_mode: RadarViewMode,
     pub filters: FilterSpec,
     outlier_mode_filters: FilterSpec,
     fresh_mode_filters: FilterSpec,
     pub pack_scan_snapshots: HashMap<String, i64>,
-    pub pool_provenance_by_pack: HashMap<String, PoolScanProvenance>,
-    all_cached_outliers: Vec<Arc<VideoOutlier>>,
+    pub pool_provenance_by_mode_pack: HashMap<(RadarMode, String), PoolScanProvenance>,
+    pub(super) outlier_pool: Vec<Arc<VideoOutlier>>,
+    pub(super) fresh_pool: Vec<Arc<VideoOutlier>>,
+    pub(super) known_outliers: Vec<Arc<VideoOutlier>>,
     current_pack_outliers: Vec<Arc<VideoOutlier>>,
     pub bookmarked_outliers: Vec<Arc<VideoOutlier>>,
     pub watched_channels: Vec<WatchedChannel>,
@@ -279,7 +306,8 @@ pub struct AppStore {
     pub watchlist_rss_refreshing: bool,
     pub watchlist_importing: bool,
     pub last_watchlist_export_path: Option<std::path::PathBuf>,
-    pub pack_hit_counts: HashMap<String, usize>,
+    pub outlier_pack_counts: HashMap<String, usize>,
+    pub fresh_pack_counts: HashMap<String, usize>,
     /// Filtered & sorted O(1)-cloneable snapshot read directly by 120Hz `RadarGridView::render()`.
     pub visible_outliers: Vector<Arc<VideoOutlier>>,
     pub visible_channel_count: usize,
@@ -364,6 +392,9 @@ impl AppStore {
         let proxy_uri: SharedString = settings.proxy_url.clone().into();
         let builtin = builtin_niche_packs();
 
+        let outlier_view_mode = settings.outlier_view_mode;
+        let fresh_view_mode = settings.fresh_view_mode;
+
         let store = Self {
             paths: paths.clone(),
             settings,
@@ -372,19 +403,28 @@ impl AppStore {
             proxy_uri,
             has_api_key: false,
             search_lang: SharedString::new_static("en"),
-            active_nav: NavTarget::AllOutliers,
+            active_nav: NavTarget::OutlierScout,
+            detail_return_nav: NavTarget::OutlierScout,
+            detail_context_ids: Vec::new(),
+            outlier_scope: PackScope::AllScanned,
+            fresh_scope: PackScope::AllScanned,
             active_pack_id: SharedString::new_static(PACK_INDIE_SAAS),
             active_custom_query: None,
             active_direct_banner: None,
             packs: Arc::from(builtin),
             radar_mode: RadarMode::Outlier,
-            radar_view_mode: RadarViewMode::Grid,
+            radar_view_mode: outlier_view_mode,
+            outlier_view_mode,
+            fresh_view_mode,
+            non_discovery_view_mode: RadarViewMode::Grid,
             filters: FilterSpec::default(),
             outlier_mode_filters: FilterSpec::default(),
             fresh_mode_filters: RadarMode::FreshBreakout.default_filter_spec(),
             pack_scan_snapshots: HashMap::new(),
-            pool_provenance_by_pack: HashMap::new(),
-            all_cached_outliers: Vec::new(),
+            pool_provenance_by_mode_pack: HashMap::new(),
+            outlier_pool: Vec::new(),
+            fresh_pool: Vec::new(),
+            known_outliers: Vec::new(),
             current_pack_outliers: Vec::new(),
             bookmarked_outliers: Vec::new(),
             watched_channels: Vec::new(),
@@ -405,7 +445,8 @@ impl AppStore {
             watchlist_rss_refreshing: false,
             watchlist_importing: false,
             last_watchlist_export_path: None,
-            pack_hit_counts: HashMap::new(),
+            outlier_pack_counts: HashMap::new(),
+            fresh_pack_counts: HashMap::new(),
             visible_outliers: Vector::new(),
             visible_channel_count: 0,
             last_source_was_cache: false,
@@ -441,10 +482,6 @@ impl AppStore {
 
     pub fn set_auto_network_fetch(&mut self, enabled: bool) {
         self.auto_network_fetch = enabled;
-    }
-
-    pub fn total_cached_count(&self) -> usize {
-        self.all_cached_outliers.len()
     }
 
     pub fn saved_bookmarks_count(&self) -> usize {
@@ -527,7 +564,7 @@ impl AppStore {
             .cloned()
             .map(Arc::new)
             .collect();
-        self.merge_scanned_outliers(&upload_arcs);
+        self.merge_known_outliers(&upload_arcs);
         self.channel_dna_profiles
             .insert(cid.clone(), Arc::new(profile));
         if open_in_lab {
@@ -536,7 +573,6 @@ impl AppStore {
             self.active_nav = NavTarget::CreatorLab(shared_cid);
             cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
         }
-        self.recompute_pack_counts();
         self.recompute_visible_snapshot();
         cx.emit(StoreEvent::CreatorLabUpdated);
         cx.emit(StoreEvent::OutliersUpdated);
@@ -549,10 +585,6 @@ impl AppStore {
         self.recent_lookups = entries;
         cx.emit(StoreEvent::RecentLookupsUpdated);
         cx.notify();
-    }
-
-    pub fn pack_hit_count(&self, pack_id: &str) -> usize {
-        self.pack_hit_counts.get(pack_id).copied().unwrap_or(0)
     }
 
     pub fn is_channel_watched(&self, channel_id: &str) -> bool {
@@ -570,19 +602,6 @@ impl AppStore {
             .iter()
             .find(|p| p.id == self.active_pack_id.as_ref())
             .cloned()
-    }
-
-    /// Seeds synthetic outlier fixtures into `AppStore` with background network dialing disabled
-    /// (used by both unit tests and `tests/headless_ui_suite.rs` integration tests).
-    pub fn seed_test_outliers(&mut self, outliers: &[Arc<VideoOutlier>], cx: &mut Context<Self>) {
-        self.auto_network_fetch = false;
-        self.merge_scanned_outliers(outliers);
-        self.recompute_pack_counts();
-        self.recompute_visible_snapshot();
-        let next = self.visible_outliers.front().cloned();
-        self.apply_selected_video(next, cx);
-        cx.emit(StoreEvent::OutliersUpdated);
-        cx.notify();
     }
 
     /// Seeds synthetic teardown materials (comments + transcript) into `AppStore` for unit and headless UI tests.
@@ -692,8 +711,16 @@ impl AppStore {
                     {
                         store.pack_scan_snapshots = payload.pack_scan_snapshots;
                     }
-                    if store.all_cached_outliers.is_empty() {
-                        store.all_cached_outliers = payload.all_outliers;
+                    if store.known_outliers.is_empty() && !payload.persisted_entries.is_empty() {
+                        for entry in payload.persisted_entries {
+                            if entry.pools.in_outlier_pool {
+                                store.outlier_pool.push(Arc::clone(&entry.outlier));
+                            }
+                            if entry.pools.in_fresh_pool {
+                                store.fresh_pool.push(Arc::clone(&entry.outlier));
+                            }
+                            store.known_outliers.push(entry.outlier);
+                        }
                     }
                     if store.bookmarked_outliers.is_empty() {
                         store.bookmarked_outliers = payload.bookmarked;
@@ -740,7 +767,8 @@ impl AppStore {
                             });
                         }
                     }
-                    store.last_source_was_cache = !store.all_cached_outliers.is_empty();
+                    store.last_source_was_cache =
+                        !store.outlier_pool.is_empty() || !store.fresh_pool.is_empty();
                     store.recompute_pack_counts();
                     store.recompute_visible_snapshot();
                     cx.emit(StoreEvent::QuotaUpdated(payload.quota));
@@ -757,23 +785,6 @@ impl AppStore {
             });
         })
         .detach();
-    }
-
-    /// Left sidebar DISCOVER navigation (`All Outliers` / `Saved Bookmarks` / `Channel Watchlist`).
-    pub fn select_discover_nav(&mut self, nav: NavTarget, cx: &mut Context<Self>) {
-        if matches!(nav, NavTarget::AllOutliers) {
-            self.active_custom_query = None;
-            self.active_direct_banner = None;
-        }
-        self.active_nav = nav.clone();
-        self.recompute_visible_snapshot();
-        if !self.selection_in_visible() {
-            let first = self.visible_outliers.front().cloned();
-            self.apply_selected_video(first, cx);
-        }
-        cx.emit(StoreEvent::NavChanged(nav));
-        cx.emit(StoreEvent::OutliersUpdated);
-        cx.notify();
     }
 }
 
@@ -793,8 +804,15 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
     }
     let packs = list_niche_packs(&conn)?;
     let quota = read_today_pt_quota(&conn)?;
-    let mut all_outliers = list_all_cached_outliers(&conn)?;
-    hydrate_existing_local_thumbnails(&thumb_dir, &mut all_outliers);
+    let mut persisted_entries = list_persisted_outlier_entries(&conn)?;
+    let mut to_hydrate: Vec<Arc<VideoOutlier>> = persisted_entries
+        .iter()
+        .map(|e| Arc::clone(&e.outlier))
+        .collect();
+    hydrate_existing_local_thumbnails(&thumb_dir, &mut to_hydrate);
+    for (entry, hydrated) in persisted_entries.iter_mut().zip(to_hydrate) {
+        entry.outlier = hydrated;
+    }
 
     let mut bookmarked = list_bookmarked_outliers(&conn)?;
     hydrate_existing_local_thumbnails(&thumb_dir, &mut bookmarked);
@@ -816,7 +834,7 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
         has_api_key,
         packs,
         quota,
-        all_outliers,
+        persisted_entries,
         bookmarked,
         watchlist,
         study_notes,

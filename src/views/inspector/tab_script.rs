@@ -1,3 +1,4 @@
+use super::blueprint_panel::youtube_url_at_seconds;
 use super::render_shell::{InspectorRenderTheme, InspectorVideoSnapshot};
 use super::{InspectorTab, InspectorView};
 use crate::dialogs::open_swipe_atom_dialog;
@@ -21,12 +22,9 @@ use gpui_kit::{
     TestSupportExt as _, div, px, relative,
 };
 use outspike_core::{
-    forensics::{
-        VideoChapter, extract_comment_insights, parse_description_chapters, parse_timestamp_token,
-    },
+    forensics::{extract_comment_insights, parse_description_chapters, parse_timestamp_token},
     i18n::tr::inspector,
-    models::{HotComment, SwipeAtomKind, TranscriptSegment},
-    scoring::format_duration,
+    models::{HotComment, SwipeAtomKind, TranscriptSegment, VideoOutlier},
 };
 use std::fmt::Write as _;
 
@@ -72,184 +70,121 @@ pub fn filter_transcript_segments<'a>(
 }
 
 impl InspectorView {
-    // ── Tab 3 · Script (0-Quota Timeline Transcript + 00:00 - 00:45 Golden Hook Zone) ──
+    // ── Tab 3 · Retention, StoryBlueprint & Timeline Script (0-Quota) ──
 
     fn render_transcript_row(
+        video: &VideoOutlier,
         seg: &TranscriptSegment,
         row_id: SharedString,
         rt: &InspectorRenderTheme<'_>,
     ) -> impl IntoElement {
+        let locale = rt.locale;
         let pal = rt.pal;
         let ts_label = seg.timestamp_label();
+        let sec_u32 = seg.start_sec.max(0.0).floor() as u32;
+        let yt_url = youtube_url_at_seconds(&video.video_id, sec_u32);
+        let yt_btn_id = SharedString::from(format!("{row_id}-yt"));
+        let clip_btn_id = SharedString::from(format!("{row_id}-clip"));
         let line_to_copy = format!("[{ts_label}] {}", seg.text);
-        let toast_label = inspector::toast_copied_transcript_line(rt.locale, &ts_label);
+        let toast_label = inspector::toast_copied_transcript_line(locale, &ts_label);
+
+        let vid_for_clip = video.clone();
+        let clip_kind = if seg.is_golden_hook {
+            SwipeAtomKind::Hook
+        } else {
+            SwipeAtomKind::PeakClip
+        };
+        let clip_title = format!("Line [{ts_label}]: {}", video.title);
+        let clip_body = format!("[{ts_label}] {}", seg.text.trim());
+        let clip_start = seg.start_sec;
+        let clip_end = seg.start_sec + seg.duration_sec.max(3.0);
+
         h_flex()
-            .id(row_id)
             .w_full()
             .items_start()
+            .justify_between()
             .gap_2()
-            .py(px(2.5))
-            .px(px(4.0))
-            .rounded(rt.r_pill(4.0))
-            .cursor_pointer()
+            .py(px(3.5))
+            .px(px(6.0))
+            .rounded(rt.r_pill(5.0))
             .hover(|el| el.bg(pal.bg_elevated))
-            .on_click(move |_, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(line_to_copy.clone()));
-                window.push_notification((NotificationType::Success, toast_label.clone()), cx);
-            })
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .font_family(rt.mono_font.clone())
-                    .text_size(rt.fs(11.0))
-                    .font_semibold()
-                    .text_color(pal.cyan)
-                    .child(format!("[{}]", seg.timestamp_label())),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(rt.fs(12.2))
-                    .line_height(relative(1.45))
-                    .text_color(pal.text)
-                    .child(seg.text.clone()),
-            )
-    }
-
-    fn render_chapters_card(
-        video_id: &str,
-        chapters: &[VideoChapter],
-        transcript_loaded: bool,
-        rt: &InspectorRenderTheme<'_>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let locale = rt.locale;
-        let mono_font = rt.mono_font.clone();
-        let pal = rt.pal;
-
-        let chapters_dump: String = chapters
-            .iter()
-            .map(|ch| format!("[{}] {}", ch.timestamp_label(), ch.title))
-            .collect::<Vec<_>>()
-            .join("\n");
-
-        v_flex()
-            .id("inspector-chapters-card")
-            .w_full()
-            .gap_1p5()
-            .p_3()
-            .rounded(rt.r_box(8.0))
-            .bg(pal.bg_elevated)
-            .border_1()
-            .border_color(pal.border)
             .child(
                 h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
+                    .id(row_id)
+                    .test_support()
+                    .flex_1()
+                    .min_w_0()
+                    .items_start()
                     .gap_2()
+                    .cursor_pointer()
+                    .on_click(move |_, window, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(line_to_copy.clone()));
+                        window.push_notification(
+                            (NotificationType::Success, toast_label.clone()),
+                            cx,
+                        );
+                    })
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .font_family(mono_font.clone())
-                            .text_size(rt.fs(10.5))
-                            .font_bold()
-                            .text_color(pal.text)
-                            .child(
-                                Icon::new(IconName::BookOpen)
-                                    .size(px(12.5))
-                                    .text_color(pal.cyan),
-                            )
-                            .child(format!(
-                                "{} ({})",
-                                inspector::official_chapters_header(locale),
-                                chapters.len()
-                            )),
+                        div()
+                            .flex_shrink_0()
+                            .font_family(rt.mono_font.clone())
+                            .text_size(rt.fs(11.0))
+                            .font_semibold()
+                            .text_color(pal.cyan)
+                            .child(format!("[{ts_label}]")),
                     )
                     .child(
-                        Clipboard::new(SharedString::from(format!("copy-chapters-{video_id}")))
-                            .value(chapters_dump)
-                            .on_copied(move |_, window, cx| {
-                                window.push_notification(
-                                    (
-                                        NotificationType::Success,
-                                        inspector::toast_chapters_copied(locale),
-                                    ),
-                                    cx,
-                                );
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(rt.fs(12.3))
+                            .line_height(relative(1.48))
+                            .text_color(pal.text)
+                            .child(seg.text.clone()),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .flex_shrink_0()
+                    .child(
+                        Button::new(yt_btn_id)
+                            .ghost()
+                            .xsmall()
+                            .label(format!("?t={ts_label}"))
+                            .tooltip(inspector::tooltip_jump_yt_at(locale, sec_u32))
+                            .on_click(move |_, _, cx| {
+                                cx.open_url(&yt_url);
+                            }),
+                    )
+                    .child(
+                        Button::new(clip_btn_id)
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Scissors)
+                            .label(inspector::btn_clip_line(locale))
+                            .on_click(move |_, window, cx| {
+                                if !window.has_active_dialog(cx) {
+                                    let existing_note = cx
+                                        .global::<GlobalStore>()
+                                        .read(cx)
+                                        .study_note_for(&vid_for_clip.video_id)
+                                        .map_or_default(|n| n.takeaway_note.clone());
+                                    let draft = Self::build_swipe_atom_prefill(
+                                        &vid_for_clip,
+                                        clip_kind,
+                                        clip_title.clone(),
+                                        clip_body.clone(),
+                                        existing_note,
+                                        Some(clip_start),
+                                        Some(clip_end),
+                                    );
+                                    let _ = open_swipe_atom_dialog(draft, false, window, cx);
+                                }
                             }),
                     ),
             )
-            .children(chapters.iter().enumerate().map(|(ix, ch)| {
-                let ts_label = ch.timestamp_label();
-                let dur_text = ch.duration_sec().map(format_duration);
-                let row_id = SharedString::from(format!("chapter-row-{video_id}-{ix}"));
-                let click_ts = ts_label.clone();
-                let copy_line = format!("[{ts_label}] {}", ch.title);
-
-                h_flex()
-                    .id(row_id)
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px(px(5.0))
-                    .py(px(2.5))
-                    .rounded(rt.r_pill(4.5))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(pal.bg_app))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if transcript_loaded {
-                            this.jump_to_script_timestamp(&click_ts, window, cx);
-                        } else {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_line.clone()));
-                            window.push_notification(
-                                (
-                                    NotificationType::Success,
-                                    inspector::toast_chapter_ts_copied(locale),
-                                ),
-                                cx,
-                            );
-                        }
-                    }))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .font_family(mono_font.clone())
-                                    .text_size(rt.fs(10.8))
-                                    .font_semibold()
-                                    .text_color(pal.cyan)
-                                    .child(format!("[{ts_label}]")),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(rt.fs(11.6))
-                                    .text_color(pal.text)
-                                    .truncate()
-                                    .child(ch.title.clone()),
-                            ),
-                    )
-                    .when_some(dur_text, |el, dur| {
-                        el.child(
-                            div()
-                                .flex_shrink_0()
-                                .font_family(mono_font.clone())
-                                .text_size(rt.fs(10.0))
-                                .text_color(pal.text_muted)
-                                .child(dur),
-                        )
-                    })
-            }))
     }
 
     pub(super) fn render_script_tab(
@@ -277,355 +212,155 @@ impl InspectorView {
         let comment_insights = extract_comment_insights(comments_slice, Some(video.duration_sec));
         let transcript_slice: &[TranscriptSegment] =
             materials.map_or(&[], |m| m.transcript.as_slice());
+        let is_loaded = matches!(transcript_state, TranscriptLoadState::Loaded { .. });
 
-        match transcript_state {
-            TranscriptLoadState::Extracting => v_flex()
+        let right_transcript_column: gpui_kit::AnyElement = match transcript_state {
+            TranscriptLoadState::Extracting => h_flex()
+                .id("inspector-transcript-extracting-card")
+                .test_support()
                 .w_full()
-                .gap_3()
-                .p_3p5()
-                .child(self.render_retention_peaks_card(
-                    snap,
-                    &chapters,
-                    &comment_insights,
-                    false,
-                    rt,
-                    cx,
-                ))
-                .when_some(
-                    Self::render_pacing_and_signals_card(
-                        video,
-                        forensics,
-                        transcript_slice,
-                        &chapters,
-                        rt,
-                    ),
-                    gpui_kit::ParentElement::child,
-                )
-                .when(!chapters.is_empty(), |el| {
-                    el.child(Self::render_chapters_card(
-                        &video.video_id,
-                        &chapters,
-                        false,
-                        rt,
-                        cx,
-                    ))
-                })
+                .items_center()
+                .gap_2p5()
+                .p_4()
+                .rounded(rt.r_box(8.0))
+                .bg(pal.bg_app)
+                .border_1()
+                .border_color(pal.border)
+                .child(Spinner::new().small())
                 .child(
-                    h_flex()
-                        .id("inspector-transcript-extracting-card")
-                        .test_support()
-                        .w_full()
-                        .items_center()
-                        .gap_2p5()
-                        .p_3p5()
-                        .rounded(rt.r_box(8.0))
-                        .bg(pal.bg_elevated)
-                        .border_1()
-                        .border_color(pal.border)
-                        .child(Spinner::new().small())
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(rt.fs(11.8))
-                                .text_color(pal.text_sec)
-                                .child(inspector::transcript_extracting(locale)),
-                        ),
+                    div()
+                        .flex_1()
+                        .text_size(rt.fs(11.8))
+                        .text_color(pal.text_sec)
+                        .child(inspector::transcript_extracting(locale)),
                 )
                 .into_any_element(),
 
             TranscriptLoadState::NotLoaded => v_flex()
                 .w_full()
-                .gap_3()
-                .p_3p5()
-                .child(self.render_retention_peaks_card(
-                    snap,
-                    &chapters,
-                    &comment_insights,
-                    false,
-                    rt,
-                    cx,
-                ))
-                .when_some(
-                    Self::render_pacing_and_signals_card(
-                        video,
-                        forensics,
-                        transcript_slice,
-                        &chapters,
-                        rt,
-                    ),
-                    gpui_kit::ParentElement::child,
-                )
-                .when(!chapters.is_empty(), |el| {
-                    el.child(Self::render_chapters_card(
-                        &video.video_id,
-                        &chapters,
-                        false,
-                        rt,
-                        cx,
-                    ))
-                })
+                .gap_2p5()
+                .p_4()
+                .rounded(rt.r_box(8.0))
+                .bg(pal.bg_app)
+                .border_1()
+                .border_color(pal.border)
                 .child(
-                    v_flex()
-                        .w_full()
-                        .gap_2p5()
-                        .p_4()
-                        .rounded(rt.r_box(8.0))
-                        .bg(pal.bg_elevated)
-                        .border_1()
-                        .border_color(pal.border)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .text_size(rt.fs(12.5))
-                                .font_bold()
-                                .text_color(pal.text)
-                                .child(Icon::new(IconName::FileText).size(px(14.0)))
-                                .child(inspector::transcript_card_title(locale)),
-                        )
-                        .child(
-                            div()
-                                .text_size(rt.fs(11.8))
-                                .text_color(pal.text_sec)
-                                .child(inspector::transcript_card_desc(locale)),
-                        )
-                        .child(
-                            Button::new("btn-extract-transcript")
-                                .primary()
-                                .small()
-                                .icon(IconName::FileText)
-                                .label(inspector::btn_extract_transcript(locale))
-                                .on_click(|_, _, cx| {
-                                    GlobalStore::get(cx).update(cx, |store, cx| {
-                                        store.fetch_transcript_for_selected(false, cx);
-                                    });
-                                }),
-                        ),
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .text_size(rt.fs(12.5))
+                        .font_bold()
+                        .text_color(pal.text)
+                        .child(Icon::new(IconName::FileText).size(px(14.0)))
+                        .child(inspector::transcript_card_title(locale)),
+                )
+                .child(
+                    div()
+                        .text_size(rt.fs(11.8))
+                        .text_color(pal.text_sec)
+                        .child(inspector::transcript_card_desc(locale)),
+                )
+                .child(
+                    Button::new("btn-extract-transcript")
+                        .primary()
+                        .small()
+                        .icon(IconName::FileText)
+                        .label(inspector::btn_extract_transcript(locale))
+                        .on_click(|_, _, cx| {
+                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                store.fetch_transcript_for_selected(false, cx);
+                            });
+                        }),
                 )
                 .into_any_element(),
 
             TranscriptLoadState::Unavailable { reason } => v_flex()
                 .w_full()
-                .gap_3()
-                .p_3p5()
-                .child(self.render_retention_peaks_card(
-                    snap,
-                    &chapters,
-                    &comment_insights,
-                    false,
-                    rt,
-                    cx,
-                ))
-                .when_some(
-                    Self::render_pacing_and_signals_card(
-                        video,
-                        forensics,
-                        transcript_slice,
-                        &chapters,
-                        rt,
-                    ),
-                    gpui_kit::ParentElement::child,
+                .gap_2p5()
+                .p_4()
+                .rounded(rt.r_box(8.0))
+                .bg(pal.bg_app)
+                .border_1()
+                .border_color(pal.border)
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .text_size(rt.fs(12.5))
+                        .font_bold()
+                        .text_color(pal.text)
+                        .child(Icon::new(IconName::Info).size(px(14.0)))
+                        .child(inspector::transcript_unavailable_title(locale)),
                 )
-                .when(!chapters.is_empty(), |el| {
-                    el.child(Self::render_chapters_card(
-                        &video.video_id,
-                        &chapters,
-                        false,
-                        rt,
-                        cx,
-                    ))
+                .child(
+                    div()
+                        .text_size(rt.fs(11.8))
+                        .line_height(relative(1.45))
+                        .text_color(pal.text_sec)
+                        .child(inspector::transcript_unavailable_desc(locale)),
+                )
+                .when(!reason.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .p_2()
+                            .rounded(rt.r_pill(5.0))
+                            .bg(pal.bg_elevated)
+                            .font_family(mono_font.clone())
+                            .text_size(rt.fs(10.5))
+                            .text_color(pal.text_muted)
+                            .child(reason.clone()),
+                    )
                 })
                 .child(
-                    v_flex()
+                    h_flex()
                         .w_full()
-                        .gap_2p5()
-                        .p_4()
-                        .rounded(rt.r_box(8.0))
-                        .bg(pal.bg_elevated)
-                        .border_1()
-                        .border_color(pal.border)
+                        .gap_2()
                         .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .text_size(rt.fs(12.5))
-                                .font_bold()
-                                .text_color(pal.text)
-                                .child(Icon::new(IconName::Info).size(px(14.0)))
-                                .child(inspector::transcript_unavailable_title(locale)),
+                            Button::new("btn-retry-transcript")
+                                .outline()
+                                .small()
+                                .icon(IconName::RefreshCw)
+                                .label(inspector::btn_retry_extract(locale))
+                                .on_click(|_, _, cx| {
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.fetch_transcript_for_selected(true, cx);
+                                    });
+                                }),
                         )
                         .child(
-                            div()
-                                .text_size(rt.fs(11.8))
-                                .line_height(relative(1.45))
-                                .text_color(pal.text_sec)
-                                .child(inspector::transcript_unavailable_desc(locale)),
-                        )
-                        .when(!reason.is_empty(), |el| {
-                            el.child(
-                                div()
-                                    .p_2()
-                                    .rounded(rt.r_pill(5.0))
-                                    .bg(pal.bg_app)
-                                    .font_family(mono_font)
-                                    .text_size(rt.fs(10.5))
-                                    .text_color(pal.text_muted)
-                                    .child(reason.clone()),
-                            )
-                        })
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .gap_2()
-                                .child(
-                                    Button::new("btn-retry-transcript")
-                                        .outline()
-                                        .small()
-                                        .icon(IconName::RefreshCw)
-                                        .label(inspector::btn_retry_extract(locale))
-                                        .on_click(|_, _, cx| {
-                                            GlobalStore::get(cx).update(cx, |store, cx| {
-                                                store.fetch_transcript_for_selected(true, cx);
-                                            });
-                                        }),
-                                )
-                                .child(
-                                    Button::new("btn-fallback-go-prompt")
-                                        .primary()
-                                        .small()
-                                        .icon(IconName::Terminal)
-                                        .label(inspector::btn_open_prompt_studio(locale))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.switch_tab(InspectorTab::Prompt, window, cx);
-                                        })),
-                                ),
+                            Button::new("btn-fallback-go-prompt")
+                                .primary()
+                                .small()
+                                .icon(IconName::Terminal)
+                                .label(inspector::btn_open_prompt_studio(locale))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.switch_tab(InspectorTab::Prompt, window, cx);
+                                })),
                         ),
                 )
                 .into_any_element(),
 
-            TranscriptLoadState::Loaded { from_cache } => {
+            TranscriptLoadState::Loaded { .. } => {
                 let segments: &[TranscriptSegment] = transcript_slice;
                 let filter_kw = self.transcript_filter_input.read(cx).value();
                 let (hook_segs, full_segs) =
                     filter_transcript_segments(segments, filter_kw.as_ref());
-                let raw_all = format_raw_transcript(segments);
                 let hook_only_raw: String = segments
                     .iter()
                     .filter(|seg| seg.is_golden_hook)
                     .map(|seg| format!("[{}] {}", seg.timestamp_label(), seg.text))
                     .collect::<Vec<_>>()
                     .join("\n");
+                let hook_yt_url = youtube_url_at_seconds(&video.video_id, 0);
 
                 v_flex()
                     .w_full()
                     .gap_3()
-                    .p_3p5()
-                    .child(
-                        // Filter Input + Copy Raw Transcript Button
-                        v_flex()
-                            .w_full()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .id("inspector-transcript-filter-box")
-                                            .flex_1()
-                                            .h(rt.sp(FILTER_CONTROL_HEIGHT))
-                                            .on_mouse_down_out(cx.listener(
-                                                |this, _, window, cx| {
-                                                    if this
-                                                        .transcript_filter_input
-                                                        .focus_handle(cx)
-                                                        .is_focused(window)
-                                                    {
-                                                        window.blur(cx);
-                                                    }
-                                                },
-                                            ))
-                                            .child(fixed_height_input(
-                                                Input::new(&self.transcript_filter_input)
-                                                    .id("inspector-transcript-filter")
-                                                    .cleanable(true)
-                                                    .prefix(
-                                                        Icon::new(IconName::Search).size(px(13.5)),
-                                                    ),
-                                                rt.sp(FILTER_CONTROL_HEIGHT),
-                                            )),
-                                    )
-                                    .child(
-                                        Button::new("btn-copy-raw-transcript")
-                                            .outline()
-                                            .h(rt.sp(FILTER_CONTROL_HEIGHT))
-                                            .icon(IconName::Copy)
-                                            .label(inspector::btn_copy_raw_transcript(locale))
-                                            .on_click(move |_, window, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    raw_all.clone(),
-                                                ));
-                                                window.push_notification(
-                                                    (
-                                                        NotificationType::Success,
-                                                        inspector::toast_raw_transcript_copied(
-                                                            locale,
-                                                        ),
-                                                    ),
-                                                    cx,
-                                                );
-                                            }),
-                                    ),
-                            )
-                            .child(
-                                h_flex()
-                                    .w_full()
-                                    .items_center()
-                                    .justify_between()
-                                    .font_family(mono_font.clone())
-                                    .text_size(rt.fs(10.5))
-                                    .text_color(pal.text_muted)
-                                    .child(format!(
-                                        "{} / {} {}",
-                                        full_segs.len(),
-                                        segments.len(),
-                                        inspector::transcript_timeline_lines_unit(locale)
-                                    ))
-                                    .child(if *from_cache {
-                                        inspector::badge_script_cached_zero_quota(locale)
-                                    } else {
-                                        inspector::badge_script_extracted_zero_quota(locale)
-                                    }),
-                            ),
-                    )
-                    .child(self.render_retention_peaks_card(
-                        snap,
-                        &chapters,
-                        &comment_insights,
-                        true,
-                        rt,
-                        cx,
-                    ))
-                    .when_some(
-                        Self::render_pacing_and_signals_card(
-                            video, forensics, segments, &chapters, rt,
-                        ),
-                        gpui_kit::ParentElement::child,
-                    )
-                    .when(!chapters.is_empty(), |el| {
-                        el.child(Self::render_chapters_card(
-                            &video.video_id,
-                            &chapters,
-                            true,
-                            rt,
-                            cx,
-                        ))
-                    })
                     .child(
                         // Isolated Highlight Box: 00:00 - 00:45 OPENING HOOK ZONE
                         v_flex()
                             .id("golden-hook-zone-box")
+                            .test_support()
                             .w_full()
                             .gap_1p5()
                             .p_3()
@@ -654,16 +389,29 @@ impl InspectorView {
                                             )
                                             .child(inspector::transcript_golden_hook(locale)),
                                     )
-                                    .when(!hook_only_raw.is_empty(), |el| {
-                                        let vid_for_hook = video.clone();
-                                        let hook_body_clip = hook_only_raw.clone();
-                                        let hook_title_clip =
-                                            format!("Opening Hook: {}", video.title);
-                                        el.child(
-                                            h_flex()
-                                                .items_center()
-                                                .gap_1()
-                                                .child(
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                Button::new("btn-hook-open-yt")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .icon(IconName::ExternalLink)
+                                                    .label("?t=00:00")
+                                                    .tooltip(inspector::tooltip_jump_yt_at(
+                                                        locale, 0,
+                                                    ))
+                                                    .on_click(move |_, _, cx| {
+                                                        cx.open_url(&hook_yt_url);
+                                                    }),
+                                            )
+                                            .when(!hook_only_raw.is_empty(), |el| {
+                                                let vid_for_hook = video.clone();
+                                                let hook_body_clip = hook_only_raw.clone();
+                                                let hook_title_clip =
+                                                    format!("Opening Hook: {}", video.title);
+                                                el.child(
                                                     Button::new("btn-clip-golden-hook")
                                                         .outline()
                                                         .xsmall()
@@ -701,9 +449,9 @@ impl InspectorView {
                                                                 cx,
                                                             );
                                                         }),
-                                                ),
-                                        )
-                                    }),
+                                                )
+                                            }),
+                                    ),
                             )
                             .when(hook_segs.is_empty(), |el| {
                                 el.child(
@@ -715,6 +463,7 @@ impl InspectorView {
                             })
                             .children(hook_segs.iter().enumerate().map(|(ix, seg)| {
                                 Self::render_transcript_row(
+                                    video,
                                     seg,
                                     SharedString::from(format!(
                                         "hook-seg-{}-{ix}",
@@ -729,15 +478,15 @@ impl InspectorView {
                         v_flex()
                             .w_full()
                             .gap_1()
-                            .p_2p5()
+                            .p_3()
                             .rounded(rt.r_box(8.0))
                             .bg(pal.bg_app)
                             .border_1()
                             .border_color(pal.border)
                             .child(
                                 div()
-                                    .px(px(4.0))
-                                    .pb_1()
+                                    .px(px(6.0))
+                                    .pb_1p5()
                                     .border_b_1()
                                     .border_color(pal.border)
                                     .font_family(mono_font.clone())
@@ -758,6 +507,7 @@ impl InspectorView {
                             })
                             .children(full_segs.iter().enumerate().map(|(ix, seg)| {
                                 Self::render_transcript_row(
+                                    video,
                                     seg,
                                     SharedString::from(format!(
                                         "full-seg-{}-{ix}",
@@ -769,6 +519,176 @@ impl InspectorView {
                     )
                     .into_any_element()
             }
-        }
+        };
+
+        v_flex()
+            .w_full()
+            .gap_3p5()
+            .child(self.render_retention_peaks_card(
+                snap,
+                &chapters,
+                &comment_insights,
+                is_loaded,
+                rt,
+                cx,
+            ))
+            .when_some(
+                Self::render_pacing_and_signals_card(
+                    video,
+                    forensics,
+                    transcript_slice,
+                    &chapters,
+                    rt,
+                ),
+                gpui_kit::ParentElement::child,
+            )
+            .child(
+                v_flex()
+                    .id("inspector-script-section-card")
+                    .test_support()
+                    .w_full()
+                    .gap_3p5()
+                    .p(px(18.0))
+                    .rounded(rt.r_card)
+                    .bg(pal.bg_card)
+                    .border_1()
+                    .border_color(pal.border)
+                    .when_some(
+                        match transcript_state {
+                            TranscriptLoadState::Loaded { from_cache } => Some(*from_cache),
+                            _ => None,
+                        },
+                        |card, from_cache| {
+                            let filter_kw = self.transcript_filter_input.read(cx).value();
+                            let (_, full_segs) =
+                                filter_transcript_segments(transcript_slice, filter_kw.as_ref());
+                            let raw_all = format_raw_transcript(transcript_slice);
+
+                            card.child(
+                                v_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .id("inspector-transcript-filter-box")
+                                                    .flex_1()
+                                                    .h(rt.sp(FILTER_CONTROL_HEIGHT))
+                                                    .on_mouse_down_out(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            if this
+                                                                .transcript_filter_input
+                                                                .focus_handle(cx)
+                                                                .is_focused(window)
+                                                            {
+                                                                window.blur(cx);
+                                                            }
+                                                        },
+                                                    ))
+                                                    .child(fixed_height_input(
+                                                        Input::new(&self.transcript_filter_input)
+                                                            .id("inspector-transcript-filter")
+                                                            .cleanable(true)
+                                                            .prefix(
+                                                                Icon::new(IconName::Search)
+                                                                    .size(px(13.5)),
+                                                            ),
+                                                        rt.sp(FILTER_CONTROL_HEIGHT),
+                                                    )),
+                                            )
+                                            .child(
+                                                Button::new("btn-clear-transcript-filter")
+                                                    .outline()
+                                                    .h(rt.sp(FILTER_CONTROL_HEIGHT))
+                                                    .label(inspector::btn_clear_filter(locale))
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.transcript_filter_input.update(
+                                                                cx,
+                                                                |s, cx| {
+                                                                    s.set_value(
+                                                                        SharedString::default(),
+                                                                        window,
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            );
+                                                            cx.notify();
+                                                        },
+                                                    )),
+                                            )
+                                            .child(
+                                                Button::new("btn-copy-raw-transcript")
+                                                    .outline()
+                                                    .h(rt.sp(FILTER_CONTROL_HEIGHT))
+                                                    .icon(IconName::Copy)
+                                                    .label(inspector::btn_copy_raw_transcript(
+                                                        locale,
+                                                    ))
+                                                    .on_click(move |_, window, cx| {
+                                                        cx.write_to_clipboard(
+                                                            ClipboardItem::new_string(
+                                                                raw_all.clone(),
+                                                            ),
+                                                        );
+                                                        window.push_notification(
+                                                            (
+                                                                NotificationType::Success,
+                                                                inspector::toast_raw_transcript_copied(
+                                                                    locale,
+                                                                ),
+                                                            ),
+                                                            cx,
+                                                        );
+                                                    }),
+                                            ),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .font_family(mono_font.clone())
+                                            .text_size(rt.fs(10.5))
+                                            .text_color(pal.text_muted)
+                                            .child(format!(
+                                                "{} / {} {} · {}",
+                                                full_segs.len(),
+                                                transcript_slice.len(),
+                                                inspector::transcript_timeline_lines_unit(locale),
+                                                inspector::transcript_row_actions_hint(locale),
+                                            ))
+                                            .child(if from_cache {
+                                                inspector::badge_script_cached_zero_quota(locale)
+                                            } else {
+                                                inspector::badge_script_extracted_zero_quota(locale)
+                                            }),
+                                    ),
+                            )
+                        },
+                    )
+                    .child(
+                        h_flex()
+                            .id("inspector-script-split")
+                            .test_support()
+                            .w_full()
+                            .items_start()
+                            .gap_4()
+                            .child(Self::render_story_blueprint_sidebar(
+                                snap, is_loaded, rt, cx,
+                            ))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(right_transcript_column),
+                            ),
+                    ),
+            )
     }
 }

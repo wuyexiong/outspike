@@ -16,10 +16,12 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClipboardItem, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window, div, px,
+    AnyElement, App, ClipboardItem, Context, Entity, Focusable as _, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window, div,
+    px,
 };
 use outspike_core::{
+    dossier::extract_description_references_for_video,
     forensics::{extract_comment_insights, parse_description_chapters},
     i18n::{Locale, active_ui_locale, tr::inspector},
     models::PromptTemplateKind,
@@ -188,6 +190,40 @@ impl InspectorView {
 
     // ── Tab 4 · Prompt (4 Bilingual Perspectives + Target Niche + Live Markdown Preview + Toast Copy, §6.10) ──
 
+    fn render_evidence_chip(
+        id: Option<&'static str>,
+        dot_color: Option<Hsla>,
+        text: impl Into<SharedString>,
+        muted_text: bool,
+        rt: &InspectorRenderTheme<'_>,
+    ) -> AnyElement {
+        let pal = rt.pal;
+        let chip = h_flex()
+            .items_center()
+            .gap_1()
+            .px(px(7.0))
+            .py(px(2.5))
+            .rounded(rt.r_pill(4.5))
+            .bg(pal.bg_elevated)
+            .border_1()
+            .border_color(pal.border)
+            .font_family(rt.mono_font.clone())
+            .text_size(rt.fs(10.0))
+            .text_color(if muted_text {
+                pal.text_muted
+            } else {
+                pal.text_sec
+            })
+            .when_some(dot_color, |el, col| {
+                el.child(div().size(px(5.5)).rounded(px(99.0)).bg(col))
+            })
+            .child(text.into());
+        match id {
+            Some(elem_id) => chip.id(elem_id).test_support().into_any_element(),
+            None => chip.into_any_element(),
+        }
+    }
+
     pub(super) fn render_prompt_tab(
         &self,
         snap: &InspectorVideoSnapshot<'_>,
@@ -231,494 +267,551 @@ impl InspectorView {
         let forensics_not_loaded = matches!(forensics_state, ForensicsLoadState::NotLoaded);
         let has_pacing = forensics.and_then(|f| f.pacing.as_ref()).is_some() || transcript_ready;
         let has_sponsor = forensics.is_some_and(|f| !f.sponsor_segments.is_empty());
+        let blueprint_act_cnt = Self::assemble_live_story_blueprint(snap, rt, cx).acts.len();
+        let desc_ref_cnt =
+            extract_description_references_for_video(&video.description, Some(&video.video_id))
+                .len();
         let budget = self.transcript_budget;
 
         v_flex()
+            .id("inspector-prompt-studio-card")
+            .test_support()
             .w_full()
-            .gap_3()
-            .p_3p5()
+            .p(px(18.0))
+            .rounded(rt.r_card)
+            .bg(pal.bg_card)
+            .border_1()
+            .border_color(pal.border)
             .child(
-                // 1. Forensic Perspective Template Dropdown (4 Bilingual Templates)
-                v_flex()
+                h_flex()
+                    .id("inspector-prompt-split")
+                    .test_support()
                     .w_full()
-                    .gap_1()
+                    .items_start()
+                    .gap(px(18.0))
                     .child(
-                        div()
-                            .text_size(rt.fs(11.2))
-                            .font_bold()
-                            .text_color(pal.text_sec)
-                            .child(inspector::prompt_perspective_label(locale)),
+                        v_flex()
+                            .w(px(380.0))
+                            .flex_shrink_0()
+                            .gap_3p5()
+                            .child(
+                                // 1. Forensic Perspective Template Dropdown (4 Bilingual Templates)
+                                v_flex()
+                                    .w_full()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_size(rt.fs(11.2))
+                                            .font_bold()
+                                            .text_color(pal.text_sec)
+                                            .child(inspector::prompt_perspective_label(locale)),
+                                    )
+                                    .child(full_width_select_box(
+                                        rt.sp(FILTER_CONTROL_HEIGHT),
+                                        Select::new(&self.prompt_template_select)
+                                            .id("inspector-prompt-template-select")
+                                            .w_full()
+                                            .h(rt.sp(FILTER_CONTROL_HEIGHT)),
+                                    )),
+                            )
+                            .child(
+                                // 2. Target Adaptation Niche Optional Input
+                                v_flex()
+                                    .w_full()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_size(rt.fs(11.2))
+                                            .font_bold()
+                                            .text_color(pal.text_sec)
+                                            .child(inspector::prompt_target_niche_label(locale)),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("inspector-target-niche-box")
+                                            .w_full()
+                                            .h(rt.sp(FILTER_CONTROL_HEIGHT))
+                                            .on_mouse_down_out(cx.listener(
+                                                |this, _, window, cx| {
+                                                    if this
+                                                        .target_niche_input
+                                                        .focus_handle(cx)
+                                                        .is_focused(window)
+                                                    {
+                                                        window.blur(cx);
+                                                    }
+                                                },
+                                            ))
+                                            .child(fixed_height_input(
+                                                Input::new(&self.target_niche_input)
+                                                    .id("inspector-target-niche")
+                                                    .cleanable(true)
+                                                    .prefix(
+                                                        Icon::new(IconName::Crosshair)
+                                                            .size(px(13.5)),
+                                                    ),
+                                                rt.sp(FILTER_CONTROL_HEIGHT),
+                                            )),
+                                    ),
+                            )
+                            .child(
+                                // 3. Bundled Evidence Status Bar
+                                h_flex()
+                                    .w_full()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(Self::render_evidence_chip(
+                                        None,
+                                        Some(pal.status_ok),
+                                        inspector::pill_15_upload_math(locale),
+                                        false,
+                                        rt,
+                                    ))
+                                    .child(if comments_ready {
+                                        Self::render_evidence_chip(
+                                            None,
+                                            Some(pal.status_ok),
+                                            format!(
+                                                "{} ({comment_cnt})",
+                                                inspector::pill_hot_comments(locale)
+                                            ),
+                                            false,
+                                            rt,
+                                        )
+                                    } else if has_api_key {
+                                        Button::new("prompt-quick-load-comments")
+                                            .outline()
+                                            .xsmall()
+                                            .loading(comments_loading)
+                                            .icon(IconName::MessageSquare)
+                                            .label(inspector::btn_quick_load_comments(locale))
+                                            .on_click(|_, _, cx| {
+                                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                                    store
+                                                        .fetch_hot_comments_for_selected(false, cx);
+                                                });
+                                            })
+                                            .into_any_element()
+                                    } else {
+                                        Self::render_evidence_chip(
+                                            None,
+                                            None,
+                                            inspector::pill_comments_unloaded(locale),
+                                            true,
+                                            rt,
+                                        )
+                                    })
+                                    .child(if transcript_ready {
+                                        Self::render_evidence_chip(
+                                            None,
+                                            Some(pal.status_ok),
+                                            format!(
+                                                "{} ({transcript_cnt})",
+                                                inspector::pill_hook_plus_script(locale)
+                                            ),
+                                            false,
+                                            rt,
+                                        )
+                                    } else {
+                                        Self::render_evidence_chip(
+                                            None,
+                                            Some(pal.text_muted),
+                                            inspector::pill_no_captions_degraded(locale),
+                                            true,
+                                            rt,
+                                        )
+                                    })
+                                    .when(blueprint_act_cnt > 0, |el| {
+                                        el.child(Self::render_evidence_chip(
+                                            Some("prompt-evidence-story-blueprint"),
+                                            Some(pal.cyan),
+                                            inspector::pill_story_blueprint(
+                                                locale,
+                                                blueprint_act_cnt,
+                                            ),
+                                            false,
+                                            rt,
+                                        ))
+                                    })
+                                    .when(desc_ref_cnt > 0, |el| {
+                                        el.child(Self::render_evidence_chip(
+                                            Some("prompt-evidence-desc-refs"),
+                                            Some(pal.status_ok),
+                                            inspector::pill_desc_refs(locale, desc_ref_cnt),
+                                            false,
+                                            rt,
+                                        ))
+                                    })
+                                    .when(chapters_cnt > 0, |el| {
+                                        el.child(Self::render_evidence_chip(
+                                            None,
+                                            Some(pal.cyan),
+                                            format!(
+                                                "{} ({chapters_cnt})",
+                                                inspector::pill_chapters(locale)
+                                            ),
+                                            false,
+                                            rt,
+                                        ))
+                                    })
+                                    .when(signal_cnt > 0, |el| {
+                                        el.child(Self::render_evidence_chip(
+                                            None,
+                                            Some(pal.hot),
+                                            format!(
+                                                "{} ({signal_cnt})",
+                                                inspector::pill_comment_signals(locale)
+                                            ),
+                                            false,
+                                            rt,
+                                        ))
+                                    })
+                                    .when(retention_peak_cnt > 0, |el| {
+                                        el.child(Self::render_evidence_chip(
+                                            Some("prompt-evidence-retention-peaks"),
+                                            Some(pal.hot),
+                                            format!(
+                                                "{} ({retention_peak_cnt})",
+                                                inspector::pill_retention_peaks(locale)
+                                            ),
+                                            false,
+                                            rt,
+                                        ))
+                                    })
+                                    .when(
+                                        retention_peak_cnt == 0
+                                            && (forensics_not_loaded || forensics_loading),
+                                        |el| {
+                                            el.child(
+                                                Button::new("prompt-quick-load-forensics")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .loading(forensics_loading)
+                                                    .icon(IconName::Flame)
+                                                    .label(inspector::btn_quick_load_retention(
+                                                        locale,
+                                                    ))
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store.fetch_forensics_for_selected(
+                                                                    false, cx,
+                                                                );
+                                                            },
+                                                        );
+                                                    }),
+                                            )
+                                        },
+                                    )
+                                    .when(has_pacing, |el| {
+                                        el.child(Self::render_evidence_chip(
+                                            None,
+                                            Some(pal.cyan),
+                                            inspector::pill_pacing_ref(locale),
+                                            false,
+                                            rt,
+                                        ))
+                                    })
+                                    .when(has_sponsor, |el| {
+                                        el.child(Self::render_evidence_chip(
+                                            None,
+                                            Some(pal.streak_bg),
+                                            "SponsorBlock",
+                                            false,
+                                            rt,
+                                        ))
+                                    }),
+                            )
+                            .child(
+                                // 3b. Transcript Context Budget Toggle (Full Script vs Compact 12K)
+                                h_flex()
+                                    .id("inspector-transcript-budget-row")
+                                    .w_full()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_size(rt.fs(11.0))
+                                            .font_semibold()
+                                            .text_color(pal.text_sec)
+                                            .child(inspector::transcript_context_label(locale)),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                Button::new("btn-prompt-budget-full")
+                                                    .xsmall()
+                                                    .when(
+                                                        budget == TranscriptBudget::Full,
+                                                        Button::primary,
+                                                    )
+                                                    .when(
+                                                        budget != TranscriptBudget::Full,
+                                                        Button::outline,
+                                                    )
+                                                    .label(TranscriptBudget::Full.label(locale))
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.set_transcript_budget(
+                                                                TranscriptBudget::Full,
+                                                                window,
+                                                                cx,
+                                                            );
+                                                        },
+                                                    )),
+                                            )
+                                            .child(
+                                                Button::new("btn-prompt-budget-compact")
+                                                    .xsmall()
+                                                    .when(
+                                                        budget == TranscriptBudget::Compact12k,
+                                                        Button::primary,
+                                                    )
+                                                    .when(
+                                                        budget != TranscriptBudget::Compact12k,
+                                                        Button::outline,
+                                                    )
+                                                    .label(
+                                                        TranscriptBudget::Compact12k.label(locale),
+                                                    )
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.set_transcript_budget(
+                                                                TranscriptBudget::Compact12k,
+                                                                window,
+                                                                cx,
+                                                            );
+                                                        },
+                                                    )),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                // 4. Primary CTA: Write to System Clipboard + Push Notification (§6.10)
+                                Button::new("btn-copy-forensic-prompt")
+                                    .primary()
+                                    .w_full()
+                                    .h(rt.sp(PRIMARY_CTA_HEIGHT))
+                                    .icon(IconName::Copy)
+                                    .label(inspector::action_copy_prompt(locale))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let prompt_markdown =
+                                            this.build_current_forensic_prompt(cx);
+                                        let active_loc = cx.global::<GlobalStore>().read(cx).locale;
+                                        let toast_msg = inspector::toast_prompt_copied(active_loc);
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            prompt_markdown,
+                                        ));
+                                        window.push_notification(
+                                            (NotificationType::Success, toast_msg),
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                // 4b. Tool-Agnostic Source Dossier & StoryBlueprint 1-Click Copy / Export Strip (0 Extra Quota)
+                                v_flex()
+                                    .id("inspector-source-dossier-strip")
+                                    .test_support()
+                                    .w_full()
+                                    .gap_2()
+                                    .p_3()
+                                    .rounded(rt.r_box(8.0))
+                                    .bg(pal.bg_app)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_1()
+                                            .child(
+                                                h_flex()
+                                                    .items_center()
+                                                    .gap_1p5()
+                                                    .text_size(rt.fs(11.0))
+                                                    .font_bold()
+                                                    .text_color(pal.text_sec)
+                                                    .child(
+                                                        Icon::new(IconName::Database)
+                                                            .size(px(12.0)),
+                                                    )
+                                                    .child(inspector::dossier_blueprint_box_title(
+                                                        locale,
+                                                    )),
+                                            )
+                                            .child(
+                                                div()
+                                                    .font_family(mono_font.clone())
+                                                    .text_size(rt.fs(9.8))
+                                                    .text_color(pal.text_muted)
+                                                    .child("0 quota"),
+                                            ),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                Button::new("btn-prompt-copy-blueprint")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .icon(IconName::BookOpen)
+                                                    .label(inspector::btn_copy_story_blueprint(
+                                                        locale,
+                                                    ))
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store
+                                                                    .copy_selected_story_blueprint(
+                                                                        cx,
+                                                                    );
+                                                            },
+                                                        );
+                                                    }),
+                                            )
+                                            .child(
+                                                Button::new("btn-insp-dossier-copy-md")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .icon(IconName::Copy)
+                                                    .label(inspector::btn_copy_md(locale))
+                                                    .tooltip(inspector::tooltip_dossier_copy_md(
+                                                        locale,
+                                                    ))
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store.copy_selected_source_dossier(
+                                                                    false, cx,
+                                                                );
+                                                            },
+                                                        );
+                                                    }),
+                                            )
+                                            .child(
+                                                Button::new("btn-insp-dossier-copy-json")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .icon(IconName::Code)
+                                                    .label(inspector::btn_copy_json(locale))
+                                                    .tooltip(inspector::tooltip_dossier_copy_json(
+                                                        locale,
+                                                    ))
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store.copy_selected_source_dossier(
+                                                                    true, cx,
+                                                                );
+                                                            },
+                                                        );
+                                                    }),
+                                            )
+                                            .child(
+                                                Button::new("btn-insp-dossier-export-md")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .icon(IconName::Download)
+                                                    .label(inspector::btn_export_md(locale))
+                                                    .tooltip(inspector::tooltip_dossier_export_md(
+                                                        locale,
+                                                    ))
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store
+                                                                    .export_selected_source_dossier(
+                                                                        false, cx,
+                                                                    );
+                                                            },
+                                                        );
+                                                    }),
+                                            )
+                                            .child(
+                                                Button::new("btn-insp-dossier-export-json")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .icon(IconName::FileText)
+                                                    .label(inspector::btn_export_json(locale))
+                                                    .tooltip(
+                                                        inspector::tooltip_dossier_export_json(
+                                                            locale,
+                                                        ),
+                                                    )
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store
+                                                                    .export_selected_source_dossier(
+                                                                        true, cx,
+                                                                    );
+                                                            },
+                                                        );
+                                                    }),
+                                            ),
+                                    ),
+                            ),
                     )
-                    .child(full_width_select_box(
-                        rt.sp(FILTER_CONTROL_HEIGHT),
-                        Select::new(&self.prompt_template_select)
-                            .id("inspector-prompt-template-select")
-                            .w_full()
-                            .h(rt.sp(FILTER_CONTROL_HEIGHT)),
-                    )),
-            )
-            .child(
-                // 2. Target Adaptation Niche Optional Input
-                v_flex()
-                    .w_full()
-                    .gap_1()
                     .child(
-                        div()
-                            .text_size(rt.fs(11.2))
-                            .font_bold()
-                            .text_color(pal.text_sec)
-                            .child(inspector::prompt_target_niche_label(locale)),
-                    )
-                    .child(
-                        div()
-                            .id("inspector-target-niche-box")
-                            .w_full()
-                            .h(rt.sp(FILTER_CONTROL_HEIGHT))
+                        // 5. Right Column: Live Structured Markdown Preview Box
+                        v_flex()
+                            .id("inspector-prompt-preview-box")
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1p5()
                             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                if this.target_niche_input.focus_handle(cx).is_focused(window) {
+                                if this
+                                    .prompt_preview_state
+                                    .focus_handle(cx)
+                                    .is_focused(window)
+                                {
                                     window.blur(cx);
                                 }
                             }))
-                            .child(fixed_height_input(
-                                Input::new(&self.target_niche_input)
-                                    .id("inspector-target-niche")
-                                    .cleanable(true)
-                                    .prefix(Icon::new(IconName::Crosshair).size(px(13.5))),
-                                rt.sp(FILTER_CONTROL_HEIGHT),
-                            )),
-                    ),
-            )
-            .child(
-                // 3. Bundled Evidence Status Bar (with 1-click Hot Comments loader if not yet loaded)
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1p5()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .px(px(7.0))
-                            .py(px(2.5))
-                            .rounded(rt.r_pill(4.5))
-                            .bg(pal.bg_elevated)
-                            .border_1()
-                            .border_color(pal.border)
-                            .font_family(mono_font.clone())
-                            .text_size(rt.fs(10.0))
-                            .text_color(pal.text_sec)
-                            .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.status_ok))
-                            .child(inspector::pill_15_upload_math(locale)),
-                    )
-                    .child(if comments_ready {
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .px(px(7.0))
-                            .py(px(2.5))
-                            .rounded(rt.r_pill(4.5))
-                            .bg(pal.bg_elevated)
-                            .border_1()
-                            .border_color(pal.border)
-                            .font_family(mono_font.clone())
-                            .text_size(rt.fs(10.0))
-                            .text_color(pal.text_sec)
-                            .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.status_ok))
-                            .child(format!(
-                                "{} ({comment_cnt})",
-                                inspector::pill_hot_comments(locale)
-                            ))
-                            .into_any_element()
-                    } else if has_api_key {
-                        Button::new("prompt-quick-load-comments")
-                            .outline()
-                            .xsmall()
-                            .loading(comments_loading)
-                            .icon(IconName::MessageSquare)
-                            .label(inspector::btn_quick_load_comments(locale))
-                            .on_click(|_, _, cx| {
-                                GlobalStore::get(cx).update(cx, |store, cx| {
-                                    store.fetch_hot_comments_for_selected(false, cx);
-                                });
-                            })
-                            .into_any_element()
-                    } else {
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .px(px(7.0))
-                            .py(px(2.5))
-                            .rounded(rt.r_pill(4.5))
-                            .bg(pal.bg_elevated)
-                            .border_1()
-                            .border_color(pal.border)
-                            .font_family(mono_font.clone())
-                            .text_size(rt.fs(10.0))
-                            .text_color(pal.text_muted)
-                            .child(inspector::pill_comments_unloaded(locale))
-                            .into_any_element()
-                    })
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .px(px(7.0))
-                            .py(px(2.5))
-                            .rounded(rt.r_pill(4.5))
-                            .bg(pal.bg_elevated)
-                            .border_1()
-                            .border_color(pal.border)
-                            .font_family(mono_font.clone())
-                            .text_size(rt.fs(10.0))
-                            .text_color(if transcript_ready {
-                                pal.text_sec
-                            } else {
-                                pal.text_muted
-                            })
-                            .child(
-                                div()
-                                    .size(px(5.5))
-                                    .rounded(px(99.0))
-                                    .bg(if transcript_ready {
-                                        pal.status_ok
-                                    } else {
-                                        pal.text_muted
-                                    }),
-                            )
-                            .child(if transcript_ready {
-                                format!(
-                                    "{} ({transcript_cnt})",
-                                    inspector::pill_hook_plus_script(locale)
-                                )
-                            } else {
-                                inspector::pill_no_captions_degraded(locale).to_owned()
-                            }),
-                    )
-                    .when(chapters_cnt > 0, |el| {
-                        el.child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .px(px(7.0))
-                                .py(px(2.5))
-                                .rounded(rt.r_pill(4.5))
-                                .bg(pal.bg_elevated)
-                                .border_1()
-                                .border_color(pal.border)
-                                .font_family(mono_font.clone())
-                                .text_size(rt.fs(10.0))
-                                .text_color(pal.text_sec)
-                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.cyan))
-                                .child(format!(
-                                    "{} ({chapters_cnt})",
-                                    inspector::pill_chapters(locale)
-                                )),
-                        )
-                    })
-                    .when(signal_cnt > 0, |el| {
-                        el.child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .px(px(7.0))
-                                .py(px(2.5))
-                                .rounded(rt.r_pill(4.5))
-                                .bg(pal.bg_elevated)
-                                .border_1()
-                                .border_color(pal.border)
-                                .font_family(mono_font.clone())
-                                .text_size(rt.fs(10.0))
-                                .text_color(pal.text_sec)
-                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.hot))
-                                .child(format!(
-                                    "{} ({signal_cnt})",
-                                    inspector::pill_comment_signals(locale)
-                                )),
-                        )
-                    })
-                    .when(retention_peak_cnt > 0, |el| {
-                        el.child(
-                            h_flex()
-                                .id("prompt-evidence-retention-peaks")
-                                .test_support()
-                                .items_center()
-                                .gap_1()
-                                .px(px(7.0))
-                                .py(px(2.5))
-                                .rounded(rt.r_pill(4.5))
-                                .bg(pal.bg_elevated)
-                                .border_1()
-                                .border_color(pal.border)
-                                .font_family(mono_font.clone())
-                                .text_size(rt.fs(10.0))
-                                .text_color(pal.text_sec)
-                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.hot))
-                                .child(format!(
-                                    "{} ({retention_peak_cnt})",
-                                    inspector::pill_retention_peaks(locale)
-                                )),
-                        )
-                    })
-                    .when(
-                        retention_peak_cnt == 0 && (forensics_not_loaded || forensics_loading),
-                        |el| {
-                            el.child(
-                                Button::new("prompt-quick-load-forensics")
-                                    .outline()
-                                    .xsmall()
-                                    .loading(forensics_loading)
-                                    .icon(IconName::Flame)
-                                    .label(inspector::btn_quick_load_retention(locale))
-                                    .on_click(|_, _, cx| {
-                                        GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.fetch_forensics_for_selected(false, cx);
-                                        });
-                                    }),
-                            )
-                        },
-                    )
-                    .when(has_pacing, |el| {
-                        el.child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .px(px(7.0))
-                                .py(px(2.5))
-                                .rounded(rt.r_pill(4.5))
-                                .bg(pal.bg_elevated)
-                                .border_1()
-                                .border_color(pal.border)
-                                .font_family(mono_font.clone())
-                                .text_size(rt.fs(10.0))
-                                .text_color(pal.text_sec)
-                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.cyan))
-                                .child(inspector::pill_pacing_ref(locale)),
-                        )
-                    })
-                    .when(has_sponsor, |el| {
-                        el.child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .px(px(7.0))
-                                .py(px(2.5))
-                                .rounded(rt.r_pill(4.5))
-                                .bg(pal.bg_elevated)
-                                .border_1()
-                                .border_color(pal.border)
-                                .font_family(mono_font.clone())
-                                .text_size(rt.fs(10.0))
-                                .text_color(pal.text_sec)
-                                .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.streak_bg))
-                                .child("SponsorBlock"),
-                        )
-                    }),
-            )
-            .child(
-                // 3b. Transcript Context Budget Toggle (Full Script vs Compact 12K)
-                h_flex()
-                    .id("inspector-transcript-budget-row")
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(rt.fs(11.0))
-                            .font_semibold()
-                            .text_color(pal.text_sec)
-                            .child(inspector::transcript_context_label(locale)),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                Button::new("btn-prompt-budget-full")
-                                    .xsmall()
-                                    .when(budget == TranscriptBudget::Full, Button::primary)
-                                    .when(budget != TranscriptBudget::Full, Button::outline)
-                                    .label(TranscriptBudget::Full.label(locale))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.set_transcript_budget(
-                                            TranscriptBudget::Full,
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                            .child(
-                                Button::new("btn-prompt-budget-compact")
-                                    .xsmall()
-                                    .when(budget == TranscriptBudget::Compact12k, Button::primary)
-                                    .when(budget != TranscriptBudget::Compact12k, Button::outline)
-                                    .label(TranscriptBudget::Compact12k.label(locale))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.set_transcript_budget(
-                                            TranscriptBudget::Compact12k,
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                // 4. Primary CTA: Write to System Clipboard + Push Notification (§6.10)
-                // Placed immediately below controls & evidence pills so 1-click copy requires zero extra scroll.
-                Button::new("btn-copy-forensic-prompt")
-                    .primary()
-                    .w_full()
-                    .h(rt.sp(PRIMARY_CTA_HEIGHT))
-                    .icon(IconName::Copy)
-                    .label(inspector::action_copy_prompt(locale))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let prompt_markdown = this.build_current_forensic_prompt(cx);
-                        let active_loc = cx.global::<GlobalStore>().read(cx).locale;
-                        let toast_msg = inspector::toast_prompt_copied(active_loc);
-                        cx.write_to_clipboard(ClipboardItem::new_string(prompt_markdown));
-                        window.push_notification((NotificationType::Success, toast_msg), cx);
-                    })),
-            )
-            .child(
-                // 4b. Tool-Agnostic Source Dossier 1-Click Copy / Export Strip (Step 4.3, 0 Extra Quota)
-                v_flex()
-                    .id("inspector-source-dossier-strip")
-                    .test_support()
-                    .w_full()
-                    .gap_1p5()
-                    .p_2()
-                    .rounded(rt.r_box(7.0))
-                    .bg(pal.bg_app)
-                    .border_1()
-                    .border_color(pal.border)
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_1()
                             .child(
                                 h_flex()
+                                    .w_full()
                                     .items_center()
-                                    .gap_1()
-                                    .text_size(rt.fs(10.8))
-                                    .font_bold()
-                                    .text_color(pal.text_sec)
-                                    .child(Icon::new(IconName::Database).size(px(11.5)))
-                                    .child(inspector::source_dossier_strip_title(locale)),
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(rt.fs(11.4))
+                                            .font_bold()
+                                            .text_color(pal.text_sec)
+                                            .child(inspector::prompt_preview_header(locale)),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(mono_font.clone())
+                                            .text_size(rt.fs(10.2))
+                                            .text_color(pal.text_muted)
+                                            .child("Claude / GPT / Gemini"),
+                                    ),
                             )
                             .child(
-                                div()
-                                    .font_family(mono_font.clone())
-                                    .text_size(rt.fs(9.8))
-                                    .text_color(pal.text_muted)
-                                    .child("0 quota"),
+                                Textarea::new(&self.prompt_preview_state)
+                                    .accessibility_id("inspector-prompt-preview")
+                                    .readonly(true)
+                                    .min_h(px(420.0))
+                                    .bg(pal.bg_app)
+                                    .font_family(mono_font)
+                                    .text_size(rt.fs(11.3)),
                             ),
-                    )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                Button::new("btn-insp-dossier-copy-md")
-                                    .outline()
-                                    .xsmall()
-                                    .icon(IconName::Copy)
-                                    .label(inspector::btn_copy_md(locale))
-                                    .tooltip(inspector::tooltip_dossier_copy_md(locale))
-                                    .on_click(|_, _, cx| {
-                                        GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.copy_selected_source_dossier(false, cx);
-                                        });
-                                    }),
-                            )
-                            .child(
-                                Button::new("btn-insp-dossier-copy-json")
-                                    .outline()
-                                    .xsmall()
-                                    .icon(IconName::Code)
-                                    .label(inspector::btn_copy_json(locale))
-                                    .tooltip(inspector::tooltip_dossier_copy_json(locale))
-                                    .on_click(|_, _, cx| {
-                                        GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.copy_selected_source_dossier(true, cx);
-                                        });
-                                    }),
-                            )
-                            .child(
-                                Button::new("btn-insp-dossier-export-md")
-                                    .outline()
-                                    .xsmall()
-                                    .icon(IconName::Download)
-                                    .label(inspector::btn_export_md(locale))
-                                    .tooltip(inspector::tooltip_dossier_export_md(locale))
-                                    .on_click(|_, _, cx| {
-                                        GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.export_selected_source_dossier(false, cx);
-                                        });
-                                    }),
-                            )
-                            .child(
-                                Button::new("btn-insp-dossier-export-json")
-                                    .outline()
-                                    .xsmall()
-                                    .icon(IconName::FileText)
-                                    .label(inspector::btn_export_json(locale))
-                                    .tooltip(inspector::tooltip_dossier_export_json(locale))
-                                    .on_click(|_, _, cx| {
-                                        GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.export_selected_source_dossier(true, cx);
-                                        });
-                                    }),
-                            ),
-                    ),
-            )
-            .child(
-                // 5. Live Structured Markdown Preview Box (auto-grows inside unified inspector scroll — zero nested scroll trap)
-                v_flex()
-                    .id("inspector-prompt-preview-box")
-                    .w_full()
-                    .gap_1()
-                    .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                        if this
-                            .prompt_preview_state
-                            .focus_handle(cx)
-                            .is_focused(window)
-                        {
-                            window.blur(cx);
-                        }
-                    }))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(rt.fs(11.2))
-                                    .font_bold()
-                                    .text_color(pal.text_sec)
-                                    .child(inspector::prompt_preview_header(locale)),
-                            )
-                            .child(
-                                div()
-                                    .font_family(mono_font.clone())
-                                    .text_size(rt.fs(10.2))
-                                    .text_color(pal.text_muted)
-                                    .child("Claude / GPT / Gemini"),
-                            ),
-                    )
-                    .child(
-                        Textarea::new(&self.prompt_preview_state)
-                            .accessibility_id("inspector-prompt-preview")
-                            .readonly(true)
-                            .bg(pal.bg_app)
-                            .font_family(mono_font)
-                            .text_size(rt.fs(11.3)),
                     ),
             )
     }

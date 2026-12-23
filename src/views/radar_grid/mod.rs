@@ -2,6 +2,7 @@ mod banners_empty;
 mod compact_table;
 mod compare_bar;
 mod filter_bar;
+mod scope_bar;
 mod shadowbox_bar;
 mod watchlist_banner;
 
@@ -14,14 +15,13 @@ use self::filter_bar::{
     build_lang_options, build_max_subs_options, build_min_mult_options, build_per_channel_options,
     build_sort_options, build_style_options, build_window_options, min_mult_tenths_from_f64,
 };
+use self::scope_bar::ScopeBarProps;
 use self::shadowbox_bar::{GridSlot, GridSlotRenderCtx, mix_shadowbox_slots};
 use self::watchlist_banner::{WatchlistBannerProps, build_watched_lookup_sets};
 use crate::components::CardLayoutMetrics;
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
-use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, StoreEvent};
-use crate::theme::{
-    INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH, card_radius, ui_scale_factor,
-};
+use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, PackScope, StoreEvent};
+use crate::theme::{OutspikePalette, SIDEBAR_DEFAULT_WIDTH, card_radius, ui_scale_factor};
 use gpui_kit::component::{
     IndexPath, VirtualListScrollHandle,
     input::{InputEvent, InputState},
@@ -49,6 +49,7 @@ const GRID_PAD_X: f32 = 32.0;
 
 pub struct RadarGridView {
     scroll_handle: VirtualListScrollHandle,
+    last_list_identity: (NavTarget, PackScope),
     thumb_cache: Entity<BoundedImageCache>,
     measured_viewport_width: Option<Pixels>,
     cached_shape: (usize, usize, i32, i32, i32, bool),
@@ -78,7 +79,13 @@ pub struct RadarGridView {
 impl RadarGridView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store_entity = cx.global::<GlobalStore>().entity();
-        let initial_locale = store_entity.read(cx).locale;
+        let (initial_locale, initial_identity) = {
+            let s = store_entity.read(cx);
+            (
+                s.locale,
+                (s.effective_list_nav().clone(), s.active_scope().clone()),
+            )
+        };
         let thumb_cache = BoundedImageCache::new(BoundedImageCacheConfig::grid_thumbnails(), cx);
 
         let max_subs_select = cx.new(|cx| {
@@ -108,7 +115,7 @@ impl RadarGridView {
         let window_select = cx.new(|cx| {
             SelectState::new(
                 build_window_options(),
-                Some(IndexPath::default().row(6)), // Default: 180d
+                Some(IndexPath::default().row(2)), // Default: 180d
                 window,
                 cx,
             )
@@ -172,7 +179,20 @@ impl RadarGridView {
                     this.sync_selects_from_filter_spec(&filters, &lang, window, cx);
                     cx.notify();
                 }
-                StoreEvent::NavChanged(_) | StoreEvent::ViewModeChanged(_) => {
+                StoreEvent::NavChanged(next_nav) => {
+                    if !matches!(next_nav, NavTarget::VideoDetail(_)) {
+                        let next_identity = {
+                            let s = cx.global::<GlobalStore>().read(cx);
+                            (next_nav.clone(), s.active_scope().clone())
+                        };
+                        if next_identity != this.last_list_identity {
+                            this.last_list_identity = next_identity;
+                            this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+                        }
+                    }
+                    cx.notify();
+                }
+                StoreEvent::ViewModeChanged(_) => {
                     this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
                     cx.notify();
                 }
@@ -297,6 +317,7 @@ impl RadarGridView {
 
         Self {
             scroll_handle: VirtualListScrollHandle::new(),
+            last_list_identity: initial_identity,
             thumb_cache,
             measured_viewport_width: None,
             cached_shape: (0, 1, 0, 100, 10, false),
@@ -333,6 +354,10 @@ impl RadarGridView {
 
     pub const fn thumb_cache(&self) -> &Entity<BoundedImageCache> {
         &self.thumb_cache
+    }
+
+    pub const fn scroll_handle(&self) -> &VirtualListScrollHandle {
+        &self.scroll_handle
     }
 
     pub(super) fn mutate_filter_spec(cx: &mut Context<Self>, edit: impl FnOnce(&mut FilterSpec)) {
@@ -462,12 +487,17 @@ impl Render for RadarGridView {
             radar_mode,
             radar_view_mode,
             scanning,
+            scan_progress_label,
+            packs,
+            active_scope,
+            mode_pool_count,
             discovery_context,
             include_long,
+            max_age_days,
             active_sort_by,
             outliers,
             selected_id,
-            active_nav,
+            list_nav,
             watched_channels,
             watched_id_set,
             watched_handle_set,
@@ -490,18 +520,12 @@ impl Render for RadarGridView {
             compare_selected_videos,
             compare_selected_set,
             sidebar_w,
-            inspector_w,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let sb_w = if store.settings.window.left_sidebar_collapsed {
                 px(0.0)
             } else {
                 SIDEBAR_DEFAULT_WIDTH
-            };
-            let insp_w = if store.settings.window.right_inspector_open {
-                INSPECTOR_DEFAULT_WIDTH
-            } else {
-                px(0.0)
             };
             let direct_watched = match &store.active_direct_banner {
                 Some(DirectInspectBanner::Channel { channel_id, .. }) => {
@@ -515,7 +539,10 @@ impl Render for RadarGridView {
                 .map(|(vid, note)| {
                     (
                         vid.clone(),
-                        (note.workflow_status, !note.takeaway_note.trim().is_empty()),
+                        (
+                            note.workflow_status,
+                            !note.takeaway_note.trim().is_empty() || !note.tags.is_empty(),
+                        ),
                     )
                 })
                 .collect();
@@ -523,7 +550,8 @@ impl Render for RadarGridView {
             let cmp_set: HashSet<String> = store.compare_selected_ids.iter().cloned().collect();
             let (wl_named_groups, wl_ungrouped_cnt) = store.watchlist_groups_summary();
             let (wl_id_set, wl_handle_set) = build_watched_lookup_sets(&store.watched_channels);
-            let wl_health_map = if matches!(store.active_nav, NavTarget::ChannelWatchlist)
+            let eff_nav = store.effective_list_nav().clone();
+            let wl_health_map = if matches!(eff_nav, NavTarget::ChannelWatchlist)
                 && !store.watched_channels.is_empty()
             {
                 store.watchlist_channel_health_map()
@@ -535,15 +563,20 @@ impl Render for RadarGridView {
                 store.radar_mode,
                 store.radar_view_mode,
                 store.scanning,
+                store.scan_progress_label.clone(),
+                store.packs.clone(),
+                store.active_scope().clone(),
+                store.total_cached_count(),
                 store.active_discovery_context(),
                 store.filters.include_long,
+                store.filters.max_age_days,
                 store.filters.sort_by,
                 store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
                 store
                     .selected_video
                     .as_ref()
                     .map(|v| SharedString::from(v.video_id.clone())),
-                store.active_nav.clone(),
+                eff_nav,
                 store.watched_channels.clone(),
                 wl_id_set,
                 wl_handle_set,
@@ -566,10 +599,9 @@ impl Render for RadarGridView {
                 cmp_videos,
                 Arc::new(cmp_set),
                 sb_w,
-                insp_w,
             )
         };
-        let emphasize_vph = match active_nav {
+        let emphasize_vph = match list_nav {
             NavTarget::ChannelWatchlist => {
                 matches!(
                     watchlist_sort,
@@ -585,10 +617,13 @@ impl Render for RadarGridView {
             }
         };
 
+        let is_outlier_view = matches!(list_nav, NavTarget::OutlierScout);
+        let is_fresh_view = matches!(list_nav, NavTarget::FreshBreakouts);
+        let is_discovery_view = is_outlier_view || is_fresh_view;
         let show_watchlist_banner =
-            matches!(active_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
-        let show_saved_banner =
-            matches!(active_nav, NavTarget::SavedBookmarks) && saved_status_counts.0 > 0;
+            matches!(list_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
+        let show_saved_toolbar =
+            matches!(list_nav, NavTarget::SavedBookmarks) && saved_status_counts.0 > 0;
         let is_dark = cx.global::<GlobalStore>().read(cx).theme_mode.is_dark();
 
         let shadowbox_drafts = self.build_shadowbox_drafts(locale, cx);
@@ -601,7 +636,7 @@ impl Render for RadarGridView {
         ));
         let real_count = real_outliers_vec.len();
 
-        let fallback_w = (window.viewport_size().width - sidebar_w - inspector_w).max(px(320.0));
+        let fallback_w = (window.viewport_size().width - sidebar_w).max(px(320.0));
         let scale_factor = ui_scale_factor(cx);
         let (cols, card_layout) = self.sync_row_geometry(
             grid_slots.len(),
@@ -653,25 +688,41 @@ impl Render for RadarGridView {
             .size_full()
             .bg(pal.bg_app)
             .child(width_sensor)
-            .child(self.render_filter_bar(
-                (radar_mode, radar_view_mode),
-                include_long,
-                locale,
-                has_filter_overrides,
-                &pal,
-                cx,
-            ))
-            .when_some(discovery_context.as_ref(), |el, ctx_info| {
-                el.child(Self::render_mode_context_bar(
-                    ctx_info,
+            .when(is_discovery_view, |el| {
+                let scope_props = ScopeBarProps {
+                    packs: &packs,
+                    active_scope: &active_scope,
+                    radar_mode,
+                    mode_pool_count,
+                    discovery_context: discovery_context.as_ref(),
                     scanning,
-                    effective_viewport_w,
+                    progress_label: &scan_progress_label,
+                    viewport_w: effective_viewport_w,
                     locale,
+                };
+                el.child(Self::render_scope_bar(&scope_props, &pal, cx))
+            })
+            .when(is_outlier_view, |el| {
+                el.child(self.render_outlier_filter_bar(
+                    radar_view_mode,
+                    include_long,
+                    locale,
+                    has_filter_overrides,
                     &pal,
                     cx,
                 ))
             })
-            .when(self.shadowbox_open, |el| {
+            .when(is_fresh_view, |el| {
+                el.child(self.render_fresh_filter_bar(
+                    (max_age_days, include_long),
+                    radar_view_mode,
+                    locale,
+                    has_filter_overrides,
+                    &pal,
+                    cx,
+                ))
+            })
+            .when(is_outlier_view && self.shadowbox_open, |el| {
                 el.child(self.render_shadowbox_bar(real_count, is_dark, locale, &pal, cx))
             })
             .when(!compare_selected_videos.is_empty(), |el| {
@@ -682,17 +733,19 @@ impl Render for RadarGridView {
                     cx,
                 ))
             })
-            .when_some(active_direct_banner.as_ref(), |el, banner| {
-                el.child(Self::render_direct_inspect_banner(
-                    banner,
-                    direct_channel_watched,
-                    locale,
-                    &pal,
-                    cx,
-                ))
-            })
-            .when_some(active_custom_query.as_deref(), |el, kw| {
-                el.child(Self::render_custom_blitz_banner(kw, locale, &pal, cx))
+            .when(is_discovery_view, |el| {
+                el.when_some(active_direct_banner.as_ref(), |el, banner| {
+                    el.child(Self::render_direct_inspect_banner(
+                        banner,
+                        direct_channel_watched,
+                        locale,
+                        &pal,
+                        cx,
+                    ))
+                })
+                .when_some(active_custom_query.as_deref(), |el, kw| {
+                    el.child(Self::render_custom_blitz_banner(kw, locale, &pal, cx))
+                })
             })
             .when(show_watchlist_banner, |el| {
                 let props = WatchlistBannerProps {
@@ -704,15 +757,17 @@ impl Render for RadarGridView {
                     window_days: watchlist_window_days,
                     sort_by: watchlist_sort,
                     duration_mode: watchlist_duration_mode,
+                    radar_view_mode,
                     refreshing: watchlist_refreshing,
                     rss_refreshing: watchlist_rss_refreshing,
                 };
                 el.child(Self::render_watchlist_banner(&props, locale, &pal, cx))
             })
-            .when(show_saved_banner, |el| {
-                el.child(Self::render_saved_workflow_banner(
+            .when(show_saved_toolbar, |el| {
+                el.child(self.render_saved_toolbar(
                     saved_status_filter,
                     saved_status_counts,
+                    radar_view_mode,
                     locale,
                     &pal,
                     cx,

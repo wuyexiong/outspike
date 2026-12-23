@@ -232,7 +232,7 @@ impl AppStore {
         let now_utc = Utc::now();
         let mut videos_by_cid: HashMap<&str, Vec<&VideoOutlier>> = HashMap::new();
         let mut videos_by_handle: HashMap<String, Vec<&VideoOutlier>> = HashMap::new();
-        for v in &self.all_cached_outliers {
+        for v in &self.known_outliers {
             let cid = v.channel_id.trim();
             if !cid.is_empty() {
                 videos_by_cid.entry(cid).or_default().push(v.as_ref());

@@ -18,9 +18,10 @@ use outspike_storage::{
     StorageError,
     db::{
         DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, SqliteApiCache,
-        apply_watchlist_batch_with_stub_cleanup, clear_recent_lookups, commit_scan_results,
-        delete_recent_lookup, get_channel_dna_profile, open_db, read_today_pt_quota,
-        set_self_channel_dna_flag, upsert_channel_dna_profile, upsert_recent_lookup,
+        apply_watchlist_batch_with_stub_cleanup, clear_recent_lookups,
+        commit_non_discovery_results, delete_recent_lookup, get_channel_dna_profile, open_db,
+        read_today_pt_quota, set_self_channel_dna_flag, upsert_channel_dna_profile,
+        upsert_recent_lookup,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
@@ -98,15 +99,22 @@ impl AppStore {
 
         match entry.lookup_kind {
             RecentLookupKind::Video => {
+                let from_recent = matches!(self.active_nav, NavTarget::RecentLookups);
                 if let Some(cached) = self
-                    .all_cached_outliers
+                    .known_outliers
                     .iter()
                     .find(|v| v.video_id == entry.target_value)
                     .cloned()
                 {
                     self.last_source_was_cache = true;
                     self.apply_direct_video_result(cached, cx);
+                    if from_recent {
+                        self.detail_return_nav = NavTarget::RecentLookups;
+                    }
                 } else {
+                    if from_recent {
+                        self.detail_return_nav = NavTarget::RecentLookups;
+                    }
                     self.inspect_video_by_id(&entry.target_value, false, cx);
                 }
             }
@@ -123,7 +131,7 @@ impl AppStore {
                 let kw: SharedString = entry.target_value.clone().into();
                 let custom_pack_id = format!("custom:{}", entry.target_value.to_ascii_lowercase());
                 let cached_hits: Vec<Arc<VideoOutlier>> = self
-                    .all_cached_outliers
+                    .known_outliers
                     .iter()
                     .filter(|v| v.pack_id == custom_pack_id)
                     .cloned()
@@ -132,7 +140,12 @@ impl AppStore {
                     self.filters.keyword.clear();
                     self.active_direct_banner = None;
                     self.active_custom_query = Some(kw);
-                    self.active_nav = NavTarget::AllOutliers;
+                    self.active_nav = match self.radar_mode {
+                        outspike_core::models::RadarMode::Outlier => NavTarget::OutlierScout,
+                        outspike_core::models::RadarMode::FreshBreakout => {
+                            NavTarget::FreshBreakouts
+                        }
+                    };
                     self.current_pack_outliers = cached_hits;
                     self.last_source_was_cache = true;
                     self.recompute_visible_snapshot();
@@ -388,7 +401,7 @@ impl AppStore {
                 );
                 if let Some(first_vid) = prof.recent_uploads.first() {
                     let chosen = self
-                        .all_cached_outliers
+                        .known_outliers
                         .iter()
                         .find(|v| v.video_id == first_vid.video_id)
                         .cloned()
@@ -566,8 +579,7 @@ impl AppStore {
             .cloned()
             .map(Arc::new)
             .collect();
-        self.merge_scanned_outliers(&upload_arcs);
-        self.recompute_pack_counts();
+        self.merge_known_outliers(&upload_arcs);
 
         let shared_cid: SharedString = cid.clone().into();
         let meta = format!(
@@ -603,15 +615,21 @@ impl AppStore {
     }
 
     /// Applies an already-fetched direct video inspection result into store state, bypassing
-    /// strict discovery filters so any pasted reference video opens immediately in the Inspector.
+    /// strict discovery filters so any pasted reference video opens immediately in Video Detail Studio.
     pub fn apply_direct_video_result(
         &mut self,
         outlier: Arc<VideoOutlier>,
         cx: &mut Context<Self>,
     ) {
+        let return_nav = match &self.active_nav {
+            NavTarget::VideoDetail(_) => self.detail_return_nav.clone(),
+            NavTarget::RecentLookups => NavTarget::RecentLookups,
+            NavTarget::FreshBreakouts => NavTarget::FreshBreakouts,
+            _ => NavTarget::OutlierScout,
+        };
         self.filters.keyword.clear();
         self.active_custom_query = None;
-        self.active_nav = NavTarget::AllOutliers;
+        self.detail_return_nav = return_nav;
         self.active_direct_banner = Some(DirectInspectBanner::Video {
             video_id: outlier.video_id.clone().into(),
             title: outlier.title.clone().into(),
@@ -625,19 +643,13 @@ impl AppStore {
             ),
             Utc::now().timestamp(),
         );
-        self.merge_scanned_outliers(std::slice::from_ref(&outlier));
+        self.merge_known_outliers(std::slice::from_ref(&outlier));
         self.current_pack_outliers = vec![Arc::clone(&outlier)];
-        self.recompute_pack_counts();
         self.recompute_visible_snapshot();
-        self.apply_selected_video(Some(outlier), cx);
+        let vid = outlier.video_id.clone();
         self.record_recent_lookup(history_entry, cx);
-        if !self.settings.window.right_inspector_open {
-            self.settings.window.right_inspector_open = true;
-            self.persist_preferences_async(cx);
-        }
-        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        self.open_video_detail_with_context(outlier, Some(vec![vid]), cx);
         cx.emit(StoreEvent::OutliersUpdated);
-        cx.emit(StoreEvent::OpenInspectorRequested);
         cx.notify();
     }
 
@@ -650,7 +662,7 @@ impl AppStore {
     ) {
         self.filters.keyword.clear();
         self.active_custom_query = None;
-        self.active_nav = NavTarget::AllOutliers;
+        self.active_nav = NavTarget::OutlierScout;
         let history_entry = RecentLookup::for_channel(
             result.channel_id.clone(),
             result.channel_title.clone(),
@@ -673,9 +685,8 @@ impl AppStore {
             median_views: result.median_views,
             upload_count: result.outliers.len(),
         });
-        self.merge_scanned_outliers(&result.outliers);
+        self.merge_known_outliers(&result.outliers);
         self.current_pack_outliers = result.outliers;
-        self.recompute_pack_counts();
         self.recompute_visible_snapshot();
         let first = self.visible_outliers.front().cloned();
         self.apply_selected_video(first, cx);
@@ -764,7 +775,7 @@ fn execute_creator_lab_job(
         .map(Arc::new)
         .collect();
     let cache_key = format!("creator_lab:{}", profile.channel_id);
-    commit_scan_results(&conn, &cache_key, &upload_arcs, &spends)?;
+    commit_non_discovery_results(&conn, &cache_key, &upload_arcs, &spends)?;
 
     // Cache thumbnails for the 20 Packaging Wall covers concurrently over proxy
     if !upload_arcs.is_empty() {

@@ -168,7 +168,7 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) -> bool {
         let found = self
-            .all_cached_outliers
+            .known_outliers
             .iter()
             .chain(self.bookmarked_outliers.iter())
             .find(|v| v.video_id == video_id)
@@ -182,22 +182,14 @@ impl AppStore {
             });
 
         if let Some(video) = found {
-            self.active_nav = NavTarget::AllOutliers;
-            self.active_custom_query = None;
-            self.active_direct_banner = None;
             if !self
-                .all_cached_outliers
+                .known_outliers
                 .iter()
                 .any(|v| v.video_id == video.video_id)
             {
-                self.all_cached_outliers.push(Arc::clone(&video));
+                self.known_outliers.push(Arc::clone(&video));
             }
-            self.recompute_visible_snapshot();
-            self.apply_selected_video(Some(video), cx);
-            cx.emit(StoreEvent::NavChanged(NavTarget::AllOutliers));
-            cx.emit(StoreEvent::OpenInspectorRequested);
-            cx.emit(StoreEvent::OutliersUpdated);
-            cx.notify();
+            self.open_video_detail(video, cx);
             true
         } else {
             cx.emit(StoreEvent::Notify {
@@ -378,6 +370,13 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) {
         let clean_note = takeaway_note.trim().to_owned();
+        if contains_forbidden_emoji(&clean_note) {
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: SharedString::new_static(tr_sn::err_emoji_prohibited(self.locale)),
+            });
+            return;
+        }
         let existing_status = self.workflow_status_for(&video.video_id);
         let existing_note = self
             .study_notes
@@ -392,11 +391,101 @@ impl AppStore {
             return;
         }
 
+        self.commit_study_note_record(video, status, clean_note, existing_tags, notify_toast, cx);
+    }
+
+    /// Adds one or more comma-separated `#tags` to `video`'s study note (stripping leading `#`,
+    /// deduplicating case-insensitively, enforcing Zero-Emoji, and persisting to SQLite `tags_json`).
+    pub fn add_study_note_tag(
+        &mut self,
+        video: &VideoOutlier,
+        raw_input: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, String> {
+        if contains_forbidden_emoji(raw_input) {
+            let err = tr_sn::err_emoji_prohibited(self.locale).to_owned();
+            cx.emit(StoreEvent::Notify {
+                kind: NotificationType::Warning,
+                message: err.clone().into(),
+            });
+            return Err(err);
+        }
+
+        let status = self.workflow_status_for(&video.video_id);
+        let existing_note = self
+            .study_notes
+            .get(&video.video_id)
+            .map_or_else(String::new, |n| n.takeaway_note.clone());
+        let mut tags = self
+            .study_notes
+            .get(&video.video_id)
+            .map_or_default(|n| n.tags.clone());
+
+        let mut added = false;
+        for token in raw_input.split([',', '，']) {
+            let clean = token.trim().trim_start_matches('#').trim();
+            if clean.is_empty() {
+                continue;
+            }
+            let lower = clean.to_lowercase();
+            if !tags.iter().any(|existing| existing.to_lowercase() == lower) {
+                tags.push(clean.to_owned());
+                added = true;
+            }
+        }
+        if !added {
+            return Ok(false);
+        }
+
+        self.commit_study_note_record(video, status, existing_note, tags, false, cx);
+        Ok(true)
+    }
+
+    /// Removes a `#tag` from `video`'s study note and persists the updated `tags_json` to SQLite.
+    pub fn remove_study_note_tag(
+        &mut self,
+        video: &VideoOutlier,
+        tag_to_remove: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let needle = tag_to_remove.trim().trim_start_matches('#').to_lowercase();
+        if needle.is_empty() {
+            return false;
+        }
+        let status = self.workflow_status_for(&video.video_id);
+        let existing_note = self
+            .study_notes
+            .get(&video.video_id)
+            .map_or_else(String::new, |n| n.takeaway_note.clone());
+        let mut tags = self
+            .study_notes
+            .get(&video.video_id)
+            .map_or_default(|n| n.tags.clone());
+        let before = tags.len();
+        tags.retain(|t| t.trim().trim_start_matches('#').to_lowercase() != needle);
+        if tags.len() == before {
+            return false;
+        }
+        self.commit_study_note_record(video, status, existing_note, tags, false, cx);
+        true
+    }
+
+    fn commit_study_note_record(
+        &mut self,
+        video: &VideoOutlier,
+        status: StudyWorkflowStatus,
+        clean_note: String,
+        tags: Vec<String>,
+        notify_toast: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let has_note = !clean_note.is_empty();
+        let has_tags = !tags.is_empty();
         let note_record = VideoStudyNote {
             video_id: video.video_id.clone(),
             workflow_status: status,
-            takeaway_note: clean_note.clone(),
-            tags: existing_tags,
+            takeaway_note: clean_note,
+            tags,
             updated_at_unix: Utc::now().timestamp(),
         };
 
@@ -411,23 +500,14 @@ impl AppStore {
         }
 
         let auto_bookmarked = !video.is_bookmarked
-            && (!clean_note.is_empty() || status != StudyWorkflowStatus::ToStudy);
+            && (has_note || has_tags || status != StudyWorkflowStatus::ToStudy);
         let mut updated_outlier_opt: Option<VideoOutlier> = None;
 
         if auto_bookmarked {
             let mut updated_record = video.clone();
             updated_record.is_bookmarked = true;
             let updated_arc = Arc::new(updated_record.clone());
-            for slot in &mut self.all_cached_outliers {
-                if slot.video_id == video.video_id {
-                    *slot = Arc::clone(&updated_arc);
-                }
-            }
-            for slot in &mut self.current_pack_outliers {
-                if slot.video_id == video.video_id {
-                    *slot = Arc::clone(&updated_arc);
-                }
-            }
+            let _ = self.replace_video_across_pools(&updated_arc);
             self.bookmarked_outliers
                 .retain(|v| v.video_id != video.video_id);
             self.bookmarked_outliers.insert(0, Arc::clone(&updated_arc));
@@ -484,17 +564,7 @@ impl AppStore {
         let mut updated_record = target.clone();
         updated_record.is_bookmarked = next_bookmarked;
         let updated_arc = Arc::new(updated_record.clone());
-
-        for slot in &mut self.all_cached_outliers {
-            if slot.video_id == target.video_id {
-                *slot = Arc::clone(&updated_arc);
-            }
-        }
-        for slot in &mut self.current_pack_outliers {
-            if slot.video_id == target.video_id {
-                *slot = Arc::clone(&updated_arc);
-            }
-        }
+        let _ = self.replace_video_across_pools(&updated_arc);
         for prof in self.channel_dna_profiles.values_mut() {
             if prof
                 .recent_uploads

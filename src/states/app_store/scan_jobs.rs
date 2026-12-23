@@ -25,10 +25,10 @@ use outspike_core::{
 use outspike_storage::{
     StorageError,
     db::{
-        SqliteApiCache, commit_scan_results, get_video_forensics_ext,
-        list_pack_scan_cache_timestamps, load_cached_pack_outliers, load_cached_pack_outliers_at,
-        load_cached_teardown_record, open_db, read_today_pt_quota, save_transcript,
-        upsert_video_forensics_ext,
+        SqliteApiCache, commit_non_discovery_results, commit_scan_results_for_mode,
+        get_video_forensics_ext, list_pack_scan_cache_timestamps, load_cached_pack_outliers,
+        load_cached_pack_outliers_at, load_cached_teardown_record, open_db, read_today_pt_quota,
+        save_transcript, upsert_video_forensics_ext,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
@@ -85,10 +85,14 @@ impl AppStore {
         if vid.is_empty() {
             return;
         }
+        if !matches!(
+            self.active_nav,
+            NavTarget::VideoDetail(_) | NavTarget::RecentLookups
+        ) {
+            self.detail_return_nav = self.active_nav.clone();
+        }
         self.filters.keyword.clear();
         self.active_custom_query = None;
-        self.active_nav = NavTarget::AllOutliers;
-        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
 
         self.scan_generation = self.scan_generation.wrapping_add(1);
         let generation = self.scan_generation;
@@ -176,7 +180,7 @@ impl AppStore {
     ) {
         self.filters.keyword.clear();
         self.active_custom_query = None;
-        self.active_nav = NavTarget::AllOutliers;
+        self.active_nav = NavTarget::OutlierScout;
         cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
 
         self.scan_generation = self.scan_generation.wrapping_add(1);
@@ -374,8 +378,8 @@ impl AppStore {
                         store
                             .pack_scan_snapshots
                             .insert(cache_pack_key.clone(), fetched_at_unix);
-                        store.pool_provenance_by_pack.insert(
-                            scanned_pack_id.clone(),
+                        store.pool_provenance_by_mode_pack.insert(
+                            (radar_mode, scanned_pack_id.clone()),
                             PoolScanProvenance {
                                 pack_id: scanned_pack_id.clone(),
                                 mode: radar_mode,
@@ -387,7 +391,7 @@ impl AppStore {
                                 from_cache,
                             },
                         );
-                        store.merge_scanned_outliers(&outliers);
+                        store.merge_scanned_outliers_for_mode(radar_mode, &outliers);
                         if is_custom_blitz && let Some(ref custom_kw) = store.active_custom_query {
                             let kw_str = custom_kw.to_string();
                             let meta =
@@ -401,7 +405,7 @@ impl AppStore {
                             store.current_pack_outliers = outliers;
                         } else if store.active_pack_id.as_ref() == scanned_pack_id {
                             store.current_pack_outliers = store
-                                .all_cached_outliers
+                                .pool_for_mode(radar_mode)
                                 .iter()
                                 .filter(|v| v.pack_id == scanned_pack_id)
                                 .cloned()
@@ -549,7 +553,13 @@ fn execute_scan_job(
         },
     )?;
 
-    commit_scan_results(&conn, &cache_pack_key, &outliers, &spent_entries)?;
+    commit_scan_results_for_mode(
+        &conn,
+        &cache_pack_key,
+        radar_mode,
+        &outliers,
+        &spent_entries,
+    )?;
 
     if !outliers.is_empty() {
         if let Ok(mut guard) = progress_slot.lock() {
@@ -606,7 +616,7 @@ fn execute_direct_video_job(
     let from_cache = spends.is_empty();
     let cache_key = format!("direct_video:{video_id}");
     let mut list = vec![outlier];
-    commit_scan_results(&conn, &cache_key, &list, &spends)?;
+    commit_non_discovery_results(&conn, &cache_key, &list, &spends)?;
     let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut list);
 
     if let Some(mut synced) = load_cached_pack_outliers(&conn, &cache_key)?
@@ -653,7 +663,7 @@ fn execute_direct_channel_job(
         scout_channel_uploads(&agent, &api_key, channel_ref, 20, &mut sqlite_cache)?;
     let from_cache = spends.is_empty();
     let cache_key = format!("direct_channel:{}", result.channel_id);
-    commit_scan_results(&conn, &cache_key, &result.outliers, &spends)?;
+    commit_non_discovery_results(&conn, &cache_key, &result.outliers, &spends)?;
     if !result.outliers.is_empty() {
         let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut result.outliers);
         if let Some(mut synced) = load_cached_pack_outliers(&conn, &cache_key)? {

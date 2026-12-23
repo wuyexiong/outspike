@@ -1,7 +1,7 @@
 use super::RadarGridView;
 use crate::assets::parse_pack_icon;
 use crate::dialogs::{open_settings_dialog, open_watchlist_import_dialog};
-use crate::states::{DirectInspectBanner, GlobalStore, NavTarget};
+use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, PackScope};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, OutspikePalette, card_radius, control_radius, scaled_f32, scaled_px,
 };
@@ -21,7 +21,8 @@ use outspike_core::{
         Locale, PRIMARY_MOD, os_credential_vault_name,
         tr::{radar, watchlist},
     },
-    models::{StudyWorkflowStatus, WatchedChannel, WatchlistDurationMode},
+    models::{RadarMode, WatchedChannel, WatchlistDurationMode},
+    niche_presets::{raw_queries_for_pack_mode, resolve_queries_for_pack_mode},
     scoring::format_compact_views,
 };
 
@@ -67,7 +68,11 @@ impl RadarGridView {
                         .label(radar::btn_back_to_all_cached(locale))
                         .on_click(|_, _, cx| {
                             GlobalStore::get(cx).update(cx, |store, cx| {
-                                store.select_discover_nav(NavTarget::AllOutliers, cx);
+                                let target = match store.radar_mode {
+                                    RadarMode::Outlier => NavTarget::OutlierScout,
+                                    RadarMode::FreshBreakout => NavTarget::FreshBreakouts,
+                                };
+                                store.select_discover_nav(target, cx);
                             });
                         }),
                 )
@@ -179,7 +184,13 @@ impl RadarGridView {
                                     .label(radar::btn_back_to_all_cached(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.select_discover_nav(NavTarget::AllOutliers, cx);
+                                            let target = match store.radar_mode {
+                                                RadarMode::Outlier => NavTarget::OutlierScout,
+                                                RadarMode::FreshBreakout => {
+                                                    NavTarget::FreshBreakouts
+                                                }
+                                            };
+                                            store.select_discover_nav(target, cx);
                                         });
                                     }),
                             ),
@@ -236,95 +247,14 @@ impl RadarGridView {
                             .label(radar::btn_back_to_all_cached(locale))
                             .on_click(|_, _, cx| {
                                 GlobalStore::get(cx).update(cx, |store, cx| {
-                                    store.select_discover_nav(NavTarget::AllOutliers, cx);
+                                    let target = match store.radar_mode {
+                                        RadarMode::Outlier => NavTarget::OutlierScout,
+                                        RadarMode::FreshBreakout => NavTarget::FreshBreakouts,
+                                    };
+                                    store.select_discover_nav(target, cx);
                                 });
                             }),
                     ),
-            )
-    }
-
-    pub(super) fn render_saved_workflow_banner(
-        active_filter: Option<StudyWorkflowStatus>,
-        counts: (usize, usize, usize, usize),
-        locale: Locale,
-        pal: &OutspikePalette,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let (total, to_study, adaptable, produced) = counts;
-        let fs_hdr = scaled_f32(11.2, cx);
-        let options: [(Option<StudyWorkflowStatus>, &'static str, String); 4] = [
-            (
-                None,
-                "saved-status-filter-all",
-                format!("{} ({total})", radar::filter_all(locale)),
-            ),
-            (
-                Some(StudyWorkflowStatus::ToStudy),
-                "saved-status-filter-to-study",
-                format!(
-                    "{} ({to_study})",
-                    StudyWorkflowStatus::ToStudy.label(locale)
-                ),
-            ),
-            (
-                Some(StudyWorkflowStatus::Adaptable),
-                "saved-status-filter-adaptable",
-                format!(
-                    "{} ({adaptable})",
-                    StudyWorkflowStatus::Adaptable.label(locale)
-                ),
-            ),
-            (
-                Some(StudyWorkflowStatus::Produced),
-                "saved-status-filter-produced",
-                format!(
-                    "{} ({produced})",
-                    StudyWorkflowStatus::Produced.label(locale)
-                ),
-            ),
-        ];
-
-        h_flex()
-            .id("saved-workflow-filter-banner")
-            .w_full()
-            .flex_shrink_0()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_4()
-            .py(px(7.0))
-            .bg(pal.bg_panel)
-            .border_b_1()
-            .border_color(pal.border)
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .text_size(fs_hdr)
-                    .font_bold()
-                    .text_color(pal.text_sec)
-                    .child(Icon::new(IconName::BookmarkCheck).size(px(13.0)))
-                    .child(radar::saved_pipeline_header(locale)),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .children(options.into_iter().map(|(status_opt, btn_id, label)| {
-                        let is_active = active_filter == status_opt;
-                        Button::new(btn_id)
-                            .xsmall()
-                            .when(is_active, Button::primary)
-                            .when(!is_active, Button::outline)
-                            .label(label)
-                            .on_click(move |_, _, cx| {
-                                GlobalStore::get(cx).update(cx, |store, cx| {
-                                    store.set_saved_status_filter(status_opt, cx);
-                                });
-                            })
-                    })),
             )
     }
 
@@ -335,6 +265,7 @@ impl RadarGridView {
         let (
             locale,
             has_api_key,
+            radar_mode,
             total_cached,
             active_nav,
             active_pack_info,
@@ -349,16 +280,24 @@ impl RadarGridView {
             watchlist_duration_mode,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
-            let (pack_info, pack_cached) = match &store.active_nav {
-                NavTarget::NichePack(pid) => (
-                    store.packs.iter().find(|p| p.id == pid.as_ref()).cloned(),
-                    store.pack_hit_count(pid.as_ref()),
-                ),
+            let (pack_info, pack_cached) = match store.active_scope() {
+                PackScope::Pack(pid)
+                    if matches!(
+                        store.active_nav,
+                        NavTarget::OutlierScout | NavTarget::FreshBreakouts
+                    ) =>
+                {
+                    (
+                        store.packs.iter().find(|p| p.id == pid.as_ref()).cloned(),
+                        store.pack_hit_count_for_mode(store.radar_mode, pid.as_ref()),
+                    )
+                }
                 _ => (None, store.total_cached_count()),
             };
             (
                 store.locale,
                 store.has_api_key,
+                store.radar_mode,
                 store.total_cached_count(),
                 store.active_nav.clone(),
                 pack_info,
@@ -374,7 +313,7 @@ impl RadarGridView {
             )
         };
 
-        let scoped_cached_count = if matches!(active_nav, NavTarget::NichePack(_)) {
+        let scoped_cached_count = if active_pack_info.is_some() {
             active_pack_cached
         } else {
             total_cached
@@ -428,13 +367,23 @@ impl RadarGridView {
             && scoped_cached_count == 0
         {
             let pack_title = pack.display_name(locale);
-            let seed_cnt = pack.enabled_query_count();
-            let total_seed_cnt = pack.queries.len();
-            let subs_cap = format_compact_views(pack.default_max_subs);
+            let seed_cnt = resolve_queries_for_pack_mode(pack, radar_mode).len();
+            let total_seed_cnt = raw_queries_for_pack_mode(pack, radar_mode).len();
+            let subs_cap = if radar_mode == RadarMode::FreshBreakout {
+                radar::filter_unlimited(locale).to_owned()
+            } else {
+                format_compact_views(pack.default_max_subs)
+            };
             (
                 parse_pack_icon(&pack.icon),
                 radar::empty_pack_headline(locale, pack_title),
                 radar::empty_pack_sub(locale, seed_cnt, total_seed_cnt, &subs_cap),
+            )
+        } else if scoped_cached_count == 0 && matches!(active_nav, NavTarget::FreshBreakouts) {
+            (
+                IconName::Flame,
+                radar::empty_fresh_ready_headline(locale).to_owned(),
+                radar::empty_fresh_ready_sub(locale).to_owned(),
             )
         } else if scoped_cached_count == 0 {
             (

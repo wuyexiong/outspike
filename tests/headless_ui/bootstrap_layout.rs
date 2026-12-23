@@ -25,8 +25,8 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
     let initial_check = cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
 
-        // 1. Verify 3-pane workbench & isolated SQLite cold-start initialization
-        assert!(ws.read(cx).is_inspector_open());
+        // 1. Verify 2-pane list workbench (no permanently open narrow right drawer) & isolated SQLite cold-start
+        assert!(!ws.read(cx).is_inspector_open());
         assert_eq!(Theme::global(cx).font_size, DESKTOP_BASE_FONT_SIZE);
         assert_eq!(cx.global::<GlobalStore>().read(cx).packs.len(), 9);
         assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::En);
@@ -42,7 +42,7 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
-            Some("Scout Active Pack")
+            Some("Scan \"Indie SaaS & Apps\" Outliers")
         );
         assert_eq!(window.find("btn-export-outliers").label(), Some("Export"));
         assert_eq!(window.find("btn-toggle-locale").label(), Some("EN"));
@@ -63,7 +63,7 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
-            Some("一键扫描当前赛道")
+            Some("扫描「独立开发与赚钱应用」低粉爆款")
         );
         assert_eq!(window.find("btn-export-outliers").label(), Some("导出"));
         for fid in [
@@ -79,7 +79,7 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
             let fb_zh = window.find(fid).bounds();
             assert_eq!(fb_zh.size.height, FILTER_CONTROL_HEIGHT);
             assert!(
-                fb_zh.bottom() <= px(132.0),
+                fb_zh.bottom() <= px(176.0),
                 "ZhCn filter control `{fid}` overflowed vertically out of top filter bar: {fb_zh:?}"
             );
         }
@@ -115,7 +115,7 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
                 let fb = window.find(fid).bounds();
                 assert_eq!(fb.size.height, FILTER_CONTROL_HEIGHT);
                 assert!(
-                    fb.bottom() <= px(132.0),
+                    fb.bottom() <= px(176.0),
                     "{target_loc:?} filter control `{fid}` overflowed top filter bar: {fb:?}"
                 );
             }
@@ -146,7 +146,7 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
-            Some("Scout Active Pack")
+            Some("Scan \"Indie SaaS & Apps\" Outliers")
         );
     });
     assert!(en_check.is_ok());
@@ -209,8 +209,8 @@ fn cold_start_empty_settings_button_and_global_shortcuts_open_dialogs(cx: &mut T
         window.render_frame(cx);
         assert!(!window.has_active_dialog(cx));
 
-        // 3. Clicking sidebar "+ New" button opens PackEditorDialog immediately
-        window.click("btn-sidebar-new-pack", cx);
+        // 3. Clicking top scope bar "+ New" button opens PackEditorDialog immediately
+        window.click("btn-new-custom-pack", cx);
         window.render_frame(cx);
         assert!(window.has_active_dialog(cx));
         assert!(window.find("pack-editor-name").visible());
@@ -347,24 +347,16 @@ fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4
 
     // Assert full-width 16:9 proportional cover (zero right-side gap!) + non-overlapping title across 2, 3, 4, and 5 columns:
     // - Initial (sidebar ON, inspector ON at 1440px) -> 2 columns
-    // - Toggle sidebar OFF (sidebar OFF, inspector ON) -> 3 columns
-    // - Toggle sidebar ON + inspector OFF -> 4 columns
-    // - Toggle sidebar OFF (sidebar OFF, inspector OFF) -> 5 columns
-    let column_transitions: [(Option<&str>, Option<&str>, usize); 4] = [
-        (None, None, 2),
-        (Some(toggle_sb), None, 3),
-        (Some(toggle_sb), Some(toggle_insp), 4),
-        (Some(toggle_sb), None, 5),
-    ];
+    // In full-width list mode (no narrow right drawer) at 1440px window width:
+    // - Initial (sidebar ON) -> 4 columns
+    // - Toggle sidebar OFF -> 5 columns
+    // - Toggle sidebar ON -> 4 columns
+    let _ = toggle_insp;
+    let column_transitions: [(Option<&str>, usize); 3] =
+        [(None, 4), (Some(toggle_sb), 5), (Some(toggle_sb), 4)];
 
-    for (k1, k2, expected_cols) in column_transitions {
+    for (k1, expected_cols) in column_transitions {
         if let Some(key) = k1 {
-            let step = cx.update_window(window.into(), |_, window, cx| {
-                window.press(key, cx);
-            });
-            assert!(step.is_ok());
-        }
-        if let Some(key) = k2 {
             let step = cx.update_window(window.into(), |_, window, cx| {
                 window.press(key, cx);
             });
@@ -420,14 +412,6 @@ fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4
         assert!(verify_cols.is_ok());
     }
 
-    // Restore sidebar & inspector
-    let restore_panes = cx.update_window(window.into(), |_, window, cx| {
-        window.press(toggle_sb, cx);
-        window.press(toggle_insp, cx);
-    });
-    assert!(restore_panes.is_ok());
-    cx.run_until_parked();
-
     // 2a. Type a partial keyword in topbar-quick-search -> top filter-bar Reset button clears topbar-quick-search
     let type_partial = cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
@@ -445,8 +429,8 @@ fn reset_filters_clears_topbar_quick_search_and_card_title_sits_strictly_below_4
         );
         assert!(window.find("filter-bar-reset").visible());
         assert!(
-            window.find("filter-select-sort").bounds().bottom() <= px(132.0),
-            "filter-select-sort must stay inside 2-row filter bar even when Reset is visible"
+            window.find("filter-select-sort").bounds().bottom() <= px(176.0),
+            "filter-select-sort must stay inside top header even when Reset is visible"
         );
 
         window.click("filter-bar-reset", cx);
@@ -563,7 +547,17 @@ fn workspace_thumbnail_caches_prevent_global_asset_leak_evict_lru_and_flush_on_c
         assert_eq!(grid_img.size(0).width.0, 640);
         assert_eq!(grid_img.size(0).height.0, 360);
 
-        // Inspector keeps full 1280x720 legibility for the active selected video
+        // Open VideoDetail so Focused Video Detail Studio decodes full 1280x720 legibility cover
+        let first_pick = Arc::clone(&outliers[0]);
+        GlobalStore::get(cx).update(cx, |store, cx| store.open_video_detail(first_pick, cx));
+        window.render_frame(cx);
+    });
+    assert!(after_grid_decode.is_ok());
+    cx.run_until_parked();
+
+    let after_detail_decode = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let first_res = Resource::from(thumb_paths[0].clone());
         let insp_cache = ws.read(cx).inspector_view().read(cx).thumb_cache().clone();
         let insp_img = insp_cache
             .read(cx)
@@ -572,13 +566,13 @@ fn workspace_thumbnail_caches_prevent_global_asset_leak_evict_lru_and_flush_on_c
         assert_eq!(insp_img.size(0).width.0, 1280);
         assert_eq!(insp_img.size(0).height.0, 720);
     });
-    assert!(after_grid_decode.is_ok());
+    assert!(after_detail_decode.is_ok());
 
-    // Select all 6 videos sequentially so Inspector cycles past its 4-entry LRU cap
+    // Open all 6 videos sequentially in VideoDetail so Inspector cycles past its 4-entry LRU cap
     for outlier in &outliers {
         let pick = Arc::clone(outlier);
         let _ = cx.update_window(window.into(), |_, window, cx| {
-            GlobalStore::get(cx).update(cx, |store, cx| store.select_video(Some(pick), cx));
+            GlobalStore::get(cx).update(cx, |store, cx| store.open_video_detail(pick, cx));
             window.render_frame(cx);
         });
         cx.run_until_parked();

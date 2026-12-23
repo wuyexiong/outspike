@@ -1,5 +1,6 @@
 use super::{
-    AppStore, DirectInspectBanner, NavTarget, PoolScanProvenance, PoolSourceKind, StoreEvent,
+    AppStore, DirectInspectBanner, NavTarget, PackScope, PoolScanProvenance, PoolSourceKind,
+    StoreEvent,
 };
 use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
@@ -168,13 +169,41 @@ impl AppStore {
         }
     }
 
-    pub fn set_radar_view_mode(&mut self, next_view: RadarViewMode, cx: &mut Context<Self>) {
-        if self.radar_view_mode == next_view {
-            return;
+    pub fn active_scope(&self) -> &PackScope {
+        match self.effective_list_nav() {
+            NavTarget::FreshBreakouts => &self.fresh_scope,
+            _ => &self.outlier_scope,
         }
+    }
+
+    pub fn set_radar_view_mode(&mut self, next_view: RadarViewMode, cx: &mut Context<Self>) {
+        let changed = self.radar_view_mode != next_view;
         self.radar_view_mode = next_view;
-        cx.emit(StoreEvent::ViewModeChanged(next_view));
-        cx.notify();
+        match self.effective_list_nav() {
+            NavTarget::OutlierScout => {
+                if self.outlier_view_mode != next_view
+                    || self.settings.outlier_view_mode != next_view
+                {
+                    self.outlier_view_mode = next_view;
+                    self.settings.outlier_view_mode = next_view;
+                    self.persist_preferences_async(cx);
+                }
+            }
+            NavTarget::FreshBreakouts => {
+                if self.fresh_view_mode != next_view || self.settings.fresh_view_mode != next_view {
+                    self.fresh_view_mode = next_view;
+                    self.settings.fresh_view_mode = next_view;
+                    self.persist_preferences_async(cx);
+                }
+            }
+            _ => {
+                self.non_discovery_view_mode = next_view;
+            }
+        }
+        if changed {
+            cx.emit(StoreEvent::ViewModeChanged(next_view));
+            cx.notify();
+        }
     }
 
     /// Returns the Unix timestamp of a valid non-expired `pack_outliers:*` snapshot in SQLite
@@ -249,23 +278,18 @@ impl AppStore {
         self.pack_scan_snapshots
             .insert(cache_key.into(), fetched_at_unix);
         if let Some(prov) = provenance {
-            self.pool_provenance_by_pack
-                .insert(prov.pack_id.clone(), prov);
+            self.pool_provenance_by_mode_pack
+                .insert((prov.mode, prov.pack_id.clone()), prov);
         }
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
     }
 
     /// Computes the synchronous 0ms mode-provenance, cache-freshness, and pre-scan quota context
-    /// for the center discovery workbench (`AllOutliers` / `NichePack`, excluding direct-URL,
-    /// `SavedBookmarks`, and `ChannelWatchlist` views).
+    /// for the center discovery workbench (`OutlierScout` / `FreshBreakouts`).
     pub fn active_discovery_context(&self) -> Option<DiscoveryModeContext> {
-        let (target_pack, is_all_packs_union) = match &self.active_nav {
-            NavTarget::NichePack(pid) => {
-                let pack = self.packs.iter().find(|p| p.id == pid.as_ref())?.clone();
-                (pack, false)
-            }
-            NavTarget::AllOutliers => {
+        let (target_pack, is_all_packs_union) = match self.effective_list_nav() {
+            NavTarget::OutlierScout | NavTarget::FreshBreakouts => {
                 if self.active_direct_banner.is_some() {
                     return None;
                 }
@@ -276,22 +300,28 @@ impl AppStore {
                         name_zh: format!("突击搜索: {kw}"),
                         icon: "Search".to_owned(),
                         queries: vec![kw.to_string()],
-                        disabled_queries: Vec::new(),
                         default_lang: self.search_lang.to_string(),
                         default_max_subs: self.filters.max_subs,
-                        is_builtin: false,
                         sort_order: 999,
+                        ..NichePack::default()
                     };
                     (adhoc, false)
                 } else {
-                    (self.active_pack()?, true)
+                    match self.active_scope() {
+                        PackScope::Pack(pid) => {
+                            let pack = self.packs.iter().find(|p| p.id == pid.as_ref())?.clone();
+                            (pack, false)
+                        }
+                        PackScope::AllScanned => (self.active_pack()?, true),
+                    }
                 }
             }
             NavTarget::SavedBookmarks
             | NavTarget::ChannelWatchlist
             | NavTarget::CreatorLab(_)
             | NavTarget::RecentLookups
-            | NavTarget::SwipeLibrary => return None,
+            | NavTarget::SwipeLibrary
+            | NavTarget::VideoDetail(_) => return None,
         };
 
         let norm_lang = self.search_lang.trim().to_ascii_lowercase();
@@ -316,9 +346,11 @@ impl AppStore {
             .copied()
             .filter(|&ts| now_unix.saturating_sub(ts) <= cache_ttl_secs);
 
+        let active_mode_pool = self.pool_for_mode(self.radar_mode);
         let pool_total_count = if is_all_packs_union {
-            self.all_cached_outliers.len()
-        } else if !self.current_pack_outliers.is_empty()
+            active_mode_pool.len()
+        } else if self.active_custom_query.is_some()
+            && !self.current_pack_outliers.is_empty()
             && self
                 .current_pack_outliers
                 .first()
@@ -326,10 +358,15 @@ impl AppStore {
         {
             self.current_pack_outliers.len()
         } else {
-            self.all_cached_outliers
+            active_mode_pool
                 .iter()
                 .filter(|v| v.pack_id == target_pack.id)
                 .count()
+        };
+
+        let default_days = match self.radar_mode {
+            RadarMode::Outlier => 90,
+            RadarMode::FreshBreakout => 7,
         };
 
         let pool_source = if is_all_packs_union {
@@ -337,12 +374,14 @@ impl AppStore {
                 PoolSourceKind::EmptyNotScanned
             } else {
                 PoolSourceKind::MergedOrMismatchedPool {
-                    origin_mode: Some(RadarMode::Outlier),
-                    origin_days: Some(90),
+                    origin_mode: Some(self.radar_mode),
+                    origin_days: Some(default_days),
                     is_all_packs_union: true,
                 }
             }
-        } else if let Some(prov) = self.pool_provenance_by_pack.get(&target_pack.id)
+        } else if let Some(prov) = self
+            .pool_provenance_by_mode_pack
+            .get(&(self.radar_mode, target_pack.id.clone()))
             && prov.cache_key == expected_cache_key
         {
             PoolSourceKind::ExactModeScan {
@@ -356,10 +395,12 @@ impl AppStore {
         } else if pool_total_count == 0 {
             PoolSourceKind::EmptyNotScanned
         } else {
-            let prov = self.pool_provenance_by_pack.get(&target_pack.id);
+            let prov = self
+                .pool_provenance_by_mode_pack
+                .get(&(self.radar_mode, target_pack.id.clone()));
             PoolSourceKind::MergedOrMismatchedPool {
-                origin_mode: prov.map_or(Some(RadarMode::Outlier), |p| Some(p.mode)),
-                origin_days: prov.map_or(Some(90), |p| Some(p.days)),
+                origin_mode: prov.map_or(Some(self.radar_mode), |p| Some(p.mode)),
+                origin_days: prov.map_or(Some(default_days), |p| Some(p.days)),
                 is_all_packs_union: false,
             }
         };
@@ -394,37 +435,29 @@ impl AppStore {
         })
     }
 
-    /// Switches between `RadarMode::Outlier` (low-subscriber anomalies) and
-    /// `RadarMode::FreshBreakout` (short-window VPH surging hits) while keeping each mode's
-    /// filter parameters completely isolated.
+    /// Switches between `NavTarget::OutlierScout` (`RadarMode::Outlier`) and
+    /// `NavTarget::FreshBreakouts` (`RadarMode::FreshBreakout`) while keeping each mode's
+    /// pool, scope, view mode, and filter parameters completely isolated.
     pub fn set_radar_mode(&mut self, next_mode: RadarMode, cx: &mut Context<Self>) {
-        if self.radar_mode == next_mode {
+        let target_nav = match next_mode {
+            RadarMode::Outlier => NavTarget::OutlierScout,
+            RadarMode::FreshBreakout => NavTarget::FreshBreakouts,
+        };
+        if self.radar_mode == next_mode && self.active_nav == target_nav {
             return;
         }
-        let shared_keyword = self.filters.keyword.clone();
-        match self.radar_mode {
-            RadarMode::Outlier => self.outlier_mode_filters = self.filters.clone(),
-            RadarMode::FreshBreakout => self.fresh_mode_filters = self.filters.clone(),
-        }
-        self.radar_mode = next_mode;
-        let mut next_filters = match next_mode {
-            RadarMode::Outlier => self.outlier_mode_filters.clone(),
-            RadarMode::FreshBreakout => self.fresh_mode_filters.clone(),
-        };
-        next_filters.keyword = shared_keyword;
-        self.filters = next_filters;
-        self.recompute_visible_snapshot();
-        if !self.selection_in_visible() {
-            let first = self.visible_outliers.front().cloned();
-            self.apply_selected_video(first, cx);
-        }
-        cx.emit(StoreEvent::FiltersSynced);
-        cx.emit(StoreEvent::OutliersUpdated);
-        cx.notify();
+        self.select_discover_nav(target_nav, cx);
     }
 
-    /// Triggered by sidebar `Scout Active Pack` button or `Cmd+R` (`RefreshRadar`).
+    /// Triggered by top Scope Bar `Scout` button or `Cmd+R` (`RefreshRadar`).
     pub fn scout_active_pack(&mut self, force_refresh: bool, cx: &mut Context<Self>) {
+        if let NavTarget::VideoDetail(ref vid) = self.active_nav {
+            if !vid.is_empty() {
+                let target_vid = vid.to_string();
+                self.inspect_video_by_id(&target_vid, force_refresh, cx);
+            }
+            return;
+        }
         if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
             self.refresh_watchlist_now(force_refresh, cx);
             return;
@@ -438,7 +471,10 @@ impl AppStore {
             return;
         }
         if let Some(direct) = self.active_direct_banner.clone()
-            && matches!(self.active_nav, NavTarget::AllOutliers)
+            && matches!(
+                self.active_nav,
+                NavTarget::OutlierScout | NavTarget::FreshBreakouts
+            )
         {
             match direct {
                 DirectInspectBanner::Video { video_id, .. } => {
@@ -456,17 +492,34 @@ impl AppStore {
         }
 
         if let Some(custom_kw) = self.active_custom_query.clone()
-            && matches!(self.active_nav, NavTarget::AllOutliers)
+            && matches!(
+                self.active_nav,
+                NavTarget::OutlierScout | NavTarget::FreshBreakouts
+            )
         {
             self.scout_custom_keyword_inner(&custom_kw, force_refresh, cx);
             return;
         }
 
-        let pack_id = self.active_pack_id.clone();
+        let pack_id = match self.active_scope() {
+            PackScope::Pack(pid) => pid.clone(),
+            PackScope::AllScanned => self.active_pack_id.clone(),
+        };
+        self.active_pack_id = pack_id.clone();
         self.active_custom_query = None;
         self.active_direct_banner = None;
-        self.active_nav = NavTarget::NichePack(pack_id.clone());
-        cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        let next_nav = match self.radar_mode {
+            RadarMode::Outlier => {
+                self.outlier_scope = PackScope::Pack(pack_id);
+                NavTarget::OutlierScout
+            }
+            RadarMode::FreshBreakout => {
+                self.fresh_scope = PackScope::Pack(pack_id);
+                NavTarget::FreshBreakouts
+            }
+        };
+        self.active_nav = next_nav.clone();
+        cx.emit(StoreEvent::NavChanged(next_nav));
 
         if let Some(pack) = self.active_pack() {
             if effective_pack_for_mode(&pack, self.radar_mode).enabled_query_count() == 0 {
@@ -495,7 +548,15 @@ impl AppStore {
         self.filters.keyword.clear();
         self.active_direct_banner = None;
         self.active_custom_query = Some(clean_kw.clone());
-        self.active_nav = NavTarget::AllOutliers;
+        if !matches!(
+            self.active_nav,
+            NavTarget::OutlierScout | NavTarget::FreshBreakouts
+        ) {
+            self.active_nav = match self.radar_mode {
+                RadarMode::Outlier => NavTarget::OutlierScout,
+                RadarMode::FreshBreakout => NavTarget::FreshBreakouts,
+            };
+        }
         cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
 
         let lang = self.search_lang.to_string();
@@ -505,57 +566,16 @@ impl AppStore {
             name_zh: format!("突击搜索: {clean_kw}"),
             icon: "Search".to_owned(),
             queries: vec![clean_kw.to_string()],
-            disabled_queries: Vec::new(),
             default_lang: lang,
             default_max_subs: self.filters.max_subs,
-            is_builtin: false,
             sort_order: 999,
+            ..NichePack::default()
         };
 
         self.scan_generation = self.scan_generation.wrapping_add(1);
         let generation = self.scan_generation;
         self.spawn_scan_pipeline(adhoc_pack, force_refresh, true, generation, cx);
         cx.notify();
-    }
-
-    pub(super) fn merge_scanned_outliers(&mut self, fresh: &[Arc<VideoOutlier>]) {
-        if fresh.is_empty() {
-            return;
-        }
-        let fresh_by_id: HashMap<&str, &Arc<VideoOutlier>> = fresh
-            .iter()
-            .map(|item| (item.video_id.as_str(), item))
-            .collect();
-
-        let mut merged: Vec<Arc<VideoOutlier>> =
-            Vec::with_capacity(self.all_cached_outliers.len() + fresh.len());
-        let mut seen = HashSet::with_capacity(self.all_cached_outliers.len() + fresh.len());
-
-        for item in fresh {
-            if seen.insert(item.video_id.clone()) {
-                merged.push(Arc::clone(item));
-            }
-        }
-        for existing in &self.all_cached_outliers {
-            if seen.insert(existing.video_id.clone()) {
-                if let Some(updated) = fresh_by_id.get(existing.video_id.as_str()) {
-                    merged.push(Arc::clone(updated));
-                } else {
-                    merged.push(Arc::clone(existing));
-                }
-            }
-        }
-        self.all_cached_outliers = merged;
-    }
-
-    pub(super) fn recompute_pack_counts(&mut self) {
-        let mut counts: HashMap<String, usize> = HashMap::new();
-        for item in &self.all_cached_outliers {
-            if !item.pack_id.is_empty() {
-                *counts.entry(item.pack_id.clone()).or_insert(0) += 1;
-            }
-        }
-        self.pack_hit_counts = counts;
     }
 
     /// Center pane filter bar action: pure in-memory millisecond filtering (0 API quota).
@@ -648,7 +668,8 @@ impl AppStore {
         spec: &FilterSpec,
         study_notes: &HashMap<String, VideoStudyNote>,
     ) -> Vec<Arc<VideoOutlier>> {
-        let kw = spec.keyword.trim().to_ascii_lowercase();
+        let kw = spec.keyword.trim().to_lowercase();
+        let tag_needle = kw.trim_start_matches('#').trim();
         let mut items: Vec<Arc<VideoOutlier>> = pool
             .iter()
             .filter(|item| {
@@ -658,11 +679,13 @@ impl AppStore {
                     return false;
                 }
                 if !kw.is_empty() {
-                    let title_match = item.title.to_ascii_lowercase().contains(&kw);
-                    let ch_match = item.channel_title.to_ascii_lowercase().contains(&kw);
-                    let note_match = study_notes
-                        .get(&item.video_id)
-                        .is_some_and(|n| n.takeaway_note.to_ascii_lowercase().contains(&kw));
+                    let title_match = item.title.to_lowercase().contains(&kw);
+                    let ch_match = item.channel_title.to_lowercase().contains(&kw);
+                    let note_match = study_notes.get(&item.video_id).is_some_and(|n| {
+                        n.takeaway_note.to_lowercase().contains(&kw)
+                            || (!tag_needle.is_empty()
+                                && n.tags.iter().any(|t| t.to_lowercase().contains(tag_needle)))
+                    });
                     if !(title_match || ch_match || note_match) {
                         return false;
                     }
@@ -678,10 +701,14 @@ impl AppStore {
     pub(super) fn recompute_visible_snapshot(&mut self) {
         let mut effective_spec = self.filters.clone();
         effective_spec.pack_id = None;
+        let list_nav = self.effective_list_nav().clone();
 
         // Direct URL/ID or @handle inspection bypasses strict discovery caps (max_subs, min_multiplier,
         // max_age_days, per_channel cap) so creators can study any benchmark video or channel freely.
-        if matches!(self.active_nav, NavTarget::AllOutliers) && self.active_direct_banner.is_some()
+        if matches!(
+            list_nav,
+            NavTarget::OutlierScout | NavTarget::FreshBreakouts
+        ) && self.active_direct_banner.is_some()
         {
             let direct_items = Self::filter_curated_pool_without_discovery_caps(
                 &self.current_pack_outliers,
@@ -697,7 +724,7 @@ impl AppStore {
 
         // Saved Bookmarks are explicitly curated by the user (including high-sub benchmark videos
         // inspected via Cmd+K URLs), so they must never be silently hidden by discovery thresholds.
-        if matches!(self.active_nav, NavTarget::SavedBookmarks) {
+        if matches!(list_nav, NavTarget::SavedBookmarks) {
             let status_scoped: Vec<Arc<VideoOutlier>> = match self.saved_status_filter {
                 Some(req_status) => self
                     .bookmarked_outliers
@@ -721,8 +748,8 @@ impl AppStore {
 
         // Watchlist tracks explicitly chosen benchmark creators (including >50K channels discovered
         // via Cmd+K @handle), so bypass discovery subs/multiplier caps and apply group, duration,
-        // hourly recency, and user-chosen Watchlist sort.
-        if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
+        // hourly recency, and user-chosen Watchlist sort over `known_outliers`.
+        if matches!(list_nav, NavTarget::ChannelWatchlist) {
             let mut watched_ids: HashSet<&str> = HashSet::new();
             let mut watched_handles_lower: HashSet<String> = HashSet::new();
             for ch in self
@@ -740,7 +767,7 @@ impl AppStore {
                 }
             }
             let watched_pool: Vec<Arc<VideoOutlier>> = self
-                .all_cached_outliers
+                .known_outliers
                 .iter()
                 .filter(|v| {
                     watched_ids.contains(v.channel_id.as_str())
@@ -772,12 +799,35 @@ impl AppStore {
             return;
         }
 
-        let source_pool: Vec<Arc<VideoOutlier>> = match &self.active_nav {
-            NavTarget::AllOutliers => {
+        let source_pool: Vec<Arc<VideoOutlier>> = match &list_nav {
+            NavTarget::OutlierScout | NavTarget::VideoDetail(_) => {
                 if self.active_custom_query.is_some() {
                     self.current_pack_outliers.clone()
                 } else {
-                    self.all_cached_outliers.clone()
+                    match &self.outlier_scope {
+                        PackScope::AllScanned => self.outlier_pool.clone(),
+                        PackScope::Pack(pack_id) => self
+                            .outlier_pool
+                            .iter()
+                            .filter(|v| v.pack_id == pack_id.as_ref())
+                            .cloned()
+                            .collect(),
+                    }
+                }
+            }
+            NavTarget::FreshBreakouts => {
+                if self.active_custom_query.is_some() {
+                    self.current_pack_outliers.clone()
+                } else {
+                    match &self.fresh_scope {
+                        PackScope::AllScanned => self.fresh_pool.clone(),
+                        PackScope::Pack(pack_id) => self
+                            .fresh_pool
+                            .iter()
+                            .filter(|v| v.pack_id == pack_id.as_ref())
+                            .cloned()
+                            .collect(),
+                    }
                 }
             }
             NavTarget::SavedBookmarks | NavTarget::ChannelWatchlist => {
@@ -790,22 +840,6 @@ impl AppStore {
                     p.recent_uploads.iter().cloned().map(Arc::new).collect()
                 }),
             NavTarget::RecentLookups | NavTarget::SwipeLibrary => Vec::new(),
-            NavTarget::NichePack(pack_id) => {
-                if !self.current_pack_outliers.is_empty()
-                    && self
-                        .current_pack_outliers
-                        .first()
-                        .is_some_and(|v| v.pack_id == pack_id.as_ref())
-                {
-                    self.current_pack_outliers.clone()
-                } else {
-                    self.all_cached_outliers
-                        .iter()
-                        .filter(|v| v.pack_id == pack_id.as_ref())
-                        .cloned()
-                        .collect()
-                }
-            }
         };
 
         let filtered = apply_local_filters(&source_pool, &effective_spec);

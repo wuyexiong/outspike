@@ -73,16 +73,15 @@ fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highli
     v_evergreen.views_to_subs = 45.0;
 
     let step_dual_mode = cx.update_window(window.into(), |_, window, cx| {
+        let fixtures = [
+            Arc::new(v_fresh_big),
+            Arc::new(v_fresh_small),
+            Arc::new(v_evergreen),
+        ];
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.set_auto_network_fetch(false);
-            store.seed_test_outliers(
-                &[
-                    Arc::new(v_fresh_big),
-                    Arc::new(v_fresh_small),
-                    Arc::new(v_evergreen),
-                ],
-                cx,
-            );
+            store.seed_test_outliers_for_mode(RadarMode::Outlier, &fixtures, cx);
+            store.seed_test_outliers_for_mode(RadarMode::FreshBreakout, &fixtures, cx);
         });
         window.render_frame(cx);
 
@@ -104,10 +103,11 @@ fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highli
             );
         }
 
-        // Verify mode switcher geometry obeys FILTER_CONTROL_HEIGHT and top 2-row filter bar bounds
-        let switcher_b = window.find("radar-mode-switcher").bounds();
-        assert_eq!(switcher_b.size.height, FILTER_CONTROL_HEIGHT);
-        assert!(switcher_b.bottom() <= px(132.0));
+        // Verify V1 Top Scope Pill Bar & Outlier Filter Bar geometry
+        assert!(window.find("radar-scope-bar").visible());
+        assert!(window.try_find("radar-mode-switcher").is_none());
+        let scope_all_b = window.find("scope-pill-all").bounds();
+        assert_eq!(scope_all_b.size.height, FILTER_CONTROL_HEIGHT);
         let subs_b = window.find("filter-select-max-subs").bounds();
         let mult_b = window.find("filter-select-min-mult").bounds();
         assert_eq!(subs_b.origin.y, mult_b.origin.y);
@@ -121,8 +121,8 @@ fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highli
         });
         window.render_frame(cx);
 
-        // 2. One-click switch to Fresh Breakout mode via live UI button
-        window.click("btn-mode-fresh", cx);
+        // 2. One-click switch to Fresh Breakouts via left primary sidebar
+        window.click("sidebar-nav-fresh", cx);
         window.render_frame(cx);
 
         {
@@ -138,7 +138,9 @@ fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highli
             assert_eq!(store.visible_outliers[1].video_id, "vid_fresh_small_ai");
         }
 
-        // <48h fresh breakout card renders both VPH surge pill and VPH velocity metric cell
+        // Switch Fresh Breakouts to Cover Wall Grid to inspect <48h VPH card pills
+        window.click("btn-view-grid", cx);
+        window.render_frame(cx);
         assert!(window.find("outlier-vph-pill-vid_fresh_big_ai").visible());
         assert!(window.find("outlier-velocity-vid_fresh_big_ai").visible());
         assert!(window.find("outlier-vph-pill-vid_fresh_small_ai").visible());
@@ -164,8 +166,8 @@ fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highli
             assert_eq!(store.filters.sort_by, SortBy::TotalViews);
         }
 
-        // 3. Click back to Outlier mode: Outlier's own customized 15K / 180d / TeardownPriority is intact
-        window.click("btn-mode-outlier", cx);
+        // 3. Click back to Outlier mode via left sidebar: Outlier's own customized 15K / 180d / TeardownPriority is intact
+        window.click("sidebar-nav-outlier", cx);
         window.render_frame(cx);
         {
             let store = cx.global::<GlobalStore>().read(cx);
@@ -175,9 +177,9 @@ fn dual_mode_radar_switcher_preserves_independent_presets_and_renders_vph_highli
             assert_eq!(store.filters.sort_by, SortBy::TeardownPriority);
         }
 
-        // 4. Switch back to Fresh Breakout: Fresh's own customized 24h / TotalViews is intact,
+        // 4. Switch back to Fresh Breakouts: Fresh's own customized 24h / TotalViews is intact,
         // and Reset restores Fresh Breakout's own preset (7d / unlimited / VPH) without touching Outlier!
-        window.click("btn-mode-fresh", cx);
+        window.click("sidebar-nav-fresh", cx);
         window.render_frame(cx);
         {
             let store = cx.global::<GlobalStore>().read(cx);
@@ -289,25 +291,24 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
     v_low_sub.velocity_multiplier = 9.2;
 
     let step = cx.update_window(window.into(), |_, window, cx| {
+        let fixtures = [
+            Arc::new(v_sub7d_surge),
+            Arc::new(v_deep_long),
+            Arc::new(v_low_sub),
+        ];
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.set_auto_network_fetch(false);
-            store.seed_test_outliers(
-                &[
-                    Arc::new(v_sub7d_surge),
-                    Arc::new(v_deep_long),
-                    Arc::new(v_low_sub),
-                ],
-                cx,
-            );
+            store.seed_test_outliers_for_mode(RadarMode::Outlier, &fixtures, cx);
+            store.seed_test_outliers_for_mode(RadarMode::FreshBreakout, &fixtures, cx);
         });
         window.render_frame(cx);
 
-        // Verify `btn-filter-include-long` obeys exact FILTER_CONTROL_HEIGHT and 2-row top filter bar bounds
+        // Verify `btn-filter-include-long` obeys exact FILTER_CONTROL_HEIGHT and compact top header bounds
         let long_btn_b = window.find("btn-filter-include-long").bounds();
         assert_eq!(long_btn_b.size.height, FILTER_CONTROL_HEIGHT);
         assert!(
-            long_btn_b.bottom() <= px(132.0),
-            "include_long toggle must fit within compact 2-row filter bar: {long_btn_b:?}"
+            long_btn_b.bottom() <= px(176.0),
+            "include_long toggle must fit within compact top header: {long_btn_b:?}"
         );
         assert!(!cx.global::<GlobalStore>().read(cx).filters.include_long);
 
@@ -320,6 +321,8 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
             assert_eq!(store.visible_outliers[0].video_id, "vid_s5_low_sub");
         }
         assert!(window.find("outlier-vel-mult-vid_s5_low_sub").visible());
+        window.click("outlier-card-vid_s5_low_sub", cx);
+        window.render_frame(cx);
         scroll_into_view(
             window,
             "inspector-tab-scroll-body",
@@ -327,9 +330,13 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
             cx,
         );
         assert!(window.find("inspector-velocity-multiplier-row").visible());
+        window.click("btn-detail-back", cx);
+        window.render_frame(cx);
 
-        // Switch into Fresh Breakout mode: default min_multiplier == 0.0 rescues BOTH <1.0x cumulative <24h surges!
-        window.click("btn-mode-fresh", cx);
+        // Switch into Fresh Breakouts via left sidebar + Grid view: default min_multiplier == 0.0 rescues BOTH <1.0x cumulative <24h surges!
+        window.click("sidebar-nav-fresh", cx);
+        window.render_frame(cx);
+        window.click("btn-view-grid", cx);
         window.render_frame(cx);
         {
             let store = cx.global::<GlobalStore>().read(cx);
@@ -344,7 +351,7 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
         assert!(window.find("outlier-vel-mult-vid_s5_surge_6h").visible());
         assert!(window.find("outlier-vel-mult-vid_s5_long_34m").visible());
 
-        // Click `btn-filter-include-long` in Fresh Breakout mode -> enables include_long + shows Reset button
+        // Click `btn-filter-include-long` in Fresh Breakouts -> enables include_long + shows Reset button
         window.click("btn-filter-include-long", cx);
         window.render_frame(cx);
         {
@@ -368,8 +375,8 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
         }
         assert!(window.find("filter-bar-reset").visible());
         assert!(
-            window.find("filter-select-sort").bounds().bottom() <= px(132.0),
-            "filter-select-sort must stay inside 2-row filter bar even when Reset is visible"
+            window.find("filter-select-sort").bounds().bottom() <= px(176.0),
+            "filter-select-sort must stay inside compact top header even when Reset is visible"
         );
 
         // Sort by VelocityMultiplier: 42.5x (`vid_s5_surge_6h`) jumps ahead of 12.0x (`vid_s5_long_34m`)!
@@ -385,7 +392,7 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
             assert_eq!(store.visible_outliers[1].video_id, "vid_s5_long_34m");
         }
 
-        // Click `vid_s5_surge_6h` and verify Inspector Math tab renders `inspector-velocity-multiplier-row`
+        // Click `vid_s5_surge_6h` to open VideoDetail and verify Math tab renders `inspector-velocity-multiplier-row`
         window.click("outlier-card-vid_s5_surge_6h", cx);
         window.render_frame(cx);
         scroll_into_view(
@@ -396,15 +403,19 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
         );
         assert!(window.find("inspector-velocity-multiplier-row").visible());
 
-        // Switch across all 5 locales and verify `btn-filter-include-long` still fits strictly inside 2-row filter bar (`<= 132px`)
+        // Return to Radar Grid list mode before auditing 5-locale filter bar geometry
+        window.click("btn-detail-back", cx);
+        window.render_frame(cx);
+
+        // Switch across all 5 locales and verify `btn-filter-include-long` still fits strictly inside compact top header
         for loc in Locale::ALL {
             GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(loc, cx));
             window.render_frame(cx);
             let long_b = window.find("btn-filter-include-long").bounds();
             assert_eq!(long_b.size.height, FILTER_CONTROL_HEIGHT);
             assert!(
-                long_b.bottom() <= px(132.0),
-                "[{loc:?}] btn-filter-include-long overflowed 2-row filter bar: {long_b:?}"
+                long_b.bottom() <= px(176.0),
+                "[{loc:?}] btn-filter-include-long overflowed compact top header: {long_b:?}"
             );
         }
 
@@ -513,11 +524,10 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
         window.render_frame(cx);
 
         for selector in [
-            "radar-mode-context-bar",
+            "radar-scope-bar",
             "radar-context-pool-badge",
-            "radar-context-freshness",
             "radar-context-quota-pill",
-            "btn-context-scan-mode",
+            "btn-scout-active-pack",
             "radar-view-switcher",
             "btn-view-grid",
             "btn-view-table",
@@ -543,8 +553,10 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
             "90d 低粉合并池"
         );
 
-        // Switch to Fresh Breakout (7d, order=viewCount, Top-45 guardrail): uncached estimate = ~660 units
-        window.click("btn-mode-fresh", cx);
+        // Switch to Fresh Breakouts (7d, order=viewCount, Top-45 guardrail) & select tech_ai scope: uncached estimate = ~660 units
+        window.click("sidebar-nav-fresh", cx);
+        window.render_frame(cx);
+        window.click("scope-pill-tech_ai", cx);
         window.render_frame(cx);
         let ctx_fresh_uncached = cx
             .global::<GlobalStore>()
@@ -585,7 +597,7 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
             "0 点缓存命中"
         );
 
-        window.click("btn-context-scan-mode", cx);
+        window.click("btn-scout-active-pack", cx);
         window.render_frame(cx);
     });
     assert!(step_ctx_1.is_ok());
@@ -627,11 +639,13 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
             assert!(window.find(toggle_id).visible());
         }
 
-        let est_before = form.read(cx).current_quota_estimate(cx);
-        assert_eq!(est_before.total_seed_count, 5);
-        assert_eq!(est_before.enabled_seed_count, 5);
+        let (est_outlier_before, est_fresh_before) = form.read(cx).quota_estimates_both_modes(cx);
+        assert_eq!(est_outlier_before.total_seed_count, 5);
+        assert_eq!(est_outlier_before.enabled_seed_count, 5);
+        assert_eq!(est_fresh_before.total_seed_count, 5);
+        assert_eq!(est_fresh_before.enabled_seed_count, 5);
 
-        // Pause 2 individual seed phrases (`1` and `3`) across multiple redraws (BC-07 check)
+        // Pause 2 individual Outlier seed phrases (`1` and `3`) across multiple redraws (BC-07 check)
         window.click("pack-seed-toggle-1", cx);
         window.render_frame(cx);
         window.click("pack-seed-toggle-3", cx);
@@ -643,10 +657,10 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
             queries_entity_id,
             "BC-07: TextareaState entity must remain stable across per-seed toggle redraws"
         );
-        let est_after = form.read(cx).current_quota_estimate(cx);
-        assert_eq!(est_after.total_seed_count, 5);
-        assert_eq!(est_after.enabled_seed_count, 3);
-        assert!(est_after.estimated_units < est_before.estimated_units);
+        let (est_outlier_after, _) = form.read(cx).quota_estimates_both_modes(cx);
+        assert_eq!(est_outlier_after.total_seed_count, 5);
+        assert_eq!(est_outlier_after.enabled_seed_count, 3);
+        assert!(est_outlier_after.estimated_units < est_outlier_before.estimated_units);
 
         let draft_before_save = form.read(cx).build_draft(None, cx);
         assert_eq!(
@@ -686,6 +700,13 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
         });
         window.render_frame(cx);
 
+        // FreshBreakouts defaults to CompactTable; toggle to Grid first to verify card rendering, then back to Table
+        assert_eq!(
+            cx.global::<GlobalStore>().read(cx).radar_view_mode,
+            RadarViewMode::CompactTable
+        );
+        window.click("btn-view-grid", cx);
+        window.render_frame(cx);
         assert_eq!(
             cx.global::<GlobalStore>().read(cx).radar_view_mode,
             RadarViewMode::Grid
@@ -722,9 +743,10 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
             SortBy::VelocityMultiplier
         );
 
-        // Click row to select & sync Right Teardown Inspector
+        // Click row to open Focused Video Detail Studio, then return losslessly to Compact Table
         window.click("table-row-vid_s53_row_03", cx);
         window.render_frame(cx);
+        assert!(workspace.read(cx).is_inspector_open());
         assert_eq!(
             cx.global::<GlobalStore>()
                 .read(cx)
@@ -733,13 +755,17 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
                 .map(|v| v.video_id.as_str()),
             Some("vid_s53_row_03")
         );
+        window.click("btn-detail-back", cx);
+        window.render_frame(cx);
+        assert!(!workspace.read(cx).is_inspector_open());
 
-        // Check 2 videos for Topic Compare & toggle Bookmark without clobbering selected_video
+        // Check 2 videos for Topic Compare & toggle Bookmark without entering VideoDetail or clobbering selected_video
         window.click("table-cmp-vid_s53_row_01", cx);
         window.click("table-cmp-vid_s53_row_02", cx);
         window.click("table-bm-vid_s53_row_01", cx);
         window.render_frame(cx);
 
+        assert!(!workspace.read(cx).is_inspector_open());
         assert!(window.find("compare-action-bar").visible());
         let store = cx.global::<GlobalStore>().read(cx);
         assert_eq!(store.compare_selected_ids.len(), 2);
@@ -775,7 +801,7 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
             GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(loc, cx));
             window.render_frame(cx);
             assert_eq!(cx.global::<GlobalStore>().read(cx).locale, loc);
-            assert!(window.find("radar-mode-context-bar").visible());
+            assert!(window.find("radar-scope-bar").visible());
             assert!(window.find("radar-table-header").visible());
         }
 
@@ -807,17 +833,17 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
         window.render_frame(cx);
 
         let pane_bounds = window.find("center-radar-pane").bounds();
-        let context_bar_bounds = window.find("radar-mode-context-bar").bounds();
-        let scan_btn_bounds = window.find("btn-context-scan-mode").bounds();
+        let scope_bar_bounds = window.find("radar-scope-bar").bounds();
+        let scan_btn_bounds = window.find("btn-scout-active-pack").bounds();
         let row_bounds = window.find("table-row-vid_s53_row_00").bounds();
 
         assert!(
             scan_btn_bounds.right() <= pane_bounds.right() + px(1.5),
-            "1120px min-width: mode context scan button ({scan_btn_bounds:?}) must not overflow center pane ({pane_bounds:?})"
+            "1120px min-width: scope bar scan button ({scan_btn_bounds:?}) must not overflow center pane ({pane_bounds:?})"
         );
         assert!(
-            context_bar_bounds.size.width <= pane_bounds.size.width + px(1.5),
-            "1120px min-width: mode context bar must fit inside center pane"
+            scope_bar_bounds.size.width <= pane_bounds.size.width + px(1.5),
+            "1120px min-width: scope bar must fit inside center pane"
         );
         assert!(
             row_bounds.right() <= pane_bounds.right() + px(1.5),

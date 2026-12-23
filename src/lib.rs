@@ -119,11 +119,35 @@ pub fn bind_workspace_global_actions(
     }
 
     {
-        let ws = weak_ws;
+        let ws = weak_ws.clone();
         cx.on_action(move |_: &actions::ToggleInspector, cx: &mut App| {
-            if let Some(view) = ws.upgrade() {
-                view.update(cx, WorkspaceView::toggle_inspector);
-            }
+            let ws_inner = ws.clone();
+            cx.defer(move |cx| {
+                let blocked_by_dialog = win_handle
+                    .update(cx, |_, window, cx| window.has_active_dialog(cx))
+                    .unwrap_or(false);
+                if !blocked_by_dialog && let Some(view) = ws_inner.upgrade() {
+                    view.update(cx, WorkspaceView::toggle_inspector);
+                }
+            });
+        });
+    }
+
+    {
+        let ws = weak_ws;
+        cx.on_action(move |_: &actions::CloseVideoDetail, cx: &mut App| {
+            let ws_inner = ws.clone();
+            cx.defer(move |cx| {
+                let blocked_by_dialog = win_handle
+                    .update(cx, |_, window, cx| window.has_active_dialog(cx))
+                    .unwrap_or(false);
+                if !blocked_by_dialog {
+                    let closed = GlobalStore::get(cx).update(cx, AppStore::close_video_detail);
+                    if closed && let Some(view) = ws_inner.upgrade() {
+                        view.update(cx, |_, cx| cx.notify());
+                    }
+                }
+            });
         });
     }
 
@@ -710,6 +734,17 @@ mod tests {
                     ]),
                     cx,
                 );
+            });
+            window.render_frame(cx);
+
+            // List mode starts without the narrow right drawer; opening VideoDetail activates full-width studio
+            assert!(!ws_entity.read(cx).is_inspector_open());
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                let chosen = store
+                    .selected_video
+                    .clone()
+                    .unwrap_or_else(|| panic!("expected selected video"));
+                store.open_video_detail(chosen, cx);
             });
             window.render_frame(cx);
 

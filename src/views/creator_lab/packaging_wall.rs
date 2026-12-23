@@ -46,7 +46,7 @@ impl CreatorLabView {
             .when(clickable, |el| {
                 el.cursor_pointer().on_click(move |_, _, cx| {
                     if let Some(v) = click_video.clone() {
-                        Self::select_video_for_inspector(v, cx);
+                        Self::select_video_for_inspector(v, None, cx);
                     }
                 })
             })
@@ -188,7 +188,7 @@ impl CreatorLabView {
                                 el.cursor_pointer()
                                     .hover(|s| s.border_color(pal.accent))
                                     .on_click(move |_, _, cx| {
-                                        Self::select_video_for_inspector(sample.clone(), cx);
+                                        Self::select_video_for_inspector(sample.clone(), None, cx);
                                     })
                             })
                             .child(
@@ -274,6 +274,8 @@ impl CreatorLabView {
             total_available.min(20)
         };
         sorted.truncate(display_cap);
+        let wall_context_ids: std::sync::Arc<Vec<String>> =
+            std::sync::Arc::new(sorted.iter().map(|v| v.video_id.clone()).collect());
 
         let r_card = card_radius(cx);
         let r_ctrl = control_radius(cx);
@@ -404,6 +406,7 @@ impl CreatorLabView {
                     .gap_2p5()
                     .children((0..row_count).map(|row_ix| {
                         let start = row_ix * cols;
+                        let row_ctx_ids = std::sync::Arc::clone(&wall_context_ids);
                         h_flex()
                             .w_full()
                             .gap_2p5()
@@ -416,6 +419,7 @@ impl CreatorLabView {
                                 let is_inflection = profile.inflection_video_id.as_deref()
                                     == Some(video.video_id.as_str());
                                 let click_video = video.clone();
+                                let click_ctx_ids = std::sync::Arc::clone(&row_ctx_ids);
                                 let tile_id =
                                     ElementId::Name(format!("wall-tile-{}", video.video_id).into());
                                 let top_r: Pixels = if r_ctrl.as_f32() <= 0.01 {
@@ -472,7 +476,11 @@ impl CreatorLabView {
                                     .cursor_pointer()
                                     .hover(|s| s.border_color(pal.accent))
                                     .on_click(move |_, _, cx| {
-                                        Self::select_video_for_inspector(click_video.clone(), cx);
+                                        Self::select_video_for_inspector(
+                                            click_video.clone(),
+                                            Some((*click_ctx_ids).clone()),
+                                            cx,
+                                        );
                                     })
                                     .child(
                                         div()

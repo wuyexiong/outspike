@@ -258,6 +258,8 @@ fn step33_atomic_swipe_library_clip_filter_tag_edit_delete_confirm_and_export_wo
     cx.run_until_parked();
 
     let step2 = cx.update_window(window.into(), |_, window, cx| {
+        window.click("outlier-card-vid_swipe_ui_1", cx);
+        window.render_frame(cx);
         let insp = ws.read(cx).inspector_view().clone();
         insp.update(cx, |view, cx| {
             view.switch_tab(InspectorTab::Script, window, cx);

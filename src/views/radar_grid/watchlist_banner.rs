@@ -1,7 +1,9 @@
 use super::RadarGridView;
 use crate::dialogs::{open_watchlist_group_dialog, open_watchlist_import_dialog};
 use crate::states::GlobalStore;
-use crate::theme::{OutspikePalette, control_radius, pill_radius, scaled_f32};
+use crate::theme::{
+    FILTER_CONTROL_HEIGHT, OutspikePalette, control_radius, pill_radius, scaled_f32, scaled_px,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
@@ -20,7 +22,7 @@ use outspike_core::{
         Locale,
         tr::{radar, watchlist},
     },
-    models::{SortBy, WatchedChannel, WatchlistDurationMode},
+    models::{RadarViewMode, SortBy, WatchedChannel, WatchlistDurationMode},
     scoring::format_compact_views,
     watchlist::{ChannelHealthReport, ChannelHealthSignal},
 };
@@ -36,6 +38,7 @@ pub(super) struct WatchlistBannerProps<'a> {
     pub window_days: Option<u32>,
     pub sort_by: SortBy,
     pub duration_mode: WatchlistDurationMode,
+    pub radar_view_mode: RadarViewMode,
     pub refreshing: bool,
     pub rss_refreshing: bool,
 }
@@ -235,7 +238,18 @@ impl RadarGridView {
                                             store.refresh_watchlist_now(true, cx);
                                         });
                                     }),
-                            ),
+                            )
+                            .child(Self::render_view_mode_switcher(
+                                props.radar_view_mode,
+                                locale,
+                                scaled_px(FILTER_CONTROL_HEIGHT, cx),
+                                pal,
+                                cx,
+                            ))
+                            .child(Self::render_export_dropdown_button(
+                                locale,
+                                scaled_px(FILTER_CONTROL_HEIGHT, cx),
+                            )),
                     ),
             )
             // Row 2: Channel Group Filter Pills

@@ -63,10 +63,10 @@ impl InspectorView {
         v_flex()
             .id("inspector-comment-insights-card")
             .w_full()
-            .gap_2()
-            .p_3()
-            .rounded(rt.r_box(8.0))
-            .bg(pal.bg_elevated)
+            .gap_3()
+            .p(px(18.0))
+            .rounded(rt.r_card)
+            .bg(pal.bg_card)
             .border_1()
             .border_color(pal.border)
             .child(
@@ -151,99 +151,122 @@ impl InspectorView {
                 )
             })
             .when(!insights.demand_signals.is_empty(), |el| {
+                let demand_cards: Vec<gpui_kit::AnyElement> = insights
+                    .demand_signals
+                    .iter()
+                    .take(6)
+                    .enumerate()
+                    .map(|(ix, sig)| {
+                        let kind_color = match sig.kind {
+                            DemandSignalKind::FollowUpRequest => pal.accent,
+                            DemandSignalKind::OmissionOrDebate => pal.hot,
+                            DemandSignalKind::UnansweredQuestion => pal.cyan,
+                        };
+                        let copy_id =
+                            SharedString::from(format!("copy-demand-signal-{video_id}-{ix}"));
+                        let copy_val = format!(
+                            "[{}] @{}: {}",
+                            sig.kind.label(locale),
+                            sig.author,
+                            sig.excerpt
+                        );
+
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1p5()
+                            .p_3()
+                            .rounded(rt.r_box(8.0))
+                            .bg(pal.bg_app)
+                            .border_1()
+                            .border_color(pal.border)
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_1p5()
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .px(px(6.0))
+                                                    .py(px(1.5))
+                                                    .rounded(rt.r_pill(4.0))
+                                                    .bg(pal.bg_elevated)
+                                                    .border_1()
+                                                    .border_color(kind_color)
+                                                    .font_family(mono_font.clone())
+                                                    .text_size(rt.fs(10.0))
+                                                    .font_bold()
+                                                    .text_color(kind_color)
+                                                    .child(sig.kind.label(locale)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .font_family(mono_font.clone())
+                                                    .text_size(rt.fs(10.5))
+                                                    .text_color(pal.text_muted)
+                                                    .truncate()
+                                                    .child(format!(
+                                                        "{} {} · {} {}",
+                                                        format_compact_views(sig.like_count),
+                                                        inspector::unit_likes(locale),
+                                                        sig.reply_count,
+                                                        inspector::unit_replies(locale)
+                                                    )),
+                                            ),
+                                    )
+                                    .child(Clipboard::new(copy_id).value(copy_val)),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .text_size(rt.fs(12.2))
+                                    .line_height(relative(1.42))
+                                    .text_color(pal.text)
+                                    .child(sig.excerpt.clone()),
+                            )
+                            .into_any_element()
+                    })
+                    .collect();
+
+                let mut demand_rows: Vec<gpui_kit::AnyElement> = Vec::with_capacity(3);
+                let mut iter = demand_cards.into_iter();
+                while let Some(first) = iter.next() {
+                    if let Some(second) = iter.next() {
+                        demand_rows.push(
+                            h_flex()
+                                .w_full()
+                                .items_stretch()
+                                .gap_2p5()
+                                .child(first)
+                                .child(second)
+                                .into_any_element(),
+                        );
+                    } else {
+                        demand_rows.push(h_flex().w_full().child(first).into_any_element());
+                    }
+                }
+
                 el.child(
                     v_flex()
                         .w_full()
-                        .gap_1p5()
+                        .gap_2()
                         .child(
                             h_flex()
                                 .items_center()
-                                .gap_1()
-                                .text_size(rt.fs(10.5))
+                                .gap_1p5()
+                                .text_size(rt.fs(11.4))
                                 .font_semibold()
                                 .text_color(pal.text_sec)
-                                .child(Icon::new(IconName::MessageSquare).size(px(11.5)))
+                                .child(Icon::new(IconName::MessageSquare).size(px(12.0)))
                                 .child(inspector::demand_signals_heading(locale)),
                         )
-                        .children(insights.demand_signals.iter().take(4).enumerate().map(
-                            |(ix, sig)| {
-                                let kind_color = match sig.kind {
-                                    DemandSignalKind::FollowUpRequest => pal.accent,
-                                    DemandSignalKind::OmissionOrDebate => pal.hot,
-                                    DemandSignalKind::UnansweredQuestion => pal.cyan,
-                                };
-                                let copy_id = SharedString::from(format!(
-                                    "copy-demand-signal-{video_id}-{ix}"
-                                ));
-                                let copy_val = format!(
-                                    "[{}] @{}: {}",
-                                    sig.kind.label(locale),
-                                    sig.author,
-                                    sig.excerpt
-                                );
-
-                                v_flex()
-                                    .w_full()
-                                    .gap_1()
-                                    .p_2()
-                                    .rounded(rt.r_box(6.0))
-                                    .bg(pal.bg_app)
-                                    .border_1()
-                                    .border_color(pal.border)
-                                    .child(
-                                        h_flex()
-                                            .w_full()
-                                            .items_center()
-                                            .justify_between()
-                                            .gap_1p5()
-                                            .child(
-                                                h_flex()
-                                                    .items_center()
-                                                    .gap_1p5()
-                                                    .min_w_0()
-                                                    .child(
-                                                        div()
-                                                            .px(px(5.5))
-                                                            .py(px(1.0))
-                                                            .rounded(rt.r_pill(4.0))
-                                                            .bg(pal.bg_elevated)
-                                                            .border_1()
-                                                            .border_color(kind_color)
-                                                            .font_family(mono_font.clone())
-                                                            .text_size(rt.fs(9.8))
-                                                            .font_bold()
-                                                            .text_color(kind_color)
-                                                            .child(sig.kind.label(locale)),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .font_family(mono_font.clone())
-                                                            .text_size(rt.fs(10.0))
-                                                            .text_color(pal.text_muted)
-                                                            .truncate()
-                                                            .child(format!(
-                                                                "{} {} · {} {}",
-                                                                format_compact_views(
-                                                                    sig.like_count
-                                                                ),
-                                                                inspector::unit_likes(locale),
-                                                                sig.reply_count,
-                                                                inspector::unit_replies(locale)
-                                                            )),
-                                                    ),
-                                            )
-                                            .child(Clipboard::new(copy_id).value(copy_val)),
-                                    )
-                                    .child(
-                                        div()
-                                            .w_full()
-                                            .text_size(rt.fs(11.4))
-                                            .line_height(relative(1.4))
-                                            .text_color(pal.text)
-                                            .child(sig.excerpt.clone()),
-                                    )
-                            },
-                        )),
+                        .children(demand_rows),
                 )
             })
     }
@@ -416,81 +439,7 @@ impl InspectorView {
 
                 v_flex()
                     .w_full()
-                    .gap_2p5()
-                    .p_3p5()
-                    .child(
-                        // Top summary + Copy All + Refresh bar
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .font_family(mono_font.clone())
-                                            .text_size(rt.fs(11.0))
-                                            .font_bold()
-                                            .text_color(pal.text_sec)
-                                            .child(format!(
-                                                "{} ({})",
-                                                inspector::hot_comments_header(locale),
-                                                comments.len()
-                                            )),
-                                    )
-                                    .child(
-                                        div()
-                                            .px(px(6.0))
-                                            .py(px(1.5))
-                                            .rounded(rt.r_pill(4.0))
-                                            .bg(pal.bg_elevated)
-                                            .border_1()
-                                            .border_color(pal.border)
-                                            .font_family(mono_font.clone())
-                                            .text_size(rt.fs(10.0))
-                                            .text_color(pal.status_ok)
-                                            .truncate()
-                                            .child(cache_badge),
-                                    ),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .when(!comments.is_empty(), |el| {
-                                        el.child(
-                                            Clipboard::new("copy-all-hot-comments")
-                                                .value(all_comments_dump)
-                                                .on_copied(move |_, window, cx| {
-                                                    window.push_notification(
-                                                        (
-                                                            NotificationType::Success,
-                                                            inspector::toast_copied_all_comments(
-                                                                locale,
-                                                            ),
-                                                        ),
-                                                        cx,
-                                                    );
-                                                }),
-                                        )
-                                    })
-                                    .child(
-                                        Button::new("btn-refresh-hot-comments")
-                                            .ghost()
-                                            .xsmall()
-                                            .icon(IconName::RefreshCw)
-                                            .on_click(|_, _, cx| {
-                                                GlobalStore::get(cx).update(cx, |store, cx| {
-                                                    store.fetch_hot_comments_for_selected(true, cx);
-                                                });
-                                            }),
-                                    ),
-                            ),
-                    )
+                    .gap_4()
                     .when(!comment_insights.is_empty(), |el| {
                         el.child(Self::render_comment_insights_card(
                             &video.video_id,
@@ -499,43 +448,17 @@ impl InspectorView {
                             cx,
                         ))
                     })
-                    .when(comments.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .w_full()
-                                .p_4()
-                                .rounded(rt.r_box(7.0))
-                                .bg(pal.bg_elevated)
-                                .border_1()
-                                .border_color(pal.border)
-                                .text_size(rt.fs(12.0))
-                                .text_color(pal.text_muted)
-                                .text_center()
-                                .child(inspector::comments_empty(locale)),
-                        )
-                    })
-                    .children(comments.iter().enumerate().map(|(ix, c)| {
-                        let author_handle = if c.author.starts_with('@') {
-                            c.author.clone()
-                        } else {
-                            format!("@{}", c.author)
-                        };
-                        let escaped = escape_markdown_literal(&c.text);
-                        let tv_id =
-                            SharedString::from(format!("comment-tv-{}-{ix}", video.video_id));
-                        let copy_id =
-                            SharedString::from(format!("copy-comment-{}-{ix}", video.video_id));
-                        let single_copy_payload = format!("{author_handle}: {}", c.text);
-
+                    .child(
                         v_flex()
                             .w_full()
-                            .gap_1p5()
-                            .p_2p5()
-                            .rounded(rt.r_box(7.0))
-                            .bg(pal.bg_elevated)
+                            .gap_3()
+                            .p(px(18.0))
+                            .rounded(rt.r_card)
+                            .bg(pal.bg_card)
                             .border_1()
                             .border_color(pal.border)
                             .child(
+                                // Top summary + Copy All + Refresh bar
                                 h_flex()
                                     .w_full()
                                     .items_center()
@@ -544,56 +467,180 @@ impl InspectorView {
                                     .child(
                                         h_flex()
                                             .items_center()
-                                            .gap_1p5()
+                                            .gap_2()
                                             .min_w_0()
                                             .child(
                                                 div()
                                                     .font_family(mono_font.clone())
-                                                    .text_size(rt.fs(10.5))
-                                                    .text_color(pal.text_muted)
-                                                    .child(format!("#{}", ix + 1)),
+                                                    .text_size(rt.fs(12.2))
+                                                    .font_bold()
+                                                    .text_color(pal.text)
+                                                    .child(format!(
+                                                        "{} ({})",
+                                                        inspector::hot_comments_header(locale),
+                                                        comments.len()
+                                                    )),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(rt.fs(11.5))
-                                                    .font_bold()
-                                                    .text_color(pal.text)
+                                                    .px(px(7.0))
+                                                    .py(px(1.5))
+                                                    .rounded(rt.r_pill(4.5))
+                                                    .bg(pal.bg_elevated)
+                                                    .border_1()
+                                                    .border_color(pal.border)
+                                                    .font_family(mono_font.clone())
+                                                    .text_size(rt.fs(10.5))
+                                                    .text_color(pal.status_ok)
                                                     .truncate()
-                                                    .child(author_handle),
+                                                    .child(cache_badge),
                                             ),
                                     )
                                     .child(
                                         h_flex()
                                             .items_center()
                                             .gap_1p5()
-                                            .flex_shrink_0()
+                                            .when(!comments.is_empty(), |el| {
+                                                el.child(
+                                                    Clipboard::new("copy-all-hot-comments")
+                                                        .value(all_comments_dump)
+                                                        .on_copied(move |_, window, cx| {
+                                                            window.push_notification(
+                                                                (
+                                                                    NotificationType::Success,
+                                                                    inspector::toast_copied_all_comments(
+                                                                        locale,
+                                                                    ),
+                                                                ),
+                                                                cx,
+                                                            );
+                                                        }),
+                                                )
+                                            })
                                             .child(
-                                                h_flex()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .font_family(mono_font.clone())
-                                                    .text_size(rt.fs(11.0))
-                                                    .font_semibold()
-                                                    .text_color(pal.cyan)
-                                                    .child(
-                                                        Icon::new(IconName::ThumbsUp)
-                                                            .size(px(11.5)),
-                                                    )
-                                                    .child(format_compact_views(c.like_count)),
-                                            )
-                                            .child(
-                                                Clipboard::new(copy_id).value(single_copy_payload),
+                                                Button::new("btn-refresh-hot-comments")
+                                                    .outline()
+                                                    .xsmall()
+                                                    .icon(IconName::RefreshCw)
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            |store, cx| {
+                                                                store
+                                                                    .fetch_hot_comments_for_selected(
+                                                                        true, cx,
+                                                                    );
+                                                            },
+                                                        );
+                                                    }),
                                             ),
                                     ),
                             )
-                            .child(
-                                div()
+                            .when(comments.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .w_full()
+                                        .p_4()
+                                        .rounded(rt.r_box(8.0))
+                                        .bg(pal.bg_elevated)
+                                        .border_1()
+                                        .border_color(pal.border)
+                                        .text_size(rt.fs(12.2))
+                                        .text_color(pal.text_muted)
+                                        .text_center()
+                                        .child(inspector::comments_empty(locale)),
+                                )
+                            })
+                            .children(comments.iter().enumerate().map(|(ix, c)| {
+                                let author_handle = if c.author.starts_with('@') {
+                                    c.author.clone()
+                                } else {
+                                    format!("@{}", c.author)
+                                };
+                                let escaped = escape_markdown_literal(&c.text);
+                                let tv_id = SharedString::from(format!(
+                                    "comment-tv-{}-{ix}",
+                                    video.video_id
+                                ));
+                                let copy_id = SharedString::from(format!(
+                                    "copy-comment-{}-{ix}",
+                                    video.video_id
+                                ));
+                                let single_copy_payload = format!("{author_handle}: {}", c.text);
+
+                                v_flex()
                                     .w_full()
-                                    .text_size(rt.fs(12.2))
-                                    .text_color(pal.text)
-                                    .child(TextView::markdown(tv_id, escaped).selectable(true)),
-                            )
-                    }))
+                                    .gap_1p5()
+                                    .p_3()
+                                    .rounded(rt.r_box(8.0))
+                                    .bg(pal.bg_elevated)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap_2()
+                                            .child(
+                                                h_flex()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .min_w_0()
+                                                    .child(
+                                                        div()
+                                                            .font_family(mono_font.clone())
+                                                            .text_size(rt.fs(11.0))
+                                                            .text_color(pal.text_muted)
+                                                            .child(format!("#{}", ix + 1)),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(rt.fs(12.4))
+                                                            .font_bold()
+                                                            .text_color(pal.text)
+                                                            .truncate()
+                                                            .child(author_handle),
+                                                    ),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .flex_shrink_0()
+                                                    .child(
+                                                        h_flex()
+                                                            .items_center()
+                                                            .gap_1()
+                                                            .font_family(mono_font.clone())
+                                                            .text_size(rt.fs(11.5))
+                                                            .font_bold()
+                                                            .text_color(pal.cyan)
+                                                            .child(
+                                                                Icon::new(IconName::ThumbsUp)
+                                                                    .size(px(12.0)),
+                                                            )
+                                                            .child(format_compact_views(
+                                                                c.like_count,
+                                                            )),
+                                                    )
+                                                    .child(
+                                                        Clipboard::new(copy_id)
+                                                            .value(single_copy_payload),
+                                                    ),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .text_size(rt.fs(12.6))
+                                            .text_color(pal.text)
+                                            .child(
+                                                TextView::markdown(tv_id, escaped).selectable(true),
+                                            ),
+                                    )
+                            })),
+                    )
                     .into_any_element()
             }
         }

@@ -1,4 +1,5 @@
 use super::InspectorView;
+use super::blueprint_panel::youtube_url_at_seconds;
 use super::render_shell::{InspectorRenderTheme, InspectorVideoSnapshot};
 use crate::dialogs::open_swipe_atom_dialog;
 use crate::states::{ForensicsLoadState, GlobalStore};
@@ -119,7 +120,7 @@ impl InspectorView {
 
                     v_flex()
                         .w_full()
-                        .gap_2()
+                        .gap_3()
                         .when_some(
                             self.render_progressive_film_study_strip(
                                 snap,
@@ -131,125 +132,342 @@ impl InspectorView {
                             ),
                             gpui_kit::ParentElement::child,
                         )
-                        .children(curve.peak_windows.iter().enumerate().map(|(ix, peak)| {
-                            let rank_color = match peak.rank {
-                                1 => pal.hot,
-                                2 => pal.accent,
-                                _ => pal.cyan,
-                            };
-                            let range_lbl = peak.time_range_label();
-                            let jump_ts = peak.peak_timestamp_label();
-                            let row_id = SharedString::from(format!(
-                                "retention-peak-row-{}-{ix}",
-                                video.video_id
-                            ));
-                            let copy_id = SharedString::from(format!(
-                                "copy-retention-peak-{}-{ix}",
-                                video.video_id
-                            ));
-                            let copy_val = match peak.transcript_excerpt.as_deref() {
-                                Some(q) if !q.trim().is_empty() => format!(
-                                    "#{} [{}] ({}%): {}",
-                                    peak.rank,
-                                    range_lbl,
-                                    peak.intensity_pct(),
-                                    q.trim()
-                                ),
-                                _ => format!(
-                                    "#{} [{}] ({}%)",
-                                    peak.rank,
-                                    range_lbl,
-                                    peak.intensity_pct()
-                                ),
-                            };
-                            let copy_fallback = copy_val.clone();
+                        .when(!curve.peak_windows.is_empty(), |outer| {
+                            outer.child(
+                                h_flex()
+                                    .id("inspector-peaks-trio")
+                                    .test_support()
+                                    .w_full()
+                                    .items_stretch()
+                                    .gap_2p5()
+                                    .children(curve.peak_windows.iter().enumerate().map(
+                                        |(ix, peak)| {
+                                            let rank_color = match peak.rank {
+                                                1 => pal.hot,
+                                                2 => pal.accent,
+                                                _ => pal.cyan,
+                                            };
+                                            let range_lbl = peak.time_range_label();
+                                            let jump_ts = peak.peak_timestamp_label();
+                                            let start_sec_u32 =
+                                                peak.start_sec.max(0.0).floor() as u32;
+                                            let peak_yt_url = youtube_url_at_seconds(
+                                                &video.video_id,
+                                                start_sec_u32,
+                                            );
+                                            let yt_btn_lbl = format!("?t={jump_ts}");
+                                            let row_id = SharedString::from(format!(
+                                                "retention-peak-row-{}-{ix}",
+                                                video.video_id
+                                            ));
+                                            let copy_id = SharedString::from(format!(
+                                                "copy-retention-peak-{}-{ix}",
+                                                video.video_id
+                                            ));
+                                            let copy_val = match peak.transcript_excerpt.as_deref()
+                                            {
+                                                Some(q) if !q.trim().is_empty() => format!(
+                                                    "#{} [{}] ({}%): {}",
+                                                    peak.rank,
+                                                    range_lbl,
+                                                    peak.intensity_pct(),
+                                                    q.trim()
+                                                ),
+                                                _ => format!(
+                                                    "#{} [{}] ({}%)",
+                                                    peak.rank,
+                                                    range_lbl,
+                                                    peak.intensity_pct()
+                                                ),
+                                            };
+                                            let copy_fallback = copy_val.clone();
 
-                            v_flex()
-                                .id(row_id)
-                                .test_support()
-                                .w_full()
-                                .gap_1()
-                                .p_2()
-                                .rounded(rt.r_box(6.0))
-                                .bg(pal.bg_app)
-                                .border_1()
-                                .border_color(pal.border)
-                                .child(
-                                    h_flex()
-                                        .w_full()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_1p5()
-                                        .child(
-                                            h_flex()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .min_w_0()
+                                            v_flex()
+                                                .id(row_id)
+                                                .test_support()
                                                 .flex_1()
-                                                .flex_wrap()
+                                                .min_w_0()
+                                                .justify_between()
+                                                .gap_1p5()
+                                                .p_2p5()
+                                                .rounded(rt.r_box(7.0))
+                                                .bg(pal.bg_app)
+                                                .border_1()
+                                                .border_color(pal.border)
                                                 .child(
-                                                    div()
-                                                        .px(px(5.0))
-                                                        .py(px(1.0))
-                                                        .rounded(rt.r_pill(4.0))
-                                                        .bg(pal.bg_elevated)
-                                                        .border_1()
-                                                        .border_color(rank_color)
-                                                        .font_family(mono_font.clone())
-                                                        .text_size(rt.fs(9.8))
-                                                        .font_bold()
-                                                        .text_color(rank_color)
-                                                        .child(format!("#{}", peak.rank)),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .id(SharedString::from(format!(
-                                                            "retention-peak-jump-{}-{ix}",
-                                                            video.video_id
-                                                        )))
-                                                        .px(px(5.5))
-                                                        .py(px(1.0))
-                                                        .rounded(rt.r_pill(4.0))
-                                                        .bg(pal.bg_elevated)
-                                                        .cursor_pointer()
-                                                        .hover(|s| s.text_color(pal.accent))
-                                                        .font_family(mono_font.clone())
-                                                        .text_size(rt.fs(10.2))
-                                                        .font_semibold()
-                                                        .text_color(pal.cyan)
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                if transcript_loaded {
-                                                                    this.jump_to_script_timestamp(
-                                                                        &jump_ts, window, cx,
-                                                                    );
-                                                                } else {
-                                                                    cx.write_to_clipboard(
-                                                                        ClipboardItem::new_string(
-                                                                            copy_fallback.clone(),
+                                                    v_flex()
+                                                        .w_full()
+                                                        .gap_1p5()
+                                                        .child(
+                                                            h_flex()
+                                                                .w_full()
+                                                                .items_center()
+                                                                .justify_between()
+                                                                .gap_1()
+                                                                .child(
+                                                                    h_flex()
+                                                                        .items_center()
+                                                                        .gap_1()
+                                                                        .min_w_0()
+                                                                        .flex_wrap()
+                                                                        .child(
+                                                                            div()
+                                                                                .px(px(5.0))
+                                                                                .py(px(1.0))
+                                                                                .rounded(rt.r_pill(
+                                                                                    4.0,
+                                                                                ))
+                                                                                .bg(pal.bg_elevated)
+                                                                                .border_1()
+                                                                                .border_color(
+                                                                                    rank_color,
+                                                                                )
+                                                                                .font_family(
+                                                                                    mono_font
+                                                                                        .clone(),
+                                                                                )
+                                                                                .text_size(rt.fs(
+                                                                                    9.8,
+                                                                                ))
+                                                                                .font_bold()
+                                                                                .text_color(
+                                                                                    rank_color,
+                                                                                )
+                                                                                .child(format!(
+                                                                                    "#{}",
+                                                                                    peak.rank
+                                                                                )),
+                                                                        )
+                                                                        .child(
+                                                                            div()
+                                                                                .id(
+                                                                                    SharedString::from(
+                                                                                        format!(
+                                                                                            "retention-peak-jump-{}-{ix}",
+                                                                                            video
+                                                                                                .video_id
+                                                                                        ),
+                                                                                    ),
+                                                                                )
+                                                                                .px(px(5.5))
+                                                                                .py(px(1.0))
+                                                                                .rounded(rt.r_pill(
+                                                                                    4.0,
+                                                                                ))
+                                                                                .bg(pal.bg_elevated)
+                                                                                .cursor_pointer()
+                                                                                .hover(|s| {
+                                                                                    s.text_color(
+                                                                                        pal.accent,
+                                                                                    )
+                                                                                })
+                                                                                .font_family(
+                                                                                    mono_font
+                                                                                        .clone(),
+                                                                                )
+                                                                                .text_size(rt.fs(
+                                                                                    10.2,
+                                                                                ))
+                                                                                .font_semibold()
+                                                                                .text_color(
+                                                                                    pal.cyan,
+                                                                                )
+                                                                                .on_click(
+                                                                                    cx.listener(
+                                                                                        move |this,
+                                                                                              _,
+                                                                                              window,
+                                                                                              cx| {
+                                                                                            if transcript_loaded {
+                                                                                                this.jump_to_script_timestamp(
+                                                                                                    &jump_ts,
+                                                                                                    window,
+                                                                                                    cx,
+                                                                                                );
+                                                                                            } else {
+                                                                                                cx.write_to_clipboard(
+                                                                                                    ClipboardItem::new_string(
+                                                                                                        copy_fallback
+                                                                                                            .clone(),
+                                                                                                    ),
+                                                                                                );
+                                                                                                window.push_notification(
+                                                                                                    (
+                                                                                                        NotificationType::Success,
+                                                                                                        inspector::toast_retention_peak_copied(
+                                                                                                            locale,
+                                                                                                        ),
+                                                                                                    ),
+                                                                                                    cx,
+                                                                                                );
+                                                                                            }
+                                                                                        },
+                                                                                    ),
+                                                                                )
+                                                                                .child(format!(
+                                                                                    "[{range_lbl}]"
+                                                                                )),
+                                                                        )
+                                                                        .child(
+                                                                            div()
+                                                                                .font_family(
+                                                                                    mono_font
+                                                                                        .clone(),
+                                                                                )
+                                                                                .text_size(rt.fs(
+                                                                                    10.0,
+                                                                                ))
+                                                                                .font_bold()
+                                                                                .text_color(
+                                                                                    pal.text_sec,
+                                                                                )
+                                                                                .child(format!(
+                                                                                    "{}%",
+                                                                                    peak.intensity_pct()
+                                                                                )),
                                                                         ),
-                                                                    );
-                                                                    window.push_notification(
-                                                                        (
-                                                                            NotificationType::Success,
-                                                                            inspector::toast_retention_peak_copied(
-                                                                                locale,
+                                                                )
+                                                                .child(
+                                                                    h_flex()
+                                                                        .items_center()
+                                                                        .gap_0p5()
+                                                                        .flex_shrink_0()
+                                                                        .child(
+                                                                            Button::new(
+                                                                                SharedString::from(
+                                                                                    format!(
+                                                                                        "btn-peak-yt-{ix}"
+                                                                                    ),
+                                                                                ),
+                                                                            )
+                                                                            .ghost()
+                                                                            .xsmall()
+                                                                            .label(yt_btn_lbl)
+                                                                            .tooltip(
+                                                                                inspector::tooltip_jump_yt_at(
+                                                                                    locale,
+                                                                                    start_sec_u32,
+                                                                                ),
+                                                                            )
+                                                                            .on_click(
+                                                                                move |_, _, cx| {
+                                                                                    cx.open_url(
+                                                                                        &peak_yt_url,
+                                                                                    );
+                                                                                },
                                                                             ),
+                                                                        )
+                                                                        .child({
+                                                                            let vid_for_peak =
+                                                                                video.clone();
+                                                                            let peak_title = format!(
+                                                                                "Peak #{} [{}]: {}",
+                                                                                peak.rank,
+                                                                                range_lbl,
+                                                                                peak.chapter_title
+                                                                                    .as_deref()
+                                                                                    .unwrap_or(
+                                                                                        &video.title
+                                                                                    )
+                                                                            );
+                                                                            let peak_body = peak
+                                                                                .transcript_excerpt
+                                                                                .clone()
+                                                                                .unwrap_or_else(
+                                                                                    || {
+                                                                                        copy_val
+                                                                                            .clone()
+                                                                                    },
+                                                                                );
+                                                                            let peak_note = format!(
+                                                                                "Most Replayed {}% intensity",
+                                                                                peak.intensity_pct()
+                                                                            );
+                                                                            let peak_start =
+                                                                                peak.start_sec;
+                                                                            let peak_end =
+                                                                                peak.end_sec;
+                                                                            Button::new(
+                                                                                SharedString::from(
+                                                                                    format!(
+                                                                                        "btn-clip-peak-{ix}"
+                                                                                    ),
+                                                                                ),
+                                                                            )
+                                                                            .ghost()
+                                                                            .xsmall()
+                                                                            .icon(
+                                                                                IconName::Scissors,
+                                                                            )
+                                                                            .tooltip(
+                                                                                inspector::clip_peak_tooltip(
+                                                                                    locale,
+                                                                                ),
+                                                                            )
+                                                                            .on_click(
+                                                                                move |_,
+                                                                                      window,
+                                                                                      cx| {
+                                                                                    if !window
+                                                                                        .has_active_dialog(
+                                                                                            cx,
+                                                                                        )
+                                                                                    {
+                                                                                        let draft = Self::build_swipe_atom_prefill(
+                                                                                            &vid_for_peak,
+                                                                                            SwipeAtomKind::PeakClip,
+                                                                                            peak_title.clone(),
+                                                                                            peak_body.clone(),
+                                                                                            peak_note.clone(),
+                                                                                            Some(peak_start),
+                                                                                            Some(peak_end),
+                                                                                        );
+                                                                                        let _ = open_swipe_atom_dialog(
+                                                                                            draft,
+                                                                                            false,
+                                                                                            window,
+                                                                                            cx,
+                                                                                        );
+                                                                                    }
+                                                                                },
+                                                                            )
+                                                                        })
+                                                                        .child(
+                                                                            Clipboard::new(copy_id)
+                                                                                .value(copy_val),
                                                                         ),
-                                                                        cx,
-                                                                    );
-                                                                }
+                                                                ),
+                                                        )
+                                                        .when_some(
+                                                            peak.chapter_title.clone(),
+                                                            |el, ch_title| {
+                                                                el.child(
+                                                                    div()
+                                                                        .w_full()
+                                                                        .text_size(rt.fs(10.2))
+                                                                        .font_semibold()
+                                                                        .text_color(pal.text_muted)
+                                                                        .truncate()
+                                                                        .child(ch_title),
+                                                                )
                                                             },
-                                                        ))
-                                                        .child(format!("[{range_lbl}]")),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .font_family(mono_font.clone())
-                                                        .text_size(rt.fs(10.0))
-                                                        .font_bold()
-                                                        .text_color(pal.text_sec)
-                                                        .child(format!("{}%", peak.intensity_pct())),
+                                                        )
+                                                        .when_some(
+                                                            peak.transcript_excerpt.clone(),
+                                                            |el, quote| {
+                                                                el.child(
+                                                                    div()
+                                                                        .w_full()
+                                                                        .text_size(rt.fs(11.4))
+                                                                        .line_height(relative(1.42))
+                                                                        .line_clamp(3)
+                                                                        .text_color(pal.text)
+                                                                        .child(format!(
+                                                                            "\"{quote}\""
+                                                                        )),
+                                                                )
+                                                            },
+                                                        ),
                                                 )
                                                 .when_some(
                                                     peak.comment_anchor_sec,
@@ -260,7 +478,7 @@ impl InspectorView {
                                                                 .text_size(rt.fs(9.6))
                                                                 .text_color(pal.cyan)
                                                                 .child(format!(
-                                                                    "x{} · {}",
+                                                                    "Comments x{} · {}",
                                                                     peak.comment_anchor_mentions,
                                                                     format_compact_views(
                                                                         peak.comment_anchor_likes
@@ -269,84 +487,10 @@ impl InspectorView {
                                                         )
                                                     },
                                                 )
-                                                .when_some(
-                                                    peak.chapter_title.clone(),
-                                                    |el, ch_title| {
-                                                        el.child(
-                                                            div()
-                                                                .min_w_0()
-                                                                .text_size(rt.fs(10.0))
-                                                                .text_color(pal.text_muted)
-                                                                .truncate()
-                                                                .child(ch_title),
-                                                        )
-                                                    },
-                                                ),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .items_center()
-                                                .gap_1()
-                                                .flex_shrink_0()
-                                                .child({
-                                                    let vid_for_peak = video.clone();
-                                                    let peak_title = format!(
-                                                        "Peak #{} [{}]: {}",
-                                                        peak.rank,
-                                                        range_lbl,
-                                                        peak.chapter_title
-                                                            .as_deref()
-                                                            .unwrap_or(&video.title)
-                                                    );
-                                                    let peak_body = peak
-                                                        .transcript_excerpt
-                                                        .clone()
-                                                        .unwrap_or_else(|| copy_val.clone());
-                                                    let peak_note = format!(
-                                                        "Most Replayed {}% intensity",
-                                                        peak.intensity_pct()
-                                                    );
-                                                    let peak_start = peak.start_sec;
-                                                    let peak_end = peak.end_sec;
-                                                    Button::new(SharedString::from(format!(
-                                                        "btn-clip-peak-{ix}"
-                                                    )))
-                                                    .ghost()
-                                                    .xsmall()
-                                                    .icon(IconName::Scissors)
-                                                    .tooltip(inspector::clip_peak_tooltip(locale))
-                                                    .on_click(move |_, window, cx| {
-                                                        if !window.has_active_dialog(cx) {
-                                                            let draft =
-                                                                Self::build_swipe_atom_prefill(
-                                                                    &vid_for_peak,
-                                                                    SwipeAtomKind::PeakClip,
-                                                                    peak_title.clone(),
-                                                                    peak_body.clone(),
-                                                                    peak_note.clone(),
-                                                                    Some(peak_start),
-                                                                    Some(peak_end),
-                                                                );
-                                                            let _ = open_swipe_atom_dialog(
-                                                                draft, false, window, cx,
-                                                            );
-                                                        }
-                                                    })
-                                                })
-                                                .child(Clipboard::new(copy_id).value(copy_val)),
-                                        ),
-                                )
-                                .when_some(peak.transcript_excerpt.clone(), |el, quote| {
-                                    el.child(
-                                        div()
-                                            .w_full()
-                                            .text_size(rt.fs(11.4))
-                                            .line_height(relative(1.4))
-                                            .text_color(pal.text)
-                                            .child(format!("\"{quote}\"")),
-                                    )
-                                })
-                        }))
+                                        },
+                                    )),
+                            )
+                        })
                         .into_any_element()
                 } else {
                     div().into_any_element()
@@ -419,10 +563,10 @@ impl InspectorView {
             .id("inspector-retention-peaks-card")
             .test_support()
             .w_full()
-            .gap_2()
-            .p_3()
-            .rounded(rt.r_box(8.0))
-            .bg(pal.bg_elevated)
+            .gap_3()
+            .p(px(18.0))
+            .rounded(rt.r_card)
+            .bg(pal.bg_card)
             .border_1()
             .border_color(pal.border)
             .child(
@@ -512,10 +656,10 @@ impl InspectorView {
                 .id("inspector-pacing-reference-card")
                 .test_support()
                 .w_full()
-                .gap_2()
-                .p_3()
-                .rounded(rt.r_box(8.0))
-                .bg(pal.bg_elevated)
+                .gap_2p5()
+                .p(px(18.0))
+                .rounded(rt.r_card)
+                .bg(pal.bg_card)
                 .border_1()
                 .border_color(pal.border)
                 .child(

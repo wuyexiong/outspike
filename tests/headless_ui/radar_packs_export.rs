@@ -10,7 +10,7 @@ use outspike::core::export::{CSV_UTF8_BOM, ExportFormat, OutlierExportRow};
 use outspike::core::models::{FilterSpec, HotComment, NichePack, SortBy, TranscriptSegment};
 use outspike::core::niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_PETS_ANIMALS};
 use outspike::dialogs::open_pack_editor_dialog_with_handle;
-use outspike::states::{AppStore, GlobalStore, NavTarget};
+use outspike::states::{AppStore, GlobalStore, NavTarget, PackScope};
 use outspike::storage::db::{get_niche_pack, list_niche_packs, open_db};
 use outspike::theme::OutspikePalette;
 use outspike::views::InspectorTab;
@@ -203,9 +203,10 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
 
         let store = cx.global::<GlobalStore>().read(cx);
         assert_eq!(store.packs.len(), 10);
+        assert_eq!(store.active_nav, NavTarget::OutlierScout);
         assert_eq!(
-            store.active_nav,
-            NavTarget::NichePack("user_cinematography_audio".into())
+            store.outlier_scope,
+            PackScope::Pack("user_cinematography_audio".into())
         );
 
         // Verify Zero-Emoji policy rejects forbidden Emoji in custom pack drafts
@@ -216,11 +217,10 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
             name_zh: "违规测试".to_owned(),
             icon: "Camera".to_owned(),
             queries: vec!["test seed".to_owned()],
-            disabled_queries: Vec::new(),
             default_lang: "en".to_owned(),
             default_max_subs: 50_000,
-            is_builtin: false,
             sort_order: 120,
+            ..NichePack::default()
         };
         let emoji_res = GlobalStore::get(cx).update(cx, |store, cx| {
             store.save_custom_niche_pack(illegal_emoji_draft, None, cx)
@@ -232,12 +232,12 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
     let verify_sidebar_step = cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         let sidebar_items = window.find_all("sidebar-item");
-        // 6 DISCOVER rows + 9 built-in packs + 1 new custom pack = 16 painted sidebar items
-        assert_eq!(sidebar_items.len(), 16);
+        // V1 left sidebar stays strictly 7 fixed primary items; new custom pack pins into top Scope Bar!
+        assert_eq!(sidebar_items.len(), 7);
         assert!(
-            sidebar_items
-                .iter()
-                .any(|item| item.label() == Some("Cinematography & Audio"))
+            window
+                .find("scope-pill-user_cinematography_audio")
+                .visible()
         );
         assert!(
             window
@@ -320,11 +320,11 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
     let verify_deleted_sidebar = cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         let sidebar_items = window.find_all("sidebar-item");
-        assert_eq!(sidebar_items.len(), 15);
+        assert_eq!(sidebar_items.len(), 7);
         assert!(
-            !sidebar_items
-                .iter()
-                .any(|item| item.label() == Some("Cinematography & Audio"))
+            window
+                .try_find("scope-pill-user_cinematography_audio")
+                .is_none()
         );
         assert!(
             window
@@ -446,9 +446,8 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
         window.render_frame(cx);
         window.render_frame(cx);
 
-        // Select v1 first
-        window.click("outlier-card-vid_alpha_1", cx);
-        window.render_frame(cx);
+        // v1 is auto-selected on seed while remaining in list mode
+        assert!(!ws.read(cx).is_inspector_open());
         assert_eq!(
             cx.global::<GlobalStore>()
                 .read(cx)
@@ -458,10 +457,11 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
             Some("vid_alpha_1")
         );
 
-        // Clicking v2's channel+subs link opens channel URL and must NOT hijack card selection away from v1
+        // Clicking v2's channel+subs link opens channel URL and must NOT hijack card selection or enter VideoDetail
         assert!(window.find("outlier-channel-vid_beta_2").visible());
         window.click("outlier-channel-vid_beta_2", cx);
         window.render_frame(cx);
+        assert!(!ws.read(cx).is_inspector_open());
         assert_eq!(
             cx.global::<GlobalStore>()
                 .read(cx)
@@ -469,13 +469,12 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
                 .as_ref()
                 .map(|v| v.video_id.as_str()),
             Some("vid_alpha_1"),
-            "clicking card channel link must stop_propagation so active inspector video does not jump"
+            "clicking card channel link must stop_propagation so active selection does not jump"
         );
-        assert!(window.find("inspector-channel-link").visible());
     });
     assert!(channel_click_step.is_ok());
 
-    // 3. Verify Search Box & Inspector Input Outside-Click Focus Dismissal
+    // 3. Verify Search Box Outside-Click Focus Dismissal
     let focus_search_step = cx.update_window(window.into(), |_, window, cx| {
         window.click("topbar-quick-search", cx);
         window.render_frame(cx);
@@ -487,8 +486,8 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
             "topbar-quick-search must gain focus when clicked"
         );
 
-        // Click outside the search box (on the right inspector pane) -> focus must dismiss!
-        window.click("right-inspector-pane", cx);
+        // Click outside the search box (on the center radar pane) -> focus must dismiss!
+        window.click("center-radar-pane", cx);
         window.render_frame(cx);
         assert!(
             !ws.read(cx)
@@ -532,7 +531,7 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
     {
         // On macOS, pressing Ctrl+E when NOT inside a text input also triggers ExportCsv
         let blur_and_ctrl_e = cx.update_window(window.into(), |_, window, cx| {
-            window.click("right-inspector-pane", cx);
+            window.click("center-radar-pane", cx);
             window.render_frame(cx);
             assert!(
                 !ws.read(cx)
@@ -589,8 +588,13 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
         assert!(body.contains("vid_beta_2"));
     }
 
-    // 5. Verify Right Inspector Full-Width 16:9 & 180px Feed Cover + Native Wheel Unified Scroll + Sticky 4-Tab Clicks + All Input Blur
+    // 5. Enter VideoDetail Studio & verify 16:9 / 180px Feed Cover + Native Wheel Unified Scroll + Sticky 4-Tab Clicks + All Input Blur
     let inspector_scroll_and_tabs = cx.update_window(window.into(), |_, window, cx| {
+        window.click("outlier-card-vid_alpha_1", cx);
+        window.render_frame(cx);
+        assert!(ws.read(cx).is_inspector_open());
+        assert!(window.find("inspector-channel-link").visible());
+
         let mut script_lines = vec![
             TranscriptSegment::new(0.0, 8.0, "Here is why 90 percent of SaaS trials churn."),
             TranscriptSegment::new(18.0, 9.0, "Watch what happens when we flip the paywall."),
@@ -724,7 +728,7 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
                 .focus_handle(cx)
                 .is_focused(window)
         );
-        window.click("outlier-card-vid_alpha_1", cx);
+        window.click("video-detail-topbar", cx);
         window.render_frame(cx);
         assert!(
             !insp_entity
@@ -751,7 +755,7 @@ fn regression_cmd_e_csv_cobalt_palette_channel_links_unified_inspector_scroll_an
                 .focus_handle(cx)
                 .is_focused(window)
         );
-        window.click("outlier-card-vid_alpha_1", cx);
+        window.click("video-detail-topbar", cx);
         window.render_frame(cx);
         assert!(
             !insp_entity

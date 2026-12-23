@@ -2,10 +2,9 @@ use crate::actions::ToggleLocale;
 use crate::dialogs::open_settings_dialog;
 use crate::states::{AppStore, GlobalStore, NavTarget, StoreEvent};
 use crate::theme::{
-    INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH, STATUSBAR_HEIGHT,
-    TITLEBAR_HEIGHT, TOPBAR_CONTROL_HEIGHT, control_radius, fixed_height_input,
-    format_proxy_chip_label, format_reset_countdown, format_with_commas, pill_radius, scaled_f32,
-    scaled_px,
+    OutspikePalette, SIDEBAR_DEFAULT_WIDTH, STATUSBAR_HEIGHT, TITLEBAR_HEIGHT,
+    TOPBAR_CONTROL_HEIGHT, control_radius, fixed_height_input, format_proxy_chip_label,
+    format_reset_countdown, format_with_commas, pill_radius, scaled_f32, scaled_px,
 };
 use crate::views::{
     creator_lab::CreatorLabView, inspector::InspectorView, radar_grid::RadarGridView,
@@ -27,8 +26,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    KeystrokeEvent, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use outspike_core::{
     i18n::{Locale, PRIMARY_MOD, os_file_manager_name, tr},
@@ -44,19 +43,19 @@ pub struct WorkspaceView {
     swipe_library_view: Entity<SwipeLibraryView>,
     inspector_view: Entity<InspectorView>,
     show_sidebar: bool,
-    show_inspector: bool,
+    detail_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl WorkspaceView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store_entity = cx.global::<GlobalStore>().entity();
-        let (initial_locale, show_sidebar, show_inspector) = {
+        let (initial_locale, show_sidebar, detail_open) = {
             let store = store_entity.read(cx);
             (
                 store.locale,
                 !store.settings.window.left_sidebar_collapsed,
-                store.settings.window.right_inspector_open,
+                store.is_video_detail_open(),
             )
         };
 
@@ -76,7 +75,65 @@ impl WorkspaceView {
         let swipe_library_view = cx.new(|cx| SwipeLibraryView::new(window, cx));
         let inspector_view = cx.new(|cx| InspectorView::new(window, cx));
 
-        let mut subscriptions = Vec::with_capacity(3);
+        let mut subscriptions = Vec::with_capacity(4);
+
+        // Focus-safe single-key shortcuts for Focused Video Detail Studio (`1..4`, `J`/`K`, `Esc`)
+        subscriptions.push(
+            cx.observe_keystrokes(|this, ev: &KeystrokeEvent, window, cx| {
+                if ev.action.is_some() || window.has_active_dialog(cx) {
+                    return;
+                }
+                let mods = ev.keystroke.modifiers;
+                if mods.platform || mods.control || mods.alt {
+                    return;
+                }
+                if this.has_focused_text_input(window, cx) {
+                    return;
+                }
+                if !cx.global::<GlobalStore>().read(cx).is_video_detail_open() {
+                    return;
+                }
+                let insp = this.inspector_view.clone();
+                match ev.keystroke.key.as_str() {
+                    "1" => {
+                        insp.update(cx, |v, cx| {
+                            v.switch_tab(crate::views::InspectorTab::Math, window, cx);
+                        });
+                    }
+                    "2" => {
+                        insp.update(cx, |v, cx| {
+                            v.switch_tab(crate::views::InspectorTab::HotComments, window, cx);
+                        });
+                    }
+                    "3" => {
+                        insp.update(cx, |v, cx| {
+                            v.switch_tab(crate::views::InspectorTab::Script, window, cx);
+                        });
+                    }
+                    "4" => {
+                        insp.update(cx, |v, cx| {
+                            v.switch_tab(crate::views::InspectorTab::Prompt, window, cx);
+                        });
+                    }
+                    "j" | "J" => {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.step_detail_video(1, cx);
+                        });
+                    }
+                    "k" | "K" => {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.step_detail_video(-1, cx);
+                        });
+                    }
+                    "escape" => {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.close_video_detail(cx);
+                        });
+                    }
+                    _ => {}
+                }
+            }),
+        );
 
         // TI-BC-05: Follow OS Dark/Light appearance changes live when ThemePreference::System is active
         subscriptions.push(window.observe_window_appearance(|window, cx| {
@@ -242,11 +299,12 @@ impl WorkspaceView {
                     window.push_notification(note, cx);
                 }
                 StoreEvent::OpenInspectorRequested => {
-                    if !this.show_inspector {
-                        this.show_inspector = true;
-                        this.radar_grid_view.update(cx, |_, cx| cx.notify());
-                        cx.notify();
-                    }
+                    this.detail_open = cx.global::<GlobalStore>().read(cx).is_video_detail_open();
+                    cx.notify();
+                }
+                StoreEvent::NavChanged(nav) => {
+                    this.detail_open = matches!(nav, NavTarget::VideoDetail(_));
+                    cx.notify();
                 }
                 StoreEvent::Notify { kind, message } => {
                     window.push_notification((*kind, message.clone()), cx);
@@ -258,8 +316,7 @@ impl WorkspaceView {
                 | StoreEvent::RecentLookupsUpdated
                 | StoreEvent::ScanStateChanged { .. }
                 | StoreEvent::ThemeChanged(_)
-                | StoreEvent::SettingsUpdated
-                | StoreEvent::NavChanged(_) => {
+                | StoreEvent::SettingsUpdated => {
                     cx.notify();
                 }
                 _ => {}
@@ -275,7 +332,7 @@ impl WorkspaceView {
             swipe_library_view,
             inspector_view,
             show_sidebar,
-            show_inspector,
+            detail_open,
             _subscriptions: subscriptions,
         }
     }
@@ -285,7 +342,7 @@ impl WorkspaceView {
     }
 
     pub const fn is_inspector_open(&self) -> bool {
-        self.show_inspector
+        self.detail_open
     }
 
     pub const fn sidebar_view(&self) -> &Entity<SidebarView> {
@@ -319,23 +376,28 @@ impl WorkspaceView {
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.show_sidebar = !self.show_sidebar;
         let sb = self.show_sidebar;
-        let insp = self.show_inspector;
         GlobalStore::get(cx).update(cx, |store, cx| {
-            store.persist_sidebar_and_inspector_visibility(sb, insp, cx);
+            store.persist_sidebar_visibility(sb, cx);
         });
         self.radar_grid_view.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
 
     pub fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
-        self.show_inspector = !self.show_inspector;
-        let sb = self.show_sidebar;
-        let insp = self.show_inspector;
-        GlobalStore::get(cx).update(cx, |store, cx| {
-            store.persist_sidebar_and_inspector_visibility(sb, insp, cx);
+        let now_open = GlobalStore::get(cx).update(cx, |store, cx| {
+            store.toggle_video_detail(cx);
+            store.is_video_detail_open()
         });
-        self.radar_grid_view.update(cx, |_, cx| cx.notify());
+        self.detail_open = now_open;
         cx.notify();
+    }
+
+    fn has_focused_text_input(&self, window: &Window, cx: &App) -> bool {
+        self.quick_search.focus_handle(cx).is_focused(window)
+            || self
+                .inspector_view
+                .read(cx)
+                .has_focused_text_input(window, cx)
     }
 
     fn render_titlebar(
@@ -665,23 +727,6 @@ impl WorkspaceView {
                                             open_settings_dialog(window, cx);
                                         }
                                     }),
-                            )
-                            .child(
-                                Button::new("btn-toggle-inspector")
-                                    .outline()
-                                    .size(ctrl_h)
-                                    .selected(self.show_inspector)
-                                    .icon(IconName::PanelRight)
-                                    .tooltip(tr::workspace::tooltip_toggle_inspector(
-                                        locale,
-                                        PRIMARY_MOD,
-                                    ))
-                                    .on_mouse_down(MouseButton::Left, |_, window, _| {
-                                        window.prevent_default();
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle_inspector(cx);
-                                    })),
                             ),
                     ),
             )
@@ -748,24 +793,33 @@ impl Render for WorkspaceView {
             let store = cx.global::<GlobalStore>().read(cx);
             (store.locale, store.active_nav.clone())
         };
-        let center_pane = match active_nav {
-            NavTarget::CreatorLab(_) => self.creator_lab_view.clone().into_any_element(),
-            NavTarget::RecentLookups => self.recent_lookups_view.clone().into_any_element(),
-            NavTarget::SwipeLibrary => self.swipe_library_view.clone().into_any_element(),
-            NavTarget::AllOutliers
-            | NavTarget::SavedBookmarks
-            | NavTarget::ChannelWatchlist
-            | NavTarget::NichePack(_) => self.radar_grid_view.clone().into_any_element(),
-        };
+        let is_detail_open = matches!(active_nav, NavTarget::VideoDetail(_));
+        self.detail_open = is_detail_open;
 
-        v_flex()
-            .id("outspike-workspace-root")
-            .size_full()
-            .bg(pal.bg_app)
-            .text_color(pal.text)
-            .child(self.render_titlebar(locale, &pal, window, cx))
-            .child(
-                div().flex_1().min_h_0().w_full().child(
+        let main_body = if is_detail_open {
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .child(self.inspector_view.clone())
+                .into_any_element()
+        } else {
+            let center_pane = match active_nav {
+                NavTarget::CreatorLab(_) => self.creator_lab_view.clone().into_any_element(),
+                NavTarget::RecentLookups => self.recent_lookups_view.clone().into_any_element(),
+                NavTarget::SwipeLibrary => self.swipe_library_view.clone().into_any_element(),
+                NavTarget::OutlierScout
+                | NavTarget::FreshBreakouts
+                | NavTarget::SavedBookmarks
+                | NavTarget::ChannelWatchlist
+                | NavTarget::VideoDetail(_) => self.radar_grid_view.clone().into_any_element(),
+            };
+
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .child(
                     h_resizable("outspike-main-split")
                         .child(
                             resizable_panel()
@@ -777,19 +831,19 @@ impl Render for WorkspaceView {
                                 .flex_none()
                                 .child(self.sidebar_view.clone()),
                         )
-                        // Center Workbench absorbs 100% of resized/toggled space (Radar Grid / Creator Lab / Recent Lookups)
-                        .child(resizable_panel().child(center_pane))
-                        .child(
-                            resizable_panel()
-                                .visible(self.show_inspector)
-                                .size(INSPECTOR_DEFAULT_WIDTH)
-                                .size_range(px(360.0)..px(580.0))
-                                .fixed()
-                                .flex_none()
-                                .child(self.inspector_view.clone()),
-                        ),
-                ),
-            )
+                        // Center Workbench absorbs 100% of discovery space (no narrow right drawer)
+                        .child(resizable_panel().child(center_pane)),
+                )
+                .into_any_element()
+        };
+
+        v_flex()
+            .id("outspike-workspace-root")
+            .size_full()
+            .bg(pal.bg_app)
+            .text_color(pal.text)
+            .child(self.render_titlebar(locale, &pal, window, cx))
+            .child(main_body)
             .child(Self::render_statusbar(locale, &pal, cx))
     }
 }

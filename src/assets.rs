@@ -81,7 +81,6 @@ icon_assets!(
         Search,
         Plus,
         PanelLeft,
-        PanelRight,
         Copy,
         Check,
         Smartphone,
@@ -100,6 +99,9 @@ icon_assets!(
         // Stage 5.3 Icons (Grid vs Compact Leaderboard Table Dual-View Switcher)
         LayoutGrid,
         List,
+        Columns2,
+        Pin,
+        PinOff,
     ]
 );
 
@@ -364,7 +366,6 @@ mod tests {
             IconName::TriangleAlert,
             IconName::RefreshCw,
             IconName::Crosshair,
-            IconName::PanelRight,
             IconName::FolderOpen,
             IconName::WindowMinimize,
             IconName::WindowMaximize,
