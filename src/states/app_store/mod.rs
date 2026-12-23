@@ -1,0 +1,827 @@
+mod compare_export;
+mod creator_lab;
+mod forensics;
+mod notes_swipes;
+mod packs_settings;
+mod scan_filters;
+mod scan_jobs;
+mod watchlist;
+mod watchlist_jobs;
+
+pub use packs_settings::clear_all_local_caches_blocking;
+pub use scan_filters::DiscoveryModeContext;
+
+use crate::theme::theme_mode_from_pref;
+use chrono::Utc;
+use gpui_kit::component::{ThemeMode, notification::NotificationType};
+use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString};
+use imbl::Vector;
+use outspike_core::{
+    creator_lab::ChannelDnaProfile,
+    export::ExportFormat,
+    i18n::Locale,
+    models::{
+        FilterSpec, HotComment, NichePack, QuotaStatus, RadarMode, RadarViewMode, RecentLookup,
+        SearchOrder, SortBy, StudyWorkflowStatus, SwipeAtom, TeardownMaterials, TranscriptSegment,
+        VideoOutlier, VideoStudyNote, WatchedChannel, WatchlistDurationMode,
+    },
+    niche_presets::{PACK_INDIE_SAAS, builtin_niche_packs},
+    retention::VideoForensicsExt,
+    scoring::format_compact_views,
+};
+use outspike_storage::{
+    db::{
+        DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, list_all_cached_outliers,
+        list_all_video_study_notes, list_bookmarked_outliers, list_channel_dna_profiles,
+        list_niche_packs, list_pack_scan_cache_timestamps, list_recent_lookups,
+        list_watched_channels, open_db, purge_expired_api_cache, read_today_pt_quota,
+        search_swipe_atoms,
+    },
+    paths::AppPaths,
+    secrets::read_youtube_api_key_with_paths,
+    settings::AppSettings,
+    thumb_cache::hydrate_existing_local_thumbnails,
+};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
+
+const MAX_SESSION_INSPECTION_CACHE: usize = 32;
+
+#[derive(Clone, Debug)]
+struct SessionInspectionSnapshot {
+    materials: Option<Arc<TeardownMaterials>>,
+    forensics: Option<Arc<VideoForensicsExt>>,
+    comments_state: CommentsLoadState,
+    transcript_state: TranscriptLoadState,
+    forensics_state: ForensicsLoadState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NavTarget {
+    AllOutliers,
+    SavedBookmarks,
+    ChannelWatchlist,
+    /// Dedicated Creator Lab channel DNA view (`""` when opening unbound `My Channel` setup).
+    CreatorLab(SharedString),
+    /// Recent `Cmd+K` lookups (last 20 non-bookmarked videos, channels, and keyword searches).
+    RecentLookups,
+    /// Atomic Swipe Library (`swipe_atoms`: hooks, title formulas, thumbnail frames, peak clips).
+    SwipeLibrary,
+    NichePack(SharedString),
+}
+
+/// Provenance metadata for the most recent live or cached scan loaded into a pack's display pool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolScanProvenance {
+    pub pack_id: String,
+    pub mode: RadarMode,
+    pub days: u32,
+    pub search_order: SearchOrder,
+    pub include_long: bool,
+    pub cache_key: String,
+    pub fetched_at_unix: i64,
+    pub from_cache: bool,
+}
+
+/// Classification of how the currently displayed center-pane pool relates to the active `RadarMode` & window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PoolSourceKind {
+    /// No cached videos exist in this discovery scope yet.
+    EmptyNotScanned,
+    /// Display pool matches a scan executed under the exact current `(mode, days, search_order, include_long, seeds)`.
+    ExactModeScan {
+        mode: RadarMode,
+        days: u32,
+        search_order: SearchOrder,
+        include_long: bool,
+        from_cache: bool,
+        fetched_at_unix: Option<i64>,
+    },
+    /// Display pool contains locally filtered items from an earlier/merged scan (e.g. `90d` low-sub merged pool)
+    /// rather than a dedicated live scan of the currently selected mode/window.
+    MergedOrMismatchedPool {
+        origin_mode: Option<RadarMode>,
+        origin_days: Option<u32>,
+        is_all_packs_union: bool,
+    },
+}
+
+/// Active banner metadata when the user pastes a direct YouTube video URL/ID or `@handle` into `Cmd+K`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DirectInspectBanner {
+    Video {
+        video_id: SharedString,
+        title: SharedString,
+    },
+    Channel {
+        channel_id: SharedString,
+        channel_title: SharedString,
+        channel_handle: SharedString,
+        channel_url: SharedString,
+        subs: u64,
+        median_views: u64,
+        upload_count: usize,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum StoreEvent {
+    NavChanged(NavTarget),
+    ViewModeChanged(RadarViewMode),
+    PacksUpdated,
+    FiltersSynced,
+    FiltersReset,
+    ScanStateChanged {
+        scanning: bool,
+        progress_label: SharedString,
+    },
+    OutliersUpdated,
+    VideoSelected(Option<Arc<VideoOutlier>>),
+    OpenInspectorRequested,
+    MaterialsLoaded {
+        video_id: SharedString,
+    },
+    ForensicsLoaded {
+        video_id: SharedString,
+    },
+    StudyNoteUpdated {
+        video_id: SharedString,
+    },
+    CreatorLabUpdated,
+    RecentLookupsUpdated,
+    QuotaUpdated(QuotaStatus),
+    LocaleChanged(Locale),
+    ThemeChanged(ThemeMode),
+    SettingsUpdated,
+    CachesCleared,
+    ExportCompleted {
+        path: std::path::PathBuf,
+        count: usize,
+        format: ExportFormat,
+    },
+    CompareSelectionChanged,
+    CompareBriefExported {
+        path: std::path::PathBuf,
+        video_count: usize,
+        format_label: SharedString,
+    },
+    SourceDossierExported {
+        path: std::path::PathBuf,
+        video_count: usize,
+        format_label: SharedString,
+    },
+    SwipeAtomsUpdated,
+    SwipeAtomsExported {
+        path: std::path::PathBuf,
+        count: usize,
+        format_label: SharedString,
+    },
+    Notify {
+        kind: NotificationType,
+        message: SharedString,
+    },
+}
+
+struct ColdStartPayload {
+    has_api_key: bool,
+    packs: Vec<NichePack>,
+    quota: QuotaStatus,
+    all_outliers: Vec<Arc<VideoOutlier>>,
+    bookmarked: Vec<Arc<VideoOutlier>>,
+    watchlist: Vec<WatchedChannel>,
+    study_notes: HashMap<String, VideoStudyNote>,
+    creator_profiles: Vec<ChannelDnaProfile>,
+    recent_lookups: Vec<RecentLookup>,
+    swipe_atoms: Vec<SwipeAtom>,
+    pack_scan_snapshots: HashMap<String, i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CommentsLoadState {
+    #[default]
+    NotLoaded,
+    Loading,
+    Loaded {
+        from_cache: bool,
+    },
+    DisabledByCreator,
+    MissingApiKey,
+    Failed(SharedString),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum TranscriptLoadState {
+    #[default]
+    NotLoaded,
+    Extracting,
+    Loaded {
+        from_cache: bool,
+    },
+    Unavailable {
+        reason: SharedString,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ForensicsLoadState {
+    #[default]
+    NotLoaded,
+    Loading,
+    Loaded {
+        from_cache: bool,
+        has_heatmap: bool,
+    },
+    Degraded {
+        reason: SharedString,
+    },
+}
+
+pub struct AppStore {
+    pub paths: AppPaths,
+    pub settings: AppSettings,
+    pub locale: Locale,
+    pub theme_mode: ThemeMode,
+    pub proxy_uri: SharedString,
+    pub has_api_key: bool,
+    pub search_lang: SharedString,
+    pub active_nav: NavTarget,
+    pub active_pack_id: SharedString,
+    pub active_custom_query: Option<SharedString>,
+    pub active_direct_banner: Option<DirectInspectBanner>,
+    pub packs: Arc<[NichePack]>,
+    pub radar_mode: RadarMode,
+    pub radar_view_mode: RadarViewMode,
+    pub filters: FilterSpec,
+    outlier_mode_filters: FilterSpec,
+    fresh_mode_filters: FilterSpec,
+    pub pack_scan_snapshots: HashMap<String, i64>,
+    pub pool_provenance_by_pack: HashMap<String, PoolScanProvenance>,
+    all_cached_outliers: Vec<Arc<VideoOutlier>>,
+    current_pack_outliers: Vec<Arc<VideoOutlier>>,
+    pub bookmarked_outliers: Vec<Arc<VideoOutlier>>,
+    pub watched_channels: Vec<WatchedChannel>,
+    pub study_notes: HashMap<String, VideoStudyNote>,
+    pub saved_status_filter: Option<StudyWorkflowStatus>,
+    pub study_notes_revision: u64,
+    pub channel_dna_profiles: HashMap<String, Arc<ChannelDnaProfile>>,
+    pub self_channel_id: Option<String>,
+    pub active_creator_channel_id: Option<SharedString>,
+    pub creator_lab_loading: bool,
+    pub creator_lab_status: SharedString,
+    pub recent_lookups: Vec<RecentLookup>,
+    pub watchlist_window_days: Option<u32>,
+    pub watchlist_sort: SortBy,
+    pub watchlist_group_filter: Option<String>,
+    pub watchlist_duration_mode: WatchlistDurationMode,
+    pub watchlist_refreshing: bool,
+    pub watchlist_rss_refreshing: bool,
+    pub watchlist_importing: bool,
+    pub last_watchlist_export_path: Option<std::path::PathBuf>,
+    pub pack_hit_counts: HashMap<String, usize>,
+    /// Filtered & sorted O(1)-cloneable snapshot read directly by 120Hz `RadarGridView::render()`.
+    pub visible_outliers: Vector<Arc<VideoOutlier>>,
+    pub visible_channel_count: usize,
+    pub last_source_was_cache: bool,
+    pub selected_video: Option<Arc<VideoOutlier>>,
+    pub active_materials: Option<Arc<TeardownMaterials>>,
+    pub active_forensics: Option<Arc<VideoForensicsExt>>,
+    pub comments_state: CommentsLoadState,
+    pub transcript_state: TranscriptLoadState,
+    pub forensics_state: ForensicsLoadState,
+    pub materials_revision: u64,
+    /// Bounded in-memory LRU cache of settled per-video teardown/forensics states so switching
+    /// back and forth between inspected videos renders synchronously at 0ms with zero re-fetch.
+    session_inspection_cache: HashMap<String, SessionInspectionSnapshot>,
+    session_inspection_lru: VecDeque<String>,
+    pub quota: QuotaStatus,
+    pub last_export_path: Option<std::path::PathBuf>,
+    pub compare_selected_ids: Vec<String>,
+    pub last_compare_export_path: Option<std::path::PathBuf>,
+    pub last_dossier_export_path: Option<std::path::PathBuf>,
+    pub swipe_atoms: Vec<SwipeAtom>,
+    pub last_swipe_export_path: Option<std::path::PathBuf>,
+    swipe_id_seq: u64,
+    pub scanning: bool,
+    pub scan_progress_label: SharedString,
+    /// Monotonic request token: discards stale background scan results when user switches packs quickly.
+    scan_generation: u64,
+    /// Monotonic request token: discards stale background comment/transcript fetches on rapid card clicks.
+    materials_generation: u64,
+    /// Monotonic request token: discards stale background Creator Lab fetches on rapid channel switches.
+    creator_lab_generation: u64,
+    /// Monotonic counter incremented on custom pack CRUD so cold-start hydration never clobbers newer edits.
+    packs_mutation_epoch: u64,
+    /// Enabled in desktop runtime; disabled in synthetic headless unit tests so fake video IDs never dial YouTube.
+    auto_network_fetch: bool,
+}
+
+impl EventEmitter<StoreEvent> for AppStore {}
+
+#[derive(Clone)]
+pub struct GlobalStore {
+    entity: Entity<AppStore>,
+}
+
+impl Global for GlobalStore {}
+
+impl GlobalStore {
+    pub fn new(entity: Entity<AppStore>) -> Self {
+        Self { entity }
+    }
+
+    pub fn get(cx: &App) -> Self {
+        cx.global::<Self>().clone()
+    }
+
+    pub fn entity(&self) -> Entity<AppStore> {
+        self.entity.clone()
+    }
+
+    pub fn read<'a>(&self, cx: &'a App) -> &'a AppStore {
+        self.entity.read(cx)
+    }
+
+    pub fn update<R, C: AppContext>(
+        &self,
+        cx: &mut C,
+        f: impl FnOnce(&mut AppStore, &mut Context<AppStore>) -> R,
+    ) -> R {
+        self.entity.update(cx, f)
+    }
+}
+
+impl AppStore {
+    pub fn new(settings: AppSettings, cx: &mut Context<Self>) -> Self {
+        Self::new_with_paths(settings, AppPaths::resolve(), cx)
+    }
+
+    pub fn new_with_paths(settings: AppSettings, paths: AppPaths, cx: &mut Context<Self>) -> Self {
+        let locale = settings.locale;
+        let theme_mode = theme_mode_from_pref(settings.theme);
+        let proxy_uri: SharedString = settings.proxy_url.clone().into();
+        let builtin = builtin_niche_packs();
+
+        let store = Self {
+            paths: paths.clone(),
+            settings,
+            locale,
+            theme_mode,
+            proxy_uri,
+            has_api_key: false,
+            search_lang: SharedString::new_static("en"),
+            active_nav: NavTarget::AllOutliers,
+            active_pack_id: SharedString::new_static(PACK_INDIE_SAAS),
+            active_custom_query: None,
+            active_direct_banner: None,
+            packs: Arc::from(builtin),
+            radar_mode: RadarMode::Outlier,
+            radar_view_mode: RadarViewMode::Grid,
+            filters: FilterSpec::default(),
+            outlier_mode_filters: FilterSpec::default(),
+            fresh_mode_filters: RadarMode::FreshBreakout.default_filter_spec(),
+            pack_scan_snapshots: HashMap::new(),
+            pool_provenance_by_pack: HashMap::new(),
+            all_cached_outliers: Vec::new(),
+            current_pack_outliers: Vec::new(),
+            bookmarked_outliers: Vec::new(),
+            watched_channels: Vec::new(),
+            study_notes: HashMap::new(),
+            saved_status_filter: None,
+            study_notes_revision: 0,
+            channel_dna_profiles: HashMap::new(),
+            self_channel_id: None,
+            active_creator_channel_id: None,
+            creator_lab_loading: false,
+            creator_lab_status: SharedString::default(),
+            recent_lookups: Vec::new(),
+            watchlist_window_days: None,
+            watchlist_sort: SortBy::ViewsPerDay,
+            watchlist_group_filter: None,
+            watchlist_duration_mode: WatchlistDurationMode::LongformOnly,
+            watchlist_refreshing: false,
+            watchlist_rss_refreshing: false,
+            watchlist_importing: false,
+            last_watchlist_export_path: None,
+            pack_hit_counts: HashMap::new(),
+            visible_outliers: Vector::new(),
+            visible_channel_count: 0,
+            last_source_was_cache: false,
+            selected_video: None,
+            active_materials: None,
+            active_forensics: None,
+            comments_state: CommentsLoadState::NotLoaded,
+            transcript_state: TranscriptLoadState::NotLoaded,
+            forensics_state: ForensicsLoadState::NotLoaded,
+            materials_revision: 0,
+            session_inspection_cache: HashMap::with_capacity(MAX_SESSION_INSPECTION_CACHE),
+            session_inspection_lru: VecDeque::with_capacity(MAX_SESSION_INSPECTION_CACHE),
+            quota: QuotaStatus::default(),
+            last_export_path: None,
+            compare_selected_ids: Vec::new(),
+            last_compare_export_path: None,
+            last_dossier_export_path: None,
+            swipe_atoms: Vec::new(),
+            last_swipe_export_path: None,
+            swipe_id_seq: 0,
+            scanning: false,
+            scan_progress_label: SharedString::default(),
+            scan_generation: 0,
+            materials_generation: 0,
+            creator_lab_generation: 0,
+            packs_mutation_epoch: 0,
+            auto_network_fetch: true,
+        };
+
+        Self::spawn_initial_hydration(paths, cx);
+        store
+    }
+
+    pub fn set_auto_network_fetch(&mut self, enabled: bool) {
+        self.auto_network_fetch = enabled;
+    }
+
+    pub fn total_cached_count(&self) -> usize {
+        self.all_cached_outliers.len()
+    }
+
+    pub fn saved_bookmarks_count(&self) -> usize {
+        self.bookmarked_outliers.len()
+    }
+
+    pub fn watchlist_count(&self) -> usize {
+        self.watched_channels.len()
+    }
+
+    pub fn recent_lookups_count(&self) -> usize {
+        self.recent_lookups.len()
+    }
+
+    pub fn swipe_atoms_count(&self) -> usize {
+        self.swipe_atoms.len()
+    }
+
+    pub fn seed_test_swipe_atoms(&mut self, atoms: Vec<SwipeAtom>, cx: &mut Context<Self>) {
+        self.swipe_atoms = atoms;
+        self.swipe_atoms.sort_by(|a, b| {
+            b.created_at_unix
+                .cmp(&a.created_at_unix)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        cx.emit(StoreEvent::SwipeAtomsUpdated);
+        cx.notify();
+    }
+
+    pub fn active_creator_profile(&self) -> Option<Arc<ChannelDnaProfile>> {
+        let cid = self.active_creator_channel_id.as_deref()?;
+        if cid.is_empty() {
+            return None;
+        }
+        self.channel_dna_profiles.get(cid).cloned()
+    }
+
+    pub fn self_channel_profile(&self) -> Option<Arc<ChannelDnaProfile>> {
+        let cid = self.self_channel_id.as_deref()?;
+        self.channel_dna_profiles.get(cid).cloned()
+    }
+
+    pub fn my_channel_badge_label(&self) -> Option<SharedString> {
+        if let Some(prof) = self.self_channel_profile() {
+            if prof.channel_handle.starts_with('@') {
+                return Some(prof.channel_handle.clone().into());
+            }
+            return Some(format_compact_views(prof.subs).into());
+        }
+        let handle = self.settings.my_channel_handle.trim();
+        if !handle.is_empty() {
+            return Some(handle.to_owned().into());
+        }
+        None
+    }
+
+    /// Seeds a synthetic Creator Lab `ChannelDnaProfile` for headless UI & unit tests (network disabled).
+    pub fn seed_test_creator_profile(
+        &mut self,
+        profile: ChannelDnaProfile,
+        open_in_lab: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        let cid = profile.channel_id.clone();
+        if profile.is_self_channel {
+            for existing in self.channel_dna_profiles.values_mut() {
+                if existing.is_self_channel && existing.channel_id != cid {
+                    Arc::make_mut(existing).is_self_channel = false;
+                }
+            }
+            self.self_channel_id = Some(cid.clone());
+            self.settings
+                .my_channel_handle
+                .clone_from(&profile.channel_handle);
+        }
+        let upload_arcs: Vec<Arc<VideoOutlier>> = profile
+            .recent_uploads
+            .iter()
+            .cloned()
+            .map(Arc::new)
+            .collect();
+        self.merge_scanned_outliers(&upload_arcs);
+        self.channel_dna_profiles
+            .insert(cid.clone(), Arc::new(profile));
+        if open_in_lab {
+            let shared_cid: SharedString = cid.into();
+            self.active_creator_channel_id = Some(shared_cid.clone());
+            self.active_nav = NavTarget::CreatorLab(shared_cid);
+            cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
+        }
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        cx.emit(StoreEvent::CreatorLabUpdated);
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Seeds synthetic recent `Cmd+K` lookups for headless UI & unit tests.
+    pub fn seed_test_recent_lookups(&mut self, entries: Vec<RecentLookup>, cx: &mut Context<Self>) {
+        self.auto_network_fetch = false;
+        self.recent_lookups = entries;
+        cx.emit(StoreEvent::RecentLookupsUpdated);
+        cx.notify();
+    }
+
+    pub fn pack_hit_count(&self, pack_id: &str) -> usize {
+        self.pack_hit_counts.get(pack_id).copied().unwrap_or(0)
+    }
+
+    pub fn is_channel_watched(&self, channel_id: &str) -> bool {
+        self.is_channel_or_handle_watched(channel_id, "")
+    }
+
+    pub fn is_channel_or_handle_watched(&self, channel_id: &str, channel_handle: &str) -> bool {
+        self.watched_channels
+            .iter()
+            .any(|ch| ch.matches_id_or_handle(channel_id, channel_handle))
+    }
+
+    pub fn active_pack(&self) -> Option<NichePack> {
+        self.packs
+            .iter()
+            .find(|p| p.id == self.active_pack_id.as_ref())
+            .cloned()
+    }
+
+    /// Seeds synthetic outlier fixtures into `AppStore` with background network dialing disabled
+    /// (used by both unit tests and `tests/headless_ui_suite.rs` integration tests).
+    pub fn seed_test_outliers(&mut self, outliers: &[Arc<VideoOutlier>], cx: &mut Context<Self>) {
+        self.auto_network_fetch = false;
+        self.merge_scanned_outliers(outliers);
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        let next = self.visible_outliers.front().cloned();
+        self.apply_selected_video(next, cx);
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    /// Seeds synthetic teardown materials (comments + transcript) into `AppStore` for unit and headless UI tests.
+    pub fn seed_test_materials(
+        &mut self,
+        video_id: &str,
+        comments: Option<Vec<HotComment>>,
+        transcript: Option<Vec<TranscriptSegment>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        self.comments_state = if comments.is_some() {
+            CommentsLoadState::Loaded { from_cache: true }
+        } else {
+            CommentsLoadState::NotLoaded
+        };
+        self.transcript_state = match &transcript {
+            Some(segs) if !segs.is_empty() => TranscriptLoadState::Loaded { from_cache: true },
+            Some(_) => TranscriptLoadState::Unavailable {
+                reason: "No public captions on video".into(),
+            },
+            None => TranscriptLoadState::NotLoaded,
+        };
+        self.active_materials = Some(Arc::new(TeardownMaterials {
+            video_id: video_id.to_owned(),
+            comments: comments.unwrap_or_default(),
+            transcript: transcript.unwrap_or_default(),
+            fetched_at_unix: Utc::now().timestamp(),
+        }));
+        self.materials_revision = self.materials_revision.wrapping_add(1);
+        self.cache_active_inspection_snapshot();
+        cx.emit(StoreEvent::MaterialsLoaded {
+            video_id: video_id.to_owned().into(),
+        });
+        cx.notify();
+    }
+
+    /// Seeds synthetic Step 2.2 extended forensics (`Most Replayed`, Storyboard, SponsorBlock,
+    /// `PacingTelemetry`, production hints) into `AppStore` for unit and headless UI tests.
+    pub fn seed_test_forensics(
+        &mut self,
+        forensics: VideoForensicsExt,
+        from_cache: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        let vid = forensics.video_id.clone();
+        self.forensics_state = ForensicsLoadState::Loaded {
+            from_cache,
+            has_heatmap: forensics.heatmap.is_some(),
+        };
+        self.active_forensics = Some(Arc::new(forensics));
+        self.materials_revision = self.materials_revision.wrapping_add(1);
+        self.cache_active_inspection_snapshot();
+        cx.emit(StoreEvent::ForensicsLoaded {
+            video_id: vid.into(),
+        });
+        cx.notify();
+    }
+
+    /// Seeds a gracefully degraded Step 2.2 forensics state (e.g. network 429 or watch HTML error)
+    /// while preserving any offline local signals (`PacingTelemetry`, chapters, production hints).
+    pub fn seed_test_forensics_degraded(
+        &mut self,
+        offline_forensics: Option<VideoForensicsExt>,
+        reason: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_network_fetch = false;
+        let vid = offline_forensics
+            .as_ref()
+            .map(|f| f.video_id.clone())
+            .or_else(|| self.selected_video.as_ref().map(|v| v.video_id.clone()))
+            .unwrap_or_default();
+        self.forensics_state = ForensicsLoadState::Degraded {
+            reason: reason.into(),
+        };
+        self.active_forensics = offline_forensics.map(Arc::new);
+        self.materials_revision = self.materials_revision.wrapping_add(1);
+        cx.emit(StoreEvent::ForensicsLoaded {
+            video_id: vid.into(),
+        });
+        cx.notify();
+    }
+
+    pub const fn is_auto_network_fetch_enabled(&self) -> bool {
+        self.auto_network_fetch
+    }
+
+    fn spawn_initial_hydration(paths: AppPaths, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move { load_cold_start_state(&paths) })
+                .await;
+
+            let _ = this.update(cx, |store, cx| match loaded {
+                Ok(payload) => {
+                    store.has_api_key = payload.has_api_key;
+                    if store.packs_mutation_epoch == 0 && !payload.packs.is_empty() {
+                        store.packs = Arc::from(payload.packs);
+                        cx.emit(StoreEvent::PacksUpdated);
+                    }
+                    store.quota = payload.quota.clone();
+                    if store.pack_scan_snapshots.is_empty()
+                        && !payload.pack_scan_snapshots.is_empty()
+                    {
+                        store.pack_scan_snapshots = payload.pack_scan_snapshots;
+                    }
+                    if store.all_cached_outliers.is_empty() {
+                        store.all_cached_outliers = payload.all_outliers;
+                    }
+                    if store.bookmarked_outliers.is_empty() {
+                        store.bookmarked_outliers = payload.bookmarked;
+                    }
+                    if store.watched_channels.is_empty() {
+                        store.watched_channels = payload.watchlist;
+                    }
+                    if store.recent_lookups.is_empty() && !payload.recent_lookups.is_empty() {
+                        store.recent_lookups = payload.recent_lookups;
+                        cx.emit(StoreEvent::RecentLookupsUpdated);
+                    }
+                    if store.swipe_atoms.is_empty() && !payload.swipe_atoms.is_empty() {
+                        store.swipe_atoms = payload.swipe_atoms;
+                        cx.emit(StoreEvent::SwipeAtomsUpdated);
+                    }
+                    let mut hydrated_profiles = false;
+                    for prof in payload.creator_profiles {
+                        if prof.is_self_channel && store.self_channel_id.is_none() {
+                            store.self_channel_id = Some(prof.channel_id.clone());
+                        }
+                        store
+                            .channel_dna_profiles
+                            .entry(prof.channel_id.clone())
+                            .or_insert_with(|| {
+                                hydrated_profiles = true;
+                                Arc::new(prof)
+                            });
+                    }
+                    if hydrated_profiles {
+                        cx.emit(StoreEvent::CreatorLabUpdated);
+                    }
+                    let mut hydrated_notes = false;
+                    for (vid, note) in payload.study_notes {
+                        store.study_notes.entry(vid).or_insert_with(|| {
+                            hydrated_notes = true;
+                            note
+                        });
+                    }
+                    if hydrated_notes {
+                        store.study_notes_revision = store.study_notes_revision.wrapping_add(1);
+                        if let Some(ref sel) = store.selected_video {
+                            cx.emit(StoreEvent::StudyNoteUpdated {
+                                video_id: sel.video_id.clone().into(),
+                            });
+                        }
+                    }
+                    store.last_source_was_cache = !store.all_cached_outliers.is_empty();
+                    store.recompute_pack_counts();
+                    store.recompute_visible_snapshot();
+                    cx.emit(StoreEvent::QuotaUpdated(payload.quota));
+                    cx.emit(StoreEvent::OutliersUpdated);
+                    if store.selected_video.is_none() {
+                        let first = store.visible_outliers.front().cloned();
+                        store.apply_selected_video(first, cx);
+                    }
+                    cx.notify();
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "Cold-start storage hydration encountered error");
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Left sidebar DISCOVER navigation (`All Outliers` / `Saved Bookmarks` / `Channel Watchlist`).
+    pub fn select_discover_nav(&mut self, nav: NavTarget, cx: &mut Context<Self>) {
+        if matches!(nav, NavTarget::AllOutliers) {
+            self.active_custom_query = None;
+            self.active_direct_banner = None;
+        }
+        self.active_nav = nav.clone();
+        self.recompute_visible_snapshot();
+        if !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+        cx.emit(StoreEvent::NavChanged(nav));
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+}
+
+fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
+    let _ = paths.ensure_dirs();
+    let has_api_key = read_youtube_api_key_with_paths(paths).is_ok();
+    let db_path = paths.sqlite_db_path();
+    let thumb_dir = paths.thumb_cache_dir();
+
+    let conn = open_db(&db_path)?;
+    // Prune stale >24h API response blobs on startup so SQLite does not grow without bound.
+    if let Ok(purged) =
+        purge_expired_api_cache(&conn, Utc::now().timestamp(), DEFAULT_CACHE_TTL_SECS)
+        && purged > 0
+    {
+        tracing::info!(purged, "Purged expired api_cache entries on cold start");
+    }
+    let packs = list_niche_packs(&conn)?;
+    let quota = read_today_pt_quota(&conn)?;
+    let mut all_outliers = list_all_cached_outliers(&conn)?;
+    hydrate_existing_local_thumbnails(&thumb_dir, &mut all_outliers);
+
+    let mut bookmarked = list_bookmarked_outliers(&conn)?;
+    hydrate_existing_local_thumbnails(&thumb_dir, &mut bookmarked);
+
+    let watchlist = list_watched_channels(&conn)?;
+    let study_notes = list_all_video_study_notes(&conn)?;
+    let mut creator_profiles = list_channel_dna_profiles(&conn)?;
+    for prof in &mut creator_profiles {
+        let mut arcs: Vec<Arc<VideoOutlier>> =
+            prof.recent_uploads.drain(..).map(Arc::new).collect();
+        hydrate_existing_local_thumbnails(&thumb_dir, &mut arcs);
+        prof.recent_uploads = arcs.into_iter().map(|a| (*a).clone()).collect();
+    }
+    let recent_lookups = list_recent_lookups(&conn, DEFAULT_RECENT_LOOKUPS_LIMIT)?;
+    let swipe_atoms = search_swipe_atoms(&conn, None, None, None, 500)?;
+    let pack_scan_snapshots = list_pack_scan_cache_timestamps(&conn).unwrap_or_default();
+
+    Ok(ColdStartPayload {
+        has_api_key,
+        packs,
+        quota,
+        all_outliers,
+        bookmarked,
+        watchlist,
+        study_notes,
+        creator_profiles,
+        recent_lookups,
+        swipe_atoms,
+        pack_scan_snapshots,
+    })
+}
