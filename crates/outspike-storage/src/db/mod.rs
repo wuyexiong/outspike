@@ -1,0 +1,279 @@
+//! SQLite WAL schema, idempotent migrations, and domain persistence submodules.
+
+mod cache_quota;
+mod forensics_creator;
+mod notes_swipes;
+mod outliers_packs;
+mod watchlist_db;
+
+pub use cache_quota::{
+    DEFAULT_CACHE_TTL_SECS, SqliteApiCache, clear_all_api_cache, get_api_cache, get_api_cache_at,
+    list_pack_scan_cache_timestamps, load_cached_pack_outliers, load_cached_pack_outliers_at,
+    pt_date_and_seconds_until_reset, purge_expired_api_cache, put_api_cache, put_api_cache_at,
+    read_pt_quota_at, read_today_pt_quota, record_quota_spend_at,
+};
+pub use forensics_creator::{
+    CachedTeardownRecord, DEFAULT_RECENT_LOOKUPS_LIMIT, clear_recent_lookups, delete_recent_lookup,
+    delete_video_forensics_ext, find_channel_dna_profile_by_handle_or_id, get_channel_dna_profile,
+    get_self_channel_dna_profile, get_video_forensics_ext, list_channel_dna_profiles,
+    list_recent_lookups, load_cached_teardown_record, load_teardown_materials, save_hot_comments,
+    save_transcript, set_self_channel_dna_flag, upsert_channel_dna_profile, upsert_recent_lookup,
+    upsert_video_forensics_ext,
+};
+pub use notes_swipes::{
+    delete_swipe_atom, delete_video_study_note, get_video_study_note, list_all_video_study_notes,
+    search_swipe_atoms, search_video_study_notes, upsert_swipe_atom, upsert_video_study_note,
+};
+pub use outliers_packs::{
+    clear_transient_scan_cache, commit_scan_results, commit_scan_results_at,
+    delete_custom_niche_pack, get_cached_outlier_by_id, get_niche_pack, is_outlier_bookmarked,
+    list_all_cached_outliers, list_bookmarked_outliers, list_niche_packs,
+    reset_builtin_niche_packs, save_cached_outlier, seed_builtin_niche_packs,
+    set_outlier_bookmarked, upsert_custom_niche_pack,
+};
+pub use watchlist_db::{
+    apply_watchlist_batch_with_stub_cleanup, is_channel_watched, list_watched_channels,
+    list_watched_channels_by_group, list_watchlist_groups, remove_watched_channel,
+    rename_watchlist_group, sync_watched_channels_resolving_stubs, update_watched_channel_group,
+    upsert_watched_channel, upsert_watched_channels_batch,
+};
+
+use crate::StorageResult;
+use chrono::Utc;
+use outspike_core::models::VideoOutlier;
+use rusqlite::Connection;
+use std::{collections::HashSet, path::Path};
+
+pub(super) const PACK_RESULT_CACHE_PREFIX: &str = "pack_outliers:";
+
+const SCHEMA_SQL: &str = "
+CREATE TABLE IF NOT EXISTS niche_packs (
+    id                     TEXT PRIMARY KEY,
+    name_en                TEXT NOT NULL,
+    name_zh                TEXT NOT NULL,
+    icon                   TEXT NOT NULL,
+    queries_json           TEXT NOT NULL,
+    disabled_queries_json  TEXT NOT NULL DEFAULT '[]',
+    default_lang           TEXT NOT NULL DEFAULT 'en',
+    default_max_subs       INTEGER NOT NULL DEFAULT 50000,
+    is_builtin             INTEGER NOT NULL DEFAULT 0,
+    sort_order             INTEGER NOT NULL DEFAULT 100
+);
+
+CREATE TABLE IF NOT EXISTS api_cache (
+    cache_key        TEXT PRIMARY KEY,
+    endpoint         TEXT NOT NULL,
+    response_json    TEXT NOT NULL,
+    fetched_at_unix  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quota_ledger (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    pt_date          TEXT NOT NULL,
+    endpoint         TEXT NOT NULL,
+    units            INTEGER NOT NULL,
+    created_at_unix  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quota_ledger_pt_date ON quota_ledger(pt_date);
+
+CREATE TABLE IF NOT EXISTS saved_outliers (
+    video_id         TEXT PRIMARY KEY,
+    channel_id       TEXT NOT NULL,
+    payload_json     TEXT NOT NULL,
+    is_bookmarked    INTEGER NOT NULL DEFAULT 0,
+    last_pack_id     TEXT,
+    updated_at_unix  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_saved_outliers_bookmarked ON saved_outliers(is_bookmarked);
+
+CREATE TABLE IF NOT EXISTS watched_channels (
+    channel_id       TEXT PRIMARY KEY,
+    channel_title    TEXT NOT NULL,
+    channel_handle   TEXT NOT NULL,
+    subs             INTEGER NOT NULL,
+    median_views     INTEGER NOT NULL,
+    group_name       TEXT NOT NULL DEFAULT '',
+    added_at_unix    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS teardown_materials (
+    video_id         TEXT PRIMARY KEY,
+    comments_json    TEXT,
+    transcript_json  TEXT,
+    fetched_at_unix  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS video_study_notes (
+    video_id         TEXT PRIMARY KEY,
+    workflow_status  TEXT NOT NULL DEFAULT 'to_study',
+    takeaway_note    TEXT NOT NULL DEFAULT '',
+    tags_json        TEXT NOT NULL DEFAULT '[]',
+    updated_at_unix  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_study_notes_status ON video_study_notes(workflow_status, updated_at_unix DESC);
+
+CREATE TABLE IF NOT EXISTS video_forensics_ext (
+    video_id            TEXT PRIMARY KEY,
+    chapters_json       TEXT,
+    comment_insights    TEXT,
+    heatmap_json        TEXT,
+    storyboard_spec     TEXT,
+    sponsor_segments    TEXT,
+    pacing_json         TEXT,
+    production_hints    TEXT,
+    fetched_at_unix     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS channel_dna_profiles (
+    channel_id          TEXT PRIMARY KEY,
+    channel_handle      TEXT NOT NULL,
+    channel_title       TEXT NOT NULL,
+    is_self_channel     INTEGER NOT NULL DEFAULT 0,
+    subs                INTEGER NOT NULL DEFAULT 0,
+    sample_count        INTEGER NOT NULL DEFAULT 0,
+    median_views        INTEGER NOT NULL DEFAULT 0,
+    contrast_json       TEXT NOT NULL,
+    series_clusters     TEXT NOT NULL DEFAULT '[]',
+    inflection_video_id TEXT,
+    recent_uploads_json TEXT NOT NULL DEFAULT '[]',
+    last_synced_unix    INTEGER NOT NULL,
+    updated_at_unix     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_channel_dna_self ON channel_dna_profiles(is_self_channel);
+
+CREATE TABLE IF NOT EXISTS recent_lookups (
+    lookup_key          TEXT PRIMARY KEY,
+    lookup_kind         TEXT NOT NULL,
+    target_value        TEXT NOT NULL,
+    display_label       TEXT NOT NULL,
+    meta_subtitle       TEXT NOT NULL DEFAULT '',
+    last_used_unix      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recent_lookups_used ON recent_lookups(last_used_unix DESC);
+
+CREATE TABLE IF NOT EXISTS swipe_atoms (
+    id                  TEXT PRIMARY KEY,
+    platform            TEXT NOT NULL DEFAULT 'youtube',
+    atom_kind           TEXT NOT NULL,
+    source_video_id     TEXT,
+    source_channel      TEXT,
+    niche_pack_id       TEXT,
+    start_sec           REAL,
+    end_sec             REAL,
+    title_or_template   TEXT NOT NULL,
+    content_body        TEXT NOT NULL,
+    takeaway_note       TEXT NOT NULL DEFAULT '',
+    tags_json           TEXT NOT NULL DEFAULT '[]',
+    outlier_multiplier  REAL,
+    created_at_unix     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_swipe_atoms_kind ON swipe_atoms(atom_kind, created_at_unix DESC);
+";
+
+/// Opens an on-disk SQLite connection with `WAL` concurrency pragmas, creates all 6 PRD tables,
+/// and idempotently seeds the 9 built-in Niche Packs.
+pub fn open_db(db_path: &Path) -> StorageResult<Connection> {
+    if let Some(parent) = db_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let conn = Connection::open(db_path)?;
+    init_connection(&conn)?;
+    Ok(conn)
+}
+
+/// Opens an in-memory SQLite database initialized with all 6 tables and 9 built-in Niche Packs.
+pub fn open_in_memory_db() -> StorageResult<Connection> {
+    let conn = Connection::open_in_memory()?;
+    init_connection(&conn)?;
+    Ok(conn)
+}
+
+/// Applies WAL/busy_timeout pragmas, initializes schema, runs idempotent column migrations,
+/// and idempotently seeds built-in packs.
+pub fn init_connection(conn: &Connection) -> StorageResult<()> {
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;
+         PRAGMA busy_timeout = 5000;
+         PRAGMA foreign_keys = ON;",
+    )?;
+    conn.execute_batch(SCHEMA_SQL)?;
+    migrate_niche_packs_disabled_queries_column(conn)?;
+    migrate_watched_channels_group_column(conn)?;
+    seed_builtin_niche_packs(conn)?;
+    Ok(())
+}
+
+/// Idempotently migrates legacy `niche_packs` tables via `PRAGMA table_info` to ensure
+/// `disabled_queries_json TEXT NOT NULL DEFAULT '[]'` exists (Step 5.3 per-seed toggle).
+pub fn migrate_niche_packs_disabled_queries_column(conn: &Connection) -> StorageResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(niche_packs)")?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let mut has_disabled_col = false;
+    for col in columns {
+        if col?.eq_ignore_ascii_case("disabled_queries_json") {
+            has_disabled_col = true;
+            break;
+        }
+    }
+    if !has_disabled_col {
+        conn.execute(
+            "ALTER TABLE niche_packs ADD COLUMN disabled_queries_json TEXT NOT NULL DEFAULT '[]'",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
+/// Idempotently migrates legacy `watched_channels` tables via `PRAGMA table_info` to ensure
+/// `group_name TEXT NOT NULL DEFAULT ''` and `idx_watched_channels_group` exist.
+pub fn migrate_watched_channels_group_column(conn: &Connection) -> StorageResult<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(watched_channels)")?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let mut has_group_name = false;
+    for col in columns {
+        if col?.eq_ignore_ascii_case("group_name") {
+            has_group_name = true;
+            break;
+        }
+    }
+    if !has_group_name {
+        conn.execute(
+            "ALTER TABLE watched_channels ADD COLUMN group_name TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
+    }
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_watched_channels_group
+         ON watched_channels(group_name, added_at_unix DESC)",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Returns the current UTC timestamp in Unix epoch seconds.
+pub(super) fn now_unix() -> i64 {
+    Utc::now().timestamp()
+}
+
+/// Hydrates `is_bookmarked` flags onto deserialized [`VideoOutlier`] items from `saved_outliers`.
+pub(super) fn sync_bookmark_flags(
+    conn: &Connection,
+    outliers: &mut [VideoOutlier],
+) -> StorageResult<()> {
+    if outliers.is_empty() {
+        return Ok(());
+    }
+    let mut stmt = conn.prepare("SELECT video_id FROM saved_outliers WHERE is_bookmarked = 1")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut bookmarked_ids = HashSet::new();
+    for r in rows {
+        bookmarked_ids.insert(r?);
+    }
+    for item in outliers {
+        item.is_bookmarked = bookmarked_ids.contains(&item.video_id);
+    }
+    Ok(())
+}
