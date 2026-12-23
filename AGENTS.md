@@ -28,16 +28,15 @@ This file is the canonical agent contract: workspace boundaries, submodule navig
 
 ### Deep Reference Docs (read on demand)
 
-- [docs/PRODUCT_EVOLUTION_ROADMAP.md](docs/PRODUCT_EVOLUTION_ROADMAP.md) -- Active `< 12 KB` North Star guardrails, anti-pitfall decisions, and Deferred Backlog (completed Stage 1--5 logs live in [docs/ROADMAP_ARCHIVE.md](docs/ROADMAP_ARCHIVE.md)).
+- [docs/PRODUCT_EVOLUTION_ROADMAP.md](docs/PRODUCT_EVOLUTION_ROADMAP.md) -- Active `< 12 KB` North Star guardrails, anti-pitfall decisions, Stage 1--5 module map, and Deferred Backlog.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) -- Toolchain setup, build/test commands (including Windows PowerShell), packaging, release artifacts.
-- [docs/GPUI_ARCHITECTURE_SPEC.md](docs/GPUI_ARCHITECTURE_SPEC.md), [docs/WINDOWS_ADAPTATION_SPEC.md](docs/WINDOWS_ADAPTATION_SPEC.md), [docs/PRD.md](docs/PRD.md) -- Historical design blueprints (`BC-01`..`BC-10`, `WIN-BC-01`..`WIN-BC-08`); when snippets lag, current `HEAD` source and tests win.
 
 ## Evidence, Root-Cause & Context Hygiene
 
 - **Verify Before Editing**: Treat every report or review comment as a hypothesis; verify against `HEAD` source/tests first. Scope searches to targeted submodules or `git grep` -- never grep `target/` or `dist/`.
 - **Root-Cause & Deduplication**: Fix root causes at their owning module boundary without silent shims. Consolidate duplicated policy on the **second** copy (`check-static-gates.py`, `src/theme/controls.rs`, `DialogErrorBanner`, `configure_hidden_command`).
 - **File Granularity & Test Binaries**: Keep `.rs` files `<= 900` lines; split files `> 1,000` lines into `foo/mod.rs` + `impl SuperStruct` child submodules using private / `pub(super)` visibility and `pub use` re-exports. Keep **one top-level integration test file per crate** (`tests/headless_ui_suite.rs`, `core_suite.rs`, `storage_suite.rs`) routing to subdirectory modules -- never add extra top-level `tests/*.rs` files (each links a multi-hundred-MB GPUI binary).
-- **Roadmap & README Hygiene**: Keep `docs/PRODUCT_EVOLUTION_ROADMAP.md` `< 12 KB` by archiving `[DONE]` stage logs into `docs/ROADMAP_ARCHIVE.md`. Synchronize bilingual `README.md` and `README.zh-CN.md` on user-visible feature/CLI/shortcut changes or stage wrap-ups, not internal refactors or substeps.
+- **Roadmap & README Hygiene**: Keep `docs/PRODUCT_EVOLUTION_ROADMAP.md` `< 12 KB` (historical stage logs belong in git history, not active prompt docs). Synchronize bilingual `README.md` and `README.zh-CN.md` on user-visible feature/CLI/shortcut changes or stage wrap-ups, not internal refactors or substeps.
 
 ## Non-Negotiable Workspace Invariants
 

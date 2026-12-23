@@ -2,7 +2,7 @@
 
 > **文档状态**：Rev 2.9 -- Stage 1--5 主线全部完成（`[DONE]`），模块化减脂重构已落地（代码与测试以 `HEAD` 为唯一权威基线）  
 > **北极星目标**：从“发现低粉黑马视频（Outlier Discovery）”演进为“集低粉黑马、全网最新飙升爆款、分组垂直频道热榜与工具无关高密度情报输出于一体的本地创作情报工作站”  
-> **历史规格与验收档案**：Stage 1--5 完整数据挖掘规格、SQLite Schema v2 DDL 与 15 个子切片详细验收记录已冷归档至 [ROADMAP_ARCHIVE.md](ROADMAP_ARCHIVE.md)，日常迭代无需加载历史流水。  
+> **历史规格与验收记录**：Stage 1--5 历史详细规格与分步提交记录保存在 Git 提交历史中，工作区仅保留当前活跃架构护栏与待办边界。  
 > **架构基线**：严格遵循 [AGENTS.md](../AGENTS.md) 全部工程契约（`Rust 1.100.0`、`gpui-kit 1.0.0`、`Zero-Emoji`、`Zero-Tokio`、`Zero-Green`、`unsafe_code = "deny"`、`unwrap_used = "deny"`、`BoundedImageCache`、单文件 `<= 900` 行、BYOK 零月费、100% 本地优先）。
 
 ---
@@ -32,7 +32,7 @@
 
 ---
 
-## 3. Stage 1--5 已完成能力与模块总览（详见 `ROADMAP_ARCHIVE.md`）
+## 3. Stage 1--5 已完成能力与模块总览
 
 | 阶段 | 状态 | 核心交付能力 | `HEAD` 权威子模块定位 |
 | :--- | :--- | :--- | :--- |

@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 
 /// Compile-time embedded JSON manifest of 80 verified high-SNR vertical YouTube channels across 5 groups.
 pub const BUILTIN_CURATED_WATCHLIST_JSON: &str =
-    include_str!("../../../docs/curated_watchlist_channels.json");
+    include_str!("../assets/curated_watchlist_channels.json");
 
 /// Expected number of thematic groups in [`BUILTIN_CURATED_WATCHLIST_JSON`].
 pub const EXPECTED_CURATED_SEED_GROUP_COUNT: usize = 5;

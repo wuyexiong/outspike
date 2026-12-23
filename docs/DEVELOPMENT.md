@@ -10,17 +10,19 @@ Outspike splits pure domain logic and persistence cleanly from the native GPUI p
 outspike/
 ├── crates/
 │   ├── outspike-core/      # Pure domain & math engine (zero GPUI / zero Tokio)
-│   │                       # 4-stage API funnel, median/streak scoring, timedtext/VTT parser,
-│   │                       # 4 bilingual prompt builders, RFC 4180 CSV & JSON exporters, i18n
-│   └── outspike-storage/   # Local persistence & security layer (zero GPUI / zero Tokio)
-│                           # Bundled SQLite (WAL), encrypted secret storage, atomic settings,
-│                           # Pacific Time DST quota ledger, proxied concurrent thumbnail cache
+│   │                       # 4-stage API funnel, median/VPH/streak scoring, Watchlist RSS & SNR health,
+│   │                       # Creator Lab DNA, Most Replayed/storyboard forensics, timedtext/VTT parser,
+│   │                       # 4 bilingual prompt builders, SourceDossier, CSV & JSON exporters, i18n
+│   ├── outspike-storage/   # Local persistence & security layer (zero GPUI / zero Tokio)
+│   │                       # Bundled SQLite (WAL), encrypted secret storage, atomic settings,
+│   │                       # Pacific Time DST quota ledger, proxied concurrent thumbnail/storyboard cache
+│   └── outspike-cli/       # Headless CLI engine sharing SQLite, settings & encrypted vault (zero GPUI / zero Tokio)
 ├── src/                    # Native 120Hz GPU UI (GPUI Kit 1.0.0 / official gpui =0.3.0)
-│                           # Virtualized cover grid, 15-bar baseline chart, native TitleBar,
-│                           # external-entity modal dialogs (BC-07), compile-time SVG icon verification
-├── tests/                  # #[gpui_kit::test] headless window & layout regression suite
-├── scripts/                # Cross-platform icon generation & macOS / Windows packaging scripts
-└── docs/                   # Architecture contracts (GPUI_ARCHITECTURE_SPEC, WINDOWS_ADAPTATION_SPEC, PRD)
+│                           # Virtualized cover grid & compact leaderboard table, 15-bar baseline chart,
+│                           # 40-bin film study strip, BC-07 modal dialogs, compile-time SVG icon verification
+├── tests/                  # Single-binary #[gpui_kit::test] headless window & layout regression suite
+├── scripts/                # Static Zero-Emoji/ICO CI gate, icon generation & macOS / Windows packaging scripts
+└── docs/                   # Active product roadmap (PRODUCT_EVOLUTION_ROADMAP.md), development guide & README assets
 ```
 
 ### Engineering Highlights
@@ -161,8 +163,7 @@ Outspike follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 > [!TIP]
 > **Zero-Disk API Key Override**: Set `OUTSPIKE_YOUTUBE_API_KEY="AIzaSy..."` (for example via 1Password CLI `op run`) on any platform to supply the YouTube Data API v3 key strictly in memory without writing to disk or OS credential storage.
 
-## Deep Technical Specs
+## Roadmap & Agent Contracts
 
-- [`GPUI_ARCHITECTURE_SPEC.md`](GPUI_ARCHITECTURE_SPEC.md) -- `BC-01`..`BC-10` deterministic `gpui-kit 1.0.0` contracts
-- [`WINDOWS_ADAPTATION_SPEC.md`](WINDOWS_ADAPTATION_SPEC.md) -- `WIN-BC-01`..`WIN-BC-08` Windows 10/11 adaptation contracts
-- [`PRD.md`](PRD.md) -- Product requirements and outlier scoring funnel specification
+- [`../AGENTS.md`](../AGENTS.md) -- Canonical workspace boundaries, submodule directory index, `BC-01`..`BC-10` GPUI invariants, and `WIN-BC-01`..`WIN-BC-08` cross-platform rules
+- [`PRODUCT_EVOLUTION_ROADMAP.md`](PRODUCT_EVOLUTION_ROADMAP.md) -- Active product guardrails, anti-pitfall decisions, Stage 1--5 module overview, and Deferred Backlog

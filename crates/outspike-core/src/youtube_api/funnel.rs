@@ -174,7 +174,7 @@ struct QualifyingSmallChannel {
     channel_url: String,
 }
 
-/// Convenience entry point matching `GPUI_ARCHITECTURE_SPEC.md` Section 5.2:
+/// Convenience entry point for pack or ad-hoc query discovery:
 /// Resolves a built-in `pack_id` (or treats unknown `pack_id` as an ad-hoc custom keyword query)
 /// and runs the 4-stage quota-saving funnel.
 pub fn run_four_stage_funnel(

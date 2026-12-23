@@ -27,15 +27,15 @@ use std::rc::Rc;
 
 // ── Layout Chrome Dimensions (100% baseline constants preserved for zero regression) ──
 
-/// Fixed 46px unified macOS immersive titlebar height (`docs/ui-prototype.html`).
+/// Fixed 46px unified macOS immersive titlebar height.
 pub const TITLEBAR_HEIGHT: Pixels = px(46.0);
-/// Default 236px left sidebar width (`docs/ui-prototype.html`).
+/// Default 236px left sidebar width.
 pub const SIDEBAR_DEFAULT_WIDTH: Pixels = px(236.0);
-/// Default 420px right teardown inspector width (`docs/ui-prototype.html`).
+/// Default 420px right teardown inspector width.
 pub const INSPECTOR_DEFAULT_WIDTH: Pixels = px(420.0);
 /// Fixed 40px section header height (Right Teardown Inspector header).
 pub const PANEL_HEADER_HEIGHT: Pixels = px(40.0);
-/// Fixed 27px bottom forensic status bar height (`docs/ui-prototype.html`).
+/// Fixed 27px bottom forensic status bar height.
 pub const STATUSBAR_HEIGHT: Pixels = px(27.0);
 /// Pinned 14px desktop UI rem base (`BC-10`).
 pub const DESKTOP_BASE_FONT_SIZE: Pixels = px(14.0);
