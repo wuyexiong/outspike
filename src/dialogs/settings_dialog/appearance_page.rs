@@ -17,7 +17,7 @@ use gpui_kit::{
     Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
     SharedString, Styled as _, StyledImage as _, Window, div, img, px, rgb,
 };
-use outspike_core::i18n::Locale;
+use outspike_core::i18n::{Locale, tr};
 use outspike_storage::settings::{AppIcon, ThemePreference, UiScale};
 
 use super::{SettingsFormView, ThemeFilter};
@@ -33,10 +33,10 @@ enum ModePreviewKind {
 
 fn app_icon_display_name(icon: AppIcon, locale: Locale) -> &'static str {
     match icon {
-        AppIcon::AmberIce => locale.pick("Amber Ice", "琥珀冰晶"),
-        AppIcon::Obsidian => locale.pick("Obsidian", "暗黑曜石"),
-        AppIcon::Quartz => locale.pick("Quartz", "银白石英"),
-        AppIcon::Prism => locale.pick("Cyber Prism", "赛博棱镜"),
+        AppIcon::AmberIce => tr::dialogs::icon_amber_ice(locale),
+        AppIcon::Obsidian => tr::dialogs::icon_obsidian(locale),
+        AppIcon::Quartz => tr::dialogs::icon_quartz(locale),
+        AppIcon::Prism => tr::dialogs::icon_prism(locale),
     }
 }
 
@@ -298,66 +298,59 @@ impl SettingsFormView {
         let fs_card_name = scaled_f32(11.2, cx);
         let fs_badge = scaled_f32(9.5, cx);
 
-        let mut page = v_flex()
-            .w_full()
-            .gap_3()
-            .pb_2()
-            .child(
-                // 1. Appearance Mode (Light / Dark / Follow System)
-                v_flex()
-                    .w_full()
-                    .gap_1p5()
-                    .child(
-                        v_flex()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_size(fs_sec_title)
-                                    .font_bold()
-                                    .text_color(pal.text)
-                                    .child(locale.pick("Appearance Mode", "外观模式")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(fs_sec_desc)
-                                    .text_color(pal.text_muted)
-                                    .child(locale.pick(
-                                        "Fixed Light/Dark mode or follow OS appearance automatically.",
-                                        "固定浅色/深色主题，或随系统外观自动切换（支持原生标题栏材质同步）。",
-                                    )),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_4()
-                            .items_start()
-                            .child(self.render_mode_card(
-                                "mode-card-light",
-                                locale.pick("Light", "浅色"),
-                                ModePreviewKind::Light,
-                                ThemePreference::Light,
-                                pal,
-                                cx,
-                            ))
-                            .child(self.render_mode_card(
-                                "mode-card-dark",
-                                locale.pick("Dark", "深色"),
-                                ModePreviewKind::Dark,
-                                ThemePreference::Dark,
-                                pal,
-                                cx,
-                            ))
-                            .child(self.render_mode_card(
-                                "mode-card-system",
-                                locale.pick("Follow System", "跟随系统"),
-                                ModePreviewKind::Auto,
-                                ThemePreference::System,
-                                pal,
-                                cx,
-                            )),
-                    ),
-            );
+        let mut page = v_flex().w_full().gap_3().pb_2().child(
+            // 1. Appearance Mode (Light / Dark / Follow System)
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .child(
+                    v_flex()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_size(fs_sec_title)
+                                .font_bold()
+                                .text_color(pal.text)
+                                .child(tr::dialogs::appearance_mode_title(locale)),
+                        )
+                        .child(
+                            div()
+                                .text_size(fs_sec_desc)
+                                .text_color(pal.text_muted)
+                                .child(tr::dialogs::appearance_mode_desc(locale)),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_4()
+                        .items_start()
+                        .child(self.render_mode_card(
+                            "mode-card-light",
+                            tr::dialogs::mode_light(locale),
+                            ModePreviewKind::Light,
+                            ThemePreference::Light,
+                            pal,
+                            cx,
+                        ))
+                        .child(self.render_mode_card(
+                            "mode-card-dark",
+                            tr::dialogs::mode_dark(locale),
+                            ModePreviewKind::Dark,
+                            ThemePreference::Dark,
+                            pal,
+                            cx,
+                        ))
+                        .child(self.render_mode_card(
+                            "mode-card-system",
+                            tr::common::follow_system(locale),
+                            ModePreviewKind::Auto,
+                            ThemePreference::System,
+                            pal,
+                            cx,
+                        )),
+                ),
+        );
 
         // 2. Application Icon (macOS only — 4 high-res 3D icons with Channel 1 live Dock preview)
         if cfg!(target_os = "macos") {
@@ -373,16 +366,13 @@ impl SettingsFormView {
                                     .text_size(fs_sec_title)
                                     .font_bold()
                                     .text_color(pal.text)
-                                    .child(locale.pick("Application Icon", "应用图标 (macOS)")),
+                                    .child(tr::dialogs::appearance_icon_title(locale)),
                             )
                             .child(
                                 div()
                                     .text_size(fs_sec_desc)
                                     .text_color(pal.text_muted)
-                                    .child(locale.pick(
-                                        "Live Dock preview on click; Save Settings persists to Finder & Launchpad.",
-                                        "点击即刻实时预览 Dock 图标；点击「保存设置」同步持久化至访达与启动台。",
-                                    )),
+                                    .child(tr::dialogs::appearance_icon_desc(locale)),
                             ),
                     )
                     .child(
@@ -392,9 +382,8 @@ impl SettingsFormView {
                             .children(AppIcon::ALL.into_iter().map(|icon| {
                                 let selected = self.draft.app_icon == icon;
                                 let label = app_icon_display_name(icon, locale);
-                                let card_id = ElementId::Name(
-                                    format!("icon-card-{}", icon.slug()).into(),
-                                );
+                                let card_id =
+                                    ElementId::Name(format!("icon-card-{}", icon.slug()).into());
                                 let preview_path = format!("icons/previews/{}.png", icon.slug());
 
                                 div().flex_1().min_w_0().child(
@@ -472,16 +461,13 @@ impl SettingsFormView {
                                         .text_size(fs_sec_title)
                                         .font_bold()
                                         .text_color(pal.text)
-                                        .child(locale.pick("Corner Radius", "控件圆角档位")),
+                                        .child(tr::dialogs::appearance_radius_title(locale)),
                                 )
                                 .child(
                                     div()
                                         .text_size(fs_sec_desc)
                                         .text_color(pal.text_muted)
-                                        .child(locale.pick(
-                                            "Roundness of buttons, cards, and inputs.",
-                                            "统一切换全工作台按钮、卡片、输入框与胶囊圆角风格。",
-                                        )),
+                                        .child(tr::dialogs::appearance_radius_desc(locale)),
                                 ),
                         )
                         .child(
@@ -491,7 +477,7 @@ impl SettingsFormView {
                                     Button::new("radius-opt-sharp")
                                         .h(seg_h)
                                         .selected(self.draft.ui_radius == Some(0))
-                                        .label(locale.pick("Sharp (0px)", "直角 (0px)"))
+                                        .label(tr::dialogs::radius_sharp(locale))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.set_radius_preview(Some(0), window, cx);
                                         })),
@@ -500,7 +486,7 @@ impl SettingsFormView {
                                     Button::new("radius-opt-default")
                                         .h(seg_h)
                                         .selected(self.draft.ui_radius.is_none())
-                                        .label(locale.pick("Default", "默认"))
+                                        .label(tr::dialogs::radius_default(locale))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.set_radius_preview(None, window, cx);
                                         })),
@@ -509,7 +495,7 @@ impl SettingsFormView {
                                     Button::new("radius-opt-round")
                                         .h(seg_h)
                                         .selected(self.draft.ui_radius == Some(12))
-                                        .label(locale.pick("Round (12px)", "圆润 (12px)"))
+                                        .label(tr::dialogs::radius_round(locale))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.set_radius_preview(Some(12), window, cx);
                                         })),
@@ -531,16 +517,13 @@ impl SettingsFormView {
                                         .text_size(fs_sec_title)
                                         .font_bold()
                                         .text_color(pal.text)
-                                        .child(locale.pick("Interface Scale", "界面缩放比例")),
+                                        .child(tr::dialogs::appearance_scale_title(locale)),
                                 )
                                 .child(
                                     div()
                                         .text_size(fs_sec_desc)
                                         .text_color(pal.text_muted)
-                                        .child(locale.pick(
-                                            "Scale workbench typography and control density.",
-                                            "联动缩放全工作台基准字号与交互控件密度。",
-                                        )),
+                                        .child(tr::dialogs::appearance_scale_desc(locale)),
                                 ),
                         )
                         .child(ButtonGroup::new("settings-scale-group").outline().children(
@@ -579,7 +562,7 @@ impl SettingsFormView {
                                         .text_size(fs_sec_title)
                                         .font_bold()
                                         .text_color(pal.text)
-                                        .child(locale.pick("Color Theme", "配色主题")),
+                                        .child(tr::dialogs::appearance_theme_title(locale)),
                                 )
                                 .child(
                                     div()
@@ -609,18 +592,18 @@ impl SettingsFormView {
                             (
                                 "theme-filter-all",
                                 ThemeFilter::All,
-                                locale.pick("All", "全部"),
+                                tr::dialogs::theme_filter_all(locale),
                             ),
                             ("theme-filter-outspike", ThemeFilter::Outspike, "Outspike"),
                             (
                                 "theme-filter-light",
                                 ThemeFilter::Light,
-                                locale.pick("Light", "浅色"),
+                                tr::dialogs::mode_light(locale),
                             ),
                             (
                                 "theme-filter-dark",
                                 ThemeFilter::Dark,
-                                locale.pick("Dark", "深色"),
+                                tr::dialogs::mode_dark(locale),
                             ),
                         ]
                         .into_iter()
@@ -649,7 +632,7 @@ impl SettingsFormView {
                         .text_center()
                         .text_size(fs_sec_desc)
                         .text_color(pal.text_muted)
-                        .child(locale.pick("No matching themes found.", "未找到匹配的配色主题。"))
+                        .child(tr::dialogs::theme_empty_no_match(locale))
                         .into_any_element()
                 } else {
                     v_flex()
@@ -675,9 +658,9 @@ impl SettingsFormView {
                                     let entry_name = entry.name.clone();
                                     let entry_mode = entry.mode;
                                     let mode_tag = if entry.mode.is_dark() {
-                                        locale.pick("Dark", "深")
+                                        tr::dialogs::mode_dark_short(locale)
                                     } else {
-                                        locale.pick("Light", "浅")
+                                        tr::dialogs::mode_light_short(locale)
                                     };
 
                                     div()

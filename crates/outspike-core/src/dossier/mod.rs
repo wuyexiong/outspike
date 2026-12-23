@@ -24,7 +24,7 @@ use crate::{
         AudienceDemandSignal, CommentInsights, CommentTimeAnchor, VideoChapter,
         extract_comment_insights, parse_description_chapters,
     },
-    i18n::Locale,
+    i18n::{Locale, tr},
     models::{
         ContentStyle, HotComment, PLATFORM_YOUTUBE, TeardownMaterials, TranscriptSegment,
         VideoOutlier, VideoStudyNote,
@@ -73,13 +73,14 @@ pub enum ReferenceLinkKind {
 }
 
 impl ReferenceLinkKind {
+    #[must_use]
     pub const fn label(self, locale: Locale) -> &'static str {
         match self {
-            Self::CodeRepo => locale.pick("Code / Package", "代码仓库 / 包"),
-            Self::AppStore => locale.pick("App / Extension Store", "应用商店 / 插件"),
-            Self::ProductOrTool => locale.pick("Product / Tool / Reference", "产品 / 工具 / 参考"),
-            Self::ShortLink => locale.pick("Short / Affiliate Link", "短链 / 跳转链接"),
-            Self::VideoOrSocial => locale.pick("Video / Social", "视频 / 社交主页"),
+            Self::CodeRepo => tr::dossier::ref_kind_code_repo(locale),
+            Self::AppStore => tr::dossier::ref_kind_app_store(locale),
+            Self::ProductOrTool => tr::dossier::ref_kind_product_tool(locale),
+            Self::ShortLink => tr::dossier::ref_kind_short_link(locale),
+            Self::VideoOrSocial => tr::dossier::ref_kind_video_social(locale),
         }
     }
 

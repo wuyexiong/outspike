@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     forensics::parse_description_chapters,
-    i18n::Locale,
+    i18n::{Locale, tr::inspector},
     models::{ChannelRecentUpload, SourceMode, TeardownMaterials, VideoOutlier},
     retention::{VideoForensicsExt, extract_production_hints, summarize_sponsor_segments},
     scoring::format_compact_views,
@@ -35,15 +35,13 @@ pub fn build_upload_chart_bars(video: &VideoOutlier, locale: Locale) -> Vec<Uplo
     if video.recent_uploads.is_empty() {
         return vec![
             UploadBarDatum {
-                slot_label: locale.pick("Median", "基线").into(),
-                title: locale
-                    .pick("Channel Long-Form Median", "频道长视频平时中位数")
-                    .into(),
+                slot_label: inspector::chart_slot_median(locale).into(),
+                title: inspector::chart_title_channel_median(locale).into(),
                 views: video.median_views as f64,
                 is_target_outlier: false,
             },
             UploadBarDatum {
-                slot_label: locale.pick("Outlier", "爆款").into(),
+                slot_label: inspector::chart_slot_outlier(locale).into(),
                 title: video.title.clone().into(),
                 views: video.views as f64,
                 is_target_outlier: true,
@@ -154,7 +152,6 @@ impl InspectorView {
         let locale = rt.locale;
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
-        let s = locale.strings();
         let bars = build_upload_chart_bars(video, locale);
         let spike_fill = pal.hot;
         // TI-BC-03: neutral baseline bar color sourced from active OutspikePalette
@@ -167,13 +164,11 @@ impl InspectorView {
             bottom_left: px(0.0),
         };
         let video_key: SharedString = video.video_id.clone().into();
-        let series_name: SharedString = s.metric_views.into();
+        let series_name: SharedString = inspector::metric_views(locale).into();
 
         let (like_status_label, like_color) = if video.likes == 0 {
             (
-                locale
-                    .pick("Likes Hidden (Views Audited)", "作者隐藏点赞 (播放已验真)")
-                    .to_owned(),
+                inspector::likes_hidden_audited(locale).to_owned(),
                 pal.text_sec,
             )
         } else {
@@ -186,23 +181,24 @@ impl InspectorView {
                 (
                     format!(
                         "{like_pct:.2}% ({})",
-                        locale.pick("Organic Verified", "自然推荐验真")
+                        inspector::likes_organic_verified(locale)
                     ),
                     pal.status_ok,
                 )
             } else {
                 (
-                    format!(
-                        "{like_pct:.2}% ({})",
-                        locale.pick("<0.15% Paid-Ad Risk", "<0.15% 疑似投流")
-                    ),
+                    format!("{like_pct:.2}% ({})", inspector::likes_paid_ad_risk(locale)),
                     pal.hot,
                 )
             }
         };
 
         let seed_display = if video.source_mode == SourceMode::Mined {
-            format!("{} ({})", video.matched_query, s.badge_mined)
+            format!(
+                "{} ({})",
+                video.matched_query,
+                inspector::badge_mined(locale)
+            )
         } else {
             video.matched_query.clone()
         };
@@ -236,7 +232,7 @@ impl InspectorView {
                                     .text_size(rt.fs(11.5))
                                     .font_bold()
                                     .text_color(pal.text)
-                                    .child(s.chart_last_15_uploads),
+                                    .child(inspector::chart_last_15_uploads(locale)),
                             )
                             .child(
                                 div()
@@ -247,7 +243,7 @@ impl InspectorView {
                                     .child(format!(
                                         "{:.1}x {}",
                                         video.outlier_multiplier,
-                                        locale.pick("vs Median", "均值倍数")
+                                        inspector::vs_median_suffix(locale)
                                     )),
                             ),
                     )
@@ -296,7 +292,7 @@ impl InspectorView {
                             .text_color(pal.text_muted)
                             .child(format!(
                                 "{}: {}",
-                                locale.pick("Baseline Median", "频道平时中位数"),
+                                inspector::chart_footer_baseline_median(locale),
                                 format_compact_views(video.median_views)
                             ))
                             .child(
@@ -306,7 +302,7 @@ impl InspectorView {
                                     .child(div().size(px(7.0)).rounded(rt.r_pill(2.0)).bg(pal.hot))
                                     .child(format!(
                                         "{}: {}",
-                                        locale.pick("This Outlier", "当前爆款"),
+                                        inspector::chart_footer_this_outlier(locale),
                                         format_compact_views(video.views)
                                     )),
                             ),
@@ -318,19 +314,19 @@ impl InspectorView {
                     .w_full()
                     .gap_1p5()
                     .child(Self::render_kv_metric_row(
-                        locale.pick("Baseline Median", "平时长片中位数"),
+                        inspector::math_row_baseline_median(locale),
                         format!(
                             "{} ({} {})",
                             format_compact_views(video.median_views),
                             video.recent_longform_count.max(1),
-                            locale.pick("uploads", "期样本")
+                            inspector::math_uploads_unit(locale)
                         ),
                         pal.text,
                         None,
                         rt,
                     ))
                     .child(Self::render_kv_metric_row(
-                        locale.pick("Outlier Multiplier", "中位数异常倍数"),
+                        inspector::math_row_outlier_multiplier(locale),
                         format!(
                             "{:.1}x ({} vs {})",
                             video.outlier_multiplier,
@@ -350,12 +346,12 @@ impl InspectorView {
                             .test_support()
                             .w_full()
                             .child(Self::render_kv_metric_row(
-                                locale.pick("Velocity Multiplier", "相对流速倍数"),
+                                inspector::math_row_velocity_multiplier(locale),
                                 format!(
                                     "{vel_mult:.1}x ({}/{} {})",
                                     format_compact_views(vph),
-                                    locale.pick("hr", "时"),
-                                    locale.pick("vs 15-upload VPH", "对比近15期流速")
+                                    inspector::unit_hour_short(locale),
+                                    inspector::vs_15_upload_vph(locale)
                                 ),
                                 if is_fresh || vel_mult >= 3.0 {
                                     pal.hot
@@ -367,12 +363,12 @@ impl InspectorView {
                             ))
                     })
                     .child(Self::render_kv_metric_row(
-                        locale.pick("Views / Subs Ratio", "播粉比 (播放/订阅)"),
+                        inspector::math_row_views_to_subs(locale),
                         format!(
                             "{:.1}x ({} {})",
                             video.views_to_subs,
                             format_compact_views(video.subs),
-                            s.metric_subs
+                            inspector::metric_subs(locale)
                         ),
                         pal.text,
                         None,
@@ -388,11 +384,11 @@ impl InspectorView {
                             format!("{:.0}d", video.age_days)
                         };
                         Self::render_kv_metric_row(
-                            locale.pick("Hourly Velocity (VPH)", "小时增速 (VPH)"),
+                            inspector::math_row_hourly_velocity(locale),
                             format!(
                                 "{} / {} ({age_fmt})",
                                 format_compact_views(vph),
-                                locale.pick("hr", "时")
+                                inspector::unit_hour_short(locale)
                             ),
                             if is_fresh { pal.hot } else { pal.cyan },
                             None,
@@ -400,11 +396,11 @@ impl InspectorView {
                         )
                     })
                     .child(Self::render_kv_metric_row(
-                        locale.pick("Daily Velocity", "日均自然增速"),
+                        inspector::math_row_daily_velocity(locale),
                         format!(
                             "{} / {} ({})",
                             format_compact_views(video.views_per_day),
-                            locale.pick("day", "天"),
+                            inspector::unit_day_short(locale),
                             if video.effective_age_hours() < 48.0 {
                                 format!("{:.1}h", video.effective_age_hours())
                             } else {
@@ -416,14 +412,14 @@ impl InspectorView {
                         rt,
                     ))
                     .child(Self::render_kv_metric_row(
-                        locale.pick("Organic / Ad Check", "有机推荐健康度核验"),
+                        inspector::math_row_organic_check(locale),
                         like_status_label,
                         like_color,
                         None,
                         rt,
                     ))
                     .child(Self::render_kv_metric_row(
-                        locale.pick("Matched Seed Phrase", "命中的种子搜索词"),
+                        inspector::math_row_matched_seed(locale),
                         seed_display,
                         pal.cyan,
                         Some(copy_seed_el),
@@ -438,13 +434,13 @@ impl InspectorView {
                             let jump_btn = Button::new("btn-math-jump-retention")
                                 .ghost()
                                 .xsmall()
-                                .label(locale.pick("Script ->", "看原话 ->"))
+                                .label(inspector::math_jump_script_btn(locale))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.switch_tab(InspectorTab::Script, window, cx);
                                 }))
                                 .into_any_element();
                             el.child(Self::render_kv_metric_row(
-                                locale.pick("Most Replayed #1", "真实留存波峰 #1"),
+                                inspector::math_row_most_replayed_1(locale),
                                 format!(
                                     "[{}] ({}%)",
                                     peak1.time_range_label(),
@@ -468,8 +464,11 @@ impl InspectorView {
                                 .effective_content_ratio_pct
                                 .map_or_else(|| "-".to_owned(), |pct| format!("{pct:.1}%"));
                             el.child(Self::render_kv_metric_row(
-                                locale.pick("SponsorBlock Purity", "SponsorBlock 干货占比"),
-                                format!("{ratio_str} ({} {cut_in})", locale.pick("cut-in", "切入")),
+                                inspector::math_row_sponsorblock_purity(locale),
+                                format!(
+                                    "{ratio_str} ({} {cut_in})",
+                                    inspector::math_sb_cut_in(locale)
+                                ),
                                 pal.cyan,
                                 None,
                                 rt,
@@ -500,7 +499,7 @@ impl InspectorView {
                         } else {
                             let labels: Vec<&str> = hints.iter().map(|h| h.label(locale)).collect();
                             el.child(Self::render_kv_metric_row(
-                                locale.pick("Format Hints", "制作形态参考"),
+                                inspector::math_row_format_hints(locale),
                                 labels.join(" · "),
                                 pal.text_sec,
                                 None,

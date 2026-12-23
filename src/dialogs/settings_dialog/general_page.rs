@@ -1,17 +1,18 @@
 use crate::states::{GlobalStore, app_store::clear_all_local_caches_blocking};
 use crate::theme::{
-    FORM_CONTROL_HEIGHT, OutspikePalette, card_radius, fixed_height_input, format_bytes_human,
-    scaled_f32, scaled_px,
+    FORM_CONTROL_HEIGHT, OutspikePalette, card_radius, fixed_height_input, fixed_select_box,
+    format_bytes_human, scaled_f32, scaled_px,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _,
-    button::{Button, ButtonGroup, ButtonVariants as _},
+    Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    button::{Button, ButtonVariants as _},
     dialog::DialogFooter,
     form::{Field, Form},
     h_flex,
     input::{Input, InputContentType},
     notification::NotificationType,
+    select::Select,
     spinner::Spinner,
     v_flex,
 };
@@ -19,7 +20,7 @@ use gpui_kit::{
     Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use outspike_core::{
-    i18n::{Locale, os_credential_vault_name},
+    i18n::{Locale, os_credential_vault_name, tr},
     youtube_api::ping_youtube_proxy,
 };
 use outspike_storage::{
@@ -58,11 +59,24 @@ impl SettingsFormView {
         });
     }
 
-    fn set_locale_preview(&mut self, locale: Locale, window: &mut Window, cx: &mut Context<Self>) {
-        if self.draft.locale == locale {
+    pub fn set_locale_choice_preview(
+        &mut self,
+        choice: Option<Locale>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (next_follow, next_locale) = match choice {
+            None => (true, crate::detect_system_locale()),
+            Some(loc) => (false, loc),
+        };
+        if self.draft.follow_system_locale == next_follow && self.draft.locale == next_locale {
             return;
         }
-        self.apply_locale_to_inputs(locale, window, cx);
+        self.draft.follow_system_locale = next_follow;
+        self.apply_locale_to_inputs(next_locale, window, cx);
+        self.locale_select.update(cx, |sel, cx| {
+            sel.set_selected_value(&choice, window, cx);
+        });
         self.preview_draft_in_memory(window, cx);
         cx.notify();
     }
@@ -163,25 +177,14 @@ impl SettingsFormView {
             return;
         }
         let locale = self.locale;
-        let s = locale.strings();
         let size_human = format_bytes_human(self.cache_bytes);
         // Hold only WeakEntity so AlertDialog never extends SettingsFormView lifetime past close (`§8.1`).
         let weak_form = cx.entity().downgrade();
         let hot_color = OutspikePalette::current(cx).hot;
         let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
 
-        let title_str = locale.pick(
-            "Clear Local API & Thumbnail Cache?",
-            "确认清空本地缓存与缩略图？",
-        );
-        let desc_str = match locale {
-            Locale::En => format!(
-                "This will remove the 24h YouTube API response cache and downloaded thumbnails (currently {size_human}). Your Saved Bookmarks, Channel Watchlist, Custom Niche Packs, and API Key will be preserved."
-            ),
-            Locale::ZhCn => format!(
-                "将清除 24 小时 API 响应缓存、未收藏的临时扫描结果及本地封面缩略图（当前占用 {size_human}）。已收藏样板视频、追踪频道库、自定义赛道包与 API 密钥均完整保留。"
-            ),
-        };
+        let title_str = tr::dialogs::settings_clear_cache_alert_title(locale);
+        let desc_str = tr::dialogs::settings_clear_cache_alert_desc(locale, size_human);
 
         window.open_alert_dialog(cx, move |alert, _, _| {
             let weak_for_confirm = weak_form.clone();
@@ -203,7 +206,7 @@ impl SettingsFormView {
                             Button::new("cancel-clear-cache")
                                 .outline()
                                 .h(ctrl_h)
-                                .label(s.action_cancel)
+                                .label(tr::common::action_cancel(locale))
                                 .on_click(|_, window, cx| {
                                     window.close_dialog(cx);
                                 }),
@@ -213,7 +216,7 @@ impl SettingsFormView {
                                 .danger()
                                 .h(ctrl_h)
                                 .icon(IconName::Trash)
-                                .label(locale.pick("Clear Cache", "确认清空"))
+                                .label(tr::dialogs::settings_clear_cache_confirm(locale))
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
                                     if let Some(form) = weak_for_confirm.upgrade() {
@@ -249,10 +252,7 @@ impl SettingsFormView {
                         GlobalStore::get(cx).update(cx, |store, cx| {
                             store.clear_local_caches_adopted(cx);
                         });
-                        let msg = form.locale.pick(
-                            "Cleared 24h API cache and local thumbnails (bookmarks preserved).",
-                            "已清空 24h API 缓存与本地封面文件（已收藏视频完整保留）。",
-                        );
+                        let msg = tr::dialogs::settings_toast_cache_cleared(form.locale);
                         window.push_notification((NotificationType::Success, msg), cx);
                     }
                     Err(err) => {
@@ -272,55 +272,26 @@ impl SettingsFormView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let locale = self.locale;
-        let s = locale.strings();
         let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
         let r_card = card_radius(cx);
         let vault_name = os_credential_vault_name(locale);
 
         let key_badge_text: String = if self.env_key_active {
-            match locale {
-                Locale::En => format!("{ENV_YOUTUBE_API_KEY} Env (Zero-Disk)"),
-                Locale::ZhCn => format!("环境变量 {ENV_YOUTUBE_API_KEY}（不落盘）"),
-            }
+            tr::dialogs::settings_key_badge_env(locale, ENV_YOUTUBE_API_KEY)
         } else if self.is_isolated_key_file {
-            locale
-                .pick("0600 Local AES-256-GCM Vault", "0600 本地隔离加密库")
-                .to_owned()
+            tr::dialogs::settings_key_badge_isolated(locale).to_owned()
         } else if self.had_stored_key {
-            match locale {
-                Locale::En => format!("{vault_name} Encrypted"),
-                Locale::ZhCn => format!("{vault_name}已加密存储"),
-            }
+            tr::dialogs::settings_key_badge_encrypted(locale, vault_name)
         } else {
-            match locale {
-                Locale::En => format!("Stored in {vault_name}"),
-                Locale::ZhCn => format!("将加密存入{vault_name}"),
-            }
+            tr::dialogs::settings_key_badge_stored_in(locale, vault_name)
         };
 
         let key_description: String = if self.env_key_active {
-            locale
-                .pick(
-                    "Active via OUTSPIKE_YOUTUBE_API_KEY environment variable (in-memory only; never written to disk).",
-                    "当前由环境变量 OUTSPIKE_YOUTUBE_API_KEY 注入（仅内存生效，绝不落盘）。",
-                )
-                .to_owned()
+            tr::dialogs::settings_key_desc_env(locale).to_owned()
         } else if cfg!(target_os = "macos") {
-            locale
-                .pick(
-                    "Free 10,000 daily quota units (resets Midnight PT). Machine-bound AES-256-GCM 0600 file; also supports OUTSPIKE_YOUTUBE_API_KEY.",
-                    "官方每日免费赠送 10,000 点额度（太平洋午夜重置），本机 AES-256-GCM 加密存于 0600 隔离文件（亦支持 OUTSPIKE_YOUTUBE_API_KEY）。",
-                )
-                .to_owned()
+            tr::dialogs::settings_key_desc_macos(locale).to_owned()
         } else {
-            match locale {
-                Locale::En => format!(
-                    "Free 10,000 daily quota units (resets Midnight PT). Encrypted in {vault_name}; also supports {ENV_YOUTUBE_API_KEY}."
-                ),
-                Locale::ZhCn => format!(
-                    "官方每日免费赠送 10,000 点额度（太平洋午夜重置），加密托管于{vault_name}（亦支持 {ENV_YOUTUBE_API_KEY} 环境变量）。"
-                ),
-            }
+            tr::dialogs::settings_key_desc_vault(locale, vault_name, ENV_YOUTUBE_API_KEY)
         };
 
         let ping_feedback = match &self.ping_state {
@@ -331,7 +302,7 @@ impl SettingsFormView {
                 .text_size(scaled_f32(11.5, cx))
                 .text_color(pal.cyan)
                 .child(Spinner::new().xsmall())
-                .child(locale.pick("Testing...", "测速中..."))
+                .child(tr::dialogs::settings_ping_testing(locale))
                 .into_any_element(),
             PingUiState::Reachable {
                 latency_ms,
@@ -362,7 +333,10 @@ impl SettingsFormView {
                 Form::new()
                     .child(
                         Field::new()
-                            .label(format!("{} ({key_badge_text})", s.settings_api_key))
+                            .label(format!(
+                                "{} ({key_badge_text})",
+                                tr::dialogs::settings_api_key_title(locale)
+                            ))
                             .description(key_description)
                             .child(
                                 div().w_full().h(ctrl_h).child(fixed_height_input(
@@ -378,11 +352,8 @@ impl SettingsFormView {
                     )
                     .child(
                         Field::new()
-                            .label(s.settings_proxy_url)
-                            .description(locale.pick(
-                                "Leave empty to auto-follow OS proxy (env vars & macOS/Windows manual system proxy; PAC scripts unsupported). Enter 'none' for direct connection.",
-                                "留空自动跟随系统代理（支持环境变量与 macOS/Windows 系统手动代理，不含 PAC 脚本）；填入 none 强制直连。",
-                            ))
+                            .label(tr::dialogs::settings_proxy_title(locale))
+                            .description(tr::dialogs::settings_proxy_desc(locale))
                             .child(
                                 v_flex()
                                     .w_full()
@@ -410,7 +381,9 @@ impl SettingsFormView {
                                                         self.ping_state,
                                                         PingUiState::Testing
                                                     ))
-                                                    .label(locale.pick("Test Ping", "测试 Ping"))
+                                                    .label(tr::dialogs::settings_btn_test_ping(
+                                                        locale,
+                                                    ))
                                                     .on_click(cx.listener(|this, _, _, cx| {
                                                         this.run_proxy_ping(cx);
                                                     })),
@@ -421,14 +394,8 @@ impl SettingsFormView {
                     )
                     .child(
                         Field::new()
-                            .label(locale.pick(
-                                "My YouTube Channel (Creator Lab Benchmark)",
-                                "我的 YouTube 频道（Creator Lab 个人对标）",
-                            ))
-                            .description(locale.pick(
-                                "Bind your own @handle to track your true long-form median and benchmark peer channels side-by-side.",
-                                "绑定你自己的频道 @handle，复盘自身真实长片中位数并在浏览对标同行时自动显示横向对照。",
-                            ))
+                            .label(tr::dialogs::settings_my_channel_label(locale))
+                            .description(tr::dialogs::settings_my_channel_desc(locale))
                             .child(
                                 div().w_full().h(ctrl_h).child(fixed_height_input(
                                     Input::new(&self.my_channel_input)
@@ -440,7 +407,7 @@ impl SettingsFormView {
                     ),
             )
             .child(
-                // Interface Language segmented selector
+                // Interface Language 5-locale + Follow System dropdown selector
                 h_flex()
                     .w_full()
                     .items_center()
@@ -453,6 +420,8 @@ impl SettingsFormView {
                     .border_color(pal.border)
                     .child(
                         v_flex()
+                            .flex_1()
+                            .min_w_0()
                             .gap_0p5()
                             .child(
                                 h_flex()
@@ -462,40 +431,23 @@ impl SettingsFormView {
                                     .font_bold()
                                     .text_color(pal.text)
                                     .child(Icon::new(IconName::Languages).size(px(14.0)))
-                                    .child(locale.pick("Interface Language", "界面显示语言")),
+                                    .child(tr::dialogs::settings_lang_title(locale)),
                             )
                             .child(
                                 div()
                                     .text_size(scaled_f32(11.0, cx))
                                     .text_color(pal.text_muted)
-                                    .child(locale.pick(
-                                        "Live preview across the entire studio (Cancel restores previous language).",
-                                        "全工作台即时预览切换（点击取消可一键回滚至原语言）。",
-                                    )),
+                                    .child(tr::dialogs::settings_lang_desc(locale)),
                             ),
                     )
-                    .child(
-                        ButtonGroup::new("settings-locale-group")
-                            .outline()
-                            .child(
-                                Button::new("settings-locale-en")
-                                    .h(scaled_px(px(28.0), cx))
-                                    .selected(self.draft.locale == Locale::En)
-                                    .label("English")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.set_locale_preview(Locale::En, window, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("settings-locale-zh")
-                                    .h(scaled_px(px(28.0), cx))
-                                    .selected(self.draft.locale == Locale::ZhCn)
-                                    .label("简体中文")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.set_locale_preview(Locale::ZhCn, window, cx);
-                                    })),
-                            ),
-                    ),
+                    .child(fixed_select_box(
+                        scaled_px(px(210.0), cx),
+                        scaled_px(px(30.0), cx),
+                        Select::new(&self.locale_select)
+                            .id("settings-locale-select")
+                            .w_full()
+                            .h(scaled_px(px(30.0), cx)),
+                    )),
             )
             .child(
                 // Local SQLite & Thumbnail Cache Inspector Box
@@ -522,10 +474,11 @@ impl SettingsFormView {
                                     .font_bold()
                                     .text_color(pal.text)
                                     .child(Icon::new(IconName::Database).size(px(14.0)))
-                                    .child(div().truncate().child(locale.pick(
-                                        "Local SQLite & Thumbnail Cache",
-                                        "本地 SQLite 与封面缩略图缓存",
-                                    ))),
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .child(tr::dialogs::settings_cache_box_title(locale)),
+                                    ),
                             )
                             .child(
                                 h_flex()
@@ -547,7 +500,7 @@ impl SettingsFormView {
                                             .h(scaled_px(px(26.0), cx))
                                             .px(px(9.0))
                                             .icon(IconName::FolderOpen)
-                                            .label(locale.pick("Logs", "打开日志"))
+                                            .label(tr::dialogs::settings_btn_logs(locale))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 let logs_dir = this.paths.logs_dir();
                                                 let _ = std::fs::create_dir_all(&logs_dir);
@@ -557,9 +510,9 @@ impl SettingsFormView {
                                                 window.push_notification(
                                                     (
                                                         NotificationType::Info,
-                                                        format!(
-                                                            "Logs folder: {}",
-                                                            logs_dir.display()
+                                                        tr::workspace::toast_logs_folder(
+                                                            this.locale,
+                                                            logs_dir.display(),
                                                         ),
                                                     ),
                                                     cx,
@@ -574,7 +527,9 @@ impl SettingsFormView {
                                             .px(px(9.0))
                                             .icon(IconName::Trash)
                                             .loading(self.clearing_cache)
-                                            .label(s.settings_clear_cache)
+                                            .label(tr::dialogs::settings_btn_clear_24h_cache(
+                                                locale,
+                                            ))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.request_clear_cache_confirmation(window, cx);
                                             })),

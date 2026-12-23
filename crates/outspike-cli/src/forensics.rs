@@ -17,7 +17,6 @@ use outspike_core::{
     },
     creator_lab::compare_against_self_channel,
     dossier::{MAX_DOSSIER_VIDEOS, MIN_DOSSIER_VIDEOS, SourceDossierInput, build_source_dossier},
-    i18n::Locale,
     models::{PLATFORM_YOUTUBE, TeardownMaterials},
     retention::{
         VideoForensicsExt, YOUTUBE_WATCH_BASE, build_video_forensics_ext,
@@ -148,10 +147,7 @@ fn resolve_video_inspect_report<WErr: Write>(
             match build_proxied_agent(&env.proxy_setting) {
                 Ok(agent) => {
                     if need_transcript {
-                        let preferred_lang = match env.locale {
-                            Locale::En => "en",
-                            Locale::ZhCn => "zh",
-                        };
+                        let preferred_lang = env.locale.preferred_caption_lang();
                         let fetched = fetch_video_transcript_with_watch_html(
                             &agent,
                             video_id,

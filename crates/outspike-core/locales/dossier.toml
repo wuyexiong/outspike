@@ -1,0 +1,632 @@
+# 5-locale catalog for Outspike's tool-agnostic `SourceDossier` fact-pack module (`dossier/*`).
+
+# ── `ReferenceLinkKind` (`dossier/mod.rs`) ──
+
+[ref_kind_code_repo]
+en = "Code / Package"
+zh_cn = "代码仓库 / 包"
+zh_tw = "程式碼儲存庫 / 套件"
+ja = "コードリポジトリ / パッケージ"
+ko = "코드 저장소 / 패키지"
+
+[ref_kind_app_store]
+en = "App / Extension Store"
+zh_cn = "应用商店 / 插件"
+zh_tw = "應用程式商店 / 擴充功能"
+ja = "アプリストア / 拡張機能"
+ko = "앱 스토어 / 확장 프로그램"
+
+[ref_kind_product_tool]
+en = "Product / Tool / Reference"
+zh_cn = "产品 / 工具 / 参考"
+zh_tw = "產品 / 工具 / 參考資料"
+ja = "製品 / ツール / 参照資料"
+ko = "제품 / 도구 / 참고 자료"
+
+[ref_kind_short_link]
+en = "Short / Affiliate Link"
+zh_cn = "短链 / 跳转链接"
+zh_tw = "短網址 / 轉址連結"
+ja = "短縮URL / アフィリエイトリンク"
+ko = "단축 URL / 제휴 링크"
+
+[ref_kind_video_social]
+en = "Video / Social"
+zh_cn = "视频 / 社交主页"
+zh_tw = "影片 / 社群主頁"
+ja = "動画 / SNSプロフィール"
+ko = "영상 / 소셜 프로필"
+
+# ── Age Suffixes (`dossier/render.rs`) ──
+
+[age_hours_ago_suffix]
+en = "h ago"
+zh_cn = " 小时前"
+zh_tw = " 小時前"
+ja = "時間前"
+ko = "시간 전"
+
+[age_days_ago_suffix]
+en = "d ago"
+zh_cn = " 天前"
+zh_tw = " 天前"
+ja = "日前"
+ko = "일 전"
+
+# ── Single Fact Sheet Sections & Labels (`dossier/render.rs`) ──
+
+[sec_hard_metrics]
+en = "Objective Packaging & Hard Metrics"
+zh_cn = "客观打包硬指标"
+zh_tw = "客觀包裝與核心硬指標"
+ja = "客観パッケージング＆実績ハード指標"
+ko = "객관적 패키징 및 핵심 하드 지표"
+
+[lbl_channel]
+en = "Channel"
+zh_cn = "频道"
+zh_tw = "頻道"
+ja = "チャンネル"
+ko = "채널"
+
+[lbl_subscribers]
+en = "Subscribers"
+zh_cn = "订阅数"
+zh_tw = "訂閱數"
+ja = "登録者数"
+ko = "구독자 수"
+
+[lbl_views_full]
+en = "Views"
+zh_cn = "播放量"
+zh_tw = "觀看數"
+ja = "再生回数"
+ko = "조회수"
+
+[lbl_vph_full]
+en = "VPH"
+zh_cn = "小时流速 VPH"
+zh_tw = "小時流速 VPH"
+ja = "時間再生速度 VPH"
+ko = "시간당 조회수 VPH"
+
+[lbl_daily_velocity]
+en = "Daily Velocity"
+zh_cn = "日均流速"
+zh_tw = "日均流速"
+ja = "日次再生速度"
+ko = "일평균 조회 속도"
+
+[lbl_channel_median]
+en = "Channel Median"
+zh_cn = "频道长片中位数"
+zh_tw = "頻道長片中位數"
+ja = "チャンネル長尺中央値"
+ko = "채널 장편 중앙값"
+
+[unit_uploads_sample]
+en = "uploads"
+zh_cn = "期样本"
+zh_tw = "支樣本"
+ja = "本サンプル"
+ko = "편 표본"
+
+[lbl_channel_multiplier]
+en = "Channel Multiplier"
+zh_cn = "频道异常倍数"
+zh_tw = "頻道異常倍數"
+ja = "チャンネル異常倍率"
+ko = "채널 이상치 배수"
+
+[lbl_velocity_multiplier]
+en = "Velocity Multiplier"
+zh_cn = "相对流速倍数"
+zh_tw = "相對流速倍數"
+ja = "相対初速倍率"
+ko = "상대 속도 배수"
+
+[lbl_views_subs]
+en = "Views/Subs"
+zh_cn = "播粉比"
+zh_tw = "觀訂比"
+ja = "再生/登録比"
+ko = "조회/구독 비율"
+
+[lbl_published_time]
+en = "Published"
+zh_cn = "发布时间"
+zh_tw = "發布時間"
+ja = "公開日時"
+ko = "게시 시각"
+
+[lbl_video_duration]
+en = "Duration"
+zh_cn = "视频时长"
+zh_tw = "影片片長"
+ja = "動画尺"
+ko = "영상 길이"
+
+[lbl_engagement_data]
+en = "Engagement"
+zh_cn = "互动数据"
+zh_tw = "互動數據"
+ja = "エンゲージメント"
+ko = "참여 데이터"
+
+[lbl_thumbnail_link]
+en = "Thumbnail"
+zh_cn = "封面链接"
+zh_tw = "封面連結"
+ja = "サムネイルURL"
+ko = "썸네일 링크"
+
+[sb_first_segment_at]
+en = "first segment at"
+zh_cn = "首个标记"
+zh_tw = "首個標記"
+ja = "初回区間"
+ko = "첫 마커 위치"
+
+[sb_unit_segments]
+en = "segments"
+zh_cn = "段"
+zh_tw = "段"
+ja = "区間"
+ko = "구간"
+
+[sb_non_sponsor_ratio]
+en = "non-sponsor ratio"
+zh_cn = "非赞助时长占比"
+zh_tw = "非業配時長佔比"
+ja = "非スポンサー本編比率"
+ko = "비광고 순수 본편 비율"
+
+[lbl_speaking_pace]
+en = "Speaking Pace"
+zh_cn = "口播语速"
+zh_tw = "口播語速"
+ja = "発話テンポ"
+ko = "발화 속도"
+
+[lbl_first_45s]
+en = "00:00-00:45"
+zh_cn = "前45秒"
+zh_tw = "前45秒"
+ja = "冒頭45秒"
+ko = "초반 45초"
+
+[lbl_body_45s_plus]
+en = "00:45+"
+zh_cn = "正片"
+zh_tw = "正片"
+ja = "本編"
+ko = "본편"
+
+[lbl_numeric_mentions]
+en = "Numeric mentions"
+zh_cn = "数字提及次数"
+zh_tw = "數字提及次數"
+ja = "数値言及回数"
+ko = "수치 언급 횟수"
+
+[lbl_saved_note]
+en = "Saved Note"
+zh_cn = "本地备注"
+zh_tw = "本機備註"
+ja = "保存メモ"
+ko = "저장된 메모"
+
+[sec_extracted_links]
+en = "Extracted Products, Tools & Reference Links"
+zh_cn = "简介提取的产品、工具与参考外链"
+zh_tw = "資訊欄擷取的產品、工具與參考外部連結"
+ja = "概要欄から抽出した製品・ツール・参照リンク"
+ko = "설명란에서 추출한 제품, 도구 및 참고 링크"
+
+[empty_desc_links]
+en = "(No external links found in video description.)"
+zh_cn = "（视频简介中未检测到外部链接。）"
+zh_tw = "（影片資訊欄中未偵測到外部連結。）"
+ja = "（動画の概要欄に外部リンクは検出されませんでした。）"
+ko = "（영상 설명란에서 외부 링크가 감지되지 않았습니다.）"
+
+[col_category]
+en = "Category"
+zh_cn = "类型"
+zh_tw = "類型"
+ja = "種別"
+ko = "유형"
+
+[col_label_context]
+en = "Label"
+zh_cn = "名称 / 上下文"
+zh_tw = "名稱 / 上下文"
+ja = "名称 / 文脈"
+ko = "명칭 / 문맥"
+
+[col_cleaned_url]
+en = "Cleaned URL"
+zh_cn = "清洗后外链"
+zh_tw = "清洗後外部連結"
+ja = "正規化済URL"
+ko = "정제된 URL"
+
+[sec_chapters_outline]
+en = "Official Chapters Outline"
+zh_cn = "官方章节骨架"
+zh_tw = "官方章節骨架"
+ja = "公式チャプター構成"
+ko = "공식 챕터 개요"
+
+[empty_chapters]
+en = "(No official chapter timestamps present in video description.)"
+zh_cn = "（视频简介中未包含官方章节时间戳。）"
+zh_tw = "（影片資訊欄中未包含官方章節時間戳。）"
+ja = "（動画の概要欄に公式チャプターのタイムスタンプはありません。）"
+ko = "（영상 설명란에 공식 챕터 타임스탬프가 포함되어 있지 않습니다.）"
+
+[sec_retention_peaks]
+en = "Most Replayed Retention Peaks (Top 3)"
+zh_cn = "Most Replayed 留存波峰原话 (Top 3)"
+zh_tw = "Most Replayed 留存波峰原話 (Top 3)"
+ja = "Most Replayed 視聴維持ピーク発話 (Top 3)"
+ko = "Most Replayed 리텐션 피크 실제 대사 (Top 3)"
+
+[empty_retention_peaks]
+en = "(No Most Replayed heatmap curve cached or published for this video.)"
+zh_cn = "（该视频暂无已缓存或公开的 Most Replayed 留存曲线。）"
+zh_tw = "（該影片暫無已快取或公開的 Most Replayed 留存曲線。）"
+ja = "（この動画にはキャッシュ済みまたは公開済みの Most Replayed ヒートマップ曲線がありません。）"
+ko = "（이 영상에는 캐시되거나 공개된 Most Replayed 리텐션 곡선이 없습니다.）"
+
+[lbl_peak]
+en = "Peak"
+zh_cn = "峰值"
+zh_tw = "峰值"
+ja = "ピーク"
+ko = "피크"
+
+[lbl_verbatim_line]
+en = "Verbatim line"
+zh_cn = "波峰原话"
+zh_tw = "波峰原話"
+ja = "ピーク区間の発話"
+ko = "피크 구간 원문 대사"
+
+[lbl_corroborating_comment]
+en = "Corroborating comment timestamp"
+zh_cn = "评论时间戳印证"
+zh_tw = "留言時間戳印證"
+ja = "裏付けコメントタイムスタンプ"
+ko = "교차 검증 댓글 타임스탬프"
+
+[unit_mentions]
+en = "mentions"
+zh_cn = "条提及"
+zh_tw = "則提及"
+ja = "件の言及"
+ko = "회 언급"
+
+[sec_audience_questions]
+en = "Audience Questions, Follow-Ups & Debate Points"
+zh_cn = "评论区观众追问与争议痛点"
+zh_tw = "留言區觀眾追問與爭議痛點"
+ja = "視聴者の疑問・続編要望・議論ポイント"
+ko = "시청자 질문, 후속 요청 및 논쟁 포인트"
+
+[empty_audience_questions]
+en = "(No cached comment questions or timestamp anchors available.)"
+zh_cn = "（暂无已缓存的评论区追问或时间戳热点。）"
+zh_tw = "（暫無已快取的留言區追問或時間戳熱點。）"
+ja = "（キャッシュ済みのコメント疑問やタイムスタンプホットスポットはありません。）"
+ko = "（캐시된 댓글 질문이나 타임스탬프 핫스팟이 없습니다.）"
+
+[sub_viewer_hotspots]
+en = "Viewer-Cited Timestamp Hotspots"
+zh_cn = "评论区自发高亮时间戳"
+zh_tw = "留言區自發標記時間戳"
+ja = "視聴者が言及したタイムスタンプホットスポット"
+ko = "시청자가 언급한 타임스탬프 핫스팟"
+
+[sec_complete_transcript]
+en = "Complete Chapter-Segmented Transcript"
+zh_cn = "按章分段的完整逐字稿"
+zh_tw = "依章節分段的完整逐字稿"
+ja = "チャプター分割フル文字起こし"
+ko = "챕터별 구분 전체 대본"
+
+[empty_transcript]
+en = "(No timeline transcript cached for this video.)"
+zh_cn = "（该视频暂无已缓存的时间轴逐字稿。）"
+zh_tw = "（該影片暫無已快取的時間軸逐字稿。）"
+ja = "（この動画のタイムライン文字起こしはキャッシュされていません。）"
+ko = "（이 영상의 타임라인 대본이 캐시되어 있지 않습니다.）"
+
+# ── Top-Level Single & Multi-Source Dossier Headings (`dossier/render.rs`) ──
+
+[single_md_title]
+en = "Source Dossier"
+zh_cn = "原始素材档案"
+zh_tw = "原始素材檔案"
+ja = "ソースファクト台帳"
+ko = "원본 소스 도시에"
+
+[lbl_schema]
+en = "Schema"
+zh_cn = "契约版本"
+zh_tw = "契約版本"
+ja = "スキーマ"
+ko = "스키마 버전"
+
+[lbl_platform]
+en = "Platform"
+zh_cn = "平台"
+zh_tw = "平台"
+ja = "プラットフォーム"
+ko = "플랫폼"
+
+[lbl_video_id]
+en = "Video ID"
+zh_cn = "视频 ID"
+zh_tw = "影片 ID"
+ja = "動画 ID"
+ko = "영상 ID"
+
+[lbl_url]
+en = "URL"
+zh_cn = "原片链接"
+zh_tw = "原片連結"
+ja = "元動画URL"
+ko = "원본 URL"
+
+[multi_md_title]
+en = "Cross-Source Dossier"
+zh_cn = "跨源合并原始素材档案"
+zh_tw = "跨源合併原始素材檔案"
+ja = "複数ソース統合ファクト台帳"
+ko = "다중 소스 통합 도시에"
+
+[multi_title_videos_unit]
+en = "Videos"
+zh_cn = "条来源视频"
+zh_tw = "支來源影片"
+ja = "本のソース動画"
+ko = "편의 원본 영상"
+
+[multi_lbl_sources_count]
+en = "Sources"
+zh_cn = "合并样本数"
+zh_tw = "合併樣本數"
+ja = "統合ソース数"
+ko = "통합 표본 수"
+
+[multi_sec_metrics_matrix]
+en = "Comparative Metrics Matrix"
+zh_cn = "跨源硬指标对比矩阵"
+zh_tw = "跨源硬指標對比矩陣"
+ja = "複数ソース実績指標比較マトリクス"
+ko = "교차 소스 핵심 지표 비교 매트릭스"
+
+[lbl_median_views]
+en = "Median Views"
+zh_cn = "中位播放"
+zh_tw = "中位觀看數"
+ja = "再生中央値"
+ko = "조회수 중앙값"
+
+[lbl_max]
+en = "Max"
+zh_cn = "最高"
+zh_tw = "最高"
+ja = "最大"
+ko = "최고"
+
+[lbl_median_vph]
+en = "Median VPH"
+zh_cn = "中位 VPH"
+zh_tw = "中位 VPH"
+ja = "中央値 VPH"
+ko = "중앙값 VPH"
+
+[lbl_median_daily]
+en = "Median Daily"
+zh_cn = "中位日均"
+zh_tw = "中位日均"
+ja = "日次中央値"
+ko = "일평균 중앙값"
+
+[lbl_median_multiplier]
+en = "Median Multiplier"
+zh_cn = "中位倍数"
+zh_tw = "中位倍數"
+ja = "倍率中央値"
+ko = "배수 중앙값"
+
+[lbl_median_subs]
+en = "Median Subs"
+zh_cn = "中位订阅"
+zh_tw = "中位訂閱"
+ja = "登録者中央値"
+ko = "구독자 중앙값"
+
+[lbl_duration_band]
+en = "Duration Band"
+zh_cn = "时长区间"
+zh_tw = "片長區間"
+ja = "動画尺レンジ"
+ko = "길이 구간"
+
+[lbl_avg]
+en = "Avg"
+zh_cn = "均值"
+zh_tw = "均值"
+ja = "平均"
+ko = "평균"
+
+[lbl_signal_coverage]
+en = "Signal Coverage"
+zh_cn = "已采集信号覆盖"
+zh_tw = "已採集訊號覆蓋"
+ja = "取得済シグナル網羅率"
+ko = "수집된 신호 커버리지"
+
+[unit_transcripts]
+en = "transcripts"
+zh_cn = "份逐字稿"
+zh_tw = "份逐字稿"
+ja = "件の文字起こし"
+ko = "건의 대본"
+
+[unit_comment_sets]
+en = "comment sets"
+zh_cn = "份评论"
+zh_tw = "份留言"
+ja = "件のコメント群"
+ko = "건의 댓글 세트"
+
+[unit_most_replayed_curves]
+en = "Most Replayed curves"
+zh_cn = "条留存曲线"
+zh_tw = "條留存曲線"
+ja = "本の Most Replayed 曲線"
+ko = "개의 Most Replayed 곡선"
+
+[col_title]
+en = "Title"
+zh_cn = "标题"
+zh_tw = "標題"
+ja = "タイトル"
+ko = "제목"
+
+[col_channel_subs]
+en = "Channel (Subs)"
+zh_cn = "频道 (订阅)"
+zh_tw = "頻道 (訂閱)"
+ja = "チャンネル (登録者)"
+ko = "채널 (구독자)"
+
+[col_views_short]
+en = "Views"
+zh_cn = "播放"
+zh_tw = "觀看數"
+ja = "再生回数"
+ko = "조회수"
+
+[col_vph_short]
+en = "VPH"
+zh_cn = "小时流速"
+zh_tw = "小時流速"
+ja = "時間再生速度"
+ko = "시간당 조회수"
+
+[col_daily_short]
+en = "Daily"
+zh_cn = "日均"
+zh_tw = "日均"
+ja = "日次"
+ko = "일평균"
+
+[col_mult_short]
+en = "Mult"
+zh_cn = "倍数"
+zh_tw = "倍數"
+ja = "倍率"
+ko = "배수"
+
+[col_len_short]
+en = "Len"
+zh_cn = "时长"
+zh_tw = "片長"
+ja = "尺"
+ko = "길이"
+
+[col_published_short]
+en = "Published"
+zh_cn = "发布"
+zh_tw = "發布"
+ja = "公開日"
+ko = "게시일"
+
+[multi_sec_merged_links]
+en = "Merged Products, Tools & Reference Links"
+zh_cn = "跨源合并产品、工具与参考外链"
+zh_tw = "跨源合併產品、工具與參考外部連結"
+ja = "統合された製品・ツール・参照リンク"
+ko = "통합된 제품, 도구 및 참고 링크"
+
+[multi_empty_links]
+en = "(No external links extracted from these descriptions.)"
+zh_cn = "（所选视频简介中未提取到外部链接。）"
+zh_tw = "（所選影片資訊欄中未擷取到外部連結。）"
+ja = "（選択した動画の概要欄から外部リンクは抽出されませんでした。）"
+ko = "（선택한 영상들의 설명란에서 추출된 외부 링크가 없습니다.）"
+
+[multi_sub_shared_links]
+en = "Links Cited Across Multiple Sources"
+zh_cn = "多条视频共同提及的外链"
+zh_tw = "多支影片共同提及的外部連結"
+ja = "複数のソース動画で共通言及されたリンク"
+ko = "여러 소스 영상에서 공통으로 언급된 링크"
+
+[multi_unit_cited_sources]
+en = "sources"
+zh_cn = "条视频提及"
+zh_tw = "支影片提及"
+ja = "本の動画で言及"
+ko = "편의 영상에서 언급"
+
+[multi_sub_all_links]
+en = "All Deduplicated External References"
+zh_cn = "全部去重外链清单"
+zh_tw = "全部去重外部連結清單"
+ja = "重複排除済み外部参照リンク一覧"
+ko = "중복 제거된 전체 외부 참고 링크"
+
+[col_label_short]
+en = "Label"
+zh_cn = "名称"
+zh_tw = "名稱"
+ja = "名称"
+ko = "명칭"
+
+[col_sources_videos]
+en = "Sources"
+zh_cn = "来源视频"
+zh_tw = "來源影片"
+ja = "参照元動画"
+ko = "출처 영상"
+
+[multi_sec_shared_pains]
+en = "Shared Audience Questions & Debate Pain Points"
+zh_cn = "跨源观众共同追问与争议痛点"
+zh_tw = "跨源觀眾共同追問與爭議痛點"
+ja = "複数ソース横断の視聴者疑問＆議論ペインポイント"
+ko = "교차 소스 시청자 공통 질문 및 논쟁 페인포인트"
+
+[multi_lbl_recurring_terms]
+en = "Recurring Terms Across Sources"
+zh_cn = "跨视频高频痛点词"
+zh_tw = "跨影片高頻痛點詞"
+ja = "ソース横断の頻出ペインポイント語"
+ko = "영상 간 반복 출현 핵심어"
+
+[multi_empty_pains]
+en = "(No cached audience questions or debate points across these sources.)"
+zh_cn = "（所选视频暂无已缓存的评论区追问或争议痛点。）"
+zh_tw = "（所選影片暫無已快取的留言區追問或爭議痛點。）"
+ja = "（これらのソース動画にはキャッシュ済みの視聴者疑問や議論ポイントがありません。）"
+ko = "（이 소스 영상들에는 캐시된 시청자 질문이나 논쟁 포인트가 없습니다.）"
+
+[multi_sec_cross_peaks]
+en = "Cross-Source Most Replayed Peaks"
+zh_cn = "跨源 Most Replayed 留存波峰对照"
+zh_tw = "跨源 Most Replayed 留存波峰對照"
+ja = "複数ソース横断 Most Replayed 視聴維持ピーク比較"
+ko = "교차 소스 Most Replayed 리텐션 피크 대조"
+
+[multi_heading_source]
+en = "Source"
+zh_cn = "来源视频"
+zh_tw = "來源影片"
+ja = "ソース動画"
+ko = "소스 영상"

@@ -260,6 +260,9 @@ pub(super) fn run_scan<WOut: Write>(
         p.id.eq_ignore_ascii_case(cmd.target)
             || p.name_en.eq_ignore_ascii_case(cmd.target)
             || p.name_zh.eq_ignore_ascii_case(cmd.target)
+            || outspike_core::i18n::Locale::ALL
+                .into_iter()
+                .any(|loc| p.display_name(loc).eq_ignore_ascii_case(cmd.target))
     });
 
     let (pack, target_kind) = if let Some(found) = matched_pack {

@@ -2,7 +2,7 @@ use super::{AppStore, NavTarget, StoreEvent};
 use crate::theme::apply_from_settings;
 use gpui_kit::{Context, SharedString, Window, component::notification::NotificationType};
 use outspike_core::{
-    i18n::Locale,
+    i18n::{Locale, tr},
     models::{NichePack, RadarMode, UNLIMITED_MAX_SUBS, VideoOutlier},
     niche_presets::{
         CURATED_PACK_ICONS, PACK_INDIE_SAAS, builtin_niche_packs, contains_forbidden_emoji,
@@ -74,12 +74,7 @@ impl AppStore {
         let raw_en = draft.name_en.trim().to_owned();
         let raw_zh = draft.name_zh.trim().to_owned();
         if raw_en.is_empty() && raw_zh.is_empty() {
-            return Err(locale
-                .pick(
-                    "Please enter an English or Chinese Niche Pack name.",
-                    "请输入英文或中文赛道包名称。",
-                )
-                .into());
+            return Err(tr::workspace::err_pack_name_empty(locale).into());
         }
 
         let clean_queries: Vec<String> = draft
@@ -89,12 +84,7 @@ impl AppStore {
             .filter(|q| !q.is_empty())
             .collect();
         if clean_queries.is_empty() {
-            return Err(locale
-                .pick(
-                    "Please enter at least one seed search phrase (one per line).",
-                    "请至少输入一条种子搜索句式（每行一条）。",
-                )
-                .into());
+            return Err(tr::workspace::err_pack_queries_empty(locale).into());
         }
 
         if contains_forbidden_emoji(&raw_en)
@@ -106,12 +96,7 @@ impl AppStore {
                 .iter()
                 .any(|q| contains_forbidden_emoji(q))
         {
-            return Err(locale
-                .pick(
-                    "Unicode Emoji is prohibited by Outspike's Zero-Emoji policy. Use pure Lucide icons and plain text.",
-                    "严格执行 Zero-Emoji 规范：名称与种子句式中禁止包含 Emoji 表情符号。",
-                )
-                .into());
+            return Err(tr::workspace::err_pack_emoji_forbidden(locale).into());
         }
 
         let name_en = if raw_en.is_empty() {
@@ -139,12 +124,7 @@ impl AppStore {
                 .iter()
                 .any(|p| p.id == trimmed_id && p.is_builtin)
             {
-                return Err(locale
-                    .pick(
-                        "Built-in Niche Packs cannot be overwritten directly.",
-                        "内置精选赛道包不可直接覆盖，请另存为自定义包。",
-                    )
-                    .into());
+                return Err(tr::workspace::err_builtin_pack_overwrite(locale).into());
             }
             trimmed_id.to_owned()
         } else if !draft.id.trim().is_empty() && !self.packs.iter().any(|p| p.id == draft.id.trim())
@@ -265,17 +245,10 @@ impl AppStore {
     ) -> Result<(), SharedString> {
         let locale = self.locale;
         let Some(existing) = self.packs.iter().find(|p| p.id == pack_id).cloned() else {
-            return Err(locale
-                .pick("Custom Niche Pack not found.", "未找到该自定义赛道包。")
-                .into());
+            return Err(tr::workspace::err_custom_pack_not_found(locale).into());
         };
         if existing.is_builtin {
-            return Err(locale
-                .pick(
-                    "Built-in Niche Packs cannot be deleted.",
-                    "内置精选赛道包不可删除。",
-                )
-                .into());
+            return Err(tr::workspace::err_builtin_pack_delete(locale).into());
         }
 
         let next_packs: Vec<NichePack> = self
@@ -306,10 +279,8 @@ impl AppStore {
             self.apply_selected_video(first, cx);
         }
 
-        let msg: SharedString = match locale {
-            Locale::En => format!("Deleted custom Niche Pack \"{}\".", existing.name_en).into(),
-            Locale::ZhCn => format!("已删除自定义赛道包「{}」。", existing.name_zh).into(),
-        };
+        let msg: SharedString =
+            tr::workspace::toast_deleted_custom_pack(locale, existing.display_name(locale)).into();
         cx.emit(StoreEvent::PacksUpdated);
         cx.emit(StoreEvent::OutliersUpdated);
         cx.emit(StoreEvent::Notify {
@@ -346,10 +317,7 @@ impl AppStore {
         self.packs_mutation_epoch = self.packs_mutation_epoch.wrapping_add(1);
         self.packs = Arc::from(merged);
 
-        let msg = self.locale.pick(
-            "Reset all 9 built-in Niche Packs to factory defaults (custom packs preserved).",
-            "已重置 9 大内置精选赛道包为出厂设置（自定义赛道包完整保留）。",
-        );
+        let msg = tr::workspace::toast_reset_builtin_packs(self.locale);
         cx.emit(StoreEvent::PacksUpdated);
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Success,
@@ -381,12 +349,7 @@ impl AppStore {
             .unwrap_or_default();
         let clean_kw = raw_kw.trim().to_owned();
         if clean_kw.is_empty() {
-            return Err(locale
-                .pick(
-                    "No active keyword search to save as a Niche Pack.",
-                    "当前没有可保存为赛道包的关键词检索。",
-                )
-                .into());
+            return Err(tr::workspace::err_no_active_keyword_promote(locale).into());
         }
 
         let source_pack_id = format!("custom:{}", clean_kw.to_ascii_lowercase());
@@ -455,14 +418,8 @@ impl AppStore {
                 .detach();
         }
 
-        let toast: SharedString = match locale {
-            Locale::En => format!(
-                "Saved \"{}\" as a custom Niche Pack in the sidebar.",
-                saved.name_en
-            )
-            .into(),
-            Locale::ZhCn => format!("已将「{}」固化为左侧自定义赛道包。", saved.name_zh).into(),
-        };
+        let toast: SharedString =
+            tr::workspace::toast_promoted_custom_pack(locale, saved.display_name(locale)).into();
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Success,
             message: toast,
@@ -471,15 +428,58 @@ impl AppStore {
         Ok(saved)
     }
 
-    /// Hot-switches English <-> Simplified Chinese without reloading the window (`Contract 6`).
-    pub fn toggle_locale(&mut self, cx: &mut Context<Self>) {
-        self.locale = self.locale.toggle();
-        self.settings.locale = self.locale;
-        gpui_kit::component::set_locale(self.locale.gpui_code());
+    /// Returns the paired locale that `Cmd+L / Ctrl+L` (`toggle_locale`) switches to.
+    #[must_use]
+    pub fn alternate_locale(&self) -> Locale {
+        self.settings
+            .previous_locale
+            .filter(|&prev| prev != self.locale)
+            .unwrap_or_else(|| self.locale.default_alternate())
+    }
+
+    /// Explicitly switches the active UI language (`follow_system_locale = false`), records the
+    /// previous locale for `Cmd+L / Ctrl+L` two-language toggling, and refreshes open windows & menus.
+    pub fn set_locale(&mut self, next: Locale, cx: &mut Context<Self>) {
+        let changed = self.locale != next || self.settings.follow_system_locale;
+        if self.locale != next {
+            self.settings.previous_locale = Some(self.locale);
+            self.locale = next;
+            self.settings.locale = next;
+        }
+        self.settings.follow_system_locale = false;
+        crate::sync_runtime_ui_locale(self.locale, cx);
+        if changed {
+            self.persist_preferences_async(cx);
+            cx.emit(StoreEvent::LocaleChanged(self.locale));
+            cx.notify();
+            cx.refresh_windows();
+        }
+    }
+
+    /// Enables `follow_system_locale = true`, resolves the current OS locale immediately, and refreshes UI.
+    pub fn set_follow_system_locale(&mut self, cx: &mut Context<Self>) {
+        let sys_loc = crate::detect_system_locale();
+        let locale_changed = self.locale != sys_loc;
+        if locale_changed {
+            self.settings.previous_locale = Some(self.locale);
+            self.locale = sys_loc;
+            self.settings.locale = sys_loc;
+        }
+        self.settings.follow_system_locale = true;
+        crate::sync_runtime_ui_locale(self.locale, cx);
         self.persist_preferences_async(cx);
-        cx.emit(StoreEvent::LocaleChanged(self.locale));
+        if locale_changed {
+            cx.emit(StoreEvent::LocaleChanged(self.locale));
+        }
+        cx.emit(StoreEvent::SettingsUpdated);
         cx.notify();
         cx.refresh_windows();
+    }
+
+    /// Hot-switches between the user's two most recently used locales without reloading the window (`Contract 6`).
+    pub fn toggle_locale(&mut self, cx: &mut Context<Self>) {
+        let next = self.alternate_locale();
+        self.set_locale(next, cx);
     }
 
     /// Hot-switches Dark <-> Light theme by inverting the currently rendered effective appearance
@@ -514,7 +514,11 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) {
         let locale_changed = self.locale != draft.locale;
+        if locale_changed {
+            self.settings.previous_locale = Some(self.locale);
+        }
         self.settings.locale = draft.locale;
+        self.settings.follow_system_locale = draft.follow_system_locale;
         self.settings.theme = draft.theme;
         self.settings.theme_dark = draft.theme_dark;
         self.settings.theme_light = draft.theme_light;
@@ -523,7 +527,7 @@ impl AppStore {
         self.settings.app_icon = draft.app_icon;
         self.locale = draft.locale;
 
-        gpui_kit::component::set_locale(self.locale.gpui_code());
+        crate::sync_runtime_ui_locale(self.locale, cx);
         self.theme_mode = apply_from_settings(&self.settings, self.paths.is_isolated, window, cx);
 
         if locale_changed {
@@ -602,7 +606,7 @@ impl AppStore {
             cx.emit(StoreEvent::CreatorLabUpdated);
         }
 
-        gpui_kit::component::set_locale(self.locale.gpui_code());
+        crate::sync_runtime_ui_locale(self.locale, cx);
         self.theme_mode = apply_from_settings(&self.settings, self.paths.is_isolated, window, cx);
         self.persist_preferences_async(cx);
 

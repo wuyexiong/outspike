@@ -4,10 +4,11 @@ use super::{
     SessionInspectionSnapshot, StoreEvent, TranscriptLoadState,
 };
 use chrono::Utc;
-use gpui_kit::Context;
+use gpui_kit::{Context, SharedString};
 use outspike_core::{
     CoreError,
     forensics::{extract_comment_insights, parse_description_chapters},
+    i18n::tr::radar,
     models::{HotComment, QuotaStatus, TeardownMaterials, TranscriptSegment, VideoOutlier},
     retention::{
         VideoForensicsExt, bind_retention_peaks, compute_pacing_telemetry, extract_production_hints,
@@ -291,13 +292,9 @@ impl AppStore {
                         if cached_transcript.is_empty() {
                             // Negative cache hit: watch page previously confirmed no public captions.
                             store.transcript_state = TranscriptLoadState::Unavailable {
-                                reason: store
-                                    .locale
-                                    .pick(
-                                        "No public captions (SQLite cached · click Retry Extract to re-check)",
-                                        "该视频无公开字幕（已离线缓存 · 如需复查可点「重试提取」）",
-                                    )
-                                    .into(),
+                                reason: SharedString::new_static(radar::no_public_captions_cached(
+                                    store.locale,
+                                )),
                             };
                         } else {
                             transcript = cached_transcript;
@@ -341,13 +338,9 @@ impl AppStore {
                         // Watch page was already fetched earlier (saving forensics) without finding captions;
                         // avoid infinite re-fetch loops on revisit (user can still click Retry Extract).
                         store.transcript_state = TranscriptLoadState::Unavailable {
-                            reason: store
-                                .locale
-                                .pick(
-                                    "No public captions found during previous fetch · Click Retry Extract to re-check",
-                                    "上次抓取未检测到公开字幕 · 如需复查可点击「重试提取」",
-                                )
-                                .into(),
+                            reason: SharedString::new_static(radar::no_public_captions_prev_fetch(
+                                store.locale,
+                            )),
                         };
                     }
                     store.materials_revision = store.materials_revision.wrapping_add(1);

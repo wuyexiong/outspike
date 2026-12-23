@@ -396,12 +396,17 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
         );
         assert!(window.find("inspector-velocity-multiplier-row").visible());
 
-        // Switch to ZhCn and verify `btn-filter-include-long` still fits strictly inside 2-row filter bar (`<= 132px`)
-        window.click("btn-toggle-locale", cx);
-        window.render_frame(cx);
-        let zh_long_b = window.find("btn-filter-include-long").bounds();
-        assert_eq!(zh_long_b.size.height, FILTER_CONTROL_HEIGHT);
-        assert!(zh_long_b.bottom() <= px(132.0));
+        // Switch across all 5 locales and verify `btn-filter-include-long` still fits strictly inside 2-row filter bar (`<= 132px`)
+        for loc in Locale::ALL {
+            GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(loc, cx));
+            window.render_frame(cx);
+            let long_b = window.find("btn-filter-include-long").bounds();
+            assert_eq!(long_b.size.height, FILTER_CONTROL_HEIGHT);
+            assert!(
+                long_b.bottom() <= px(132.0),
+                "[{loc:?}] btn-filter-include-long overflowed 2-row filter bar: {long_b:?}"
+            );
+        }
 
         // Reset restores include_long = false and SortBy::ViewsPerHour
         window.click("filter-bar-reset", cx);
@@ -413,7 +418,7 @@ fn step_5_1_include_long_toggle_sub_7d_fresh_survival_and_velocity_multiplier_ui
         );
 
         // Restore English locale
-        window.click("btn-toggle-locale", cx);
+        GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(Locale::En, cx));
         window.render_frame(cx);
     });
     assert!(step.is_ok());
@@ -765,12 +770,14 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
             );
         }
 
-        // Hot-switch En <-> ZhCn across both Compact Table and Grid views without panic
-        window.click("btn-toggle-locale", cx);
-        window.render_frame(cx);
-        assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::ZhCn);
-        assert!(window.find("radar-mode-context-bar").visible());
-        assert!(window.find("radar-table-header").visible());
+        // Hot-switch across all 5 locales on both Compact Table and Grid views without panic
+        for loc in [Locale::ZhCn, Locale::ZhTw, Locale::Ja, Locale::Ko] {
+            GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(loc, cx));
+            window.render_frame(cx);
+            assert_eq!(cx.global::<GlobalStore>().read(cx).locale, loc);
+            assert!(window.find("radar-mode-context-bar").visible());
+            assert!(window.find("radar-table-header").visible());
+        }
 
         window.click("btn-view-grid", cx);
         window.render_frame(cx);
@@ -780,7 +787,7 @@ fn step_5_3_mode_context_banner_pack_editor_seed_toggles_and_compact_table_view(
         window.render_frame(cx);
         assert!(window.find("table-row-vid_s53_row_00").visible());
 
-        window.click("btn-toggle-locale", cx);
+        GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(Locale::En, cx));
         window.render_frame(cx);
         assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::En);
     });

@@ -24,7 +24,7 @@ use outspike_core::{
     forensics::{
         VideoChapter, extract_comment_insights, parse_description_chapters, parse_timestamp_token,
     },
-    i18n::Locale,
+    i18n::tr::inspector,
     models::{HotComment, SwipeAtomKind, TranscriptSegment},
     scoring::format_duration,
 };
@@ -82,10 +82,7 @@ impl InspectorView {
         let pal = rt.pal;
         let ts_label = seg.timestamp_label();
         let line_to_copy = format!("[{ts_label}] {}", seg.text);
-        let toast_label = match rt.locale {
-            Locale::En => format!("Copied [{ts_label}] transcript line"),
-            Locale::ZhCn => format!("已复制 [{ts_label}] 字幕行"),
-        };
+        let toast_label = inspector::toast_copied_transcript_line(rt.locale, &ts_label);
         h_flex()
             .id(row_id)
             .w_full()
@@ -167,7 +164,7 @@ impl InspectorView {
                             )
                             .child(format!(
                                 "{} ({})",
-                                locale.pick("OFFICIAL CHAPTERS", "官方章节骨架"),
+                                inspector::official_chapters_header(locale),
                                 chapters.len()
                             )),
                     )
@@ -178,10 +175,7 @@ impl InspectorView {
                                 window.push_notification(
                                     (
                                         NotificationType::Success,
-                                        locale.pick(
-                                            "Official chapters outline copied",
-                                            "已复制官方章节大纲",
-                                        ),
+                                        inspector::toast_chapters_copied(locale),
                                     ),
                                     cx,
                                 );
@@ -214,7 +208,7 @@ impl InspectorView {
                             window.push_notification(
                                 (
                                     NotificationType::Success,
-                                    locale.pick("Chapter timestamp copied", "已复制章节时间点"),
+                                    inspector::toast_chapter_ts_copied(locale),
                                 ),
                                 cx,
                             );
@@ -271,7 +265,6 @@ impl InspectorView {
         let locale = rt.locale;
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
-        let s = locale.strings();
         let chapters = {
             let parsed = parse_description_chapters(&video.description, Some(video.duration_sec));
             if parsed.is_empty() {
@@ -335,10 +328,7 @@ impl InspectorView {
                                 .flex_1()
                                 .text_size(rt.fs(11.8))
                                 .text_color(pal.text_sec)
-                                .child(locale.pick(
-                                    "Extracting timeline transcript & 00:00 - 00:45 Golden Hook (0 API quota)...",
-                                    "正在零配额提取时间轴逐字稿与 00:00 - 00:45 黄金开场区...",
-                                )),
+                                .child(inspector::transcript_extracting(locale)),
                         ),
                 )
                 .into_any_element(),
@@ -391,29 +381,20 @@ impl InspectorView {
                                 .font_bold()
                                 .text_color(pal.text)
                                 .child(Icon::new(IconName::FileText).size(px(14.0)))
-                                .child(locale.pick(
-                                    "Zero-Quota Timeline Transcript",
-                                    "零配额时间轴字幕与黄金前 45 秒提取",
-                                )),
+                                .child(inspector::transcript_card_title(locale)),
                         )
                         .child(
                             div()
                                 .text_size(rt.fs(11.8))
                                 .text_color(pal.text_sec)
-                                .child(locale.pick(
-                                    "Extracts timedtext captions directly (with yt-dlp fallback), isolates the 00:00 - 00:45 opening retention hook, and caches offline in SQLite.",
-                                    "直接提取视频公开时间轴字幕（含本地 yt-dlp 兜底），自动隔离前 45 秒黄金留存钩子并写入 SQLite 离线缓存（0 API 配额消耗）。",
-                                )),
+                                .child(inspector::transcript_card_desc(locale)),
                         )
                         .child(
                             Button::new("btn-extract-transcript")
                                 .primary()
                                 .small()
                                 .icon(IconName::FileText)
-                                .label(locale.pick(
-                                    "Extract Timeline Transcript (0 Quota)",
-                                    "立即提取时间轴逐字稿 (0 配额)",
-                                ))
+                                .label(inspector::btn_extract_transcript(locale))
                                 .on_click(|_, _, cx| {
                                     GlobalStore::get(cx).update(cx, |store, cx| {
                                         store.fetch_transcript_for_selected(false, cx);
@@ -471,20 +452,14 @@ impl InspectorView {
                                 .font_bold()
                                 .text_color(pal.text)
                                 .child(Icon::new(IconName::Info).size(px(14.0)))
-                                .child(locale.pick(
-                                    "No Public Captions on This Video",
-                                    "该视频暂无公开时间轴字幕",
-                                )),
+                                .child(inspector::transcript_unavailable_title(locale)),
                         )
                         .child(
                             div()
                                 .text_size(rt.fs(11.8))
                                 .line_height(relative(1.45))
                                 .text_color(pal.text_sec)
-                                .child(locale.pick(
-                                    "No open or auto-generated caption track was found. Forensic teardown degrades cleanly: switch to the Prompt tab to generate a complete teardown using the Thumbnail, Title, 15-Upload Math, and Hot Comments.",
-                                    "未检测到公开字幕轨或自动字幕。系统已平滑降级：你仍可直接前往「AI 指令」标签页，基于封面、标题、近 15 期异常数据与高赞热评生成完整拆解 Prompt。",
-                                )),
+                                .child(inspector::transcript_unavailable_desc(locale)),
                         )
                         .when(!reason.is_empty(), |el| {
                             el.child(
@@ -507,7 +482,7 @@ impl InspectorView {
                                         .outline()
                                         .small()
                                         .icon(IconName::RefreshCw)
-                                        .label(locale.pick("Retry Extract", "重试提取"))
+                                        .label(inspector::btn_retry_extract(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.fetch_transcript_for_selected(true, cx);
@@ -519,10 +494,7 @@ impl InspectorView {
                                         .primary()
                                         .small()
                                         .icon(IconName::Terminal)
-                                        .label(locale.pick(
-                                            "Open Prompt Studio",
-                                            "前往 AI 指令生成",
-                                        ))
+                                        .label(inspector::btn_open_prompt_studio(locale))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.switch_tab(InspectorTab::Prompt, window, cx);
                                         })),
@@ -589,7 +561,7 @@ impl InspectorView {
                                             .outline()
                                             .h(rt.sp(FILTER_CONTROL_HEIGHT))
                                             .icon(IconName::Copy)
-                                            .label(locale.pick("Copy Raw", "复制全文"))
+                                            .label(inspector::btn_copy_raw_transcript(locale))
                                             .on_click(move |_, window, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                                     raw_all.clone(),
@@ -597,9 +569,8 @@ impl InspectorView {
                                                 window.push_notification(
                                                     (
                                                         NotificationType::Success,
-                                                        locale.pick(
-                                                            "Raw timeline transcript copied to clipboard",
-                                                            "已将完整带时间戳逐字稿复制到剪贴板",
+                                                        inspector::toast_raw_transcript_copied(
+                                                            locale,
                                                         ),
                                                     ),
                                                     cx,
@@ -619,12 +590,12 @@ impl InspectorView {
                                         "{} / {} {}",
                                         full_segs.len(),
                                         segments.len(),
-                                        locale.pick("timeline lines", "行时间轴字幕")
+                                        inspector::transcript_timeline_lines_unit(locale)
                                     ))
                                     .child(if *from_cache {
-                                        locale.pick("SQLite Cached · 0 Quota", "SQLite 缓存 · 0 配额")
+                                        inspector::badge_script_cached_zero_quota(locale)
                                     } else {
-                                        locale.pick("Extracted · 0 Quota", "已提取落盘 · 0 配额")
+                                        inspector::badge_script_extracted_zero_quota(locale)
                                     }),
                             ),
                     )
@@ -681,7 +652,7 @@ impl InspectorView {
                                                     .size(px(12.5))
                                                     .text_color(pal.hot),
                                             )
-                                            .child(s.transcript_golden_hook),
+                                            .child(inspector::transcript_golden_hook(locale)),
                                     )
                                     .when(!hook_only_raw.is_empty(), |el| {
                                         let vid_for_hook = video.clone();
@@ -697,7 +668,7 @@ impl InspectorView {
                                                         .outline()
                                                         .xsmall()
                                                         .icon(IconName::Scissors)
-                                                        .label(locale.pick("Clip", "剪藏"))
+                                                        .label(inspector::action_clip(locale))
                                                         .on_click(move |_, window, cx| {
                                                             if !window.has_active_dialog(cx) {
                                                                 let draft =
@@ -723,9 +694,8 @@ impl InspectorView {
                                                             window.push_notification(
                                                                 (
                                                                     NotificationType::Success,
-                                                                    locale.pick(
-                                                                        "00:00 - 00:45 opening hook copied",
-                                                                        "已复制 00:00 - 00:45 黄金开场钩子逐字稿",
+                                                                    inspector::toast_golden_hook_copied(
+                                                                        locale,
                                                                     ),
                                                                 ),
                                                                 cx,
@@ -740,10 +710,7 @@ impl InspectorView {
                                     div()
                                         .text_size(rt.fs(11.5))
                                         .text_color(pal.text_muted)
-                                        .child(locale.pick(
-                                            "No matching lines in 00:00 - 00:45 window.",
-                                            "00:00 - 00:45 区间内无匹配字幕行。",
-                                        )),
+                                        .child(inspector::golden_hook_no_matches(locale)),
                                 )
                             })
                             .children(hook_segs.iter().enumerate().map(|(ix, seg)| {
@@ -777,7 +744,7 @@ impl InspectorView {
                                     .text_size(rt.fs(10.5))
                                     .font_bold()
                                     .text_color(pal.text_sec)
-                                    .child(s.transcript_full_body),
+                                    .child(inspector::transcript_full_body(locale)),
                             )
                             .when(full_segs.is_empty(), |el| {
                                 el.child(
@@ -786,10 +753,7 @@ impl InspectorView {
                                         .text_size(rt.fs(11.8))
                                         .text_color(pal.text_muted)
                                         .text_center()
-                                        .child(locale.pick(
-                                            "No transcript lines match current keyword filter.",
-                                            "当前过滤关键词未命中任何字幕行。",
-                                        )),
+                                        .child(inspector::transcript_filter_no_matches(locale)),
                                 )
                             })
                             .children(full_segs.iter().enumerate().map(|(ix, seg)| {

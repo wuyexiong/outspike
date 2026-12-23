@@ -1,0 +1,434 @@
+# Creator Lab Workbench: 50-Upload DNA, Controlled Contrast, Inflection, Series & Packaging Wall.
+
+[my_channel_placeholder]
+en = "Paste your @handle, youtube.com/@handle, or UC... channel ID"
+zh_cn = "粘贴你的 @handle、频道主页链接或 UC... 频道 ID"
+zh_tw = "貼上你的 @handle、頻道首頁連結或 UC... 頻道 ID"
+ja = "自分の @handle、チャンネルURL、または UC... ID を貼り付け"
+ko = "내 @handle, 채널 URL 또는 UC... 채널 ID 붙여넣기"
+
+[loading_headline]
+en = "Building Creator Lab DNA Profile..."
+zh_cn = "正在构建作者深度档案 (Creator Lab)..."
+zh_tw = "正在建構創作者深度檔案 (Creator Lab)..."
+ja = "チャンネル DNA プロファイルを構築中..."
+ko = "크리에이터 랩 DNA 프로필 구축 중..."
+
+[loading_subtitle]
+en = "Fetching up to 50 recent uploads and running organic long-form cleaning..."
+zh_cn = "正在拉取近 50 期上传并执行短视频 / 冷启动 / 投流样本清洗..."
+zh_tw = "正在拉取近 50 支上傳影片並執行短片 / 冷啟動 / 投流樣本清洗..."
+ja = "直近最大50本を取得し、Shorts・公開直後・広告流入サンプルのクレンジングを実行中..."
+ko = "최근 최대 50편 업로드를 수집하고 Shorts / 초기 업로드 / 광고성 표본 정제를 실행 중..."
+
+[onboarding_headline]
+en = "Bind My Channel for Creator Benchmarking"
+zh_cn = "绑定「我的频道」开启同行对标模式"
+zh_tw = "綁定「我的頻道」開啟同行對標模式"
+ja = "「自分のチャンネル」を連携してベンチマーク比較を開始"
+ko = "'내 채널'을 연결하여 경쟁 채널 벤치마킹 시작"
+
+[onboarding_quota_note]
+en = "3 API quota units · 24h local SQLite cache · 100% private"
+zh_cn = "仅需 3 点配额 · 24h 本地缓存 · 100% 本地隐私存储"
+zh_tw = "僅需 3 點配額 · 24h 本機快取 · 100% 本機隱私儲存"
+ja = "消費わずか 3 pt · 24h ローカルキャッシュ · 100% ローカル秘密保持"
+ko = "단 3 API 유닛 소모 · 24시간 로컬 SQLite 캐시 · 100% 로컬 프라이버시"
+
+[onboarding_desc]
+en = "Audit your own last 50 uploads to find your true long-form median, which topics beat your baseline, and automatically compare duration, cadence, and breakout rate against any benchmark creator."
+zh_cn = "自动拉取并清洗你自己的近 50 期长视频，核算真实中位数、哪些选题跑赢了自己的基线，并在查看任意标杆同行时自动生成时长、更新节奏与爆款率横向对照。"
+zh_tw = "自動拉取並清洗你自己的近 50 支長影片，核算真實中位數、哪些選題跑贏自己的基線，並在檢視任意標竿頻道時自動產生片長、更新節奏與爆款率橫向對照。"
+ja = "直近50本の長尺動画を自動検証して真の再生中央値と勝ち企画を特定し、任意のベンチマークCHと動画尺・投稿頻度・ヒット率を自動比較します。"
+ko = "내 최근 50편 장편 영상을 정밀 분석해 실제 중앙값과 기준선을 넘긴 기획을 파악하고, 모든 벤치마크 채널과 길이·업로드 주기·히트율을 자동 비교합니다."
+
+[btn_bind_analyze]
+en = "Bind & Analyze"
+zh_cn = "绑定并建档"
+zh_tw = "綁定並建檔"
+ja = "連携して分析"
+ko = "연결 및 분석"
+
+[btn_back]
+en = "Back"
+zh_cn = "返回"
+zh_tw = "返回"
+ja = "戻る"
+ko = "뒤로"
+
+[badge_my_channel]
+en = "MY CHANNEL"
+zh_cn = "我的频道"
+zh_tw = "我的頻道"
+ja = "自分のCH"
+ko = "내 채널"
+
+[badge_creator_lab]
+en = "CREATOR LAB"
+zh_cn = "作者实验室"
+zh_tw = "頻道實驗室"
+ja = "チャンネル研究室"
+ko = "크리에이터 랩"
+
+[btn_sync_50]
+en = "Sync 50"
+zh_cn = "同步近50期"
+zh_tw = "同步近50支"
+ja = "直近50本同期"
+ko = "최근 50편 동기화"
+
+[btn_unbind_self]
+en = "Unbind Self"
+zh_cn = "解绑我的频道"
+zh_tw = "解除綁定我的頻道"
+ja = "自分のCH解除"
+ko = "내 채널 연결 해제"
+
+[btn_set_as_my_channel]
+en = "Set as My Channel"
+zh_cn = "设为我的频道"
+zh_tw = "設為我的頻道"
+ja = "自分のCHに設定"
+ko = "내 채널로 설정"
+
+[kpi_subscribers]
+en = "Subscribers"
+zh_cn = "订阅数"
+zh_tw = "訂閱數"
+ja = "登録者数"
+ko = "구독자 수"
+
+[kpi_matured_median]
+en = "Matured Median"
+zh_cn = "成熟长片中位数"
+zh_tw = "成熟長片中位數"
+ja = "定着長尺中央値"
+ko = "성숙 장편 중앙값"
+
+[kpi_breakout_rate]
+en = "Breakout Rate (>2x)"
+zh_cn = "爆款率 (>2x 中位数)"
+zh_tw = "爆款率 (>2x 中位數)"
+ja = "ヒット率 (>2x)"
+ko = "히트율 (>2x 중앙값)"
+
+[kpi_avg_duration]
+en = "Avg Duration"
+zh_cn = "平均长片时长"
+zh_tw = "平均長片片長"
+ja = "平均動画尺"
+ko = "평균 장편 길이"
+
+[kpi_upload_cadence]
+en = "Upload Cadence"
+zh_cn = "中位更新间隔"
+zh_tw = "中位更新間隔"
+ja = "投稿間隔中央値"
+ko = "업로드 주기 중앙값"
+
+[kpi_cadence_value]
+en = "{days}d"
+zh_cn = "{days} 天/期"
+zh_tw = "{days} 天/支"
+ja = "{days} 日/本"
+ko = "{days}일/편"
+
+# DNA Cleaning & Controlled Contrast (`views/creator_lab/dna_contrast.rs`)
+
+[cleaning_summary]
+en = "Sample Hygiene: fetched {total} uploads -> {matured} matured long-form (excluded {shorts} Shorts <180s · {cold} cold-start <7d · {paid} paid-ad <0.15% like/view · {wall} on wall)"
+zh_cn = "样本清洗透明度：拉取 {total} 期 -> 保留 {matured} 期成熟长片用于对照（剔除 {shorts} 条 Shorts <180s · {cold} 条 <7天冷启动 · {paid} 条疑似投流 <0.15% 赞播比 · 视觉墙展示 {wall} 期）"
+zh_tw = "樣本清洗透明度：拉取 {total} 支 -> 保留 {matured} 支成熟長片用於對照（剔除 {shorts} 支 Shorts <180s · {cold} 支 <7天冷啟動 · {paid} 支疑似投流 <0.15% 讚觀比 · 視覺牆展示 {wall} 支）"
+ja = "サンプル洗浄内訳：取得 {total} 本 -> 定着長尺 {matured} 本を比較採用（除外：Shorts <180s {shorts} 本 · 公開7日未満 {cold} 本 · 広告疑い <0.15% {paid} 本 · 壁表示 {wall} 本）"
+ko = "표본 정제 투명성: 수집 {total}편 -> 성숙 장편 {matured}편 대조 반영 (제외: Shorts <180초 {shorts}편 · 7일 미만 초기 {cold}편 · 광고 의심 <0.15% {paid}편 · 월 표시 {wall}편)"
+
+[self_cmp_title]
+en = "Benchmark vs My Channel ({handle})"
+zh_cn = "与「我的频道」横向对标 ({handle})"
+zh_tw = "與「我的頻道」橫向對標 ({handle})"
+ja = "「自分のチャンネル」との横断比較 ({handle})"
+ko = "'내 채널' 대비 벤치마크 비교 ({handle})"
+
+[kpi_peer_my_subs]
+en = "Peer / My Subs"
+zh_cn = "同行 / 我的订阅比"
+zh_tw = "同行 / 我的訂閱比"
+ja = "相手 / 自分 登録比"
+ko = "상대 / 내 구독자 비"
+
+[kpi_peer_my_median]
+en = "Peer / My Median"
+zh_cn = "同行 / 我的中位播放比"
+zh_tw = "同行 / 我的中位觀看比"
+ja = "相手 / 自分 中央値比"
+ko = "상대 / 내 중앙값 비"
+
+[kpi_duration_gap]
+en = "Duration Gap"
+zh_cn = "平均时长差"
+zh_tw = "平均片長差"
+ja = "平均尺の差"
+ko = "평균 길이 차이"
+
+[kpi_cadence_breakout_gap]
+en = "Cadence & >2x Rate"
+zh_cn = "更新节奏与爆款率差"
+zh_tw = "更新節奏與爆款率差"
+ja = "投稿間隔・ヒット率差"
+ko = "업로드 주기 및 히트율 차"
+
+[contrast_title]
+en = "Top 20% vs Bottom 20% Controlled Contrast"
+zh_cn = "Top 20% 爆款 vs Bottom 20% 扑街控制变量对照"
+zh_tw = "Top 20% 爆款 vs Bottom 20% 低迷控制變數對照"
+ja = "上位 20% ヒット vs 下位 20% 不振 統制比較"
+ko = "상위 20% 흥행작 vs 하위 20% 부진작 통제 변인 비교"
+
+[contrast_min_sample_notice]
+en = "Requires at least {min_count} matured long-form uploads (>= 180s, >= 7d old) for reliable cohort contrast (currently {current})."
+zh_cn = "需至少 {min_count} 期成熟长片（>= 180 秒且发布 >= 7 天）才计算高低分位对照，当前有效样本仅 {current} 期（诚实呈现，拒绝小样本硬凑）。"
+zh_tw = "需至少 {min_count} 支成熟長片（>= 180 秒且發布 >= 7 天）才計算高低分位對照，目前有效樣本僅 {current} 支（誠實呈現，拒絕小樣本硬湊）。"
+ja = "信頼できる上下比較には定着長尺動画（180秒以上・公開7日以上）が最低 {min_count} 本必要です（現在 {current} 本）。"
+ko = "신뢰할 수 있는 집단 비교를 위해 최소 {min_count}편의 성숙 장편(180초 이상, 게시 7일 이상)이 필요합니다 (현재 유효 표본 {current}편)."
+
+[col_signal_dimension]
+en = "SIGNAL DIMENSION"
+zh_cn = "对照维度"
+zh_tw = "對照維度"
+ja = "比較シグナル"
+ko = "비교 항목"
+
+[col_top_20]
+en = "TOP 20%"
+zh_cn = "前 20% 赢家"
+zh_tw = "前 20% 贏家"
+ja = "上位 20%"
+ko = "상위 20%"
+
+[col_bottom_20]
+en = "BOTTOM 20%"
+zh_cn = "后 20% 扑街"
+zh_tw = "後 20% 低迷"
+ja = "下位 20%"
+ko = "하위 20%"
+
+[col_delta]
+en = "DELTA"
+zh_cn = "差值 / 倍数"
+zh_tw = "差值 / 倍數"
+ja = "差分 / 倍率"
+ko = "차이 / 배수"
+
+[row_median_views]
+en = "Median Views"
+zh_cn = "中位播放量"
+zh_tw = "中位觀看數"
+ja = "再生回数中央値"
+ko = "조회수 중앙값"
+
+[row_avg_duration]
+en = "Avg Duration (Sweet Spot)"
+zh_cn = "平均时长甜点"
+zh_tw = "平均片長甜蜜點"
+ja = "平均動画尺（好調帯）"
+ko = "평균 영상 길이 (스위트 스팟)"
+
+[row_avg_upload_gap]
+en = "Avg Upload Gap"
+zh_cn = "发片间隔天数"
+zh_tw = "發片間隔天數"
+ja = "平均投稿間隔"
+ko = "평균 업로드 간격"
+
+[row_avg_title_len]
+en = "Avg Title Length (chars)"
+zh_cn = "标题平均字数"
+zh_tw = "標題平均字數"
+ja = "平均タイトル文字数"
+ko = "제목 평균 글자 수"
+
+[row_title_number]
+en = "Title Contains Number / $"
+zh_cn = "标题含数字 / 金额"
+zh_tw = "標題含數字 / 金額"
+ja = "数字・金額を含む率"
+ko = "제목 내 숫자 / 금액 포함"
+
+[row_title_question]
+en = "Title Contains Question (?)"
+zh_cn = "标题含反问 / 问号"
+zh_tw = "標題含反問 / 問號"
+ja = "疑問符 (?) を含む率"
+ko = "제목 내 질문(?) 포함"
+
+[row_title_negative]
+en = "Title Negative / Warning Cue"
+zh_cn = "标题含否定 / 警示词"
+zh_tw = "標題含否定 / 警示詞"
+ja = "否定・警告語を含む率"
+ko = "제목 내 부정 / 경고어 포함"
+
+[row_title_brackets]
+en = "Title Brackets () / []"
+zh_cn = "标题含括号补充说明"
+zh_tw = "標題含括號補充說明"
+ja = "括弧 () / [] を含む率"
+ko = "제목 내 괄호 () / [] 포함"
+
+# Inflection, Series Clusters & Packaging Wall (`views/creator_lab/packaging_wall.rs`)
+
+[inflection_badge]
+en = "CONTEMPORARY BREAKOUT INFLECTION"
+zh_cn = "当代新锐破圈拐点作"
+zh_tw = "當代新銳破圈轉折作"
+ja = "ブレイクスルー転換点となった動画"
+ko = "채널 성장 돌파 변곡점 영상"
+
+[inflection_stats]
+en = "Prior median {prior} -> Breakout {views} ({spike}x) -> Post baseline {post} ({lift}x lift)"
+zh_cn = "前期中位数 {prior} -> 拐点爆发 {views} ({spike}x) -> 后续常态基线抬升至 {post} ({lift}x)"
+zh_tw = "前期中位數 {prior} -> 轉折爆發 {views} ({spike}x) -> 後續常態基線抬升至 {post} ({lift}x)"
+ja = "以前の中央値 {prior} -> 爆発 {views} ({spike}x) -> 以降の基準値が {post} へ上昇 ({lift}x)"
+ko = "이전 중앙값 {prior} -> 변곡점 폭발 {views} ({spike}x) -> 이후 기본 체급 {post}로 상승 ({lift}x)"
+
+[btn_inspect_arrow]
+en = "Inspect ->"
+zh_cn = "右侧拆解 ->"
+zh_tw = "右側拆解 ->"
+ja = "右パネルで解剖 ->"
+ko = "우측 해부 ->"
+
+[series_title]
+en = "Repeatable Series & Title Formulas"
+zh_cn = "可复用栏目与标题母版聚类"
+zh_tw = "可重用欄目與標題母版聚類"
+ja = "反復シリーズ・タイトル型クラスタ"
+ko = "반복 시리즈 및 제목 공식 클러스터"
+
+[series_empty]
+en = "No repeated series pattern detected across this creator's matured long-form titles."
+zh_cn = "该作者近期成熟长片中尚未检测到重复复用的固定栏目或标题前缀模板。"
+zh_tw = "該創作者近期成熟長片中尚未偵測到重複使用的固定欄目或標題前綴模板。"
+ja = "このチャンネルの定着長尺タイトルからは反復シリーズ型が検出されませんでした。"
+ko = "이 크리에이터의 최근 성숙 장편 제목에서 반복되는 고정 시리즈 패턴이 감지되지 않았습니다."
+
+[series_cluster_meta]
+en = "{count} videos · Median {median}"
+zh_cn = "{count} 期 · 中位播放 {median}"
+zh_tw = "{count} 支 · 中位觀看 {median}"
+ja = "{count} 本 · 中央値 {median}"
+ko = "{count}편 · 중앙값 {median}"
+
+[wall_title]
+en = "Channel Packaging Wall ({shown} of {total} Long-Form Covers)"
+zh_cn = "同作者封面视觉墙（展示 {shown} / {total} 期长片封面）"
+zh_tw = "同頻道封面視覺牆（展示 {shown} / {total} 支長片封面）"
+ja = "チャンネルサムネ壁（長尺 {shown} / {total} 本を表示）"
+ko = "채널 패키징 월 (장편 썸네일 {shown} / {total}편 표시)"
+
+[wall_sort_mult]
+en = "By Mult"
+zh_cn = "按倍数"
+zh_tw = "按倍數"
+ja = "倍率順"
+ko = "배수순"
+
+[wall_sort_newest]
+en = "Newest"
+zh_cn = "按时间"
+zh_tw = "按時間"
+ja = "新着順"
+ko = "최신순"
+
+[wall_sort_views]
+en = "Most Views"
+zh_cn = "按播放"
+zh_tw = "按觀看"
+ja = "再生順"
+ko = "조회수순"
+
+[wall_collapse_top20]
+en = "Top 20"
+zh_cn = "收起至 20 期"
+zh_tw = "收合至 20 支"
+ja = "上位20件に畳む"
+ko = "상위 20개로 접기"
+
+[wall_show_all]
+en = "Show All {total}"
+zh_cn = "展开全部 {total} 期"
+zh_tw = "展開全部 {total} 支"
+ja = "全 {total} 件を展開"
+ko = "전체 {total}편 펼치기"
+
+[wall_empty]
+en = "No organic long-form uploads (>= 180s) found in the latest 50 uploads."
+zh_cn = "最近 50 期上传中未找到符合条件的长视频（>= 180 秒）。"
+zh_tw = "最近 50 支上傳中未找到符合條件的長影片（>= 180 秒）。"
+ja = "直近 50 件の投稿に条件を満たす長尺動画（180秒以上）が見つかりませんでした。"
+ko = "최근 50개 업로드 중 조건을 충족하는 장편 영상(180초 이상)이 없습니다."
+
+[wall_badge_inflection]
+en = "INFLECTION"
+zh_cn = "拐点"
+zh_tw = "轉折"
+ja = "転換点"
+ko = "변곡점"
+
+# AppStore Creator Lab & Recent Lookups (`states/app_store/creator_lab.rs`)
+
+[toast_cleared_recent_lookups]
+en = "Cleared recent lookup history."
+zh_cn = "已清空最近直拆与搜索历史。"
+zh_tw = "已清空最近直查與搜尋紀錄。"
+ja = "最近の検索・解剖履歴をクリアしました。"
+ko = "최근 직접 조회 및 검색 기록을 비웠습니다."
+
+[toast_enter_my_channel]
+en = "Enter your YouTube @handle, channel URL, or UC... channel ID."
+zh_cn = "请输入你的 YouTube @handle、频道主页链接或 UC... 频道 ID。"
+zh_tw = "請輸入你的 YouTube @handle、頻道首頁連結或 UC... 頻道 ID。"
+ja = "YouTube の @handle、チャンネルURL、または UC... ID を入力してください。"
+ko = "YouTube @handle, 채널 URL 또는 UC... 채널 ID를 입력하세요."
+
+[toast_invalid_channel_input]
+en = "Invalid YouTube channel handle or URL."
+zh_cn = "无效的 YouTube 频道 @handle 或链接格式。"
+zh_tw = "無效的 YouTube 頻道 @handle 或連結格式。"
+ja = "無効な YouTube チャンネル @handle または URL 形式です。"
+ko = "유효하지 않은 YouTube 채널 @handle 또는 URL 형식입니다."
+
+[toast_bound_my_channel]
+en = "Bound {title} ({handle}) as My Channel."
+zh_cn = "已将 {title} ({handle}) 绑定为「我的频道」对标基线。"
+zh_tw = "已將 {title} ({handle}) 綁定為「我的頻道」對標基線。"
+ja = "{title} ({handle}) を「自分のチャンネル」として連携しました。"
+ko = "{title} ({handle}) 채널을 '내 채널' 기준선으로 연결했습니다."
+
+[toast_unbound_my_channel]
+en = "Unbound My Channel benchmark."
+zh_cn = "已解除「我的频道」个人对标绑定。"
+zh_tw = "已解除「我的頻道」個人對標綁定。"
+ja = "「自分のチャンネル」の連携を解除しました。"
+ko = "'내 채널' 벤치마크 연결을 해제했습니다."
+
+[unit_longform]
+en = "long-form"
+zh_cn = "期长片"
+zh_tw = "支長片"
+ja = "本の長尺"
+ko = "편 장편"
+
+[job_analyzing_dna]
+en = "Analyzing {target} (50-upload Creator Lab DNA)..."
+zh_cn = "正在深度建档 {target}（拉取近 50 期长片清洗对照）..."
+zh_tw = "正在深度建檔 {target}（拉取近 50 支長片清洗對照）..."
+ja = "{target} を深層分析中（直近50本の長尺クレンジング比較）..."
+ko = "{target} 심층 DNA 분석 중 (최근 50편 장편 정제 및 대조)..."
+
+[toast_dna_ready]
+en = "Creator Lab ready for {title}: {samples} matured long-form ({wall} on wall)."
+zh_cn = "已生成 {title} 作者档案：{samples} 期成熟样本（视觉墙 {wall} 期）。"
+zh_tw = "已產生 {title} 創作者檔案：{samples} 支成熟樣本（視覺牆 {wall} 支）。"
+ja = "{title} の研究室プロファイル完了：定着サンプル {samples} 本（サムネ壁 {wall} 本）。"
+ko = "{title} 크리에이터 랩 완료: 성숙 표본 {samples}편 (패키징 월 {wall}편)."

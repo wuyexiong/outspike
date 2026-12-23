@@ -1,0 +1,532 @@
+# Topbar, Statusbar, Native OS Menus, Recent Lookups, and Pack Persistence notifications.
+
+[search_placeholder]
+en = "Search keyword, paste YouTube URL or @handle... ({mod_key}+K)"
+zh_cn = "搜关键词，或粘贴 YouTube 链接 / @handle 秒拆... ({mod_key}+K)"
+zh_tw = "搜尋關鍵字，或貼上 YouTube 連結 / @handle 秒拆... ({mod_key}+K)"
+ja = "キーワード検索、または YouTube URL / @handle を貼り付け... ({mod_key}+K)"
+ko = "키워드 검색 또는 YouTube 링크 / @handle 붙여넣기... ({mod_key}+K)"
+
+[quota_prefix]
+en = "Quota"
+zh_cn = "今日配额"
+zh_tw = "今日配額"
+ja = "本日枠"
+ko = "오늘 할당량"
+
+[proxy_direct]
+en = "Direct"
+zh_cn = "直连"
+zh_tw = "直連"
+ja = "直結"
+ko = "직접 연결"
+
+[proxy_system]
+en = "Sys Proxy"
+zh_cn = "系统代理"
+zh_tw = "系統代理"
+ja = "OSプロキシ"
+ko = "시스템 프록시"
+
+[proxy_port]
+en = "Proxy :{port}"
+zh_cn = "代理 :{port}"
+zh_tw = "代理 :{port}"
+ja = "プロキシ :{port}"
+ko = "프록시 :{port}"
+
+[proxy_on]
+en = "Proxy ON"
+zh_cn = "代理开启"
+zh_tw = "代理開啟"
+ja = "プロキシON"
+ko = "프록시 켜짐"
+
+[tooltip_toggle_sidebar]
+en = "Toggle Sidebar ({mod_key}+B)"
+zh_cn = "显示/隐藏左侧栏 ({mod_key}+B)"
+zh_tw = "顯示/隱藏左側欄 ({mod_key}+B)"
+ja = "サイドバー切替 ({mod_key}+B)"
+ko = "사이드바 표시/숨기기 ({mod_key}+B)"
+
+[tooltip_switch_language]
+en = "Switch Language · Quick Toggle: {alt_name} ({mod_key}+L)"
+zh_cn = "切换界面语言 · 快捷互切：{alt_name} ({mod_key}+L)"
+zh_tw = "切換介面語言 · 快速互切：{alt_name} ({mod_key}+L)"
+ja = "表示言語を切替 · クイック切替: {alt_name} ({mod_key}+L)"
+ko = "표시 언어 변경 · 빠른 전환: {alt_name} ({mod_key}+L)"
+
+[menu_quick_toggle_pair]
+en = "Quick Toggle ({alt_name})"
+zh_cn = "快捷互切 ({alt_name})"
+zh_tw = "快速互切 ({alt_name})"
+ja = "クイック切替 ({alt_name})"
+ko = "빠른 전환 ({alt_name})"
+
+[tooltip_toggle_theme]
+en = "Toggle Dark / Light Theme ({mod_key}+Shift+L)"
+zh_cn = "切换深色 / 浅色主题 ({mod_key}+Shift+L)"
+zh_tw = "切換深色 / 淺色主題 ({mod_key}+Shift+L)"
+ja = "ダーク / ライトテーマ切替 ({mod_key}+Shift+L)"
+ko = "다크 / 라이트 테마 전환 ({mod_key}+Shift+L)"
+
+[tooltip_preferences]
+en = "Preferences ({mod_key}+,)"
+zh_cn = "系统偏好设置 ({mod_key}+,)"
+zh_tw = "系統偏好設定 ({mod_key}+,)"
+ja = "環境設定 ({mod_key}+,)"
+ko = "환경설정 ({mod_key}+,)"
+
+[tooltip_toggle_inspector]
+en = "Toggle Teardown Inspector ({mod_key}+I)"
+zh_cn = "显示/隐藏右侧拆解工作台 ({mod_key}+I)"
+zh_tw = "顯示/隱藏右側拆解工作台 ({mod_key}+I)"
+ja = "解剖インスペクター切替 ({mod_key}+I)"
+ko = "우측 해부 인스펙터 표시/숨기기 ({mod_key}+I)"
+
+[status_scanning]
+en = "Scanning YouTube outliers..."
+zh_cn = "正在穿透扫描 YouTube 低粉黑马爆款..."
+zh_tw = "正在穿透掃描 YouTube 低粉黑馬爆款..."
+ja = "YouTube 異常値ヒット動画をスキャン中..."
+ko = "YouTube 저구독 아웃라이어 스캔 중..."
+
+[status_ready_summary]
+en = "Ready · Showing {visible_cnt} outliers across {channel_cnt} channels"
+zh_cn = "就绪 · 当前展示 {visible_cnt} 条黑马爆款，覆盖 {channel_cnt} 个低粉频道"
+zh_tw = "就緒 · 目前顯示 {visible_cnt} 支黑馬爆款，涵蓋 {channel_cnt} 個低粉頻道"
+ja = "準備完了 · {channel_cnt} チャンネルから {visible_cnt} 件の異常値動画を表示中"
+ko = "준비됨 · {channel_cnt}개 채널에서 아웃라이어 {visible_cnt}개 표시 중"
+
+[status_ready_summary_cached]
+en = "Ready · Showing {visible_cnt} outliers across {channel_cnt} channels (Cache hit: 24h)"
+zh_cn = "就绪 · 当前展示 {visible_cnt} 条黑马爆款，覆盖 {channel_cnt} 个低粉频道 (24h 缓存命中 (0 配额))"
+zh_tw = "就緒 · 目前顯示 {visible_cnt} 支黑馬爆款，涵蓋 {channel_cnt} 個低粉頻道 (24h 快取命中 (0 配額))"
+ja = "準備完了 · {channel_cnt} チャンネルから {visible_cnt} 件の異常値動画を表示中 (24h キャッシュ命中)"
+ko = "준비됨 · {channel_cnt}개 채널에서 아웃라이어 {visible_cnt}개 표시 중 (24h 캐시 적중)"
+
+[status_guards_and_reset]
+en = "Paid-Ad Guard (<0.15% like/view) ON · Shorts Filter (<180s) ON · Quota resets in {reset_label}"
+zh_cn = "买量假爆款守卫 (<0.15% 赞播比) 开启 · Shorts 剔除 (<180s) 开启 · 距离配额重置 {reset_label}"
+zh_tw = "買量假爆款守衛 (<0.15% 讚觀比) 開啟 · Shorts 剔除 (<180s) 開啟 · 距離配額重置 {reset_label}"
+ja = "広告水増し防御 (<0.15% 高評価率) ON · Shorts 除外 (<180s) ON · 枠リセットまで {reset_label}"
+ko = "유료광고 필터 (<0.15% 좋아요율) 켜짐 · Shorts 제외 (<180s) 켜짐 · 할당량 초기화까지 {reset_label}"
+
+[toast_outliers_exported]
+en = "Exported {count} outliers ({format}) to {path} (Click to reveal in {file_manager})"
+zh_cn = "已导出 {count} 条黑马结果 ({format}) 至 {path}（点击在{file_manager}中定位）"
+zh_tw = "已匯出 {count} 筆黑馬結果 ({format}) 至 {path}（點擊在 {file_manager} 中顯示）"
+ja = "{count} 件の異常値動画 ({format}) を {path} に書き出しました（クリックして {file_manager} で表示）"
+ko = "아웃라이어 {count}개({format})를 {path}(으)로 내보냈습니다 (클릭하여 {file_manager}에서 보기)"
+
+[toast_compare_exported]
+en = "Exported {video_count}-video Topic Compare Brief ({format_label}) to {path} (Click to reveal in {file_manager})"
+zh_cn = "已导出 {video_count} 条视频横向对比简报 ({format_label}) 至 {path}（点击在{file_manager}中定位）"
+zh_tw = "已匯出 {video_count} 支影片橫向對比簡報 ({format_label}) 至 {path}（點擊在 {file_manager} 中顯示）"
+ja = "{video_count} 本の横並び比較ブリーフ ({format_label}) を {path} に書き出しました（クリックして {file_manager} で表示）"
+ko = "영상 {video_count}개 주제 비교 브리프({format_label})를 {path}(으)로 내보냈습니다 (클릭하여 {file_manager}에서 보기)"
+
+[toast_dossier_single_exported]
+en = "Exported Source Dossier ({format_label}) to {path} (Click to reveal in {file_manager})"
+zh_cn = "已导出原始素材档案 ({format_label}) 至 {path}（点击在{file_manager}中定位）"
+zh_tw = "已匯出原始素材檔案 ({format_label}) 至 {path}（點擊在 {file_manager} 中顯示）"
+ja = "ソース調査ドシエ ({format_label}) を {path} に書き出しました（クリックして {file_manager} で表示）"
+ko = "원본 소스 도시에({format_label})를 {path}(으)로 내보냈습니다 (클릭하여 {file_manager}에서 보기)"
+
+[toast_dossier_multi_exported]
+en = "Exported {video_count}-video Cross-Source Dossier ({format_label}) to {path} (Click to reveal in {file_manager})"
+zh_cn = "已导出 {video_count} 条视频跨源原始素材档案 ({format_label}) 至 {path}（点击在{file_manager}中定位）"
+zh_tw = "已匯出 {video_count} 支影片跨源原始素材檔案 ({format_label}) 至 {path}（點擊在 {file_manager} 中顯示）"
+ja = "{video_count} 本の横断ソースドシエ ({format_label}) を {path} に書き出しました（クリックして {file_manager} で表示）"
+ko = "영상 {video_count}개 교차 소스 도시에({format_label})를 {path}(으)로 내보냈습니다 (클릭하여 {file_manager}에서 보기)"
+
+[toast_swipes_exported]
+en = "Exported {count} Swipe Library atoms ({format_label}) to {path} (Click to reveal in {file_manager})"
+zh_cn = "已导出 {count} 条原子爆款元件 ({format_label}) 至 {path}（点击在{file_manager}中定位）"
+zh_tw = "已匯出 {count} 筆靈感原子元件 ({format_label}) 至 {path}（點擊在 {file_manager} 中顯示）"
+ja = "スワイプ素材 {count} 件 ({format_label}) を {path} に書き出しました（クリックして {file_manager} で表示）"
+ko = "스와이프 원자 {count}개({format_label})를 {path}(으)로 내보냈습니다 (클릭하여 {file_manager}에서 보기)"
+
+[toast_about]
+en = "Outspike v{version} -- Native GPU-accelerated YouTube outlier scout (GPUI Kit 1.0.0)."
+zh_cn = "Outspike v{version} -- 原生 GPU 加速 YouTube 黑马爆款雷达与拆解台 (GPUI Kit 1.0.0)。"
+zh_tw = "Outspike v{version} -- 原生 GPU 加速 YouTube 黑馬爆款雷達與拆解台 (GPUI Kit 1.0.0)。"
+ja = "Outspike v{version} -- ネイティブ GPU 高速 YouTube 異常値発掘・解剖スタジオ (GPUI Kit 1.0.0)。"
+ko = "Outspike v{version} -- 네이티브 GPU 가속 YouTube 아웃라이어 발굴 및 해부 스튜디오 (GPUI Kit 1.0.0)."
+
+[toast_logs_folder]
+en = "Logs folder: {path}"
+zh_cn = "日志目录：{path}"
+zh_tw = "日誌目錄：{path}"
+ja = "ログフォルダ: {path}"
+ko = "로그 폴더: {path}"
+
+# Native OS Application Menus (`src/actions.rs`)
+
+[menu_about]
+en = "About Outspike"
+zh_cn = "关于 Outspike"
+zh_tw = "關於 Outspike"
+ja = "Outspike について"
+ko = "Outspike 정보"
+
+[menu_settings]
+en = "Settings..."
+zh_cn = "系统设置..."
+zh_tw = "偏好設定..."
+ja = "設定..."
+ko = "설정..."
+
+[menu_hide]
+en = "Hide Outspike"
+zh_cn = "隐藏 Outspike"
+zh_tw = "隱藏 Outspike"
+ja = "Outspike を非表示"
+ko = "Outspike 가리기"
+
+[menu_hide_others]
+en = "Hide Others"
+zh_cn = "隐藏其他"
+zh_tw = "隱藏其他"
+ja = "ほかを非表示"
+ko = "기타 가리기"
+
+[menu_show_all]
+en = "Show All"
+zh_cn = "全部显示"
+zh_tw = "顯示全部"
+ja = "すべてを表示"
+ko = "모두 보기"
+
+[menu_quit]
+en = "Quit Outspike"
+zh_cn = "退出 Outspike"
+zh_tw = "結束 Outspike"
+ja = "Outspike を終了"
+ko = "Outspike 종료"
+
+[menu_file]
+en = "File"
+zh_cn = "文件"
+zh_tw = "檔案"
+ja = "ファイル"
+ko = "파일"
+
+[menu_new_pack]
+en = "New Niche Pack..."
+zh_cn = "新建自定义赛道包..."
+zh_tw = "新增自訂賽道包..."
+ja = "カスタムパックを新規作成..."
+ko = "새 커스텀 니치 팩..."
+
+[menu_quick_search]
+en = "Quick Scout Keyword"
+zh_cn = "快速搜索 / 直拆链接"
+zh_tw = "快速搜尋 / 直拆連結"
+ja = "クイック検索・URL解剖"
+ko = "빠른 키워드 / URL 조회"
+
+[menu_refresh_radar]
+en = "Refresh Radar"
+zh_cn = "重新扫描当前雷达"
+zh_tw = "重新掃描目前雷達"
+ja = "レーダーを再スキャン"
+ko = "레이더 새로고침"
+
+[menu_export_json]
+en = "Export Filtered Results as JSON"
+zh_cn = "导出当前筛选结果为 JSON"
+zh_tw = "匯出目前篩選結果為 JSON"
+ja = "絞り込み結果を JSON で書き出し"
+ko = "필터링된 결과를 JSON으로 내보내기"
+
+[menu_export_csv]
+en = "Export Filtered Results as CSV"
+zh_cn = "导出当前筛选结果为 CSV"
+zh_tw = "匯出目前篩選結果為 CSV"
+ja = "絞り込み結果を CSV で書き出し"
+ko = "필터링된 결과를 CSV로 내보내기"
+
+[menu_close_window]
+en = "Close Window"
+zh_cn = "关闭窗口"
+zh_tw = "關閉視窗"
+ja = "ウインドウを閉じる"
+ko = "창 닫기"
+
+[menu_edit]
+en = "Edit"
+zh_cn = "编辑"
+zh_tw = "編輯"
+ja = "編集"
+ko = "편집"
+
+[menu_undo]
+en = "Undo"
+zh_cn = "撤销"
+zh_tw = "復原"
+ja = "取り消す"
+ko = "실행 취소"
+
+[menu_redo]
+en = "Redo"
+zh_cn = "重做"
+zh_tw = "重做"
+ja = "やり直す"
+ko = "다시 실행"
+
+[menu_cut]
+en = "Cut"
+zh_cn = "剪切"
+zh_tw = "剪下"
+ja = "カット"
+ko = "오려두기"
+
+[menu_copy]
+en = "Copy"
+zh_cn = "复制"
+zh_tw = "拷貝"
+ja = "コピー"
+ko = "복사하기"
+
+[menu_paste]
+en = "Paste"
+zh_cn = "粘贴"
+zh_tw = "貼上"
+ja = "ペースト"
+ko = "붙여넣기"
+
+[menu_select_all]
+en = "Select All"
+zh_cn = "全选"
+zh_tw = "全選"
+ja = "すべてを選択"
+ko = "전체 선택"
+
+[menu_view]
+en = "View"
+zh_cn = "视图"
+zh_tw = "檢視"
+ja = "表示"
+ko = "보기"
+
+[menu_toggle_sidebar]
+en = "Toggle Sidebar"
+zh_cn = "显示/隐藏左侧栏"
+zh_tw = "顯示/隱藏左側欄"
+ja = "サイドバーの表示切替"
+ko = "사이드바 표시/숨기기"
+
+[menu_toggle_inspector]
+en = "Toggle Teardown Inspector"
+zh_cn = "显示/隐藏右侧拆解工作台"
+zh_tw = "顯示/隱藏右側拆解工作台"
+ja = "解剖インスペクターの表示切替"
+ko = "해부 인스펙터 표시/숨기기"
+
+[menu_switch_language]
+en = "Quick Toggle Language"
+zh_cn = "快捷互切界面语言"
+zh_tw = "快速互切介面語言"
+ja = "表示言語をクイック切替"
+ko = "표시 언어 빠른 전환"
+
+[menu_toggle_theme]
+en = "Toggle Light / Dark Theme"
+zh_cn = "切换深色 / 浅色主题"
+zh_tw = "切換深色 / 淺色主題"
+ja = "ダーク / ライトテーマ切替"
+ko = "다크 / 라이트 테마 전환"
+
+[menu_help]
+en = "Help"
+zh_cn = "帮助"
+zh_tw = "說明"
+ja = "ヘルプ"
+ko = "도움말"
+
+[menu_open_logs]
+en = "Open Logs Folder"
+zh_cn = "打开日志目录"
+zh_tw = "開啟日誌目錄"
+ja = "ログフォルダを開く"
+ko = "로그 폴더 열기"
+
+# Recent Lookups View (`src/views/recent_lookups.rs`)
+
+[rel_just_now]
+en = "Just now"
+zh_cn = "刚刚"
+zh_tw = "剛剛"
+ja = "たった今"
+ko = "방금 전"
+
+[rel_mins_ago]
+en = "{mins}m ago"
+zh_cn = "{mins} 分钟前"
+zh_tw = "{mins} 分鐘前"
+ja = "{mins} 分前"
+ko = "{mins}분 전"
+
+[rel_hrs_ago]
+en = "{hrs}h ago"
+zh_cn = "{hrs} 小时前"
+zh_tw = "{hrs} 小時前"
+ja = "{hrs} 時間前"
+ko = "{hrs}시간 전"
+
+[rel_days_ago]
+en = "{days}d ago"
+zh_cn = "{days} 天前"
+zh_tw = "{days} 天前"
+ja = "{days} 日前"
+ko = "{days}일 전"
+
+[clear_recent_title]
+en = "Clear Recent Lookups & Search History?"
+zh_cn = "确认清空最近直拆与搜索历史？"
+zh_tw = "確認清空最近直拆與搜尋歷史？"
+ja = "最近の検索・直リンク履歴を消去しますか？"
+ko = "최근 직접 조회 및 검색 기록을 비우시겠습니까?"
+
+[clear_recent_desc]
+en = "This will remove all {total_count} recent Cmd+K video, channel, and keyword lookup records. Your Saved Bookmarks, Channel Watchlist, Custom Niche Packs, Study Notes, and 24h cache will remain intact."
+zh_cn = "将清空全部 {total_count} 条最近直拆视频、频道与搜索历史记录。已收藏样板视频、追踪频道库、自定义赛道包、复盘笔记与 24h 本地缓存均不受影响。"
+zh_tw = "將清空全部 {total_count} 筆最近直拆影片、頻道與搜尋歷史紀錄。已收藏樣板影片、追蹤頻道庫、自訂賽道包、復盤筆記與 24h 本機快取均不受影響。"
+ja = "最近検索した動画・チャンネル・キーワード履歴（全 {total_count} 件）を消去します。保存済みブックマーク、ウォッチリスト、カスタムパック、学習ノート、24時間キャッシュはそのまま保持されます。"
+ko = "최근 조회한 영상, 채널 및 키워드 기록 {total_count}개를 모두 삭제합니다. 저장된 북마크, 워치리스트, 커스텀 니치 팩, 학습 노트 및 24시간 캐시는 그대로 유지됩니다."
+
+[clear_recent_confirm]
+en = "Clear History"
+zh_cn = "确认清空"
+zh_tw = "確認清空"
+ja = "履歴を消去"
+ko = "기록 비우기"
+
+[recent_filter_all]
+en = "All"
+zh_cn = "全部"
+zh_tw = "全部"
+ja = "すべて"
+ko = "전체"
+
+[recent_header_title]
+en = "Recent Direct Lookups & Searches"
+zh_cn = "最近直拆与搜索历史"
+zh_tw = "最近直拆與搜尋歷史"
+ja = "最近のダイレクト解剖・検索履歴"
+ko = "최근 직접 해부 및 검색 기록"
+
+[recent_header_subtitle]
+en = "Last 20 Cmd+K videos, @handle channels, and keyword blitzes · Reopen within 24h cache at 0 quota."
+zh_cn = "自动保留最近 20 条未收藏的视频链接、@handle 频道与突击关键词 · 24h 缓存内 0 配额一键回看。"
+zh_tw = "自動保留最近 20 筆未收藏的影片連結、@handle 頻道與突擊關鍵字 · 24h 快取內 0 配額一鍵回看。"
+ja = "直近20件の動画URL・@handle・キーワード検索を自動保存 · 24時間キャッシュ内なら消費枠 0 で即座に再表示。"
+ko = "최근 20개의 미저장 영상 링크, @handle 채널 및 키워드 검색 자동 보관 · 24시간 캐시 내 0 할당량으로 즉시 다시 열기."
+
+[btn_clear_short]
+en = "Clear"
+zh_cn = "清空"
+zh_tw = "清空"
+ja = "消去"
+ko = "비우기"
+
+[recent_empty_title]
+en = "No Recent Lookups Yet"
+zh_cn = "暂无最近直拆或搜索历史"
+zh_tw = "尚無最近直拆或搜尋歷史"
+ja = "最近の検索・解剖履歴はまだありません"
+ko = "최근 조회 또는 검색 기록이 없습니다"
+
+[recent_empty_desc]
+en = "Press {mod_key}+K to paste any YouTube video URL, @handle, or keyword. Your latest 20 lookups stay right here for instant 0-quota recall."
+zh_cn = "按 {mod_key}+K 粘贴任意 YouTube 视频链接、@handle 频道或搜索关键词，最近 20 条记录都会自动保存在这里方便随时回看。"
+zh_tw = "按 {mod_key}+K 貼上任意 YouTube 影片連結、@handle 頻道或搜尋關鍵字，最近 20 筆紀錄都會自動保存在此方便隨時回看。"
+ja = "{mod_key}+K を押して YouTube 動画URL・@handle・キーワードを入力すると、直近20件がここに自動保存され枠消費ゼロで再確認できます。"
+ko = "{mod_key}+K를 눌러 YouTube 영상 링크, @handle 채널 또는 키워드를 붙여넣으세요. 최근 20개 기록이 여기에 자동 저장되어 0 할당량으로 즉시 다시 볼 수 있습니다."
+
+[btn_save_as_pack]
+en = "+ Save as Pack"
+zh_cn = "+ 存为赛道包"
+zh_tw = "+ 存為賽道包"
+ja = "+ パック保存"
+ko = "+ 팩으로 저장"
+
+[btn_reopen]
+en = "Reopen"
+zh_cn = "一键回看"
+zh_tw = "一鍵回看"
+ja = "再表示"
+ko = "다시 열기"
+
+# AppStore Niche Pack persistence feedback (`src/states/app_store/packs_settings.rs`)
+
+[err_pack_name_empty]
+en = "Please enter a Niche Pack name."
+zh_cn = "请输入赛道包名称。"
+zh_tw = "請輸入賽道包名稱。"
+ja = "ジャンルパック名を入力してください。"
+ko = "니치 팩 이름을 입력해 주세요."
+
+[err_pack_queries_empty]
+en = "Please enter at least one seed search phrase (one per line)."
+zh_cn = "请至少输入一条种子搜索句式（每行一条）。"
+zh_tw = "請至少輸入一條種子搜尋句式（每行一條）。"
+ja = "シード検索フレーズを少なくとも1行入力してください（1行に1件）。"
+ko = "시드 검색 문구를 최소 한 줄 이상 입력해 주세요(줄당 1개)."
+
+[err_pack_emoji_forbidden]
+en = "Unicode Emoji is prohibited by Outspike's Zero-Emoji policy. Use pure Lucide icons and plain text."
+zh_cn = "严格执行 Zero-Emoji 规范：名称与种子句式中禁止包含 Emoji 表情符号。"
+zh_tw = "嚴格執行 Zero-Emoji 規範：名稱與種子句式中禁止包含 Emoji 表情符號。"
+ja = "Zero-Emoji 規約により絵文字は使用できません。Lucide アイコンとプレーンテキストを使用してください。"
+ko = "Zero-Emoji 정책에 따라 유니코드 이모지는 사용할 수 없습니다. Lucide 아이콘과 일반 텍스트만 사용해 주세요."
+
+[err_builtin_pack_overwrite]
+en = "Built-in Niche Packs cannot be overwritten directly."
+zh_cn = "内置精选赛道包不可直接覆盖，请另存为自定义包。"
+zh_tw = "內建精選賽道包不可直接覆寫，請另存為自訂包。"
+ja = "内蔵ジャンルパックは直接上書きできません。カスタムパックとして保存してください。"
+ko = "기본 제공 니치 팩은 직접 덮어쓸 수 없습니다. 커스텀 팩으로 저장해 주세요."
+
+[err_custom_pack_not_found]
+en = "Custom Niche Pack not found."
+zh_cn = "未找到该自定义赛道包。"
+zh_tw = "找不到該自訂賽道包。"
+ja = "指定されたカスタムパックが見つかりません。"
+ko = "해당 커스텀 니치 팩을 찾을 수 없습니다."
+
+[err_builtin_pack_delete]
+en = "Built-in Niche Packs cannot be deleted."
+zh_cn = "内置精选赛道包不可删除。"
+zh_tw = "內建精選賽道包不可刪除。"
+ja = "内蔵ジャンルパックは削除できません。"
+ko = "기본 제공 니치 팩은 삭제할 수 없습니다."
+
+[toast_deleted_custom_pack]
+en = "Deleted custom Niche Pack \"{name}\"."
+zh_cn = "已删除自定义赛道包「{name}」。"
+zh_tw = "已刪除自訂賽道包「{name}」。"
+ja = "カスタムパック「{name}」を削除しました。"
+ko = "커스텀 니치 팩 \"{name}\"을(를) 삭제했습니다."
+
+[toast_reset_builtin_packs]
+en = "Reset all 9 built-in Niche Packs to factory defaults (custom packs preserved)."
+zh_cn = "已重置 9 大内置精选赛道包为出厂设置（自定义赛道包完整保留）。"
+zh_tw = "已重設 9 大內建精選賽道包為原廠設定（自訂賽道包完整保留）。"
+ja = "内蔵9ジャンルパックをすべて初期設定に戻しました（カスタムパックは保持されます）。"
+ko = "기본 9개 니치 팩을 초기 설정으로 복원했습니다(커스텀 팩은 유지됨)."
+
+[err_no_active_keyword_promote]
+en = "No active keyword search to save as a Niche Pack."
+zh_cn = "当前没有可保存为赛道包的关键词检索。"
+zh_tw = "目前沒有可儲存為賽道包的關鍵字檢索。"
+ja = "パックとして保存できる有効なキーワード検索がありません。"
+ko = "니치 팩으로 저장할 활성 키워드 검색이 없습니다."
+
+[toast_promoted_custom_pack]
+en = "Saved \"{name}\" as a custom Niche Pack in the sidebar."
+zh_cn = "已将「{name}」固化为左侧自定义赛道包。"
+zh_tw = "已將「{name}」儲存為左側自訂賽道包。"
+ja = "「{name}」をサイドバーのカスタムパックとして保存しました。"
+ko = "\"{name}\"을(를) 사이드바 커스텀 니치 팩으로 저장했습니다."

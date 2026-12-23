@@ -15,7 +15,7 @@ use crate::{
         CommentInsights, DemandSignalKind, VideoChapter, extract_comment_insights,
         parse_description_chapters,
     },
-    i18n::Locale,
+    i18n::{Locale, tr},
     models::{
         ContentStyle, HotComment, PLATFORM_YOUTUBE, RadarMode, SearchOrder, SortBy,
         StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, TeardownMaterials, TranscriptSegment,
@@ -342,51 +342,27 @@ pub enum ActIntentKind {
 }
 
 impl ActIntentKind {
+    #[must_use]
     pub const fn label(self, locale: Locale) -> &'static str {
         match self {
-            Self::ClickConfirmationHook => {
-                locale.pick("Click Confirmation & Hook", "点击承诺兑现与开场钩子")
-            }
-            Self::SetupAndStakes => {
-                locale.pick("Context, Stakes & Core Question", "背景铺垫与核心赌注")
-            }
-            Self::EscalationAndProof => locale.pick("Evidence Escalation", "证据升级与拆解推进"),
-            Self::TurningPointOrTwist => {
-                locale.pick("Friction, Twist & Counterpoint", "冲突反转与避坑转折")
-            }
-            Self::PeakPayoff => locale.pick("Peak Insight & Core Payoff", "核心高潮与认知回报"),
-            Self::ResolutionAndNextLoop => {
-                locale.pick("Synthesis, Takeaway & Next Loop", "收束闭环与下期承接")
-            }
+            Self::ClickConfirmationHook => tr::briefing::act_intent_click_hook(locale),
+            Self::SetupAndStakes => tr::briefing::act_intent_setup_stakes(locale),
+            Self::EscalationAndProof => tr::briefing::act_intent_escalation_proof(locale),
+            Self::TurningPointOrTwist => tr::briefing::act_intent_turning_point(locale),
+            Self::PeakPayoff => tr::briefing::act_intent_peak_payoff(locale),
+            Self::ResolutionAndNextLoop => tr::briefing::act_intent_resolution_loop(locale),
         }
     }
 
+    #[must_use]
     pub const fn default_intent_guidance(self, locale: Locale) -> &'static str {
         match self {
-            Self::ClickConfirmationHook => locale.pick(
-                "Validate the thumbnail/title promise within 15 seconds, prove why this matters now, and open one unmistakable curiosity loop without generic greetings.",
-                "前 15 秒立刻兑现封面与标题承诺，砍掉寒暄，直接亮出核心反差或实证筹码，并抛出一条贯穿全片的主悬念。",
-            ),
-            Self::SetupAndStakes => locale.pick(
-                "Establish the concrete baseline, constraint, or misconception so the audience feels what is at stake before diving into details.",
-                "建立观众的共识基线与痛点代价，明确为什么常规做法失效，为后续拆解或实验拉高心理期待。",
-            ),
-            Self::EscalationAndProof => locale.pick(
-                "Deliver concrete demonstrations, numbers, or step-by-step artifacts that progressively earn trust and re-hook curiosity every 60--90 seconds.",
-                "通过可验证的数字、录屏演示或对照案例层层递进证据，每隔 60--90 秒完成一次小兑现并抛出下一层问题。",
-            ),
-            Self::TurningPointOrTwist => locale.pick(
-                "Introduce the unexpected bottleneck, hidden trade-off, or counter-intuitive failure mode that prevents mid-video fatigue.",
-                "抛出意料之外的瓶颈、隐藏代价或反常识误区，打破线性平铺节奏，防止观众在中段疲劳流失。",
-            ),
-            Self::PeakPayoff => locale.pick(
-                "Deliver the highest-density insight, reveal, or proof artifact that answers the title's central curiosity gap (where viewers tend to replay).",
-                "集中交付全场最高密度的核心结论、真实结果对比或关键方法论，彻底兑现标题悬念（最易触发反复回看）。",
-            ),
-            Self::ResolutionAndNextLoop => locale.pick(
-                "Distill the actionable takeaway cleanly without dragging out an outro, and bridge naturally into the audience's next unanswered question.",
-                "干脆利落地沉淀可复用结论，避免拖沓告别，顺势承接评论区最常见的延伸疑问作为下期伏笔。",
-            ),
+            Self::ClickConfirmationHook => tr::briefing::act_guidance_click_hook(locale),
+            Self::SetupAndStakes => tr::briefing::act_guidance_setup_stakes(locale),
+            Self::EscalationAndProof => tr::briefing::act_guidance_escalation_proof(locale),
+            Self::TurningPointOrTwist => tr::briefing::act_guidance_turning_point(locale),
+            Self::PeakPayoff => tr::briefing::act_guidance_peak_payoff(locale),
+            Self::ResolutionAndNextLoop => tr::briefing::act_guidance_resolution_loop(locale),
         }
     }
 }
@@ -404,22 +380,15 @@ pub enum VisualCarrierKind {
 }
 
 impl VisualCarrierKind {
+    #[must_use]
     pub const fn label(self, locale: Locale) -> &'static str {
         match self {
-            Self::FaceToCameraAnchor => locale.pick("Face-to-Camera Anchor", "真人出镜/观点锚定"),
-            Self::ScreenDemoOrWalkthrough => {
-                locale.pick("Screen Demo / Live UI", "录屏实操 / 界面演示")
-            }
-            Self::DataChartOrProofCard => {
-                locale.pick("Data Chart / Proof Card", "数据图表 / 实证卡片")
-            }
-            Self::BeforeAfterComparison => {
-                locale.pick("Before vs After Split", "前后对比 / 对照分屏")
-            }
-            Self::CaseTimelineOrBroll => {
-                locale.pick("Case Timeline / Visual B-Roll", "案例时间轴 / 辅助画面")
-            }
-            Self::SummaryChecklistCard => locale.pick("Takeaway Checklist Card", "总结清单卡片"),
+            Self::FaceToCameraAnchor => tr::briefing::carrier_face_anchor(locale),
+            Self::ScreenDemoOrWalkthrough => tr::briefing::carrier_screen_demo(locale),
+            Self::DataChartOrProofCard => tr::briefing::carrier_data_chart(locale),
+            Self::BeforeAfterComparison => tr::briefing::carrier_before_after(locale),
+            Self::CaseTimelineOrBroll => tr::briefing::carrier_case_broll(locale),
+            Self::SummaryChecklistCard => tr::briefing::carrier_summary_checklist(locale),
         }
     }
 }

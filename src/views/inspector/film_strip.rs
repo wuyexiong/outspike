@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     forensics::{CommentInsights, VideoChapter, find_transcript_excerpt_at},
+    i18n::tr::inspector,
     models::{SwipeAtomKind, TranscriptSegment},
     retention::HeatmapCurve,
     scoring::{format_compact_views, format_duration},
@@ -498,9 +499,9 @@ impl InspectorView {
                                     .text_color(fallback_ink)
                                     .text_center()
                                     .child(if has_storyboard {
-                                        locale.pick("Hover bar -> frame", "悬停条看画面帧")
+                                        inspector::strip_hover_bar_frame(locale)
                                     } else {
-                                        locale.pick("No storyboard", "暂无雪碧图")
+                                        inspector::strip_no_storyboard(locale)
                                     }),
                             ),
                     )
@@ -623,12 +624,7 @@ impl InspectorView {
                                 .text_color(pal.text_muted)
                                 .child("00:00")
                                 .child(storyboard_meta.unwrap_or_else(|| {
-                                    locale
-                                        .pick(
-                                            "Hover -> frame · Click -> jump",
-                                            "悬停看帧 · 点击跳字幕",
-                                        )
-                                        .to_owned()
+                                    inspector::strip_hover_click_hint(locale).to_owned()
                                 }))
                                 .child(video.duration_fmt.clone()),
                         ),
@@ -745,7 +741,7 @@ impl InspectorView {
                                                         .outline()
                                                         .xsmall()
                                                         .icon(IconName::Scissors)
-                                                        .label(locale.pick("Clip", "剪藏"))
+                                                        .label(inspector::action_clip(locale))
                                                         .on_click(move |_, window, cx| {
                                                             if !window.has_active_dialog(cx) {
                                                                 let draft =
@@ -769,7 +765,7 @@ impl InspectorView {
                                                         Button::new("btn-strip-jump-script")
                                                             .outline()
                                                             .xsmall()
-                                                            .label(locale.pick("Jump", "跳转"))
+                                                            .label(inspector::action_jump(locale))
                                                             .on_click(cx.listener(
                                                                 move |this, _, window, cx| {
                                                                     this.jump_to_script_timestamp(

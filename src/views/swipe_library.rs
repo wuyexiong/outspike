@@ -24,7 +24,10 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, img, px, relative,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{
+        Locale,
+        tr::{common, radar, swipe_notes},
+    },
     models::{PLATFORM_YOUTUBE, SwipeAtom, SwipeAtomKind},
     scoring::format_duration,
 };
@@ -47,10 +50,7 @@ pub struct SwipeLibraryView {
 
 impl SwipeLibraryView {
     fn search_placeholder(locale: Locale) -> &'static str {
-        locale.pick(
-            "Filter swipe atoms by formula, spoken line, note, channel, or tag...",
-            "按标题母版、开场原话、复盘要点、频道或标签检索爆款元件...",
-        )
+        swipe_notes::search_placeholder(locale)
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -186,18 +186,10 @@ impl SwipeLibraryView {
         if window.has_active_dialog(cx) {
             return;
         }
-        let s = locale.strings();
         let hot_color = OutspikePalette::current(cx).hot;
         let dialog_btn_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
-        let title_str = locale.pick("Delete Swipe Atom?", "确认删除该爆款元件？");
-        let desc_str = match locale {
-            Locale::En => format!(
-                "Permanently delete \"{atom_title}\" from your local SQLite Atomic Swipe Library? Source videos and bookmarks will remain untouched."
-            ),
-            Locale::ZhCn => format!(
-                "将从本地 SQLite 爆款元件库中永久删除「{atom_title}」。原视频缓存与收藏记录不受影响。"
-            ),
-        };
+        let title_str = swipe_notes::delete_dialog_title(locale);
+        let desc_str = swipe_notes::delete_dialog_desc(locale, atom_title);
 
         window.open_alert_dialog(cx, move |alert, _, _| {
             let del_id = atom_id.clone();
@@ -219,7 +211,7 @@ impl SwipeLibraryView {
                             Button::new("cancel-delete-swipe-atom")
                                 .outline()
                                 .h(dialog_btn_h)
-                                .label(s.action_cancel)
+                                .label(common::action_cancel(locale))
                                 .on_click(|_, window, cx| {
                                     window.close_dialog(cx);
                                 }),
@@ -229,7 +221,7 @@ impl SwipeLibraryView {
                                 .danger()
                                 .h(dialog_btn_h)
                                 .icon(IconName::Trash)
-                                .label(locale.pick("Delete", "确认删除"))
+                                .label(swipe_notes::btn_confirm_delete(locale))
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
                                     GlobalStore::get(cx).update(cx, |store, cx| {
@@ -312,7 +304,7 @@ impl Render for SwipeLibraryView {
             (
                 None,
                 "swipe-filter-all",
-                format!("{} ({total})", locale.pick("All", "全部")),
+                format!("{} ({total})", radar::filter_all(locale)),
             ),
             (
                 Some(SwipeAtomKind::Hook),
@@ -388,19 +380,13 @@ impl Render for SwipeLibraryView {
                                             .size(px(15.0))
                                             .text_color(pal.accent),
                                     )
-                                    .child(locale.pick(
-                                        "Atomic Swipe Library",
-                                        "原子级爆款元件库",
-                                    )),
+                                    .child(swipe_notes::header_title(locale)),
                             )
                             .child(
                                 div()
                                     .text_size(scaled_f32(11.2, cx))
                                     .text_color(pal.text_muted)
-                                    .child(locale.pick(
-                                        "Reusable hooks, title formulas, thumbnail frames & retention peak clips · Shared SQLite with `outspike-cli atoms search`.",
-                                        "可复用的黄金开头、标题母版、封面骨架与高留存波峰片段 · 与 `outspike-cli atoms search` 共享本地 SQLite。",
-                                    )),
+                                    .child(swipe_notes::header_subtitle(locale)),
                             ),
                     )
                     .child(
@@ -414,7 +400,7 @@ impl Render for SwipeLibraryView {
                                     .h(ctrl_h)
                                     .px(px(10.0))
                                     .icon(IconName::Plus)
-                                    .label(locale.pick("New Atom", "新建元件"))
+                                    .label(swipe_notes::btn_new_atom(locale))
                                     .on_click(|_, window, cx| {
                                         if window.has_active_dialog(cx) {
                                             return;
@@ -445,7 +431,7 @@ impl Render for SwipeLibraryView {
                                     .px(px(10.0))
                                     .disabled(filtered.is_empty())
                                     .icon(IconName::FileText)
-                                    .label(locale.pick("Export .md", "导出 .md"))
+                                    .label(radar::btn_export_md(locale))
                                     .on_click(move |_, _, cx| {
                                         let atoms = export_atoms_md.clone();
                                         let tag = tag_for_md.clone();
@@ -469,7 +455,7 @@ impl Render for SwipeLibraryView {
                                     .px(px(10.0))
                                     .disabled(filtered.is_empty())
                                     .icon(IconName::Code)
-                                    .label(locale.pick("Export .json", "导出 .json"))
+                                    .label(radar::btn_export_json(locale))
                                     .on_click(move |_, _, cx| {
                                         let atoms = export_atoms_json.clone();
                                         let tag = tag_for_json.clone();
@@ -562,7 +548,7 @@ impl Render for SwipeLibraryView {
                                         .font_semibold()
                                         .text_color(pal.text_muted)
                                         .child(Icon::new(IconName::Tag).size(px(11.5)))
-                                        .child(locale.pick("Tags:", "标签：")),
+                                        .child(swipe_notes::label_tags_colon(locale)),
                                 )
                                 .children(sorted_tags.into_iter().map(|(tag, cnt)| {
                                     let is_active = self
@@ -661,15 +647,9 @@ impl Render for SwipeLibraryView {
                                     .font_bold()
                                     .text_color(pal.text)
                                     .child(if total == 0 {
-                                        locale.pick(
-                                            "No Clipped Viral Atoms Yet",
-                                            "暂无剪藏的爆款元件",
-                                        )
+                                        swipe_notes::empty_no_atoms(locale)
                                     } else {
-                                        locale.pick(
-                                            "No Atoms Match Current Filter",
-                                            "当前筛选条件下无匹配元件",
-                                        )
+                                        swipe_notes::empty_no_match(locale)
                                     }),
                             )
                             .child(
@@ -677,10 +657,7 @@ impl Render for SwipeLibraryView {
                                     .text_size(scaled_f32(12.0, cx))
                                     .text_color(pal.text_sec)
                                     .text_center()
-                                    .child(locale.pick(
-                                        "Clip opening hooks, title formulas, thumbnail frames, and retention peaks directly from the right Teardown Inspector, or click New Atom above.",
-                                        "在右侧法医拆解台即可一键剪藏黄金开头、标题母版、封面骨架与留存波峰，也可点击右上角「新建元件」手动沉淀。",
-                                    )),
+                                    .child(swipe_notes::empty_subtitle(locale)),
                             ),
                     )
                     .into_any_element()
@@ -849,7 +826,7 @@ impl Render for SwipeLibraryView {
                                                                 .h(ctrl_h)
                                                                 .px(px(9.0))
                                                                 .icon(IconName::Copy)
-                                                                .label(locale.pick("Copy", "复制"))
+                                                                .label(common::action_copy(locale))
                                                                 .on_click(move |_, window, cx| {
                                                                     cx.write_to_clipboard(
                                                                         ClipboardItem::new_string(
@@ -859,10 +836,7 @@ impl Render for SwipeLibraryView {
                                                                     window.push_notification(
                                                                         (
                                                                             NotificationType::Success,
-                                                                            locale.pick(
-                                                                                "Swipe atom copied to clipboard",
-                                                                                "已复制爆款元件到剪贴板",
-                                                                            ),
+                                                                            swipe_notes::toast_atom_copied(locale),
                                                                         ),
                                                                         cx,
                                                                     );
@@ -880,10 +854,11 @@ impl Render for SwipeLibraryView {
                                                                     .h(ctrl_h)
                                                                     .px(px(9.0))
                                                                     .icon(IconName::Play)
-                                                                    .label(locale.pick(
-                                                                        "Source",
-                                                                        "原片",
-                                                                    ))
+                                                                    .label(
+                                                                        swipe_notes::btn_source_video(
+                                                                            locale,
+                                                                        ),
+                                                                    )
                                                                     .on_click(move |_, _, cx| {
                                                                         let target = vid.clone();
                                                                         GlobalStore::get(cx)
@@ -904,7 +879,7 @@ impl Render for SwipeLibraryView {
                                                                 .h(ctrl_h)
                                                                 .px(px(9.0))
                                                                 .icon(IconName::Pencil)
-                                                                .label(locale.pick("Edit", "编辑"))
+                                                                .label(common::action_edit(locale))
                                                                 .on_click(move |_, window, cx| {
                                                                     if !window.has_active_dialog(cx)
                                                                     {

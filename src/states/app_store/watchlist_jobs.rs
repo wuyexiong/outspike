@@ -2,7 +2,10 @@ use super::{AppStore, NavTarget, StoreEvent};
 use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
 use outspike_core::{
-    i18n::{Locale, PRIMARY_MOD},
+    i18n::{
+        PRIMARY_MOD,
+        tr::{radar, watchlist as tr_wl},
+    },
     models::{QuotaStatus, SortBy, WatchedChannel, WatchlistDurationMode},
     youtube_api::{
         BatchResolveChannelsResult, ChannelLookupRef, WatchlistRefreshResult, build_proxied_agent,
@@ -50,13 +53,10 @@ impl AppStore {
         }
         let targets = self.watchlist_filtered_channels();
         if targets.is_empty() {
-            let msg = self.locale.pick(
-                "Add or select at least one tracked creator before running RSS Fast Scan.",
-                "请先添加或选择至少一位关注频道后再执行 RSS 今日快扫。",
-            );
+            let msg = SharedString::new_static(tr_wl::toast_need_channel_for_rss(self.locale));
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Info,
-                message: msg.into(),
+                message: msg,
             });
             return;
         }
@@ -64,12 +64,7 @@ impl AppStore {
         self.watchlist_rss_refreshing = true;
         let locale = self.locale;
         let count = targets.len();
-        let progress_msg: SharedString = match locale {
-            Locale::En => {
-                format!("RSS fast-scanning {count} tracked channels (0-quota probe)...").into()
-            }
-            Locale::ZhCn => format!("正在 0 配额 RSS 快扫 {count} 个追踪频道最新视频...").into(),
-        };
+        let progress_msg: SharedString = tr_wl::job_rss_fast_scanning(locale, count).into();
         self.scanning = true;
         self.scan_progress_label = progress_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
@@ -150,38 +145,30 @@ impl AppStore {
                         } else {
                             NotificationType::Success
                         };
-                        let msg: SharedString = match (store.locale, failed > 0) {
-                            (Locale::En, false) => format!(
-                                "RSS Fast Scan ready: {total_cnt} videos ({fresh_24h_cnt} in 24h) across {probed} channels."
+                        let msg: SharedString = if failed > 0 {
+                            tr_wl::toast_rss_ready_with_failed(
+                                store.locale,
+                                total_cnt,
+                                fresh_24h_cnt,
+                                probed,
+                                failed,
                             )
-                            .into(),
-                            (Locale::En, true) => format!(
-                                "RSS Fast Scan: {total_cnt} videos ({fresh_24h_cnt} in 24h) from {probed} channels ({failed} RSS failed/429, skipped safely)."
+                            .into()
+                        } else {
+                            tr_wl::toast_rss_ready_ok(
+                                store.locale,
+                                total_cnt,
+                                fresh_24h_cnt,
+                                probed,
                             )
-                            .into(),
-                            (Locale::ZhCn, false) => format!(
-                                "RSS 今日快扫完成：{probed} 个频道捕获 {total_cnt} 条视频（24h 内 {fresh_24h_cnt} 条）。"
-                            )
-                            .into(),
-                            (Locale::ZhCn, true) => format!(
-                                "RSS 今日快扫完成：{probed} 个频道成功获取 {total_cnt} 条视频（24h 内 {fresh_24h_cnt} 条，{failed} 个频道 RSS 429/超时已跳过）。"
-                            )
-                            .into(),
+                            .into()
                         };
                         cx.emit(StoreEvent::Notify { kind, message: msg });
                     }
                     Ok(WatchlistRefreshOutcome::MissingApiKey) => {
                         store.has_api_key = false;
-                        let msg: SharedString = match store.locale {
-                            Locale::En => format!(
-                                "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
-                            )
-                            .into(),
-                            Locale::ZhCn => format!(
-                                "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
-                            )
-                            .into(),
-                        };
+                        let msg: SharedString =
+                            radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Warning,
                             message: msg,
@@ -210,13 +197,10 @@ impl AppStore {
         }
         let targets = self.watchlist_filtered_channels();
         if targets.is_empty() {
-            let msg = self.locale.pick(
-                "Add at least one creator to Watchlist first.",
-                "请先将至少一位对标作者加入追踪列表。",
-            );
+            let msg = SharedString::new_static(tr_wl::toast_need_channel_for_refresh(self.locale));
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Info,
-                message: msg.into(),
+                message: msg,
             });
             return;
         }
@@ -224,15 +208,7 @@ impl AppStore {
         self.watchlist_refreshing = true;
         let locale = self.locale;
         let count = targets.len();
-        let progress_msg: SharedString = match locale {
-            Locale::En => format!(
-                "Deep-refreshing {count} tracked Watchlist creators (up to 50 uploads/ch)..."
-            )
-            .into(),
-            Locale::ZhCn => {
-                format!("正在深度强刷 {count} 位关注作者（单频道最多 50 期）...").into()
-            }
-        };
+        let progress_msg: SharedString = tr_wl::job_deep_refreshing(locale, count).into();
         self.scanning = true;
         self.scan_progress_label = progress_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
@@ -307,16 +283,9 @@ impl AppStore {
                         }
                         cx.emit(StoreEvent::QuotaUpdated(quota));
                         cx.emit(StoreEvent::OutliersUpdated);
-                        let msg: SharedString = match store.locale {
-                            Locale::En => format!(
-                                "Deep Watchlist sync ready: {fresh_30d_cnt} uploads in 30d ({total_cnt} total refreshed)."
-                            )
-                            .into(),
-                            Locale::ZhCn => format!(
-                                "深度强刷完成：近 30 天新增 {fresh_30d_cnt} 条视频（共刷新 {total_cnt} 条）。"
-                            )
-                            .into(),
-                        };
+                        let msg: SharedString =
+                            tr_wl::toast_deep_sync_ready(store.locale, fresh_30d_cnt, total_cnt)
+                                .into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Success,
                             message: msg,
@@ -324,16 +293,8 @@ impl AppStore {
                     }
                     Ok(WatchlistRefreshOutcome::MissingApiKey) => {
                         store.has_api_key = false;
-                        let msg: SharedString = match store.locale {
-                            Locale::En => format!(
-                                "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
-                            )
-                            .into(),
-                            Locale::ZhCn => format!(
-                                "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
-                            )
-                            .into(),
-                        };
+                        let msg: SharedString =
+                            radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Warning,
                             message: msg,
@@ -361,12 +322,9 @@ impl AppStore {
     ) -> Result<usize, SharedString> {
         let locale = self.locale;
         if entries.is_empty() {
-            return Err(locale
-                .pick(
-                    "No valid Watchlist channels to import.",
-                    "没有可导入的有效频道。",
-                )
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_no_valid_to_import(
+                locale,
+            )));
         }
 
         let plan =
@@ -396,21 +354,10 @@ impl AppStore {
         if !can_resolve_online {
             let added_or_grouped = plan.newly_added_count + plan.upgraded_ungrouped_count;
             let preserved = plan.preserved_existing_count;
-            let msg: SharedString = match (locale, preserved > 0) {
-                (Locale::En, false) => {
-                    format!("Imported {added_or_grouped} channels into Watchlist.").into()
-                }
-                (Locale::En, true) => format!(
-                    "Imported {added_or_grouped} new/grouped channels ({preserved} existing channels preserved)."
-                )
-                .into(),
-                (Locale::ZhCn, false) => {
-                    format!("已导入 {added_or_grouped} 个频道至追踪列表。").into()
-                }
-                (Locale::ZhCn, true) => format!(
-                    "已导入/归组 {added_or_grouped} 个频道（{preserved} 个已有频道保留原分组与统计基线）。"
-                )
-                .into(),
+            let msg: SharedString = if preserved > 0 {
+                tr_wl::toast_imported_offline_preserved(locale, added_or_grouped, preserved).into()
+            } else {
+                tr_wl::toast_imported_offline_new(locale, added_or_grouped).into()
             };
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Success,
@@ -432,10 +379,7 @@ impl AppStore {
         let pending_cnt = to_resolve.len();
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Info,
-            message: match locale {
-                Locale::En => format!("Resolving {pending_cnt} YouTube channels...").into(),
-                Locale::ZhCn => format!("正在解析 {pending_cnt} 个 YouTube 频道信息...").into(),
-            },
+            message: tr_wl::toast_resolving_channels(locale, pending_cnt).into(),
         });
         cx.notify();
 
@@ -475,21 +419,15 @@ impl AppStore {
                         }
                         cx.emit(StoreEvent::QuotaUpdated(quota));
                         cx.emit(StoreEvent::OutliersUpdated);
-                        let msg: SharedString = match (store.locale, failed_cnt > 0) {
-                            (Locale::En, false) => {
-                                format!("Imported {imported_cnt} channels into Watchlist.").into()
-                            }
-                            (Locale::En, true) => format!(
-                                "Imported {imported_cnt} channels ({failed_cnt} could not be resolved)."
+                        let msg: SharedString = if failed_cnt > 0 {
+                            tr_wl::toast_imported_online_with_failed(
+                                store.locale,
+                                imported_cnt,
+                                failed_cnt,
                             )
-                            .into(),
-                            (Locale::ZhCn, false) => {
-                                format!("已批量导入 {imported_cnt} 个频道至追踪列表。").into()
-                            }
-                            (Locale::ZhCn, true) => format!(
-                                "已批量导入 {imported_cnt} 个频道（{failed_cnt} 条未能解析）。"
-                            )
-                            .into(),
+                            .into()
+                        } else {
+                            tr_wl::toast_imported_online_ok(store.locale, imported_cnt).into()
                         };
                         cx.emit(StoreEvent::Notify {
                             kind: if imported_cnt > 0 {
@@ -502,16 +440,9 @@ impl AppStore {
                     }
                     Ok(WatchlistImportResolveOutcome::MissingApiKey) => {
                         store.has_api_key = false;
-                        let msg: SharedString = match store.locale {
-                            Locale::En => format!(
-                                "Saved channels locally; configure YouTube Data API v3 Key in Settings ({PRIMARY_MOD}+,) to resolve @handles."
-                            )
-                            .into(),
-                            Locale::ZhCn => format!(
-                                "频道已存入本地分组；按 {PRIMARY_MOD}+, 配置 YouTube API 密钥后即可联网解析 @handle。"
-                            )
-                            .into(),
-                        };
+                        let msg: SharedString =
+                            tr_wl::toast_saved_locally_need_api_key(store.locale, PRIMARY_MOD)
+                                .into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Info,
                             message: msg,

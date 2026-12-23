@@ -262,93 +262,61 @@ pub struct ScanQuotaEstimate {
 impl ScanQuotaEstimate {
     /// Formats a concise cost badge such as `"~660 units"` / `"~660 点"` or `"0 units (cache hit)"` / `"0 点缓存命中"`.
     pub fn format_compact_cost(&self, locale: Locale) -> String {
+        use crate::i18n::tr::common;
         if self.enabled_seed_count == 0 {
-            return locale
-                .pick("0 units (seeds paused)", "0 点（种子词已暂停）")
-                .to_owned();
+            return common::quota_est_paused_compact(locale).to_owned();
         }
         if self.cache_hit {
-            return locale
-                .pick("0 units (cache hit)", "0 点缓存命中")
-                .to_owned();
+            return common::quota_est_cache_compact(locale).to_owned();
         }
         let cost = format_u32_commas(self.estimated_units);
-        match locale {
-            Locale::En => format!("~{cost} units"),
-            Locale::ZhCn => format!("~{cost} 点"),
-        }
+        common::quota_est_cost_compact(locale, cost)
     }
 
     /// Formats the pre-scan cost paired with today's remaining quota (e.g. `"~660 点 · 剩余 9,340 点"`).
     pub fn format_with_remaining(&self, locale: Locale) -> String {
+        use crate::i18n::tr::common;
         let rem = format_u32_commas(self.remaining_before);
         if self.enabled_seed_count == 0 {
-            return match locale {
-                Locale::En => format!("0 units (all seeds paused) · {rem} left"),
-                Locale::ZhCn => format!("0 点（种子词已全部暂停） · 剩余 {rem} 点"),
-            };
+            return common::quota_est_paused_with_rem(locale, rem);
         }
         if self.cache_hit {
-            return match locale {
-                Locale::En => format!("0 units (cache hit) · {rem} left"),
-                Locale::ZhCn => format!("0 点缓存命中 · 剩余 {rem} 点"),
-            };
+            return common::quota_est_cache_with_rem(locale, rem);
         }
         let cost = format_u32_commas(self.estimated_units);
-        match locale {
-            Locale::En => format!("~{cost} units · {rem} left"),
-            Locale::ZhCn => format!("~{cost} 点 · 剩余 {rem} 点"),
-        }
+        common::quota_est_cost_with_rem(locale, cost, rem)
     }
 
     /// Formats a transparent stage-by-stage breakdown suitable for hover tooltips and dialog previews.
     pub fn format_tooltip_breakdown(&self, locale: Locale) -> String {
+        use crate::i18n::tr::common;
         let rem = format_u32_commas(self.remaining_before);
         if self.enabled_seed_count == 0 {
-            return locale
-                .pick(
-                    "All seed phrases in this Niche Pack are paused (0 API units). Enable at least 1 seed phrase to scan.",
-                    "当前赛道包所有种子词均处于暂停状态（消耗 0 点配额）。请启用至少 1 条种子词后再发起实扫。",
-                )
-                .to_owned();
+            return common::quota_est_tooltip_all_paused(locale).to_owned();
         }
         if self.cache_hit {
-            return match locale {
-                Locale::En => format!(
-                    "Exact local SQLite cache hit (0 API units spent · {rem} remaining today). Hold or click Rescan to force a live refresh."
-                ),
-                Locale::ZhCn => format!(
-                    "命中本地 SQLite 有效快照（本次消耗 0 点配额 · 今日剩余 {rem} 点）。如需绕过缓存获取实时播放量可点击强制重扫。"
-                ),
-            };
+            return common::quota_est_tooltip_cache_hit(locale, rem);
         }
         let cost = format_u32_commas(self.estimated_units);
         let after = format_u32_commas(self.projected_remaining_after);
         let guardrail_note = if self.top45_guardrail_active {
-            locale.pick("Top-45 VPH guardrail ON", "Top-45 高流速频道护栏开启")
+            common::quota_est_guardrail_top45(locale)
         } else {
-            locale.pick("Low-sub Stage 3 filter", "低粉频道前置收敛")
+            common::quota_est_guardrail_low_sub(locale)
         };
-        match locale {
-            Locale::En => format!(
-                "Est. ~{cost} units ({}/{self_total} seeds x {} duration = {} pts search + ~{} pts Stage 2-4 [{guardrail_note}, ~{} ch]) · Today: {rem} left -> ~{after} after",
-                self.enabled_seed_count,
-                self.duration_buckets,
-                format_u32_commas(self.search_units),
-                self.hydration_and_baseline_units,
-                self.estimated_baseline_channels,
-                self_total = self.total_seed_count,
-            ),
-            Locale::ZhCn => format!(
-                "预估消耗 ~{cost} 点（启用 {}/{self_total} 词 x {} 档时长 = {} 点检索 + ~{} 点基线核验 [{guardrail_note}, ~{} 频道]）· 今日剩余 {rem} 点 -> 扫后约剩 {after} 点",
-                self.enabled_seed_count,
-                self.duration_buckets,
-                format_u32_commas(self.search_units),
-                self.hydration_and_baseline_units,
-                self.estimated_baseline_channels,
-                self_total = self.total_seed_count,
-            ),
-        }
+        common::quota_est_tooltip_breakdown(
+            locale,
+            cost,
+            self.enabled_seed_count,
+            self.total_seed_count,
+            self.duration_buckets,
+            format_u32_commas(self.search_units),
+            self.hydration_and_baseline_units,
+            guardrail_note,
+            self.estimated_baseline_channels,
+            rem,
+            after,
+        )
     }
 }
 

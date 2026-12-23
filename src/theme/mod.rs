@@ -4,10 +4,10 @@ mod presets;
 mod tests;
 
 pub use controls::{
-    best_fg_on, card_radius, composite_over, contrast_ratio, control_radius, ensure_contrast,
-    fixed_height_input, fixed_select_box, format_bytes_human, format_proxy_chip_label,
-    format_reset_countdown, format_with_commas, full_width_select_box, legible_tint, pill_radius,
-    relative_luminance, scaled_f32, scaled_px, ui_scale_factor,
+    LocalizedOption, best_fg_on, card_radius, composite_over, contrast_ratio, control_radius,
+    ensure_contrast, fixed_height_input, fixed_select_box, format_bytes_human,
+    format_proxy_chip_label, format_reset_countdown, format_with_commas, full_width_select_box,
+    legible_tint, pill_radius, relative_luminance, scaled_f32, scaled_px, ui_scale_factor,
 };
 pub use presets::{
     BUILTIN_OPENLOGI_THEME_JSON, BUILTIN_OUTSPIKE_THEME_JSON, BUILTIN_UPSTREAM_THEME_JSONS,

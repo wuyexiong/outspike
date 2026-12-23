@@ -20,7 +20,10 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
 };
-use outspike_core::i18n::Locale;
+use outspike_core::i18n::{
+    Locale,
+    tr::{common, watchlist},
+};
 use std::cell::Cell;
 
 /// Re-entrant-safe (`BC-07`) form entity mounted inside [`open_watchlist_group_dialog`].
@@ -168,9 +171,7 @@ impl Render for WatchlistGroupEditorFormView {
                             .text_size(scaled_f32(11.5, cx))
                             .font_semibold()
                             .text_color(pal.text_sec)
-                            .child(
-                                locale.pick("1. Select Tracked Channel", "1. 选择要分组的追踪频道"),
-                            ),
+                            .child(watchlist::grp_step1_select_channel(locale)),
                     )
                     .child(h_flex().w_full().flex_wrap().gap_1p5().children(
                         watched_channels.iter().enumerate().map(|(idx, ch)| {
@@ -196,10 +197,7 @@ impl Render for WatchlistGroupEditorFormView {
             .child(
                 Form::new().gap_2().child(
                     Field::new()
-                        .label(locale.pick(
-                            "Group Name (leave blank for Ungrouped)",
-                            "频道分组名称（留空则移入「未分组」）",
-                        ))
+                        .label(watchlist::grp_field_group_name(locale))
                         .child(fixed_height_input(
                             Input::new(&self.group_input)
                                 .id("wl-grp-input")
@@ -218,13 +216,13 @@ impl Render for WatchlistGroupEditorFormView {
                         div()
                             .text_size(scaled_f32(11.0, cx))
                             .text_color(pal.text_muted)
-                            .child(locale.pick("Quick Pick:", "快速选择：")),
+                            .child(watchlist::grp_quick_pick(locale)),
                     )
                     .child(
                         Button::new("wl-grp-clear")
                             .xsmall()
                             .outline()
-                            .label(locale.pick("Ungrouped", "未分组"))
+                            .label(watchlist::group_ungrouped(locale))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.set_group_input_text(String::new(), window, cx);
                             })),
@@ -261,10 +259,7 @@ impl Render for WatchlistGroupEditorFormView {
                                 .text_size(scaled_f32(11.5, cx))
                                 .font_semibold()
                                 .text_color(pal.text_sec)
-                                .child(locale.pick(
-                                    "2. Rename Existing Group (Batch Update)",
-                                    "2. 批量重命名已有分组",
-                                )),
+                                .child(watchlist::grp_step2_rename_group(locale)),
                         )
                         .child(
                             h_flex().w_full().flex_wrap().gap_1p5().children(
@@ -308,7 +303,7 @@ impl Render for WatchlistGroupEditorFormView {
                                         .outline()
                                         .h(pill_h)
                                         .icon(IconName::Pencil)
-                                        .label(locale.pick("Rename Group", "重命名分组"))
+                                        .label(watchlist::grp_btn_rename(locale))
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             let Some(old_grp) = rename_src_for_apply.clone() else {
                                                 return;
@@ -378,17 +373,14 @@ pub fn open_watchlist_group_dialog(
     let group_input = cx.new(|cx| {
         InputState::new(window, cx)
             .default_value(initial_group)
-            .placeholder(locale.pick(
-                "e.g. AI & Dev, Indie Apps, Business",
-                "例如：AI 与开发、独立 App、商业拆解",
-            ))
+            .placeholder(watchlist::grp_input_placeholder(locale))
             .clean_on_escape()
     });
     let rename_initial = initial_rename_src.clone().unwrap_or_default();
     let rename_input = cx.new(|cx| {
         InputState::new(window, cx)
             .default_value(rename_initial)
-            .placeholder(locale.pick("New group name...", "输入新分组名称..."))
+            .placeholder(watchlist::grp_rename_placeholder(locale))
             .clean_on_escape()
     });
 
@@ -407,8 +399,7 @@ pub fn open_watchlist_group_dialog(
     let focus_done = Cell::new(false);
     let form_for_body = form_view.clone();
     let form_for_save = form_view.clone();
-    let s = locale.strings();
-    let title_str = locale.pick("Manage Watchlist Groups", "编辑频道分组");
+    let title_str = watchlist::grp_dialog_title(locale);
 
     window.open_dialog(cx, move |dialog, window, cx| {
         if !focus_done.replace(true) {
@@ -429,7 +420,7 @@ pub fn open_watchlist_group_dialog(
                         Button::new("wl-grp-cancel")
                             .outline()
                             .h(ctrl_h)
-                            .label(s.action_cancel)
+                            .label(common::action_cancel(locale))
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
                             }),
@@ -439,7 +430,7 @@ pub fn open_watchlist_group_dialog(
                             .primary()
                             .h(ctrl_h)
                             .icon(IconName::Check)
-                            .label(locale.pick("Save Group", "保存分组"))
+                            .label(watchlist::grp_btn_save(locale))
                             .on_click(move |_, window, cx| {
                                 let (target_cid, group_val) = {
                                     let form = save_form.read(cx);

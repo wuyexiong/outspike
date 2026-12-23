@@ -21,6 +21,7 @@ use gpui_kit::{
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
     div, px,
 };
+use outspike_core::i18n::tr;
 
 pub struct SidebarView {
     scroll_handle: ScrollHandle,
@@ -130,7 +131,6 @@ impl Render for SidebarView {
             )
         };
 
-        let s = locale.strings();
         let is_all_active = matches!(active_nav, NavTarget::AllOutliers);
         let is_saved_active = matches!(active_nav, NavTarget::SavedBookmarks);
         let is_swipe_active = matches!(active_nav, NavTarget::SwipeLibrary);
@@ -199,13 +199,12 @@ impl Render for SidebarView {
                 })
                 .context_menu(move |menu, _window, _cx| {
                     let ctx_pack = pack_for_ctx.clone();
-                    let s = locale.strings();
                     let scout_id: SharedString = ctx_pack.id.clone().into();
 
                     if ctx_pack.is_builtin {
                         let clone_pack = ctx_pack.clone();
                         menu.item(
-                            PopupMenuItem::new(locale.pick("Scout This Pack", "立即扫描此赛道"))
+                            PopupMenuItem::new(tr::sidebar::ctx_scout_pack(locale))
                                 .icon(IconName::Radar)
                                 .on_click(move |_, _, cx| {
                                     let pid = scout_id.clone();
@@ -216,33 +215,33 @@ impl Render for SidebarView {
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new(
-                                locale.pick("Clone as Custom Pack...", "以此为模板新建自定义包..."),
-                            )
-                            .icon(IconName::Copy)
-                            .on_click(move |_, window, cx| {
-                                if !window.has_active_dialog(cx) {
-                                    open_pack_editor_dialog(Some(clone_pack.clone()), window, cx);
-                                }
-                            }),
+                            PopupMenuItem::new(tr::sidebar::ctx_clone_as_custom(locale))
+                                .icon(IconName::Copy)
+                                .on_click(move |_, window, cx| {
+                                    if !window.has_active_dialog(cx) {
+                                        open_pack_editor_dialog(
+                                            Some(clone_pack.clone()),
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                }),
                         )
                         .separator()
                         .item(
-                            PopupMenuItem::new(
-                                locale.pick("Reset Built-in Packs", "重置全部内置赛道包"),
-                            )
-                            .icon(IconName::RotateCw)
-                            .on_click(|_, _, cx| {
-                                GlobalStore::get(cx).update(cx, |store, cx| {
-                                    store.reset_builtin_packs(cx);
-                                });
-                            }),
+                            PopupMenuItem::new(tr::sidebar::ctx_reset_builtin_packs(locale))
+                                .icon(IconName::RotateCw)
+                                .on_click(|_, _, cx| {
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.reset_builtin_packs(cx);
+                                    });
+                                }),
                         )
                     } else {
                         let edit_pack = ctx_pack.clone();
                         let del_id = ctx_pack.id.clone();
                         menu.item(
-                            PopupMenuItem::new(s.action_edit_pack)
+                            PopupMenuItem::new(tr::sidebar::action_edit_pack(locale))
                                 .icon(IconName::Pencil)
                                 .on_click(move |_, window, cx| {
                                     if !window.has_active_dialog(cx) {
@@ -255,7 +254,7 @@ impl Render for SidebarView {
                                 }),
                         )
                         .item(
-                            PopupMenuItem::new(locale.pick("Scout This Pack", "立即扫描此赛道"))
+                            PopupMenuItem::new(tr::sidebar::ctx_scout_pack(locale))
                                 .icon(IconName::Radar)
                                 .on_click(move |_, _, cx| {
                                     let pid = scout_id.clone();
@@ -267,7 +266,7 @@ impl Render for SidebarView {
                         )
                         .separator()
                         .item(
-                            PopupMenuItem::new(s.action_delete_pack)
+                            PopupMenuItem::new(tr::sidebar::action_delete_pack(locale))
                                 .icon(IconName::Trash)
                                 .on_click(move |_, _, cx| {
                                     let _ = GlobalStore::get(cx).update(cx, |store, cx| {
@@ -286,16 +285,16 @@ impl Render for SidebarView {
 
         let cta_label: SharedString = if scanning {
             if progress_label.is_empty() {
-                s.status_scanning.into()
+                tr::workspace::status_scanning(locale).into()
             } else {
                 progress_label
             }
         } else if matches!(active_nav, NavTarget::ChannelWatchlist) {
-            locale.pick("Refresh Watchlist", "刷新关注作者").into()
+            tr::sidebar::cta_refresh_watchlist(locale).into()
         } else if matches!(&active_nav, NavTarget::CreatorLab(cid) if !cid.is_empty()) {
-            locale.pick("Sync 50 Uploads", "同步近 50 期长片").into()
+            tr::sidebar::cta_sync_50_uploads(locale).into()
         } else {
-            locale.pick("Scout Active Pack", "一键扫描当前赛道").into()
+            tr::sidebar::cta_scout_active_pack(locale).into()
         };
 
         v_flex()
@@ -322,15 +321,14 @@ impl Render for SidebarView {
                                     .w_full()
                                     .border_0()
                                     .child(
-                                        SidebarGroup::new(s.nav_discover).child(
+                                        SidebarGroup::new(tr::sidebar::nav_discover(locale)).child(
                                             SidebarMenu::new()
                                                 .gap(SIDEBAR_ITEM_GAP)
                                                 .child(
                                                     style_sidebar_item(
-                                                        SidebarMenuItem::new(locale.pick(
-                                                            "All Outliers",
-                                                            "全部命中的黑马",
-                                                        ))
+                                                        SidebarMenuItem::new(
+                                                            tr::sidebar::nav_all_outliers(locale),
+                                                        )
                                                         .icon(IconName::Radar)
                                                         .active(is_all_active),
                                                         cx,
@@ -352,10 +350,11 @@ impl Render for SidebarView {
                                                 )
                                                 .child(
                                                     style_sidebar_item(
-                                                        SidebarMenuItem::new(locale.pick(
-                                                            "Saved Bookmarks",
-                                                            "已收藏的样板片",
-                                                        ))
+                                                        SidebarMenuItem::new(
+                                                            tr::sidebar::nav_saved_bookmarks(
+                                                                locale,
+                                                            ),
+                                                        )
                                                         .icon(IconName::Bookmark)
                                                         .active(is_saved_active),
                                                         cx,
@@ -377,10 +376,9 @@ impl Render for SidebarView {
                                                 )
                                                 .child(
                                                     style_sidebar_item(
-                                                        SidebarMenuItem::new(locale.pick(
-                                                            "Swipe Library",
-                                                            "原子爆款元件库",
-                                                        ))
+                                                        SidebarMenuItem::new(
+                                                            tr::sidebar::nav_swipe_atoms(locale),
+                                                        )
                                                         .id("sidebar-nav-swipe-library")
                                                         .icon(IconName::Scissors)
                                                         .active(is_swipe_active),
@@ -403,10 +401,11 @@ impl Render for SidebarView {
                                                 )
                                                 .child(
                                                     style_sidebar_item(
-                                                        SidebarMenuItem::new(locale.pick(
-                                                            "Channel Watchlist",
-                                                            "追踪黑马频道库",
-                                                        ))
+                                                        SidebarMenuItem::new(
+                                                            tr::sidebar::nav_channel_watchlist(
+                                                                locale,
+                                                            ),
+                                                        )
                                                         .id("sidebar-nav-watchlist")
                                                         .icon(IconName::Eye)
                                                         .active(is_watch_active),
@@ -430,8 +429,7 @@ impl Render for SidebarView {
                                                 .child(
                                                     style_sidebar_item(
                                                         SidebarMenuItem::new(
-                                                            locale
-                                                                .pick("My Channel", "我的频道对标"),
+                                                            tr::sidebar::nav_my_channel(locale),
                                                         )
                                                         .id("sidebar-nav-my-channel")
                                                         .icon(IconName::UserCheck)
@@ -446,7 +444,8 @@ impl Render for SidebarView {
                                                         let text: SharedString = my_channel_badge
                                                             .clone()
                                                             .unwrap_or_else(|| {
-                                                                locale.pick("Bind", "绑定").into()
+                                                                tr::sidebar::badge_bind(locale)
+                                                                    .into()
                                                             });
                                                         let is_bound = my_channel_badge.is_some();
                                                         div()
@@ -487,10 +486,9 @@ impl Render for SidebarView {
                                                 )
                                                 .child(
                                                     style_sidebar_item(
-                                                        SidebarMenuItem::new(locale.pick(
-                                                            "Recent Lookups",
-                                                            "最近直拆 / 历史",
-                                                        ))
+                                                        SidebarMenuItem::new(
+                                                            tr::sidebar::nav_recent_history(locale),
+                                                        )
                                                         .id("sidebar-nav-recent")
                                                         .icon(IconName::Clock)
                                                         .active(is_recent_active),
@@ -514,7 +512,7 @@ impl Render for SidebarView {
                                         ),
                                     )
                                     .child(
-                                        SidebarGroup::new(s.nav_niche_packs)
+                                        SidebarGroup::new(tr::sidebar::nav_niche_packs(locale))
                                             .suffix(move |_, cx| {
                                                 Button::new("btn-sidebar-new-pack")
                                                     .outline()
@@ -522,7 +520,7 @@ impl Render for SidebarView {
                                                     .h(scaled_px(px(22.0), cx))
                                                     .px(px(7.0))
                                                     .icon(IconName::Plus)
-                                                    .label(locale.pick("New", "新建"))
+                                                    .label(tr::sidebar::btn_new_pack_header(locale))
                                                     .on_click(|_, window, cx| {
                                                         if !window.has_active_dialog(cx) {
                                                             open_pack_editor_dialog(

@@ -175,11 +175,9 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
         window.render_frame(cx);
         assert_eq!(form.read(cx).selected_icon_key(), "GraduationCap");
 
-        // Type English & Chinese names + multi-line seed queries and verify multiple redraws preserve input (BC-07)
-        window.click("pack-editor-name-en", cx);
+        // Type single unified pack display name + multi-line seed queries and verify multiple redraws preserve input (BC-07)
+        window.click("pack-editor-name", cx);
         window.input("Cinematography & Audio", cx);
-        window.click("pack-editor-name-zh", cx);
-        window.input("电影摄影与收音器材", cx);
         form.read(cx)
             .queries_state()
             .focus_handle(cx)
@@ -194,7 +192,7 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
 
         let draft_preview = form.read(cx).build_draft(None, cx);
         assert_eq!(draft_preview.name_en, "Cinematography & Audio");
-        assert_eq!(draft_preview.name_zh, "电影摄影与收音器材");
+        assert_eq!(draft_preview.name_zh, "Cinematography & Audio");
         assert_eq!(draft_preview.icon, "GraduationCap");
         assert_eq!(draft_preview.queries.len(), 2);
 
@@ -258,7 +256,8 @@ fn custom_niche_pack_editor_crud_syncs_left_sidebar_and_isolated_sqlite(cx: &mut
             .unwrap_or_else(|| panic!("custom pack must exist in SQLite"));
         assert!(!persisted.is_builtin);
         assert_eq!(persisted.icon, "GraduationCap");
-        assert_eq!(persisted.name_zh, "电影摄影与收音器材");
+        assert_eq!(persisted.name_en, "Cinematography & Audio");
+        assert_eq!(persisted.name_zh, "Cinematography & Audio");
         assert_eq!(persisted.queries.len(), 2);
         assert_eq!(
             list_niche_packs(&conn)

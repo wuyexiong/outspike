@@ -3,7 +3,7 @@ use super::heatmap::{
     extract_player_chapters_from_watch_html,
 };
 use crate::forensics::VideoChapter;
-use crate::i18n::Locale;
+use crate::i18n::{Locale, tr::inspector};
 use crate::scoring::{format_duration, round2};
 use serde::{Deserialize, Serialize};
 use ureq::Agent;
@@ -134,12 +134,12 @@ impl SponsorSegment {
 
     pub fn category_label(&self, locale: Locale) -> &'static str {
         match self.category.as_str() {
-            "sponsor" => locale.pick("Sponsor", "商单植入"),
-            "selfpromo" => locale.pick("Self-Promo", "自推引流"),
-            "interaction" => locale.pick("Interaction CTA", "互动三连"),
-            "intro" => locale.pick("Intro Filler", "片头过场"),
-            "outro" => locale.pick("Outro", "片尾收束"),
-            _ => locale.pick("Segment", "跳过段"),
+            "sponsor" => inspector::sb_cat_sponsor(locale),
+            "selfpromo" => inspector::sb_cat_selfpromo(locale),
+            "interaction" => inspector::sb_cat_interaction(locale),
+            "intro" => inspector::sb_cat_intro(locale),
+            "outro" => inspector::sb_cat_outro(locale),
+            _ => inspector::sb_cat_segment(locale),
         }
     }
 }

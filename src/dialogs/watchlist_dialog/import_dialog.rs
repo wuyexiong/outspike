@@ -23,7 +23,10 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, px,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{
+        Locale,
+        tr::{common, radar, watchlist},
+    },
     watchlist::{
         builtin_curated_seed_groups, select_curated_seed_channels, total_curated_seed_channel_count,
     },
@@ -185,12 +188,7 @@ impl WatchlistImportFormView {
 
     fn pick_import_file(&self, window: &mut Window, cx: &mut Context<Self>) {
         let locale = self.locale;
-        let prompt: SharedString = locale
-            .pick(
-                "Select Watchlist Channel Manifest (.txt / .json)",
-                "选择频道清单文件（.txt / .json）",
-            )
-            .into();
+        let prompt: SharedString = watchlist::imp_file_prompt(locale).into();
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -213,7 +211,7 @@ impl WatchlistImportFormView {
                     view.refresh_live_preview(cx);
                 }
                 Err(err) => {
-                    view.set_validation_error(format!("Failed to read file: {err}"), cx);
+                    view.set_validation_error(watchlist::imp_err_read_file(locale, err), cx);
                 }
             });
         })
@@ -248,58 +246,33 @@ impl Render for WatchlistImportFormView {
         let seed_new_cnt = selected_seed_ch_cnt.saturating_sub(seed_already_tracked_cnt);
 
         let seed_summary_text: SharedString = if selected_seed_ch_cnt > 0 {
-            match locale {
-                Locale::En => format!(
-                    "Selected {selected_seed_group_cnt} group(s) · {selected_seed_ch_cnt} channels ({seed_new_cnt} new, {seed_already_tracked_cnt} already tracked)"
-                )
-                .into(),
-                Locale::ZhCn => format!(
-                    "已选 {selected_seed_group_cnt} 组 · 共 {selected_seed_ch_cnt} 个精选频道（新增 {seed_new_cnt} 个，已追踪 {seed_already_tracked_cnt} 个自动去重）"
-                )
-                .into(),
-            }
+            watchlist::imp_seed_selected_summary(
+                locale,
+                selected_seed_group_cnt,
+                selected_seed_ch_cnt,
+                seed_new_cnt,
+                seed_already_tracked_cnt,
+            )
+            .into()
         } else {
-            locale
-                .pick(
-                    "Check 1--5 groups above to 1-click seed your Watchlist for 0-quota RSS Fast Scan.",
-                    "勾选上方 1--5 个主题分组一键写入对应分组，配合 0 配额官方 RSS 快扫形成闭环。",
-                )
-                .into()
+            SharedString::new_static(watchlist::imp_seed_hint(locale))
         };
 
-        let seed_import_btn_label: SharedString = match (locale, selected_seed_ch_cnt > 0) {
-            (Locale::En, true) => format!("Import Seed Packs ({selected_seed_ch_cnt})").into(),
-            (Locale::En, false) => "Import Seed Packs".into(),
-            (Locale::ZhCn, true) => format!("一键导入种子包 ({selected_seed_ch_cnt})").into(),
-            (Locale::ZhCn, false) => "一键导入种子包".into(),
+        let seed_import_btn_label: SharedString = if selected_seed_ch_cnt > 0 {
+            watchlist::imp_btn_seed_packs_count(locale, selected_seed_ch_cnt).into()
+        } else {
+            SharedString::new_static(watchlist::imp_btn_seed_packs(locale))
         };
 
         let preview_text: SharedString = if self.parsed_count > 0 {
-            match (locale, self.skipped_count > 0) {
-                (Locale::En, false) => {
-                    format!("Detected {} channels ready to import", self.parsed_count).into()
-                }
-                (Locale::En, true) => format!(
-                    "Detected {} channels ({} unrecognized lines skipped)",
-                    self.parsed_count, self.skipped_count
-                )
-                .into(),
-                (Locale::ZhCn, false) => {
-                    format!("已识别 {} 个有效频道，可直接导入", self.parsed_count).into()
-                }
-                (Locale::ZhCn, true) => format!(
-                    "已识别 {} 个有效频道（自动跳过 {} 行无效文本）",
-                    self.parsed_count, self.skipped_count
-                )
-                .into(),
+            if self.skipped_count > 0 {
+                watchlist::imp_preview_with_skipped(locale, self.parsed_count, self.skipped_count)
+                    .into()
+            } else {
+                watchlist::imp_preview_ready(locale, self.parsed_count).into()
             }
         } else {
-            locale
-                .pick(
-                    "Paste @handles, youtube.com/channel/UC... URLs (one per line), [Group] sections, or exported JSON.",
-                    "支持每行一条 @handle、youtube.com/channel/UC... 链接、[分组名] 段落或导出的 JSON 清单。",
-                )
-                .into()
+            SharedString::new_static(watchlist::imp_preview_placeholder_hint(locale))
         };
 
         v_flex()
@@ -341,16 +314,11 @@ impl Render for WatchlistImportFormView {
                                             .size(px(13.0))
                                             .text_color(pal.accent),
                                     )
-                                    .child(match locale {
-                                        Locale::En => format!(
-                                            "Built-in Curated Seed Packs ({} Groups / {total_seed_channels} Channels)",
-                                            seed_groups.len()
-                                        ),
-                                        Locale::ZhCn => format!(
-                                            "内置精选频道种子包（{} 组 / {total_seed_channels} 频道）",
-                                            seed_groups.len()
-                                        ),
-                                    }),
+                                    .child(watchlist::imp_seed_catalog_title(
+                                        locale,
+                                        seed_groups.len(),
+                                        total_seed_channels,
+                                    )),
                             )
                             .child(
                                 h_flex()
@@ -360,14 +328,10 @@ impl Render for WatchlistImportFormView {
                                         Button::new("wl-seed-select-all")
                                             .outline()
                                             .xsmall()
-                                            .label(match locale {
-                                                Locale::En => {
-                                                    format!("Select All ({total_seed_channels})")
-                                                }
-                                                Locale::ZhCn => {
-                                                    format!("全选 ({total_seed_channels})")
-                                                }
-                                            })
+                                            .label(watchlist::imp_btn_select_all(
+                                                locale,
+                                                total_seed_channels,
+                                            ))
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.select_all_seed_groups(cx);
                                             })),
@@ -377,7 +341,7 @@ impl Render for WatchlistImportFormView {
                                             Button::new("wl-seed-clear")
                                                 .ghost()
                                                 .xsmall()
-                                                .label(locale.pick("Clear", "清空"))
+                                                .label(radar::btn_clear(locale))
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.clear_seed_groups(cx);
                                                 })),
@@ -385,31 +349,27 @@ impl Render for WatchlistImportFormView {
                                     }),
                             ),
                     )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .gap_1p5()
-                            .children(seed_groups.iter().enumerate().map(|(idx, grp)| {
-                                let is_checked = self.selected_seed_groups.contains(grp.id);
-                                let grp_id = grp.id;
-                                let icon_name = if is_checked {
-                                    IconName::Check
-                                } else {
-                                    parse_pack_icon(grp.icon)
-                                };
-                                Button::new(SharedString::from(format!("wl-seed-group-{idx}")))
-                                    .xsmall()
-                                    .when(is_checked, Button::primary)
-                                    .when(!is_checked, Button::outline)
-                                    .icon(icon_name)
-                                    .label(format!("{} ({})", grp.group_name, grp.channels.len()))
-                                    .tooltip(grp.subtitle(locale))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.toggle_seed_group(grp_id, cx);
-                                    }))
-                            })),
-                    )
+                    .child(h_flex().w_full().flex_wrap().gap_1p5().children(
+                        seed_groups.iter().enumerate().map(|(idx, grp)| {
+                            let is_checked = self.selected_seed_groups.contains(grp.id);
+                            let grp_id = grp.id;
+                            let icon_name = if is_checked {
+                                IconName::Check
+                            } else {
+                                parse_pack_icon(grp.icon)
+                            };
+                            Button::new(SharedString::from(format!("wl-seed-group-{idx}")))
+                                .xsmall()
+                                .when(is_checked, Button::primary)
+                                .when(!is_checked, Button::outline)
+                                .icon(icon_name)
+                                .label(format!("{} ({})", grp.group_name, grp.channels.len()))
+                                .tooltip(grp.subtitle(locale))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_seed_group(grp_id, cx);
+                                }))
+                        }),
+                    ))
                     .child(
                         h_flex()
                             .id("wl-seed-preview-bar")
@@ -444,7 +404,7 @@ impl Render for WatchlistImportFormView {
                                             .xsmall()
                                             .disabled(selected_seed_ch_cnt == 0)
                                             .icon(IconName::FileText)
-                                            .label(locale.pick("Fill TXT", "填入编辑框"))
+                                            .label(watchlist::imp_btn_fill_txt(locale))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.load_selected_seeds_into_editor(window, cx);
                                             })),
@@ -458,14 +418,12 @@ impl Render for WatchlistImportFormView {
                                             .label(seed_import_btn_label)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 let chosen = this.selected_seed_group_ids();
-                                                let res = GlobalStore::get(cx).update(
-                                                    cx,
-                                                    |store, cx| {
+                                                let res =
+                                                    GlobalStore::get(cx).update(cx, |store, cx| {
                                                         store.import_curated_watchlist_seed_groups(
                                                             &chosen, cx,
                                                         )
-                                                    },
-                                                );
+                                                    });
                                                 match res {
                                                     Ok(_) => {
                                                         window.close_dialog(cx);
@@ -492,10 +450,7 @@ impl Render for WatchlistImportFormView {
                     .gap_2p5()
                     .child(
                         Field::new()
-                            .label(locale.pick(
-                                "Default Target Group (optional)",
-                                "默认归入分组（可选，未显式声明分组时生效）",
-                            ))
+                            .label(watchlist::imp_field_default_group(locale))
                             .child(
                                 v_flex()
                                     .w_full()
@@ -507,43 +462,42 @@ impl Render for WatchlistImportFormView {
                                         ctrl_h,
                                     ))
                                     .when(!existing_groups.is_empty(), |box_el| {
-                                        box_el.child(h_flex().w_full().flex_wrap().gap_1p5().children(
-                                            existing_groups.iter().enumerate().map(
-                                                |(idx, (name, cnt))| {
-                                                    let pick = name.clone();
-                                                    Button::new(SharedString::from(format!(
-                                                        "wl-imp-grp-pick-{idx}"
-                                                    )))
-                                                    .xsmall()
-                                                    .outline()
-                                                    .label(format!("{name} ({cnt})"))
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            this.group_input.update(
-                                                                cx,
-                                                                |inp, cx| {
-                                                                    inp.set_value(
-                                                                        pick.clone(),
-                                                                        window,
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            );
-                                                            this.refresh_live_preview(cx);
-                                                        },
-                                                    ))
-                                                },
+                                        box_el.child(
+                                            h_flex().w_full().flex_wrap().gap_1p5().children(
+                                                existing_groups.iter().enumerate().map(
+                                                    |(idx, (name, cnt))| {
+                                                        let pick = name.clone();
+                                                        Button::new(SharedString::from(format!(
+                                                            "wl-imp-grp-pick-{idx}"
+                                                        )))
+                                                        .xsmall()
+                                                        .outline()
+                                                        .label(format!("{name} ({cnt})"))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, window, cx| {
+                                                                this.group_input.update(
+                                                                    cx,
+                                                                    |inp, cx| {
+                                                                        inp.set_value(
+                                                                            pick.clone(),
+                                                                            window,
+                                                                            cx,
+                                                                        );
+                                                                    },
+                                                                );
+                                                                this.refresh_live_preview(cx);
+                                                            },
+                                                        ))
+                                                    },
+                                                ),
                                             ),
-                                        ))
+                                        )
                                     }),
                             ),
                     )
                     .child(
                         Field::new()
-                            .label(locale.pick(
-                                "Custom Channel Manifest (TXT / JSON)",
-                                "自定义频道清单内容（TXT / JSON）",
-                            ))
+                            .label(watchlist::imp_field_manifest(locale))
                             .child(Textarea::new(&self.payload_input).w_full().h(px(118.0))),
                     ),
             )
@@ -559,7 +513,7 @@ impl Render for WatchlistImportFormView {
                             .outline()
                             .h(btn_h)
                             .icon(IconName::FolderOpen)
-                            .label(locale.pick("Load .txt / .json", "导入本地文件"))
+                            .label(watchlist::imp_btn_load_file(locale))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.pick_import_file(window, cx);
                             })),
@@ -594,14 +548,7 @@ impl Render for WatchlistImportFormView {
                             div()
                                 .text_size(scaled_f32(11.2, cx))
                                 .text_color(pal.text_sec)
-                                .child(match locale {
-                                    Locale::En => format!(
-                                        "Export current Watchlist ({watched_count} channels) to Downloads"
-                                    ),
-                                    Locale::ZhCn => format!(
-                                        "导出当前追踪频道库（共 {watched_count} 个）至下载目录"
-                                    ),
-                                }),
+                                .child(watchlist::imp_export_desc(locale, watched_count)),
                         )
                         .child(
                             h_flex()
@@ -612,7 +559,7 @@ impl Render for WatchlistImportFormView {
                                         .outline()
                                         .xsmall()
                                         .icon(IconName::FileText)
-                                        .label(locale.pick("Export TXT", "导出 TXT"))
+                                        .label(watchlist::imp_btn_export_txt(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.export_watchlist_channels("txt", false, cx);
@@ -624,7 +571,7 @@ impl Render for WatchlistImportFormView {
                                         .outline()
                                         .xsmall()
                                         .icon(IconName::Code)
-                                        .label(locale.pick("Export JSON", "导出 JSON"))
+                                        .label(watchlist::imp_btn_export_json(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.export_watchlist_channels("json", false, cx);
@@ -651,14 +598,11 @@ pub fn open_watchlist_import_dialog(
     let group_input = cx.new(|cx| {
         InputState::new(window, cx)
             .default_value(default_group)
-            .placeholder(locale.pick("e.g. AI & Dev (optional)", "例如：AI & Dev（可留空）"))
+            .placeholder(watchlist::imp_group_placeholder(locale))
             .clean_on_escape()
     });
     let payload_input = cx.new(|cx| {
-        TextareaState::new(window, cx).placeholder(locale.pick(
-            "[AI & Dev]\n@fireship\nhttps://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx",
-            "[AI 与开发]\n@fireship\nhttps://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx",
-        ))
+        TextareaState::new(window, cx).placeholder(watchlist::imp_payload_placeholder(locale))
     });
 
     let form_view = cx.new(|cx| {
@@ -668,8 +612,7 @@ pub fn open_watchlist_import_dialog(
     let focus_done = Cell::new(false);
     let form_for_body = form_view.clone();
     let form_for_submit = form_view.clone();
-    let s = locale.strings();
-    let title_str = locale.pick("Batch Import / Export Watchlist", "批量导入 / 导出频道清单");
+    let title_str = watchlist::imp_dialog_title(locale);
 
     window.open_dialog(cx, move |dialog, window, cx| {
         if !focus_done.replace(true) {
@@ -690,7 +633,7 @@ pub fn open_watchlist_import_dialog(
                         Button::new("wl-imp-cancel")
                             .outline()
                             .h(ctrl_h)
-                            .label(s.action_cancel)
+                            .label(common::action_cancel(locale))
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
                             }),
@@ -700,7 +643,7 @@ pub fn open_watchlist_import_dialog(
                             .primary()
                             .h(ctrl_h)
                             .icon(IconName::Check)
-                            .label(locale.pick("Import Channels", "确认批量导入"))
+                            .label(watchlist::imp_btn_submit(locale))
                             .on_click(move |_, window, cx| {
                                 let (seed_groups, raw_text, default_grp) =
                                     submit_form.read(cx).current_payload(cx);

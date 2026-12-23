@@ -15,7 +15,7 @@ use gpui_kit::{
     Styled as _, StyledImage as _, TestSupportExt as _, div, img, px, size,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{Locale, tr::radar},
     models::{SortBy, StudyWorkflowStatus, VideoOutlier},
     scoring::format_compact_views,
 };
@@ -118,10 +118,7 @@ fn format_publish_hours_compact(age_hours: f64, locale: Locale) -> SharedString 
     }
     if clamped < 1.0 {
         let mins = (clamped * 60.0).round().max(1.0) as u32;
-        return match locale {
-            Locale::En => format!("{mins}m").into(),
-            Locale::ZhCn => format!("{mins}分").into(),
-        };
+        return radar::table_age_mins(locale, mins).into();
     }
     if clamped < 1_000.0 {
         let hrs = clamped.round().max(1.0) as u32;
@@ -303,7 +300,7 @@ impl RadarGridView {
                             .text_size(fs_th)
                             .font_bold()
                             .text_color(pal.text_muted)
-                            .child(locale.pick("ACT", "操作")),
+                            .child(radar::table_th_act(locale)),
                     )
                     .when(table_layout.show_rank_and_subline, |el| {
                         el.child(
@@ -323,7 +320,7 @@ impl RadarGridView {
                             .text_size(fs_th)
                             .font_bold()
                             .text_color(pal.text_muted)
-                            .child(locale.pick("COVER", "封面")),
+                            .child(radar::table_th_cover(locale)),
                     )
                     .child(
                         div()
@@ -333,7 +330,7 @@ impl RadarGridView {
                             .font_bold()
                             .text_color(pal.text_muted)
                             .truncate()
-                            .child(locale.pick("TITLE / CHANNEL", "标题 / 频道")),
+                            .child(radar::table_th_title_channel(locale)),
                     )
                     .child(sort_col(
                         "radar-th-vph",
@@ -344,35 +341,35 @@ impl RadarGridView {
                     ))
                     .child(sort_col(
                         "radar-th-vel-mult",
-                        locale.pick("VEL x", "流速倍"),
+                        radar::table_th_vel_mult(locale),
                         table_layout.vel_mult_w,
                         SortBy::VelocityMultiplier,
                         cx,
                     ))
                     .child(sort_col(
                         "radar-th-mult",
-                        locale.pick("CH x", "频道倍"),
+                        radar::table_th_ch_mult(locale),
                         table_layout.ch_mult_w,
                         SortBy::OutlierMultiplier,
                         cx,
                     ))
                     .child(sort_col(
                         "radar-th-views",
-                        locale.pick("VIEWS", "总播放"),
+                        radar::table_th_views(locale),
                         table_layout.views_w,
                         SortBy::TotalViews,
                         cx,
                     ))
                     .child(sort_col(
                         "radar-th-subs",
-                        locale.pick("SUBS", "订阅"),
+                        radar::table_th_subs(locale),
                         table_layout.subs_w,
                         SortBy::LowestSubs,
                         cx,
                     ))
                     .child(sort_col(
                         "radar-th-age",
-                        locale.pick("AGE(H)", "发布h"),
+                        radar::table_th_age(locale),
                         table_layout.age_w,
                         SortBy::Newest,
                         cx,

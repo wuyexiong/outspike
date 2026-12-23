@@ -58,6 +58,18 @@ fn parse_args_handles_all_five_subcommands_and_global_flags() {
     assert_eq!(p4.global.locale, Some(Locale::ZhCn));
     assert!(matches!(p4.command, CliCommand::Blueprint { .. }));
 
+    for (raw_lang, expected_loc) in [
+        ("zh-TW", Locale::ZhTw),
+        ("zh-Hant-HK", Locale::ZhTw),
+        ("ja", Locale::Ja),
+        ("ko-KR", Locale::Ko),
+        ("en-US", Locale::En),
+    ] {
+        let parsed = parse_args(&vec_s(&["blueprint", "vid11111111", "--lang", raw_lang]))
+            .unwrap_or_else(|e| panic!("unexpected --lang {raw_lang} failure: {}", e.message()));
+        assert_eq!(parsed.global.locale, Some(expected_loc));
+    }
+
     let p5 = parse_args(&vec_s(&[
         "atoms",
         "search",

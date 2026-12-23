@@ -31,8 +31,7 @@ pub(crate) fn mount_isolated_workspace_with_size(
         gpui_kit::init(cx);
         theme::register_builtin_themes(&paths_for_store, cx);
         actions::register_keybindings(cx);
-        let _menus = actions::build_app_menus();
-        gpui_kit::component::set_locale("en");
+        outspike::sync_runtime_ui_locale(outspike::core::i18n::Locale::En, cx);
         let store = cx.new(|cx| {
             let mut s = AppStore::new_with_paths(AppSettings::default(), paths_for_store, cx);
             s.set_auto_network_fetch(false);

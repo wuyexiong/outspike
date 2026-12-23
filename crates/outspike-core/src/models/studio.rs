@@ -56,10 +56,11 @@ impl WatchlistDurationMode {
     }
 
     pub const fn label(self, locale: Locale) -> &'static str {
+        use crate::i18n::tr::common;
         match self {
-            Self::LongformOnly => locale.pick("Longform >=3m", "仅长片 >=3分"),
-            Self::IncludeShortClips => locale.pick("Clips >=1m", "含短片 >=1分"),
-            Self::All => locale.pick("All incl. Shorts", "全部含 Shorts"),
+            Self::LongformOnly => common::watchlist_dur_longform(locale),
+            Self::IncludeShortClips => common::watchlist_dur_clips(locale),
+            Self::All => common::watchlist_dur_all(locale),
         }
     }
 }
@@ -200,12 +201,12 @@ impl PromptTemplateKind {
     ];
 
     pub const fn title(self, locale: Locale) -> &'static str {
-        let s = locale.strings();
+        use crate::i18n::tr::common;
         match self {
-            Self::FullForensicTeardown => s.prompt_full_forensic,
-            Self::CtrPackagingDiagnosis => s.prompt_ctr_diagnosis,
-            Self::GoldenHookReverse => s.prompt_hook_reverse,
-            Self::CrossNicheAdaptation => s.prompt_cross_niche,
+            Self::FullForensicTeardown => common::prompt_full_forensic(locale),
+            Self::CtrPackagingDiagnosis => common::prompt_ctr_diagnosis(locale),
+            Self::GoldenHookReverse => common::prompt_hook_reverse(locale),
+            Self::CrossNicheAdaptation => common::prompt_cross_niche(locale),
         }
     }
 }
@@ -240,10 +241,11 @@ impl StudyWorkflowStatus {
     }
 
     pub const fn label(self, locale: Locale) -> &'static str {
+        use crate::i18n::tr::common;
         match self {
-            Self::ToStudy => locale.pick("To Study", "待拆解"),
-            Self::Adaptable => locale.pick("Adaptable", "可改编"),
-            Self::Produced => locale.pick("Produced", "已制作"),
+            Self::ToStudy => common::workflow_to_study(locale),
+            Self::Adaptable => common::workflow_adaptable(locale),
+            Self::Produced => common::workflow_produced(locale),
         }
     }
 }
@@ -286,10 +288,11 @@ impl RecentLookupKind {
     }
 
     pub const fn label(self, locale: Locale) -> &'static str {
+        use crate::i18n::tr::common;
         match self {
-            Self::Video => locale.pick("Video", "单条视频"),
-            Self::Channel => locale.pick("Channel", "对标频道"),
-            Self::Keyword => locale.pick("Keyword", "关键词"),
+            Self::Video => common::lookup_kind_video(locale),
+            Self::Channel => common::lookup_kind_channel(locale),
+            Self::Keyword => common::lookup_kind_keyword(locale),
         }
     }
 }
@@ -427,11 +430,12 @@ impl SwipeAtomKind {
     }
 
     pub const fn label(self, locale: Locale) -> &'static str {
+        use crate::i18n::tr::common;
         match self {
-            Self::Hook => locale.pick("Opening Hook", "黄金开场钩子"),
-            Self::TitleFormula => locale.pick("Title Formula", "标题填空母版"),
-            Self::ThumbnailFrame => locale.pick("Thumbnail Frame", "封面视觉骨架"),
-            Self::PeakClip => locale.pick("Retention Peak Clip", "高留存波峰片段"),
+            Self::Hook => common::swipe_kind_hook(locale),
+            Self::TitleFormula => common::swipe_kind_title_formula(locale),
+            Self::ThumbnailFrame => common::swipe_kind_thumbnail_frame(locale),
+            Self::PeakClip => common::swipe_kind_peak_clip(locale),
         }
     }
 }

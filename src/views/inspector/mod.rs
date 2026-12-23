@@ -27,7 +27,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     briefing::suggest_title_formula_template,
-    i18n::Locale,
+    i18n::{Locale, tr::inspector},
     models::{
         PLATFORM_YOUTUBE, PromptTemplateKind, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind,
         TranscriptSegment, VideoOutlier,
@@ -119,7 +119,7 @@ impl InspectorView {
 
         let prompt_template_select = cx.new(|cx| {
             SelectState::new(
-                build_prompt_template_options(initial_locale),
+                build_prompt_template_options(),
                 Some(IndexPath::default().row(0)),
                 window,
                 cx,
@@ -128,7 +128,7 @@ impl InspectorView {
 
         let target_niche_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(initial_locale.strings().prompt_target_niche_placeholder)
+                .placeholder(inspector::prompt_target_niche_placeholder(initial_locale))
                 .clean_on_escape()
         });
 
@@ -612,17 +612,11 @@ impl InspectorView {
     }
 
     const fn study_note_placeholder(locale: Locale) -> &'static str {
-        locale.pick(
-            "One-line takeaway (e.g. steal the 02:15 twist)...",
-            "一句话复盘（如：学它 02:15 的证据反转结构）...",
-        )
+        inspector::study_note_placeholder(locale)
     }
 
     const fn transcript_filter_placeholder(locale: Locale) -> &'static str {
-        locale.pick(
-            "Filter transcript keywords or [MM:SS]...",
-            "过滤逐字稿关键词或 [MM:SS] 时间戳...",
-        )
+        inspector::transcript_filter_placeholder(locale)
     }
 
     fn refresh_localized_controls(
@@ -638,12 +632,11 @@ impl InspectorView {
             state.set_placeholder(Self::transcript_filter_placeholder(locale), window, cx);
         });
         self.target_niche_input.update(cx, |state, cx| {
-            state.set_placeholder(locale.strings().prompt_target_niche_placeholder, window, cx);
-        });
-        let current_kind = self.prompt_kind;
-        self.prompt_template_select.update(cx, |state, cx| {
-            state.set_items(build_prompt_template_options(locale), window, cx);
-            state.set_selected_value(&current_kind, window, cx);
+            state.set_placeholder(
+                inspector::prompt_target_niche_placeholder(locale),
+                window,
+                cx,
+            );
         });
     }
 }

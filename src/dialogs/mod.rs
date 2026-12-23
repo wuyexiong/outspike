@@ -6,7 +6,9 @@ pub mod watchlist_dialog;
 pub use pack_editor_dialog::{
     PackEditorFormView, open_pack_editor_dialog, open_pack_editor_dialog_with_handle,
 };
-pub use settings_dialog::open_settings_dialog;
+pub use settings_dialog::{
+    SettingsFormView, open_settings_dialog, open_settings_dialog_with_handle,
+};
 pub use swipe_atom_dialog::{SwipeAtomEditorFormView, open_swipe_atom_dialog};
 pub use watchlist_dialog::{
     WatchlistBatchAssignFormView, WatchlistGroupEditorFormView, WatchlistImportFormView,

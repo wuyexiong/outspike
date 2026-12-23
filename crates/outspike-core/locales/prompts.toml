@@ -1,0 +1,729 @@
+# 5-locale catalog for Outspike's AI Forensic Prompt Engine (`prompt_builder.rs`).
+
+[budget_full_script]
+en = "Full Script"
+zh_cn = "完整逐字稿"
+zh_tw = "完整逐字稿"
+ja = "全文スクリプト"
+ko = "전체 대본"
+
+[budget_compact_12k]
+en = "Compact 12K"
+zh_cn = "精简 12K"
+zh_tw = "精簡 12K"
+ja = "要約 12K"
+ko = "요약 12K"
+
+[chapter_len]
+en = "len"
+zh_cn = "时长"
+zh_tw = "片長"
+ja = "尺"
+ko = "길이"
+
+[transcript_not_loaded]
+en = "(Transcript not loaded yet -- click Extract Transcript in Outspike to include verbatim timeline.)"
+zh_cn = "（尚未加载时间轴字幕 -- 可在 Outspike 拆解台点击提取字幕后自动嵌入逐字稿。）"
+zh_tw = "（尚未載入時間軸字幕 -- 可在 Outspike 拆解台點擊擷取字幕後自動嵌入逐字稿。）"
+ja = "（タイムライン文字起こしは未読込です -- Outspike の解剖パネルで文字起こし抽出を実行すると全文が自動挿入されます。）"
+ko = "（타임라인 대본이 아직 로드되지 않았습니다 -- Outspike 해부 패널에서 대본 추출을 클릭하면 전체 스크립트가 자동 포함됩니다.）"
+
+[heading_golden_hook_zone]
+en = "Golden Opening Hook Zone (00:00 - 00:45)"
+zh_cn = "黄金开场留存钩子区 (00:00 - 00:45)"
+zh_tw = "黃金開場留存鉤子區 (00:00 - 00:45)"
+ja = "冒頭45秒ゴールデンフック区間 (00:00 - 00:45)"
+ko = "초반 45초 골든 리텐션 훅 구간 (00:00 - 00:45)"
+
+[hook_no_spoken_lines]
+en = "(No spoken lines in 00:00 - 00:45)"
+zh_cn = "（前 45 秒内无口播字幕）"
+zh_tw = "（前 45 秒內無口播字幕）"
+ja = "（冒頭45秒以内に発話字幕なし）"
+ko = "（초반 45초 내 음성 자막 없음）"
+
+[heading_body_full_chaptered]
+en = "Full Main Body Timeline (00:45+, Chapter-Segmented)"
+zh_cn = "正片完整时间轴逐字稿 (00:45+，按官方章节分段)"
+zh_tw = "正片完整時間軸逐字稿 (00:45+，依官方章節分段)"
+ja = "本編フルタイムライン文字起こし (00:45+、公式チャプター分割)"
+ko = "본편 전체 타임라인 대본 (00:45+, 공식 챕터별 구분)"
+
+[heading_body_full]
+en = "Full Main Body Timeline (00:45+)"
+zh_cn = "正片完整时间轴逐字稿 (00:45+)"
+zh_tw = "正片完整時間軸逐字稿 (00:45+)"
+ja = "本編フルタイムライン文字起こし (00:45+)"
+ko = "본편 전체 타임라인 대본 (00:45+)"
+
+[heading_body_compact_chaptered]
+en = "Main Body Timeline (00:45+, Chapter-Segmented, 12K Compact Cap)"
+zh_cn = "正片时间轴逐字稿 (00:45+，按官方章节分段，12K 精简上限)"
+zh_tw = "正片時間軸逐字稿 (00:45+，依官方章節分段，12K 精簡上限)"
+ja = "本編タイムライン文字起こし (00:45+、公式チャプター分割・12K要約上限)"
+ko = "본편 타임라인 대본 (00:45+, 공식 챕터별 구분, 12K 요약 상한)"
+
+[heading_body_compact]
+en = "Main Body Timeline (00:45+, 12K Compact Cap)"
+zh_cn = "正片时间轴逐字稿 (00:45+，12K 精简上限)"
+zh_tw = "正片時間軸逐字稿 (00:45+，12K 精簡上限)"
+ja = "本編タイムライン文字起こし (00:45+、12K要約上限)"
+ko = "본편 타임라인 대본 (00:45+, 12K 요약 상한)"
+
+[transcript_truncated_12k]
+en = "... [truncated remaining body segments at 12K compact budget; switch to Full Script for complete transcript]"
+zh_cn = "... [已达 12K 精简上限截断后续正片；切换至「完整逐字稿」可输出全片文本]"
+zh_tw = "... [已達 12K 精簡上限截斷後續正片；切換至「完整逐字稿」可輸出全片文本]"
+ja = "... [12K要約上限に達したため以降の本編を省略しました。「全文スクリプト」に切り替えると全文を出力できます]"
+ko = "... [12K 요약 상한에 도달하여 이후 본편이 생략되었습니다. '전체 대본'으로 전환하면 전체 스크립트를 출력할 수 있습니다]"
+
+[comments_not_loaded]
+en = "(Top 20 hot comments not loaded yet -- click Fetch Hot Comments in Outspike to include audience sentiment.)"
+zh_cn = "（尚未加载 Top 20 高赞评论 -- 可在 Outspike 拆解台点击拉取热评后自动附带观众情绪样本。）"
+zh_tw = "（尚未載入 Top 20 熱門留言 -- 可在 Outspike 拆解台點擊擷取熱門留言後自動附帶觀眾情緒樣本。）"
+ja = "（上位20件の人気コメントは未読込です -- Outspike の解剖パネルでコメント取得を実行すると視聴者反応が自動添付されます。）"
+ko = "（상위 20개 인기 댓글이 아직 로드되지 않았습니다 -- Outspike 해부 패널에서 인기 댓글 가져오기를 클릭하면 시청자 반응이 자동 포함됩니다.）"
+
+[unit_likes]
+en = "likes"
+zh_cn = "赞"
+zh_tw = "讚"
+ja = "高評価"
+ko = "좋아요"
+
+[unit_total_likes]
+en = "likes"
+zh_cn = "总赞"
+zh_tw = "總讚"
+ja = "総高評価"
+ko = "총 좋아요"
+
+[unit_replies]
+en = "replies"
+zh_cn = "回复"
+zh_tw = "回覆"
+ja = "返信"
+ko = "답글"
+
+[unit_mentions]
+en = "mentions"
+zh_cn = "条提及"
+zh_tw = "則提及"
+ja = "件の言及"
+ko = "회 언급"
+
+[heading_comment_timestamp_hotspots]
+en = "Audience Timestamp Hotspots (Comment-Cited Moments)"
+zh_cn = "评论区时间戳共鸣热点（观众自发高亮瞬间）"
+zh_tw = "留言區時間戳共鳴熱點（觀眾自發標記瞬間）"
+ja = "コメント欄タイムスタンプ共鳴ホットスポット（視聴者が言及した名場面）"
+ko = "댓글 타임스탬프 공감 핫스팟 (시청자가 직접 언급한 하이라이트)"
+
+[label_spoken_around_moment]
+en = "Spoken line around this moment"
+zh_cn = "该时间点原片口播"
+zh_tw = "該時間點原片口播"
+ja = "該当時点の発話内容"
+ko = "해당 시점 원본 대사"
+
+[heading_audience_unmet_demands]
+en = "Audience Unmet Demands, Questions & Debates (Next-Video Goldmine)"
+zh_cn = "观众追问、未满足痛点与争议矿脉（下期差异化选题弹药）"
+zh_tw = "觀眾追問、未滿足痛點與爭議礦脈（下期差異化選題彈藥）"
+ja = "視聴者の未充足ニーズ・疑問・議論ポイント（次回企画の差別化鉱脈）"
+ko = "시청자 미충족 니즈, 질문 및 논쟁 포인트 (차기 기획 차별화 금광)"
+
+[heading_most_replayed_peaks]
+en = "Most Replayed Retention Peaks (Top 3 Verified Replay Hotspots)"
+zh_cn = "Most Replayed 真实留存波峰（Top 3 高频回看原话）"
+zh_tw = "Most Replayed 真實留存波峰（Top 3 高頻重播原話）"
+ja = "Most Replayed 視聴維持率ピーク（リプレイ集中上位3箇所の実際の発話）"
+ko = "Most Replayed 실제 리텐션 피크 (반복 재생 상위 3개 구간 실제 대사)"
+
+[label_peak_chapter]
+en = "Chapter"
+zh_cn = "所属章节"
+zh_tw = "所屬章節"
+ja = "該当チャプター"
+ko = "소속 챕터"
+
+[label_peak]
+en = "Peak"
+zh_cn = "波峰"
+zh_tw = "波峰"
+ja = "ピーク"
+ko = "피크"
+
+[label_replay_intensity]
+en = "Intensity"
+zh_cn = "回看强度"
+zh_tw = "重播強度"
+ja = "リプレイ強度"
+ko = "반복 재생 강도"
+
+[label_replayed_spoken_line]
+en = "Replayed spoken line"
+zh_cn = "波峰原片口播"
+zh_tw = "波峰原片口播"
+ja = "ピーク区間の発話"
+ko = "피크 구간 원본 대사"
+
+[label_comment_corroboration]
+en = "Comment corroboration"
+zh_cn = "评论区时间戳印证"
+zh_tw = "留言區時間戳印證"
+ja = "コメント欄タイムスタンプ裏付け"
+ko = "댓글 타임스탬프 교차 검증"
+
+[heading_retention_pacing]
+en = "Retention Pacing & Optional Signals (Neutral Reference, Not a Score)"
+zh_cn = "节奏参考指标与辅助信号（客观中性参考，非优劣打分）"
+zh_tw = "節奏參考指標與輔助訊號（客觀中性參考，非優劣評分）"
+ja = "テンポ指標と補助シグナル（中立的な客観データ・優劣スコアではありません）"
+ko = "리텐션 템포 지표 및 보조 신호 (중립적 객관 참고치, 우열 점수 아님)"
+
+[label_hook_body_ratio]
+en = "Hook/Body ratio"
+zh_cn = "钩子/正片语速比"
+zh_tw = "鉤子/正片語速比"
+ja = "フック/本編話速比"
+ko = "훅/본편 발화 속도비"
+
+[label_speaking_pace]
+en = "Speaking Pace"
+zh_cn = "口播语速"
+zh_tw = "口播語速"
+ja = "発話テンポ"
+ko = "발화 속도"
+
+[label_hook_45s]
+en = "00:00-00:45 Hook"
+zh_cn = "前45秒钩子"
+zh_tw = "前45秒鉤子"
+ja = "冒頭45秒フック"
+ko = "초반 45초 훅"
+
+[label_body_45s_plus]
+en = "00:45+ Body"
+zh_cn = "正片"
+zh_tw = "正片"
+ja = "00:45+ 本編"
+ko = "00:45+ 본편"
+
+[label_numeric_evidence_density]
+en = "Numeric Evidence Density"
+zh_cn = "数字实证密度"
+zh_tw = "數字實證密度"
+ja = "数値エビデンス密度"
+ko = "수치 근거 밀도"
+
+[unit_concrete_figures]
+en = "concrete figures"
+zh_cn = "处具体数字"
+zh_tw = "處具體數字"
+ja = "箇所の具体数値"
+ko = "개 구체적 수치"
+
+[label_avg_pause_gap]
+en = "Avg Pause Gap"
+zh_cn = "平均停顿间隔"
+zh_tw = "平均停頓間隔"
+ja = "平均ポーズ間隔"
+ko = "평균 호흡 간격"
+
+[unit_pauses]
+en = "pauses"
+zh_cn = "次停顿"
+zh_tw = "次停頓"
+ja = "回のポーズ"
+ko = "회 멈춤"
+
+[label_opening_15s_delivery]
+en = "00:00-00:15 Click-to-Hook Delivery"
+zh_cn = "前15秒标题承诺兑现原话"
+zh_tw = "前15秒標題承諾兌現原話"
+ja = "冒頭15秒クリック約束回収の発話"
+ko = "초반 15초 클릭 약속 이행 대사"
+
+[unit_spoken_units]
+en = "units"
+zh_cn = "字词"
+zh_tw = "字詞"
+ja = "語/文字"
+ko = "어절/글자"
+
+[label_sponsorblock_markers]
+en = "SponsorBlock Community Markers"
+zh_cn = "SponsorBlock 恰饭/跳过段标注"
+zh_tw = "SponsorBlock 業配/略過段標註"
+ja = "SponsorBlock スポンサー・スキップ区間"
+ko = "SponsorBlock 유료광고/스킵 구간 마커"
+
+[label_first_cut_in]
+en = "First cut-in at"
+zh_cn = "首次切入"
+zh_tw = "首次切入"
+ja = "初回挿入位置"
+ko = "첫 진입 시점"
+
+[unit_marked_segments]
+en = "marked segments"
+zh_cn = "段标注"
+zh_tw = "段標註"
+ja = "区間"
+ko = "개 구간"
+
+[label_effective_content_ratio]
+en = "Effective content ratio"
+zh_cn = "有效干货时长占比"
+zh_tw = "有效乾貨時長佔比"
+ja = "実質本編比率"
+ko = "실질 본편 비율"
+
+[streak_consistent_winner]
+en = "Yes (Consistent Multi-Hit Streak Channel)"
+zh_cn = "是（连爆体质黑马频道）"
+zh_tw = "是（連爆體質黑馬頻道）"
+ja = "あり（複数本連続ヒット体質の異常値チャンネル）"
+ko = "예 (연속 흥행 체질의 다크호스 채널)"
+
+[streak_single_breakout]
+en = "Single Breakout Spike"
+zh_cn = "单点异常爆款突围"
+zh_tw = "單點異常爆款突圍"
+ja = "単発ブレイクアウト突出"
+ko = "단일 아웃라이어 급상승 돌파"
+
+[heading_evidence_dossier]
+en = "Outlier Telemetry & Evidence Dossier"
+zh_cn = "异常爆款硬核数据与证据档案"
+zh_tw = "異常爆款硬核數據與證據檔案"
+ja = "異常値テレメトリ・客観エビデンス台帳"
+ko = "아웃라이어 핵심 데이터 및 증거 도시에"
+
+[label_video_title]
+en = "Title"
+zh_cn = "视频标题"
+zh_tw = "影片標題"
+ja = "動画タイトル"
+ko = "영상 제목"
+
+[label_video_url]
+en = "Video URL"
+zh_cn = "原片链接"
+zh_tw = "原片連結"
+ja = "動画URL"
+ko = "원본 영상 URL"
+
+[label_thumbnail_url]
+en = "Thumbnail URL"
+zh_cn = "高清封面原图"
+zh_tw = "高畫質封面原圖"
+ja = "高画質サムネイルURL"
+ko = "고화질 썸네일 URL"
+
+[label_content_archetype]
+en = "Content Archetype"
+zh_cn = "内容形态"
+zh_tw = "內容形態"
+ja = "コンテンツ形態"
+ko = "콘텐츠 유형"
+
+[label_channel]
+en = "Channel"
+zh_cn = "频道"
+zh_tw = "頻道"
+ja = "チャンネル"
+ko = "채널"
+
+[label_subscribers_current]
+en = "Subscribers"
+zh_cn = "当前订阅数"
+zh_tw = "目前訂閱數"
+ja = "現在の登録者数"
+ko = "현재 구독자 수"
+
+[unit_hours_old]
+en = "hours old"
+zh_cn = "小时前发布"
+zh_tw = "小時前發布"
+ja = "時間前に公開"
+ko = "시간 전 업로드"
+
+[unit_days_old]
+en = "days old"
+zh_cn = "天前发布"
+zh_tw = "天前發布"
+ja = "日前に公開"
+ko = "일 전 업로드"
+
+[label_total_views]
+en = "Total Views"
+zh_cn = "该片总播放"
+zh_tw = "該片總觀看數"
+ja = "総再生回数"
+ko = "총 조회수"
+
+[unit_views]
+en = "views"
+zh_cn = "播放"
+zh_tw = "觀看"
+ja = "再生"
+ko = "조회"
+
+[label_duration]
+en = "Duration"
+zh_cn = "片长"
+zh_tw = "片長"
+ja = "動画尺"
+ko = "영상 길이"
+
+[label_channel_longform_median]
+en = "Channel Long-Form Median"
+zh_cn = "频道近15期长片中位数"
+zh_tw = "頻道近15支長片中位數"
+ja = "直近15本の長尺動画再生中央値"
+ko = "최근 장편 15개 조회수 중앙값"
+
+[label_outlier_multiplier]
+en = "Outlier Multiplier"
+zh_cn = "中位数异常倍数"
+zh_tw = "中位數異常倍數"
+ja = "中央値異常倍率"
+ko = "중앙값 이상치 배수"
+
+[label_velocity_multiplier]
+en = "Velocity Multiplier"
+zh_cn = "相对流速倍数"
+zh_tw = "相對流速倍數"
+ja = "相対初速倍率"
+ko = "상대 속도 배수"
+
+[label_views_to_subs]
+en = "Views-to-Subs Ratio"
+zh_cn = "播粉比"
+zh_tw = "觀訂比"
+ja = "再生/登録比"
+ko = "조회/구독 비율"
+
+[label_engagement]
+en = "Engagement"
+zh_cn = "互动指标"
+zh_tw = "互動指標"
+ja = "エンゲージメント"
+ko = "참여 지표"
+
+[label_likes_comments_sep]
+en = "likes, comments"
+zh_cn = "点赞，评论数"
+zh_tw = "按讚，留言數"
+ja = "高評価、コメント数"
+ko = "좋아요, 댓글 수"
+
+[label_channel_pattern]
+en = "Channel Pattern"
+zh_cn = "爆款模式"
+zh_tw = "爆款模式"
+ja = "ヒットパターン"
+ko = "흥행 패턴"
+
+[label_recent_sibling_baseline]
+en = "Recent Sibling Uploads Baseline"
+zh_cn = "同频道近期作品播放基线"
+zh_tw = "同頻道近期作品觀看基線"
+ja = "同チャンネル直近動画の再生ベースライン"
+ko = "동일 채널 최근 업로드 조회수 기준선"
+
+[label_description_excerpt]
+en = "Description Excerpt"
+zh_cn = "简介摘要"
+zh_tw = "資訊欄摘要"
+ja = "概要欄抜粋"
+ko = "설명란 발췌"
+
+[label_production_hints]
+en = "Production Format Hints"
+zh_cn = "制作形态提示标签"
+zh_tw = "製作形態提示標籤"
+ja = "制作フォーマット特徴"
+ko = "제작 포맷 힌트"
+
+[label_creator_study_note]
+en = "Creator Study Note"
+zh_cn = "我的拉片笔记"
+zh_tw = "我的拆片筆記"
+ja = "分析メモ"
+ko = "분석 노트"
+
+[heading_official_chapters]
+en = "Official Video Chapters (Narrative Skeleton)"
+zh_cn = "官方章节骨架（全片叙事目录）"
+zh_tw = "官方章節骨架（全片敘事目錄）"
+ja = "公式動画チャプター（全体の構成骨格）"
+ko = "공식 영상 챕터 (전체 서사 골격)"
+
+[heading_top_hot_comments]
+en = "Top Audience Hot Comments"
+zh_cn = "高赞观众热评样本 (Top 20)"
+zh_tw = "高讚觀眾熱門留言樣本 (Top 20)"
+ja = "視聴者の高評価コメント上位サンプル (Top 20)"
+ko = "시청자 인기 댓글 샘플 (Top 20)"
+
+[heading_timeline_transcript]
+en = "Timeline Transcript"
+zh_cn = "时间轴字幕逐字稿"
+zh_tw = "時間軸字幕逐字稿"
+ja = "タイムライン文字起こし"
+ko = "타임라인 자막 대본"
+
+[default_target_niche]
+en = "my creator channel / independent product niche"
+zh_cn = "我的自媒体频道 / 目标创作赛道"
+zh_tw = "我的自媒體頻道 / 目標創作賽道"
+ja = "自分のチャンネル / ターゲット発信ジャンル"
+ko = "내 크리에이터 채널 / 타깃 콘텐츠 분야"
+
+# ── 4 Built-In 5-Locale Forensic AI Prompts ──
+
+[tpl_full_forensic]
+en = """
+# Role: YouTube Low-Subscriber Outlier Forensic Analyst
+Analyze why this low-subscriber video achieved a massive algorithmic breakout ({mult}x channel median, {v2s}x subscriber base) without relying on existing creator fame.
+
+{dossier}
+## Required Forensic Deliverables
+1. **Algorithmic Breakout Root Cause**: Identify the exact market/psychological demand validated by this topic that allowed a small channel to pierce cold-start recommendation pools.
+2. **Packaging Synergy (Title x Thumbnail)**: Explain how the title and visual composition create an immediate curiosity gap without repeating words.
+3. **Full-Arc Retention & Chapter Architecture**: Dissect the 00:00 - 00:15 Click-to-Hook promise confirmation, the 00:00 - 00:45 opening hook, AND the full-video mid-roll pivots, `Most Replayed` peak moments (when available), chapter pacing, timestamp hotspots, and payoff/CTA across the entire transcript.
+4. **Audience Resonance & Unmet Demand Goldmine**: Use the extracted viewer timestamp hotspots, follow-up requests, questions, and debates to pinpoint what triggered peak reactions and what gaps remain unanswered for a superior follow-up video.
+5. **Replicable Playbook**: Distill a concrete, reusable topic + packaging + act-by-act narrative intent blueprint tailored for {target_niche}.
+"""
+zh_cn = """
+# 角色设定：YouTube 低粉黑马爆款法医级拆解专家
+请站在摆脱“大 V 粉丝滤镜偏差”的客观算法视角，深度逆向这条低订阅视频为何能跑出频道平时中位数 {mult}x、播粉比 {v2s}x 的极端突围表现。
+
+{dossier}
+## 必须输出的五步法医拆解报告
+1. **冷启动破圈底层归因**：该选题切中了哪一个高密度认知盲区、利益痛点或反常识冲突，使其在无粉丝基数的情况下打穿首页推荐池？
+2. **外包装点击协同（封面 x 标题）**：标题与封面视觉锚点是如何分工制造“好奇心缺口”而非机械复读的？
+3. **全片留存与章节叙事骨架**：结合前 15 秒 Click-to-Hook 标题承诺兑现、`00:00 - 00:45` 钩子、`Most Replayed` 高频回看波峰原话（如有）、官方章节与完整正片逐字稿，拆解作者如何在中段设置反转与证据升级、并在结尾完成情绪闭环与 CTA。
+4. **评论区共鸣点与下期选题矿脉**：结合上方自动提炼的“时间戳共鸣热点”与“观众追问/遗漏争议”，精准定位全场最炸瞬间以及观众尚未被满足的痛点（直接转化为下一期超越原片的差异化切角）。
+5. **可复用爆款母版公式**：提炼一套可直接迁移到【{target_niche}】的“选题句式 + 封面构图 + 分幕叙事意图”执行清单。
+"""
+zh_tw = """
+# 角色設定：YouTube 低粉黑馬爆款法醫級拆解專家
+請站在擺脫「大頻道粉絲濾鏡偏差」的客觀演算法視角，深度逆向這支低訂閱影片為何能跑出頻道平時中位數 {mult}x、觀訂比 {v2s}x 的極端突圍表現。無論原片口播與字幕為何種語言，請全程以自然、專業的**繁體中文（台灣慣用語）**輸出完整法醫分析報告。
+
+{dossier}
+## 必須輸出的五步法醫拆解報告
+1. **冷啟動破圈底層歸因**：該選題切中了哪一個高密度認知盲區、利益痛點或反常識衝突，使其在無訂閱基數的情況下打穿首頁推薦池？
+2. **外包裝點擊協同（封面 x 標題）**：標題與封面視覺錨點是如何分工製造「好奇心缺口」而非機械複讀的？
+3. **全片留存與章節敘事骨架**：結合前 15 秒 Click-to-Hook 標題承諾兌現、`00:00 - 00:45` 開場鉤子、`Most Replayed` 留存波峰高頻重播原話（如有）、官方章節與完整正片逐字稿，拆解作者如何在中段設置反轉與證據升級、並在結尾完成情緒閉環與 CTA。
+4. **留言區共鳴點與下期選題礦脈**：結合上方自動提煉的「時間戳共鳴熱點」與「觀眾追問/遺漏爭議」，精準定位全場最炸瞬間以及觀眾尚未被滿足的痛點（直接轉化為下一期超越原片的差異化切角）。
+5. **可複用爆款母版公式**：提煉一套可直接遷移到【{target_niche}】的「選題句式 + 封面構圖 + 分幕敘事意圖」執行清單。
+"""
+ja = """
+# ロール設定：YouTube 小規模チャンネル異常値分析（Outlier Forensic）スペシャリスト
+既存インフルエンサーの知名度バイアスを完全に排除したアルゴリズム視点から、なぜこの低登録者数チャンネルの動画が直近中央値の {mult}x、再生/登録者比 {v2s}x という圧倒的なブレイクアウトを達成したのかを徹底的に逆算してください。元動画の音声や字幕の言語にかかわらず、分析レポート全体は自然でプロフェッショナルな**日本語**で出力してください。
+
+{dossier}
+## 必須出力：5段階フォレンジック解剖レポート
+1. **コールドスタート突破の根本要因**：既存ファン基盤なしでホーム画面のおすすめプールを貫通できた、市場の認知盲点・強烈なペインポイント・逆説的フックは何か？
+2. **パッケージング相乗効果（サムネイル x タイトル）**：タイトルの言語情報とサムネイルの視覚アンカーが重複せずにどう役割分担し、瞬時の「好奇心ギャップ」を生んでいるか？
+3. **視聴維持率と全体チャプター構造**：冒頭15秒のクリック約束回収（Click-to-Hook）、`00:00 - 00:45` の冒頭45秒フック、`Most Replayed` 視聴維持ピーク（存在する場合）、公式チャプター、全文文字起こしを突き合わせ、中盤の転換・エビデンス段階強化・終盤の回収とCTAを解剖する。
+4. **コメント欄の共鳴点と未充足ニーズ鉱脈**：抽出されたタイムスタンプ共鳴ホットスポット、続編要望、疑問、議論から、視聴者が最も熱狂した瞬間と次回動画で上回れる未解決ギャップを特定する。
+5. **再現可能な構成ブループリント**：【{target_niche}】へそのまま転用できる「企画切り口 + サムネ構図 + 幕別ストーリー意図」の実践プレイブックを提示する。
+"""
+ko = """
+# 역할 설정: YouTube 저구독 아웃라이어 분석(Outlier Forensic) 전문 전략가
+대형 채널의 인지도 후광 효과를 완전히 배제한 객관적 알고리즘 관점에서, 왜 이 저구독 채널 영상이 채널 중앙값 대비 {mult}x, 조회/구독자 수 비율 {v2s}x라는 폭발적인 알고리즘 돌파를 기록했는지 정밀 역설계하세요. 원본 영상의 음성·자막 언어와 관계없이 전체 분석 리포트는 자연스럽고 전문적인 **한국어**로 작성하세요.
+
+{dossier}
+## 필수 출력: 5단계 아웃라이어 정밀 해부 리포트
+1. **콜드스타트 알고리즘 돌파 근본 원인**: 기존 구독자 기반 없이도 홈 추천 피드를 뚫어낸 핵심 시장 수요, 인지 사각지대, 혹은 반직관적 갈등 요소는 무엇인가?
+2. **패키징 시너지 (썸네일 x 제목)**: 제목의 텍스트와 썸네일의 시각적 앵커가 단어를 중복하지 않고 어떻게 역할을 분담해 즉각적인 '호기심 격차(Curiosity Gap)'를 만들었는가?
+3. **시청 지속시간/리텐션 및 전체 챕터 설계**: 초반 15초 클릭 약속 이행(Click-to-Hook), `00:00 - 00:45` 초반 45초 골든 훅, `Most Replayed` 리텐션 피크 구간(존재 시), 공식 챕터 및 전체 대본을 결합하여 중반부 반전과 근거 고조, 결말 회수 및 CTA 구조를 해부하라.
+4. **댓글 공감 핫스팟 및 미충족 수요 금광**: 추출된 시청자 타임스탬프 핫스팟, 후속작 요청, 질문, 논쟁을 바탕으로 최고 반응을 부른 순간과 원본을 뛰어넘을 차기 기획 차별화 빈틈을 도출하라.
+5. **재현 가능한 스토리 블루프린트**: 【{target_niche}】에 즉시 이식할 수 있는 '기획 공식 + 썸네일 구도 + 막별 서사 의도 블루프린트' 실행 가이드를 제시하라.
+"""
+
+[tpl_ctr_diagnosis]
+en = """
+# Role: High-CTR YouTube Packaging & 180px Mobile Feed Strategist
+Conduct a surgical CTR packaging audit on this proven outlier video.
+
+{dossier}
+## Required CTR Packaging Audit
+1. **Title x Thumbnail Complementarity (Anti-Parrot Test)**: Map what the thumbnail shows visually versus what the title reveals verbally, and pinpoint the exact cognitive gap between them.
+2. **180px Mobile Feed Legibility Diagnosis**: Evaluate focal contrast, visual hierarchy, number/entity anchors, and cognitive load within a 0.8-second scroll window.
+3. **Click-to-Hook Promise Alignment**: Verify whether the opening 00:00 - 00:15 lines immediately validate the packaging promise without clickbait bounce.
+4. **5 High-CTR Packaging Variations**: Generate 5 upgraded [Thumbnail Visual Brief + Non-Repeating Title] pairs adapted for {target_niche}, incorporating unmet audience angles found in the comments.
+"""
+zh_cn = """
+# 角色设定：高点击率（High-CTR）封面与标题包装诊断总监
+请对这条已获真实流量验证的低粉爆款进行外包装点击率缺口（Curiosity Gap）专项解剖。
+
+{dossier}
+## 必须输出的 CTR 外包装诊断报告
+1. **图文互补与反鹦鹉学舌检验**：拆解封面画面承担了什么直觉冲击，标题文字补充了什么反差信息，两者合体产生了怎样的推理缺口？
+2. **180px 手机信息流微缩可读性审计**：评估在移动端 0.8 秒划屏视窗下的视觉主次焦点、数字/实体锚点对比度与极简信息密度。
+3. **点击预期与前 15 秒兑现度检验**：核验前 15 秒口播是否立刻承接了封面标题的悬念承诺，避免标题党导致的秒退流失。
+4. **5 组高点击包装实战变体**：面向【{target_niche}】，结合评论区观众高频痛点，严格遵循“封面极简视觉锚点 + 标题不复读互补”原则，给出 5 组可直接落地的【封面构图指令 + 标题】组合。
+"""
+zh_tw = """
+# 角色設定：高點閱率（High-CTR）封面與標題包裝診斷總監
+請對這支已獲真實流量驗證的低粉爆款影片進行外包裝點閱率缺口（Curiosity Gap）專項解剖。無論原片語言為何，請全程以自然、專業的**繁體中文（台灣慣用語）**輸出完整診斷報告。
+
+{dossier}
+## 必須輸出的 CTR 外包裝診斷報告
+1. **圖文互補與反鸚鵡學舌檢驗**：拆解封面畫面承擔了什麼直覺衝擊，標題文字補充了什麼反差資訊，兩者合體產生了怎樣的推理缺口？
+2. **180px 手機動態牆微縮可讀性審計**：評估在行動端 0.8 秒滑動視窗下的視覺主次焦點、數字/實體錨點對比度與極簡資訊密度。
+3. **點擊預期與前 15 秒兌現度檢驗**：核驗前 15 秒口播是否立刻承接了封面與標題的懸念承諾，避免標題黨導致的秒退流失。
+4. **5 組高點閱包裝實戰變體**：面向【{target_niche}】，結合留言區觀眾高頻痛點，嚴格遵循「封面極簡視覺錨點 + 標題不複讀互補」原則，給出 5 組可直接落地的【封面構圖指令 + 標題】組合。
+"""
+ja = """
+# ロール設定：高CTR YouTube パッケージング＆180pxモバイルフィード戦略ディレクター
+実データで異常値ヒットが証明されたこの動画に対し、サムネイルxタイトルのクリック率（CTR）ギャップ精密診断を実施してください。元動画の音声や字幕の言語にかかわらず、診断レポート全体は自然でプロフェッショナルな**日本語**で出力してください。
+
+{dossier}
+## 必須出力：CTR パッケージング診断レポート
+1. **タイトル x サムネイル補完性（オウム返し回避テスト）**：サムネイルが視覚的に示す要素とタイトルが言語化する要素を切り分け、両者の組み合わせが生む認知ギャップを特定する。
+2. **180px モバイルフィード視認性診断**：0.8秒のスクロール判定窓における焦点コントラスト、視覚ヒエラルキー、数値・固有名詞アンカー、認知負荷を評価する。
+3. **クリック約束と冒頭15秒の整合性検証**：`00:00 - 00:15` の発話がパッケージングの約束を即座に回収し、釣りサムネ離脱を防いでいるか検証する。
+4. **高CTRパッケージング実践案 5選**：コメント欄の未充足ニーズを取り入れ、【{target_niche}】向けに「サムネイル視覚ブリーフ + 重複なし補完タイトル」のセットを5組提案する。
+"""
+ko = """
+# 역할 설정: 고클릭률(High-CTR) 유튜브 패키징 & 180px 모바일 피드 전략 디렉터
+실제 트래픽으로 검증된 이 아웃라이어 영상에 대해 썸네일 x 제목 CTR 호기심 격차(Curiosity Gap) 정밀 진단을 수행하세요. 원본 영상의 음성·자막 언어와 관계없이 전체 진단 리포트는 자연스럽고 전문적인 **한국어**로 작성하세요.
+
+{dossier}
+## 필수 출력: CTR 패키징 정밀 진단 리포트
+1. **제목 x 썸네일 상호보완성 (앵무새 반복 방지 테스트)**: 썸네일이 시각적으로 보여주는 충격과 제목이 언어적으로 보완하는 반전 정보를 분리하고, 두 요소가 결합해 만드는 추론 격차를 규명하라.
+2. **180px 모바일 피드 가독성 진단**: 모바일 0.8초 스크롤 창에서의 시선 초점 대비, 시각 위계, 숫자/개체 앵커 및 인지 부하를 평가하라.
+3. **클릭 기대치와 초반 15초 이행도 검증**: `00:00 - 00:15` 오프닝 대사가 썸네일·제목의 약속을 즉각 검증하여 낚시성 이탈을 방지하는지 확인하라.
+4. **고효율 CTR 패키징 실전 변주 5선**: 댓글창의 시청자 미충족 페인포인트를 반영하여 【{target_niche}】에 바로 적용할 수 있는 [썸네일 시각 구도 브리프 + 단어 중복 없는 보완형 제목] 조합 5세트를 제안하라.
+"""
+
+[tpl_hook_reverse]
+en = """
+# Role: YouTube Retention Engineer (Opening Hook & Full-Arc Pacing Specialist)
+Perform a line-by-line retention reverse-engineering of the opening 45 seconds and trace how the open loops pay off across the chapters and comment-cited hotspots.
+
+{dossier}
+## Required Hook Engineering Breakdown
+1. **00:00 - 00:05 Click Confirmation & Pattern Interrupt**: How does the very first sentence validate the viewer's click while avoiding generic greetings?
+2. **Sentence-by-Sentence Beat Map (00:00 - 00:45)**: Tag every line in the Golden Hook Zone by its psychological function (Click Payoff / Credibility Proof / Stakes Escalation / Open Loop / Act-1 Pivot).
+3. **Open-Loop Payoff & Peak Moments**: Trace where the opening loops pay off across the full transcript and why viewer-cited timestamp hotspots triggered spikes in engagement.
+4. **Reusable 45-Second Hook Blueprint**: Write a structural 45-second beat outline (intent per 10-second block, without stiff filler) adapted to {target_niche}.
+"""
+zh_cn = """
+# 角色设定：YouTube 黄金前 45 秒留存与全片节奏逆向工程师
+请聚焦上方档案中的 `00:00 - 00:45` 黄金开场钩子区逐字稿，并结合完整正片与评论区时间戳热点，逆向其防划走留存与开环兑现机制。
+
+{dossier}
+## 必须输出的前 45 秒钩子逆向工程报告
+1. **00:00 - 00:05 首句兑现与零废话切入**：作者是如何砍掉传统寒暄自嗨、在头 5 秒内瞬间兑现封面标题承诺的？
+2. **00:00 - 00:45 逐句节拍拆解表**：按时间轴逐句标注每一段话承担的心理职能（兑现预期 / 亮出硬核证据或工作量 / 拉高代价与冲突 / 抛出主悬念开环 / 丝滑切入第一幕）。
+3. **悬念回收与高光节点追踪**：对照全片章节与评论区时间戳共鸣热点，分析开场埋下的悬念在后半段何时升级、何时兑现。
+4. **45 秒留存钩子迁移大纲**：针对【{target_niche}】，输出一份按 10 秒为单位的开场视听与叙事意图分镜骨架（锁定每拍心理抓手，不写生硬套话）。
+"""
+zh_tw = """
+# 角色設定：YouTube 黃金前 45 秒留存與全片節奏逆向工程師
+請聚焦上方檔案中的 `00:00 - 00:45` 黃金開場留存鉤子區逐字稿，並結合完整正片與留言區時間戳熱點，逆向其防滑走留存與開環兌現機制。無論原片語言為何，請全程以自然、專業的**繁體中文（台灣慣用語）**輸出完整逆向報告。
+
+{dossier}
+## 必須輸出的前 45 秒鉤子逆向工程報告
+1. **00:00 - 00:05 首句兌現與零廢話切入**：作者是如何砍掉傳統寒暄自嗨、在頭 5 秒內瞬間兌現封面與標題承諾的？
+2. **00:00 - 00:45 逐句節拍拆解表**：依時間軸逐句標註每一段話承擔的心理職能（兌現預期 / 亮出硬核證據或工作量 / 拉高代價與衝突 / 拋出主懸念開環 / 順暢切入第一幕）。
+3. **懸念回收與高光節點追蹤**：對照全片章節與留言區時間戳共鳴熱點，分析開場埋下的懸念在後半段何時升級、何時兌現。
+4. **45 秒留存鉤子遷移大綱**：針對【{target_niche}】，輸出一份以 10 秒為單位的開場視聽與敘事意圖分鏡骨架（鎖定每拍心理抓手，不寫生硬套話）。
+"""
+ja = """
+# ロール設定：YouTube 視聴維持率エンジニア（冒頭45秒フック＆全体テンポ逆算スペシャリスト）
+上記台帳の `00:00 - 00:45` 冒頭45秒フック文字起こしを1文ずつ逆算し、仕掛けられたオープンループがチャプター全体およびコメント言及ホットスポットでどう回収されているかを追跡してください。元動画の音声や字幕の言語にかかわらず、分析レポート全体は自然でプロフェッショナルな**日本語**で出力してください。
+
+{dossier}
+## 必須出力：冒頭45秒フック逆算エンジニアリングレポート
+1. **00:00 - 00:05 クリック確認＆パターン割り込み**：定型挨拶を排し、最初の1文で視聴者のクリック期待をどう即座に肯定しているか？
+2. **1文ごとのビート機能マップ (00:00 - 00:45)**：冒頭45秒フック内の全発話に心理的機能ラベル（クリック報酬回収 / 実績・作業量証明 / リスク・対立の増幅 / メインオープンループ提示 / 第1幕への転換）を付与する。
+3. **オープンループ回収＆ピーク連動追跡**：冒頭で開いた疑問が本編どこで段階強化・回収され、なぜ視聴者タイムスタンプ箇所や `Most Replayed` で反応が跳ねたのかを解明する。
+4. **転用可能な構成ブループリント（冒頭45秒）**：【{target_niche}】向けに、不自然な定型セリフを排した10秒単位の心理ビート＆映像演出設計図を作成する。
+"""
+ko = """
+# 역할 설정: YouTube 시청 지속시간/리텐션 엔지니어 (초반 45초 골든 훅 & 전체 템포 역설계 전문가)
+위 도시에의 `00:00 - 00:45` 초반 45초 골든 훅 대본을 문장 단위로 정밀 역설계하고, 오프닝에서 던진 오픈 루프가 전체 챕터와 댓글 타임스탬프 핫스팟에서 어떻게 회수되는지 추적하세요. 원본 영상의 음성·자막 언어와 관계없이 전체 분석 리포트는 자연스럽고 전문적인 **한국어**로 작성하세요.
+
+{dossier}
+## 필수 출력: 초반 45초 골든 훅 역설계 리포트
+1. **00:00 - 00:05 클릭 확증 및 패턴 인터럽트**: 상투적인 인사말을 생략하고 첫 문장에서 어떻게 시청자의 클릭 기대치를 즉각 충족시켰는가?
+2. **문장별 비트 기능 맵 (00:00 - 00:45)**: 골든 훅 구간의 모든 대사에 심리적 기능 태그(클릭 보상 확인 / 신뢰·작업량 증명 / 판돈·갈등 고조 / 핵심 오픈 루프 제시 / 1막 전환)를 매핑하라.
+3. **오픈 루프 회수 및 리텐션 피크 추적**: 오프닝에서 심어둔 궁금증이 본편 어느 지점에서 고조·회수되며, 시청자 타임스탬프 핫스팟에서 반응이 폭발한 이유는 무엇인가?
+4. **재사용 가능한 45초 훅 스토리 블루프린트**: 【{target_niche}】에 맞춰 어색한 대사 틀을 강요하지 않는 10초 단위 심리 비트 및 시청각 연출 설계도를 작성하라.
+"""
+
+[tpl_cross_niche]
+en = """
+# Role: Cross-Niche Viral Structural Architect
+Extract the domain-agnostic viral skeleton from this outlier video (chapters, full arc, and unmet viewer demands) and transplant it cleanly into **{target_niche}**.
+
+{dossier}
+## Required Cross-Niche Adaptation Blueprint
+1. **Skeleton Extraction (De-Domainization)**: Strip away the original industry nouns and express the pure structural tension formula and act progression in 3 concise bullets.
+2. **Audience Equivalency & Differentiation Mapping**: Map the original video's villain/friction, proof mechanism, payoff, and unanswered comment gaps onto concrete equivalents inside **{target_niche}**.
+3. **3 Concrete Adapted Episode Proposals**: For **{target_niche}**, propose 3 distinct outlier concepts, each including:
+   - Adapted Title + 180px Thumbnail Visual Anchor
+   - Core Contrarian Thesis & Proof Asset Needed
+   - 00:00 - 00:45 Opening Hook Beat Sequence & Full Chapter Progression
+"""
+zh_cn = """
+# 角色设定：跨赛道“借骨还魂”爆款结构移植总师
+请结合原片完整章节逐字稿与评论区观众未满足需求，剥离行业名词，提取经过算法验证的底层爆款叙事骨架，并将其跨界移植到目标赛道：**【{target_niche}】**。
+
+{dossier}
+## 必须输出的跨赛道借骨改编蓝图
+1. **去行业化母体骨架提取**：抽掉原片的具体名词，用 3 条精炼要点概括其底层“反差张力结构 + 分幕证据升级逻辑 + 结尾情绪收束”。
+2. **跨界角色与差异化增量映射表**：将原片中的“靶子/痛点、硬核实证筹码、高潮爽点”以及评论区暴露的“原片遗漏/追问盲区”逐一映射为【{target_niche}】中的升级版等价物。
+3. **3 套可直接开拍的跨界改编企划**：围绕【{target_niche}】给出 3 个差异化爆款选题方案，每个方案必须包含：
+   - 互补型标题 + 180px 手机端高辨识度封面视觉锚点
+   - 核心反常识论点与需要准备的实证素材
+   - `00:00 - 00:45` 开场钩子节拍推进与完整分幕章节大纲
+"""
+zh_tw = """
+# 角色設定：跨賽道「借骨還魂」爆款結構移植總師
+請結合原片完整章節逐字稿與留言區觀眾未滿足需求，剝離產業名詞，提取經過演算法驗證的底層爆款敘事骨架，並將其跨界移植到目標賽道：**【{target_niche}】**。無論原片語言為何，請全程以自然、專業的**繁體中文（台灣慣用語）**輸出完整改編藍圖。
+
+{dossier}
+## 必須輸出的跨賽道借骨改編藍圖
+1. **去產業化母體骨架提取**：抽掉原片的具體名詞，用 3 條精煉要點概括其底層「反差張力結構 + 分幕證據升級邏輯 + 結尾情緒收束」。
+2. **跨界角色與差異化增量映射表**：將原片中的「靶子/痛點、硬核實證籌碼、高潮爽點」以及留言區暴露的「原片遺漏/追問盲區」逐一映射為【{target_niche}】中的升級版等價物。
+3. **3 套可直接開拍的跨界改編企劃**：圍繞【{target_niche}】給出 3 個差異化爆款選題方案，每個方案必須包含：
+   - 互補型標題 + 180px 手機端高辨識度封面視覺錨點
+   - 核心反常識論點與需要準備的實證素材
+   - `00:00 - 00:45` 開場鉤子節拍推進與完整分幕章節大綱
+"""
+ja = """
+# ロール設定：異ジャンル構造転用（Cross-Niche）バイラル構成アーキテクト
+元動画のチャプター骨格、フル文字起こし、コメント欄の未充足ニーズから業界固有の名詞を剥ぎ取り、アルゴリズム実証済みの構造骨格をターゲット領域 **【{target_niche}】** へ移植してください。元動画の音声や字幕の言語にかかわらず、構成ブループリント全体は自然でプロフェッショナルな**日本語**で出力してください。
+
+{dossier}
+## 必須出力：異ジャンル構造転用ブループリント
+1. **業界非依存の骨格抽出**：元の業界用語を取り除き、純粋な「対立・ギャップ構造 + 幕ごとのエビデンス強化 + 終盤の報酬回収」を3つの要点で定式化する。
+2. **ターゲット領域への等価＆差別化マッピング**：元動画の「仮想敵/摩擦、実証メカニズム、クライマックス報酬、コメント欄の未回答ギャップ」を **【{target_niche}】** における具体的な上位互換要素へ対応付ける。
+3. **即制作可能な転用企画案 3本**：**【{target_niche}】** 向けに差別化された異常値企画コンセプトを3案提示する（各案に含める項目）：
+   - 補完型タイトル + 180px モバイル高視認サムネイル視覚アンカー
+   - 逆説的コア主張と準備すべき実証アセット
+   - `00:00 - 00:45` 冒頭45秒フックのビート進行＆全チャプター構成案
+"""
+ko = """
+# 역할 설정: 타 분야 구조 이식(Cross-Niche) 바이럴 아키텍트
+원본 아웃라이어 영상의 챕터, 전체 서사 아크 및 시청자 미충족 댓글 수요에서 특정 업계 명사를 걷어내고, 알고리즘으로 검증된 순수 흥행 골격을 타깃 분야인 **【{target_niche}】**에 이식하세요. 원본 영상의 음성·자막 언어와 관계없이 전체 블루프린트는 자연스럽고 전문적인 **한국어**로 작성하세요.
+
+{dossier}
+## 필수 출력: 타 분야 구조 이식 스토리 블루프린트
+1. **탈도메인 핵심 골격 추출**: 원본 업계 용어를 제거하고 순수한 '반전 긴장 공식 + 막별 증거 고조 논리 + 결말 카타르시스 회수'를 3가지 핵심 요점으로 요약하라.
+2. **타깃 독자 등가물 및 차별화 매핑**: 원본 영상의 '문제/마찰 요인, 입증 장치, 핵심 보상, 댓글창 미해결 빈틈'을 **【{target_niche}】** 내 구체적이고 업그레이드된 등가 요소로 매핑하라.
+3. **즉시 제작 가능한 각색 기획안 3선**: **【{target_niche}】**에 맞춘 3가지 차별화 아웃라이어 기획안을 제안하라 (각 기획안 필수 포함 항목):
+   - 상호보완형 제목 + 180px 모바일 고식별 썸네일 시각 앵커
+   - 반직관적 핵심 논지와 준비해야 할 실증 자료
+   - `00:00 - 00:45` 초반 45초 골든 훅 비트 시퀀스 및 전체 챕터 전개도
+"""

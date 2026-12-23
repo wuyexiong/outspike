@@ -1,0 +1,364 @@
+# Left Sidebar navigation, built-in Niche Pack titles, and starter pack templates.
+
+[nav_discover]
+en = "DISCOVER"
+zh_cn = "发现工作台"
+zh_tw = "探索工作台"
+ja = "ディスカバー"
+ko = "디스커버"
+
+[nav_radar_results]
+en = "Radar Results"
+zh_cn = "雷达结果"
+zh_tw = "雷達結果"
+ja = "レーダー結果"
+ko = "레이더 결과"
+
+[nav_recent_lookups]
+en = "Recent Lookups"
+zh_cn = "最近直查"
+zh_tw = "最近直查"
+ja = "最近の検索履歴"
+ko = "최근 직접 조회"
+
+[nav_saved]
+en = "Saved"
+zh_cn = "已收藏视频"
+zh_tw = "已收藏影片"
+ja = "保存済み動画"
+ko = "저장된 영상"
+
+[nav_swipe_library]
+en = "Swipe Library"
+zh_cn = "灵感原子库"
+zh_tw = "靈感原子庫"
+ja = "スワイプ素材庫"
+ko = "스와이프 라이브러리"
+
+[nav_watchlist]
+en = "Watchlist"
+zh_cn = "黑马号观察"
+zh_tw = "黑馬號觀察"
+ja = "ウォッチリスト"
+ko = "워치리스트"
+
+[nav_creator_lab]
+en = "Creator Lab"
+zh_cn = "频道实验室"
+zh_tw = "頻道實驗室"
+ja = "チャンネル研究室"
+ko = "크리에이터 랩"
+
+[nav_niche_packs]
+en = "NICHE PACKS"
+zh_cn = "精选赛道包"
+zh_tw = "精選賽道包"
+ja = "ジャンルパック"
+ko = "니치 팩"
+
+[btn_new_short]
+en = "+ New"
+zh_cn = "+ 新建"
+zh_tw = "+ 新增"
+ja = "+ 新規"
+ko = "+ 새로 만들기"
+
+[action_new_pack]
+en = "New Niche Pack"
+zh_cn = "新建自定义赛道包"
+zh_tw = "新增自訂賽道包"
+ja = "カスタムパックを新規作成"
+ko = "새 커스텀 니치 팩"
+
+[action_new_pack_tooltip]
+en = "{label} ({mod_key}+N)"
+zh_cn = "{label} ({mod_key}+N)"
+zh_tw = "{label} ({mod_key}+N)"
+ja = "{label} ({mod_key}+N)"
+ko = "{label} ({mod_key}+N)"
+
+[action_scout_this_pack]
+en = "Scout This Pack (API)"
+zh_cn = "立即扫描此赛道包 (API)"
+zh_tw = "立即掃描此賽道包 (API)"
+ja = "このパックをスキャン (API)"
+ko = "이 팩 즉시 스캔 (API)"
+
+[action_edit_pack]
+en = "Edit Niche Pack"
+zh_cn = "编辑赛道包"
+zh_tw = "編輯賽道包"
+ja = "ジャンルパックを編集"
+ko = "니치 팩 편집"
+
+[action_customize_pack]
+en = "Customize Seeds & Caps..."
+zh_cn = "自定义种子词与阈值..."
+zh_tw = "自訂種子詞與門檻..."
+ja = "シード語句と上限を調整..."
+ko = "시드 및 기준치 사용자 지정..."
+
+[action_edit_custom_pack]
+en = "Edit Custom Pack..."
+zh_cn = "编辑自定义赛道包..."
+zh_tw = "編輯自訂賽道包..."
+ja = "カスタムパックを編集..."
+ko = "커스텀 팩 편집..."
+
+[action_duplicate_as_custom]
+en = "Duplicate as Custom Pack..."
+zh_cn = "克隆为新自定义赛道包..."
+zh_tw = "複製為新自訂賽道包..."
+ja = "カスタムパックとして複製..."
+ko = "커스텀 팩으로 복제..."
+
+[action_reset_builtin_packs]
+en = "Reset 9 Built-in Packs to Defaults"
+zh_cn = "重置 9 大内置包为出厂设置"
+zh_tw = "重設 9 大內建包為原廠設定"
+ja = "内蔵9パックを初期設定に戻す"
+ko = "기본 9개 팩 초기값으로 복원"
+
+[action_delete_pack]
+en = "Delete Niche Pack"
+zh_cn = "删除赛道包"
+zh_tw = "刪除賽道包"
+ja = "ジャンルパックを削除"
+ko = "니치 팩 삭제"
+
+[action_delete_custom_pack]
+en = "Delete Custom Pack"
+zh_cn = "删除此自定义赛道包"
+zh_tw = "刪除此自訂賽道包"
+ja = "このカスタムパックを削除"
+ko = "이 커스텀 팩 삭제"
+
+[footer_api_ready]
+en = "API Key Ready"
+zh_cn = "API 密钥已就绪"
+zh_tw = "API 金鑰已就緒"
+ja = "APIキー設定済"
+ko = "API 키 준비됨"
+
+[footer_setup_api_key]
+en = "Set Up API Key"
+zh_cn = "点击配置 API 密钥"
+zh_tw = "點擊設定 API 金鑰"
+ja = "APIキーを設定"
+ko = "API 키 설정하기"
+
+[footer_settings_tooltip]
+en = "Open Settings ({mod_key}+,)"
+zh_cn = "打开系统设置 ({mod_key}+,)"
+zh_tw = "開啟系統設定 ({mod_key}+,)"
+ja = "設定を開く ({mod_key}+,)"
+ko = "설정 열기 ({mod_key}+,)"
+
+# 9 Built-in Niche Packs (`niche_presets.rs`)
+
+[pack_indie_saas]
+en = "Indie SaaS & Apps"
+zh_cn = "独立开发与赚钱应用"
+zh_tw = "獨立開發與獲利應用"
+ja = "個人開発・収益化アプリ"
+ko = "인디 SaaS 및 수익형 앱"
+
+[pack_tech_ai]
+en = "Tech, AI & Coding"
+zh_cn = "科技 AI 与开源工程"
+zh_tw = "科技 AI 與開源工程"
+ja = "テック・AI・開発"
+ko = "테크, AI 및 오픈소스 개발"
+
+[pack_biz_finance]
+en = "Business & Forensics"
+zh_cn = "商业法医与财经纪录"
+zh_tw = "商業法醫與財經紀錄"
+ja = "ビジネス解剖・経済分析"
+ko = "비즈니스 해부 및 경제 다큐"
+
+[pack_english_lang]
+en = "English & Languages"
+zh_cn = "英语学习与语言习得"
+zh_tw = "英語學習與語言習得"
+ja = "英語学習・語学習得"
+ko = "영어 및 외국어 학습"
+
+[pack_travel_vlog]
+en = "Travel & Cinematic"
+zh_cn = "旅行探索与旅拍攻略"
+zh_tw = "旅行探索與旅拍攻略"
+ja = "旅・シネマティック映像"
+ko = "여행 및 시네마틱 브이로그"
+
+[pack_cycling_gear]
+en = "Cycling & Outdoors"
+zh_cn = "骑行摩旅与户外装备"
+zh_tw = "單車摩旅與戶外裝備"
+ja = "自転車・バイク・アウトドア"
+ko = "사이클링 및 아웃도어 장비"
+
+[pack_pets_animals]
+en = "Pets & Animals"
+zh_cn = "宠物科普与萌宠生活"
+zh_tw = "寵物科普與萌寵生活"
+ja = "ペット・動物知識"
+ko = "반려동물 백과 및 일상"
+
+[pack_gaming_dev]
+en = "Gaming & Indie Dev"
+zh_cn = "游戏深度解析与独游"
+zh_tw = "遊戲深度解析與獨立遊戲"
+ja = "ゲーム考察・インディー開発"
+ko = "게임 심층 분석 및 인디 개발"
+
+[pack_productivity]
+en = "Productivity & Life"
+zh_cn = "效率系统与极简自律"
+zh_tw = "效率系統與極簡自律"
+ja = "生産性・ミニマリズム"
+ko = "생산성 시스템 및 미니멀 라이프"
+
+[pack_custom_search]
+en = "Custom Search"
+zh_cn = "自定义搜索"
+zh_tw = "自訂搜尋"
+ja = "カスタム検索"
+ko = "사용자 지정 검색"
+
+# 5 Starter Templates (`starter_niche_templates()`)
+
+[tpl_ai_agents_radar]
+en = "AI Agents & Coding Tools"
+zh_cn = "AI 智能体与编程工具"
+zh_tw = "AI 代理與程式開發工具"
+ja = "AIエージェント・開発ツール"
+ko = "AI 에이전트 및 코딩 도구"
+
+[tpl_cs_systems_eng]
+en = "CS, Systems & Open Source"
+zh_cn = "计算机底层与开源架构"
+zh_tw = "電腦底層與開源架構"
+ja = "CS基盤・システム・OSS"
+ko = "컴퓨터 공학, 시스템 및 오픈소스"
+
+[tpl_mobile_indie_apps]
+en = "Mobile & Indie Apps"
+zh_cn = "独立 App 与出海增长"
+zh_tw = "獨立 App 與全球增長"
+ja = "個人開発アプリ・グロース"
+ko = "모바일 인디 앱 및 글로벌 그로스"
+
+[tpl_startup_founders]
+en = "Startups & Solo Founders"
+zh_cn = "创业实战与一人公司"
+zh_tw = "創業實戰與一人公司"
+ja = "スタートアップ・ひとり起業"
+ko = "스타트업 실전 및 1인 기업"
+
+[tpl_business_strategy]
+en = "Business Models & Tech Shifts"
+zh_cn = "商业模式与科技变局"
+zh_tw = "商業模式與科技變局"
+ja = "ビジネスモデル・技術転換"
+ko = "비즈니스 모델 및 기술 패러다임"
+
+# Additional SidebarView items & context menu actions (`src/views/sidebar.rs`)
+
+[nav_all_outliers]
+en = "All Outliers"
+zh_cn = "全部命中的黑马"
+zh_tw = "全部命中的黑馬"
+ja = "全異常値ヒット"
+ko = "전체 적중 아웃라이어"
+
+[nav_saved_bookmarks]
+en = "Saved Bookmarks"
+zh_cn = "已收藏的样板片"
+zh_tw = "已收藏的樣板片"
+ja = "保存済みブックマーク"
+ko = "저장된 레퍼런스 영상"
+
+[nav_swipe_atoms]
+en = "Swipe Library"
+zh_cn = "原子爆款元件库"
+zh_tw = "原子爆款元件庫"
+ja = "スワイプ素材庫"
+ko = "스와이프 원자 보관함"
+
+[nav_channel_watchlist]
+en = "Channel Watchlist"
+zh_cn = "追踪黑马频道库"
+zh_tw = "追蹤黑馬頻道庫"
+ja = "注目チャンネル監視"
+ko = "추적 다크호스 채널"
+
+[nav_my_channel]
+en = "My Channel"
+zh_cn = "我的频道对标"
+zh_tw = "我的頻道對標"
+ja = "自チャンネル比較"
+ko = "내 채널 벤치마크"
+
+[nav_recent_history]
+en = "Recent Lookups"
+zh_cn = "最近直拆 / 历史"
+zh_tw = "最近直拆 / 歷史"
+ja = "最近の解剖・履歴"
+ko = "최근 조회 / 기록"
+
+[badge_bind]
+en = "Bind"
+zh_cn = "绑定"
+zh_tw = "綁定"
+ja = "連携"
+ko = "연동"
+
+[btn_new_pack_header]
+en = "New"
+zh_cn = "新建"
+zh_tw = "新增"
+ja = "新規"
+ko = "새 팩"
+
+[ctx_scout_pack]
+en = "Scout This Pack"
+zh_cn = "立即扫描此赛道"
+zh_tw = "立即掃描此賽道"
+ja = "このパックをスキャン"
+ko = "이 팩 즉시 스캔"
+
+[ctx_clone_as_custom]
+en = "Clone as Custom Pack..."
+zh_cn = "以此为模板新建自定义包..."
+zh_tw = "以此為範本新增自訂包..."
+ja = "カスタムパックとして複製..."
+ko = "커스텀 팩으로 복제..."
+
+[ctx_reset_builtin_packs]
+en = "Reset Built-in Packs"
+zh_cn = "重置全部内置赛道包"
+zh_tw = "重設全部內建賽道包"
+ja = "内蔵パックを初期化"
+ko = "기본 팩 초기화"
+
+[cta_refresh_watchlist]
+en = "Refresh Watchlist"
+zh_cn = "刷新关注作者"
+zh_tw = "重新整理追蹤頻道"
+ja = "監視リストを更新"
+ko = "워치리스트 새로고침"
+
+[cta_sync_50_uploads]
+en = "Sync 50 Uploads"
+zh_cn = "同步近 50 期长片"
+zh_tw = "同步近 50 部長期影片"
+ja = "直近50本を同期"
+ko = "최근 50개 장편 동기화"
+
+[cta_scout_active_pack]
+en = "Scout Active Pack"
+zh_cn = "一键扫描当前赛道"
+zh_tw = "一鍵掃描目前賽道"
+ja = "現在のパックをスキャン"
+ko = "현재 팩 원클릭 스캔"

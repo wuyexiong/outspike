@@ -17,7 +17,10 @@ use gpui_kit::{
     Styled as _, div, px,
 };
 use outspike_core::{
-    i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
+    i18n::{
+        Locale, PRIMARY_MOD, os_credential_vault_name,
+        tr::{radar, watchlist},
+    },
     models::{StudyWorkflowStatus, WatchedChannel, WatchlistDurationMode},
     scoring::format_compact_views,
 };
@@ -30,7 +33,6 @@ impl RadarGridView {
         pal: &OutspikePalette,
         cx: &App,
     ) -> AnyElement {
-        let s = locale.strings();
         match banner {
             DirectInspectBanner::Video { title, .. } => h_flex()
                 .id("direct-video-banner")
@@ -51,21 +53,18 @@ impl RadarGridView {
                         .min_w_0()
                         .flex_1()
                         .child(Icon::new(IconName::Play).size(px(13.0)))
-                        .child(div().min_w_0().truncate().child(format!(
-                            "{}: \"{}\" ({})",
-                            locale.pick("Direct Video Inspect", "链接直达拆解"),
-                            title,
-                            locale.pick(
-                                "15-upload baseline ready · Discovery caps bypassed",
-                                "已核算近15期基线 · 豁免赛道筛选上限"
-                            )
-                        ))),
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .child(radar::direct_video_banner(locale, title)),
+                        ),
                 )
                 .child(
                     Button::new("clear-direct-inspect")
                         .ghost()
                         .xsmall()
-                        .label(locale.pick("Back to All Cached", "返回全部缓存"))
+                        .label(radar::btn_back_to_all_cached(locale))
                         .on_click(|_, _, cx| {
                             GlobalStore::get(cx).update(cx, |store, cx| {
                                 store.select_discover_nav(NavTarget::AllOutliers, cx);
@@ -113,15 +112,15 @@ impl RadarGridView {
                             .child(Icon::new(IconName::Radar).size(px(13.0)))
                             .child(div().min_w_0().truncate().child(format!(
                                 "{}: {} ({}) · {} {} · {} {} · {} {}",
-                                locale.pick("Channel Scout", "频道直达扫描"),
+                                radar::direct_channel_prefix(locale),
                                 channel_title,
                                 channel_handle,
                                 format_compact_views(*subs),
-                                s.metric_subs,
-                                s.metric_channel_median,
+                                radar::metric_subs(locale),
+                                radar::metric_channel_median(locale),
                                 format_compact_views(*median_views),
                                 upload_count,
-                                locale.pick("uploads", "期长片")
+                                radar::unit_uploads(locale)
                             ))),
                     )
                     .child(
@@ -135,7 +134,7 @@ impl RadarGridView {
                                     .primary()
                                     .xsmall()
                                     .icon(IconName::ChartColumn)
-                                    .label(locale.pick("Creator Lab", "作者实验室"))
+                                    .label(radar::btn_creator_lab(locale))
                                     .on_click(move |_, _, cx| {
                                         let cid = lab_cid.clone();
                                         GlobalStore::get(cx).update(cx, |store, cx| {
@@ -162,9 +161,9 @@ impl RadarGridView {
                                         IconName::UserPlus
                                     })
                                     .label(if direct_channel_watched {
-                                        s.action_watching_channel
+                                        watchlist::action_watching_channel(locale)
                                     } else {
-                                        s.action_watch_channel
+                                        watchlist::action_watch_channel(locale)
                                     })
                                     .on_click(move |_, _, cx| {
                                         let entry = watch_entry.clone();
@@ -177,7 +176,7 @@ impl RadarGridView {
                                 Button::new("clear-direct-inspect")
                                     .ghost()
                                     .xsmall()
-                                    .label(locale.pick("Back to All Cached", "返回全部缓存"))
+                                    .label(radar::btn_back_to_all_cached(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.select_discover_nav(NavTarget::AllOutliers, cx);
@@ -211,15 +210,7 @@ impl RadarGridView {
                     .items_center()
                     .gap_2()
                     .child(Icon::new(IconName::Globe).size(px(13.0)))
-                    .child(format!(
-                        "{}: \"{}\" ({})",
-                        locale.pick("Universal Keyword Blitz", "全领域突击检索"),
-                        kw,
-                        locale.pick(
-                            "Domain anchor unlocked · Organic & Shorts guards active",
-                            "已解锁全品类 · 投流假爆款与短视频守卫开启"
-                        )
-                    )),
+                    .child(radar::custom_blitz_banner(locale, kw)),
             )
             .child(
                 h_flex()
@@ -231,7 +222,7 @@ impl RadarGridView {
                             .primary()
                             .xsmall()
                             .icon(IconName::Plus)
-                            .label(locale.pick("+ Save as Pack", "+ 存为赛道包"))
+                            .label(radar::btn_save_as_pack(locale))
                             .on_click(|_, _, cx| {
                                 GlobalStore::get(cx).update(cx, |store, cx| {
                                     let _ = store.promote_custom_query_to_niche_pack(None, cx);
@@ -242,7 +233,7 @@ impl RadarGridView {
                         Button::new("clear-custom-blitz")
                             .ghost()
                             .xsmall()
-                            .label(locale.pick("Back to All Cached", "返回全部缓存"))
+                            .label(radar::btn_back_to_all_cached(locale))
                             .on_click(|_, _, cx| {
                                 GlobalStore::get(cx).update(cx, |store, cx| {
                                     store.select_discover_nav(NavTarget::AllOutliers, cx);
@@ -265,7 +256,7 @@ impl RadarGridView {
             (
                 None,
                 "saved-status-filter-all",
-                format!("{} ({total})", locale.pick("All", "全部")),
+                format!("{} ({total})", radar::filter_all(locale)),
             ),
             (
                 Some(StudyWorkflowStatus::ToStudy),
@@ -314,7 +305,7 @@ impl RadarGridView {
                     .font_bold()
                     .text_color(pal.text_sec)
                     .child(Icon::new(IconName::BookmarkCheck).size(px(13.0)))
-                    .child(locale.pick("STUDY PIPELINE STATUS", "选题复盘推进状态")),
+                    .child(radar::saved_pipeline_header(locale)),
             )
             .child(
                 h_flex()
@@ -392,14 +383,9 @@ impl RadarGridView {
         let (icon, headline, subtitle) = if scanning {
             (
                 IconName::Radar,
-                locale
-                    .pick(
-                        "Scouting YouTube Outliers...",
-                        "正在穿透检索 YouTube 黑马爆款...",
-                    )
-                    .to_owned(),
+                radar::empty_scouting_headline(locale).to_owned(),
                 if progress_label.is_empty() {
-                    locale.strings().status_scanning.to_owned()
+                    radar::status_scanning(locale).to_owned()
                 } else {
                     progress_label.to_string()
                 },
@@ -410,79 +396,33 @@ impl RadarGridView {
         {
             (
                 IconName::BookmarkCheck,
-                locale
-                    .pick(
-                        "No Saved Videos in This Workflow Status",
-                        "当前选题推进状态下暂无收藏视频",
-                    )
-                    .to_owned(),
-                locale
-                    .pick(
-                        "Switch back to All Saved or update any video's study status in the right Teardown Inspector.",
-                        "可切回「全部」查看全部收藏，或在右侧拆解工作台切换任意视频的复盘推进状态。",
-                    )
-                    .to_owned(),
+                radar::empty_saved_status_headline(locale).to_owned(),
+                radar::empty_saved_status_sub(locale).to_owned(),
             )
         } else if matches!(active_nav, NavTarget::SavedBookmarks) {
             (
                 IconName::Bookmark,
-                locale
-                    .pick("No Saved Bookmarks Yet", "暂无已收藏的样板视频")
-                    .to_owned(),
-                locale
-                    .pick(
-                        "Click the bookmark icon on any outlier card to build your forensic swipe file.",
-                        "点击任意爆款卡片左下角书签按钮，即可沉淀你的高点击选题样板库。",
-                    )
-                    .to_owned(),
+                radar::empty_saved_headline(locale).to_owned(),
+                radar::empty_saved_sub(locale).to_owned(),
             )
         } else if matches!(active_nav, NavTarget::ChannelWatchlist) && watchlist_total > 0 {
             (
                 IconName::RefreshCw,
-                locale
-                    .pick(
-                        "No Uploads in This Recency Window Yet",
-                        "该时间窗口下暂无关注作者新片缓存",
-                    )
-                    .to_owned(),
-                locale
-                    .pick(
-                        "Click Refresh Watchlist to pull fresh uploads from tracked creators, or click any creator chip above to open their Creator Lab.",
-                        "点击上方「刷新关注作者」主动拉取最新长片周报，或直接点击任一关注作者进入其 Creator Lab 专属频道页。",
-                    )
-                    .to_owned(),
+                radar::empty_wl_window_headline(locale).to_owned(),
+                radar::empty_wl_window_sub(locale).to_owned(),
             )
         } else if matches!(active_nav, NavTarget::ChannelWatchlist) {
             (
                 IconName::Eye,
-                locale
-                    .pick("No Tracked Channels Yet", "暂无追踪中的黑马频道")
-                    .to_owned(),
-                locale
-                    .pick(
-                        "Select an outlier card and click +Watch in the right inspector, or paste any @handle in Cmd+K to study and watch creators.",
-                        "选中任意异常爆款点击 +关注号，或在顶部 Cmd+K 直接粘贴 @handle 进入作者实验室后一键关注。",
-                    )
-                    .to_owned(),
+                radar::empty_wl_headline(locale).to_owned(),
+                radar::empty_wl_sub(locale).to_owned(),
             )
         } else if !has_api_key && scoped_cached_count == 0 {
             let vault_name = os_credential_vault_name(locale);
             (
                 IconName::KeyRound,
-                locale
-                    .pick(
-                        "Configure YouTube Data API v3 Key to Start Scouting",
-                        "配置免费 YouTube Data API v3 密钥即可开始挖掘",
-                    )
-                    .to_owned(),
-                match locale {
-                    Locale::En => format!(
-                        "Paste your free BYOK API Key in Settings ({PRIMARY_MOD}+,) (encrypted in {vault_name}), verify proxy, and click Scout Active Pack."
-                    ),
-                    Locale::ZhCn => format!(
-                        "按 {PRIMARY_MOD}+, 打开系统设置填入免费申请的 YouTube API 密钥（加密存入{vault_name}），点击下方按钮按需扫描当前赛道。"
-                    ),
-                },
+                radar::empty_api_key_headline(locale).to_owned(),
+                radar::empty_api_key_sub(locale, PRIMARY_MOD, vault_name),
             )
         } else if let Some(ref pack) = active_pack_info
             && scoped_cached_count == 0
@@ -493,47 +433,20 @@ impl RadarGridView {
             let subs_cap = format_compact_views(pack.default_max_subs);
             (
                 parse_pack_icon(&pack.icon),
-                match locale {
-                    Locale::En => format!("\"{pack_title}\" Has Not Been Scanned Yet"),
-                    Locale::ZhCn => format!("「{pack_title}」尚未扫描"),
-                },
-                match locale {
-                    Locale::En => format!(
-                        "Selecting an empty Niche Pack never spends API quota automatically. Ready with {seed_cnt}/{total_seed_cnt} active seed hooks (default <= {subs_cap} subs) — click Scout below when you want to scan."
-                    ),
-                    Locale::ZhCn => format!(
-                        "切换至空赛道包不会自动消耗 API 配额。当前赛道启用 {seed_cnt}/{total_seed_cnt} 条高意图种子句式（默认订阅上限 <= {subs_cap}），点击下方按钮即可按需发起扫描。"
-                    ),
-                },
+                radar::empty_pack_headline(locale, pack_title),
+                radar::empty_pack_sub(locale, seed_cnt, total_seed_cnt, &subs_cap),
             )
         } else if scoped_cached_count == 0 {
             (
                 IconName::Radar,
-                locale
-                    .pick(
-                        "Ready to Hunt Low-Sub Outliers",
-                        "就绪：一键启动低粉异常爆款扫描",
-                    )
-                    .to_owned(),
-                match locale {
-                    Locale::En => format!(
-                        "Pick any Niche Pack in the left sidebar and click Scout Active Pack, or press {PRIMARY_MOD}+K to scout an ad-hoc topic."
-                    ),
-                    Locale::ZhCn => format!(
-                        "在左侧选择任一精选赛道包并点击「一键扫描当前赛道」，或按 {PRIMARY_MOD}+K 输入任意灵感关键词突击扫描。"
-                    ),
-                },
+                radar::empty_ready_headline(locale).to_owned(),
+                radar::empty_ready_sub(locale, PRIMARY_MOD),
             )
         } else {
             (
                 IconName::SlidersHorizontal,
-                locale
-                    .pick(
-                        "No Outliers Match Current Filters",
-                        "当前筛选阈值下暂无命中结果",
-                    )
-                    .to_owned(),
-                locale.strings().empty_no_outliers.to_owned(),
+                radar::empty_filter_headline(locale).to_owned(),
+                radar::empty_no_outliers(locale).to_owned(),
             )
         };
 
@@ -621,7 +534,7 @@ impl RadarGridView {
                                         .primary()
                                         .h(cta_h)
                                         .icon(IconName::BookmarkCheck)
-                                        .label(locale.pick("Show All Saved", "查看全部收藏"))
+                                        .label(radar::btn_show_all_saved(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.set_saved_status_filter(None, cx);
@@ -635,10 +548,7 @@ impl RadarGridView {
                                         .primary()
                                         .h(cta_h)
                                         .icon(IconName::FolderOpen)
-                                        .label(locale.pick(
-                                            "Batch Import Channels (TXT / JSON)",
-                                            "批量导入频道清单（TXT / JSON）",
-                                        ))
+                                        .label(radar::btn_batch_import_channels(locale))
                                         .on_click(|_, window, cx| {
                                             if !window.has_active_dialog(cx) {
                                                 open_watchlist_import_dialog(
@@ -656,7 +566,7 @@ impl RadarGridView {
                                         .primary()
                                         .h(cta_h)
                                         .icon(IconName::Zap)
-                                        .label(locale.pick("RSS Fast Scan", "RSS 今日快扫"))
+                                        .label(radar::btn_rss_fast_scan_short(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.fast_scan_watchlist_rss_now(cx);
@@ -668,7 +578,7 @@ impl RadarGridView {
                                         .outline()
                                         .h(cta_h)
                                         .icon(IconName::RefreshCw)
-                                        .label(locale.pick("Deep Refresh", "深度强刷"))
+                                        .label(watchlist::btn_deep_refresh(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.refresh_watchlist_now(true, cx);
@@ -681,7 +591,7 @@ impl RadarGridView {
                                     Button::new("empty-wl-show-all")
                                         .outline()
                                         .h(cta_h)
-                                        .label(locale.pick("Show All Tracked", "查看全部缓存"))
+                                        .label(radar::btn_show_all_tracked(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.set_watchlist_window(None, cx);
@@ -702,7 +612,7 @@ impl RadarGridView {
                                         .icon(IconName::Settings)
                                         .label(format!(
                                             "{} ({PRIMARY_MOD}+,)",
-                                            locale.pick("Open Settings", "打开设置")
+                                            radar::btn_open_settings(locale)
                                         ))
                                         .on_click(|_, window, cx| {
                                             if !window.has_active_dialog(cx) {
@@ -717,7 +627,7 @@ impl RadarGridView {
                                         .primary()
                                         .h(cta_h)
                                         .icon(IconName::Radar)
-                                        .label(locale.pick("Scout Active Pack", "一键扫描当前赛道"))
+                                        .label(radar::btn_scout_active_pack(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.scout_active_pack(false, cx);
@@ -731,7 +641,7 @@ impl RadarGridView {
                                         .outline()
                                         .h(cta_h)
                                         .icon(IconName::RotateCw)
-                                        .label(locale.pick("Reset Filters", "重置筛选条件"))
+                                        .label(radar::btn_reset_filters(locale))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.reset_all_filters(window, cx);
                                         })),

@@ -1,18 +1,19 @@
 use crate::platform::app_icon::{commit_app_icon, preview_dock_icon};
 use crate::states::{GlobalStore, StoreEvent};
 use crate::theme::{
-    FORM_CONTROL_HEIGHT, OutspikePalette, build_theme_card_catalog, control_radius, scaled_f32,
-    scaled_px, ui_scale_factor,
+    FORM_CONTROL_HEIGHT, LocalizedOption, OutspikePalette, build_theme_card_catalog,
+    control_radius, scaled_f32, scaled_px, ui_scale_factor,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, StyledExt, Theme, WindowExt as _,
+    Icon, IndexPath, StyledExt, Theme, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::DialogFooter,
     h_flex,
     input::{InputEvent, InputState},
     notification::NotificationType,
     scroll::{ScrollableElement as _, ScrollbarAxis},
+    select::{SelectEvent, SelectState},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -21,6 +22,7 @@ use gpui_kit::{
     ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, TestSupportExt as _, Window, div, px,
 };
+use outspike_core::i18n::{Locale, tr};
 use outspike_storage::{
     paths::AppPaths,
     secrets::{
@@ -34,7 +36,8 @@ use std::rc::Rc;
 
 use super::{
     PingUiState, SettingsFormView, SettingsSection, ThemeFilter, api_key_placeholder,
-    my_channel_placeholder, proxy_placeholder, theme_search_placeholder,
+    build_settings_locale_options, find_settings_locale_row, my_channel_placeholder,
+    proxy_placeholder, theme_search_placeholder,
 };
 
 type RollbackCallback = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -52,6 +55,7 @@ impl SettingsFormView {
         proxy_input: Entity<InputState>,
         my_channel_input: Entity<InputState>,
         theme_search_input: Entity<InputState>,
+        locale_select: Entity<SelectState<Vec<LocalizedOption<Option<Locale>>>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -61,7 +65,7 @@ impl SettingsFormView {
         let theme_catalog = build_theme_card_catalog(cx);
         let store_entity = cx.global::<GlobalStore>().entity();
 
-        let mut subscriptions = Vec::with_capacity(2);
+        let mut subscriptions = Vec::with_capacity(3);
         subscriptions.push(cx.subscribe_in(
             &theme_search_input,
             window,
@@ -72,10 +76,25 @@ impl SettingsFormView {
             },
         ));
         subscriptions.push(cx.subscribe_in(
+            &locale_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<LocalizedOption<Option<Locale>>>>, window, cx| {
+                if let SelectEvent::Confirm(Some(choice)) = event {
+                    this.set_locale_choice_preview(*choice, window, cx);
+                }
+            },
+        ));
+        subscriptions.push(cx.subscribe_in(
             &store_entity,
             window,
-            |this, _store, event: &StoreEvent, window, cx| {
+            |this, store, event: &StoreEvent, window, cx| {
                 if let StoreEvent::LocaleChanged(next_locale) = event {
+                    let follow_sys = store.read(cx).settings.follow_system_locale;
+                    this.draft.follow_system_locale = follow_sys;
+                    let choice = (!follow_sys).then_some(*next_locale);
+                    this.locale_select.update(cx, |sel, cx| {
+                        sel.set_selected_value(&choice, window, cx);
+                    });
                     this.apply_locale_to_inputs(*next_locale, window, cx);
                     cx.notify();
                 }
@@ -94,6 +113,7 @@ impl SettingsFormView {
             proxy_input,
             my_channel_input,
             theme_search_input,
+            locale_select,
             content_scroll_handle: ScrollHandle::new(),
             had_stored_key: false,
             env_key_active: is_env_youtube_api_key_active(),
@@ -181,7 +201,7 @@ impl Render for SettingsFormView {
                             .child(
                                 div()
                                     .truncate()
-                                    .child(locale.pick("General & Network", "通用与网络")),
+                                    .child(tr::dialogs::settings_nav_general(locale)),
                             ),
                     )
                     .child(
@@ -215,7 +235,7 @@ impl Render for SettingsFormView {
                             .child(
                                 div()
                                     .truncate()
-                                    .child(locale.pick("Appearance & Icon", "外观与图标")),
+                                    .child(tr::dialogs::settings_nav_appearance(locale)),
                             ),
                     ),
             )
@@ -256,6 +276,15 @@ impl Render for SettingsFormView {
 /// - Every non-save exit (`Cancel`, `Esc`, `X`, overlay click, imperative `close_dialog`) triggers the
 ///   shared idempotent rollback closure; `.on_ok(|_, _, _| false)` prevents `Enter` from closing without save.
 pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
+    let _ = open_settings_dialog_with_handle(window, cx);
+}
+
+/// Same as [`open_settings_dialog`], returning the pre-created `Entity<SettingsFormView>` so
+/// headless `#[gpui_kit::test]` suites can drive 5-locale + Follow System preview & rollback deterministically.
+pub fn open_settings_dialog_with_handle(
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<SettingsFormView> {
     let (paths, initial_snapshot) = {
         let store = cx.global::<GlobalStore>().read(cx);
         (store.paths.clone(), store.settings.clone())
@@ -287,6 +316,16 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
             .placeholder(theme_search_placeholder(initial_locale))
             .clean_on_escape()
     });
+    let locale_options = build_settings_locale_options();
+    let locale_row = find_settings_locale_row(&locale_options, &initial_snapshot);
+    let locale_select = cx.new(|cx| {
+        SelectState::new(
+            locale_options,
+            Some(IndexPath::default().row(locale_row)),
+            window,
+            cx,
+        )
+    });
 
     // 2. Shared transaction guards for all 6 close exits
     let committed = Rc::new(Cell::new(false));
@@ -302,6 +341,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
             proxy_input.clone(),
             my_channel_input.clone(),
             theme_search_input.clone(),
+            locale_select.clone(),
             window,
             cx,
         )
@@ -339,6 +379,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
 
     // 3. Single-shot focus guard so re-entrant dialog redraws never steal focus
     let initial_focus = Cell::new(true);
+    let dialog_form_view = form_view.clone();
 
     window.open_dialog(cx, move |dialog, window, cx| {
         if initial_focus.replace(false) {
@@ -347,14 +388,13 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
 
         // Dynamic locale read on every redraw so in-dialog language toggles refresh immediately
         let locale = cx.global::<GlobalStore>().read(cx).locale;
-        let s = locale.strings();
         let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
         let dialog_w = (window.viewport_size().width - px(48.0)).min(px(860.0));
 
         let api_key_for_save = api_key_input.clone();
         let proxy_for_save = proxy_input.clone();
         let my_channel_for_save = my_channel_input.clone();
-        let form_for_save = form_view.clone();
+        let form_for_save = dialog_form_view.clone();
         let paths_for_save = paths.clone();
         let committed_for_save = Rc::clone(&committed);
         let initial_icon = initial_snapshot.app_icon;
@@ -365,7 +405,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
 
         dialog
             .centered()
-            .title(locale.pick("Outspike Preferences", "Outspike 系统偏好设置"))
+            .title(tr::dialogs::settings_dialog_title(locale))
             .w(dialog_w)
             .overlay_closable(true)
             // Block gpui-base's default `Enter -> Confirm -> true` silent close without save (`§8.3`)
@@ -377,7 +417,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
             .on_close(move |_, window, cx| {
                 rollback_for_close(window, cx);
             })
-            .child(form_view.clone())
+            .child(dialog_form_view.clone())
             .footer(
                 DialogFooter::new()
                     .justify_end()
@@ -386,7 +426,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
                         Button::new("cancel-settings")
                             .outline()
                             .h(ctrl_h)
-                            .label(s.action_cancel)
+                            .label(tr::common::action_cancel(locale))
                             .on_click(move |_, window, cx| {
                                 rollback_for_btn(window, cx);
                                 window.close_dialog(cx);
@@ -397,7 +437,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
                             .primary()
                             .h(ctrl_h)
                             .icon(IconName::ShieldCheck)
-                            .label(locale.pick("Save Settings", "保存设置"))
+                            .label(tr::dialogs::settings_btn_save(locale))
                             .on_click(move |_, window, cx| {
                                 committed_for_save.set(true);
 
@@ -447,10 +487,7 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
                                         .detach();
                                 }
 
-                                let saved_msg = next_locale.pick(
-                                    "Settings saved securely.",
-                                    "系统设置与外观偏好已安全保存。",
-                                );
+                                let saved_msg = tr::dialogs::settings_toast_saved(next_locale);
                                 window
                                     .push_notification((NotificationType::Success, saved_msg), cx);
                                 window.close_dialog(cx);
@@ -458,4 +495,6 @@ pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
                     ),
             )
     });
+
+    form_view
 }

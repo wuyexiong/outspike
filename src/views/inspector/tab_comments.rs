@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     forensics::{CommentInsights, DemandSignalKind, extract_comment_insights},
-    i18n::{Locale, PRIMARY_MOD},
+    i18n::{PRIMARY_MOD, tr::inspector},
     models::{HotComment, TeardownMaterials, VideoOutlier},
     scoring::format_compact_views,
 };
@@ -88,14 +88,14 @@ impl InspectorView {
                                     .size(px(12.5))
                                     .text_color(pal.cyan),
                             )
-                            .child(locale.pick("COMMENT SIGNAL MINE", "评论区信号矿脉")),
+                            .child(inspector::comment_signal_mine_title(locale)),
                     )
                     .child(
                         div()
                             .font_family(mono_font.clone())
                             .text_size(rt.fs(10.0))
                             .text_color(pal.text_muted)
-                            .child(locale.pick("0 Extra Quota", "0 额外配额")),
+                            .child(inspector::zero_extra_quota(locale)),
                     ),
             )
             .when(!insights.timestamp_anchors.is_empty(), |el| {
@@ -111,10 +111,7 @@ impl InspectorView {
                                 .font_semibold()
                                 .text_color(pal.text_sec)
                                 .child(Icon::new(IconName::Clock).size(px(11.5)))
-                                .child(locale.pick(
-                                    "Timestamp Hotspots (click to inspect script)",
-                                    "时间戳共鸣热点（点击跳转字幕窗口）",
-                                )),
+                                .child(inspector::timestamp_hotspots_hint(locale)),
                         )
                         .child(h_flex().w_full().flex_wrap().gap_1p5().children(
                             insights.timestamp_anchors.iter().take(6).enumerate().map(
@@ -166,10 +163,7 @@ impl InspectorView {
                                 .font_semibold()
                                 .text_color(pal.text_sec)
                                 .child(Icon::new(IconName::MessageSquare).size(px(11.5)))
-                                .child(locale.pick(
-                                    "Audience Questions, Gaps & Follow-Up Ideas",
-                                    "观众追问、遗漏争议与下期选题弹药",
-                                )),
+                                .child(inspector::demand_signals_heading(locale)),
                         )
                         .children(insights.demand_signals.iter().take(4).enumerate().map(
                             |(ix, sig)| {
@@ -232,9 +226,9 @@ impl InspectorView {
                                                                 format_compact_views(
                                                                     sig.like_count
                                                                 ),
-                                                                locale.pick("likes", "赞"),
+                                                                inspector::unit_likes(locale),
                                                                 sig.reply_count,
-                                                                locale.pick("replies", "回复")
+                                                                inspector::unit_replies(locale)
                                                             )),
                                                     ),
                                             )
@@ -278,10 +272,7 @@ impl InspectorView {
                         .text_size(rt.fs(12.2))
                         .text_color(pal.text_sec)
                         .text_center()
-                        .child(locale.pick(
-                            "Fetching Top 20 hot comments via commentThreads.list (1 quota unit)...",
-                            "正在通过 commentThreads.list 拉取 Top 20 高赞观众热评（耗 1 点配额）...",
-                        )),
+                        .child(inspector::comments_loading(locale)),
                 )
                 .into_any_element(),
 
@@ -306,19 +297,13 @@ impl InspectorView {
                                 .font_bold()
                                 .text_color(pal.text)
                                 .child(Icon::new(IconName::Info).size(px(14.0)))
-                                .child(locale.pick(
-                                    "Comments Disabled on This Video",
-                                    "该视频已被创作者关闭评论区",
-                                )),
+                                .child(inspector::comments_disabled_title(locale)),
                         )
                         .child(
                             div()
                                 .text_size(rt.fs(11.8))
                                 .text_color(pal.text_sec)
-                                .child(locale.pick(
-                                    "YouTube returned commentsDisabled for this upload. You can still generate full teardown prompts from packaging + 15-upload baseline + transcript.",
-                                    "YouTube 接口返回 commentsDisabled。你依然可以基于封面标题、近 15 期异常数据图谱与时间轴字幕生成拆解 Prompt。",
-                                )),
+                                .child(inspector::comments_disabled_desc(locale)),
                         ),
                 )
                 .into_any_element(),
@@ -354,33 +339,15 @@ impl InspectorView {
                                     .font_bold()
                                     .text_color(pal.text)
                                     .child(Icon::new(IconName::MessageSquare).size(px(14.0)))
-                                    .child(locale.pick(
-                                        "Top 20 High-Signal Viewer Comments",
-                                        "按需提取 Top 20 高赞观众热评",
-                                    )),
+                                    .child(inspector::comments_card_title(locale)),
                             )
-                            .child(
-                                div()
-                                    .text_size(rt.fs(11.8))
-                                    .text_color(pal.text_sec)
-                                    .child(if missing_key {
-                                        match locale {
-                                            Locale::En => format!(
-                                                "Configure your YouTube Data API v3 Key in Settings ({PRIMARY_MOD}+,) to pull Top 20 hot comments (1 quota unit, cached in SQLite)."
-                                            ),
-                                            Locale::ZhCn => format!(
-                                                "请先在系统设置 ({PRIMARY_MOD}+,) 填入 YouTube Data API v3 密钥，即可耗 1 点配额拉取 Top 20 高赞评论并离线缓存至 SQLite。"
-                                            ),
-                                        }
-                                    } else {
-                                        locale
-                                            .pick(
-                                                "Pulls the 20 highest-relevance viewer comments via commentThreads.list (costs 1 quota unit) and caches them permanently in SQLite.",
-                                                "调用 commentThreads.list 拉取最受认同的 Top 20 高赞评论（仅耗 1 点配额），写入本地 SQLite 供后续零配额秒读与 AI 情绪透视。",
-                                            )
-                                            .to_owned()
-                                    }),
-                            )
+                            .child(div().text_size(rt.fs(11.8)).text_color(pal.text_sec).child(
+                                if missing_key {
+                                    inspector::comments_missing_key_desc(locale, PRIMARY_MOD)
+                                } else {
+                                    inspector::comments_ready_to_fetch_desc(locale).to_owned()
+                                },
+                            ))
                             .when_some(err_detail, |el, msg| {
                                 el.child(
                                     div()
@@ -400,7 +367,7 @@ impl InspectorView {
                                     .icon(IconName::Settings)
                                     .label(format!(
                                         "{} ({PRIMARY_MOD}+,)",
-                                        locale.pick("Open Settings", "打开设置")
+                                        inspector::action_open_settings(locale)
                                     ))
                                     .on_click(|_, window, cx| {
                                         if !window.has_active_dialog(cx) {
@@ -412,10 +379,7 @@ impl InspectorView {
                                     .primary()
                                     .small()
                                     .icon(IconName::MessageSquare)
-                                    .label(locale.pick(
-                                        "Fetch Top 20 Hot Comments (1 Quota Unit)",
-                                        "一键拉取 Top 20 高赞热评 (耗 1 点配额)",
-                                    ))
+                                    .label(inspector::btn_fetch_hot_comments(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.fetch_hot_comments_for_selected(false, cx);
@@ -430,9 +394,9 @@ impl InspectorView {
                 let comments: &[HotComment] = materials.map_or(&[], |m| m.comments.as_slice());
                 let comment_insights = extract_comment_insights(comments, Some(video.duration_sec));
                 let cache_badge = if *from_cache {
-                    locale.pick("SQLite Cached · 0 Quota", "SQLite 离线秒读 · 0 配额")
+                    inspector::badge_sqlite_cached_zero_quota(locale)
                 } else {
-                    locale.pick("Fetched · 1 Quota Unit", "已拉取落盘 · 1 点配额")
+                    inspector::badge_comments_fetched_one_unit(locale)
                 };
 
                 let all_comments_dump: String = comments
@@ -474,7 +438,7 @@ impl InspectorView {
                                             .text_color(pal.text_sec)
                                             .child(format!(
                                                 "{} ({})",
-                                                locale.pick("HOT COMMENTS", "高赞热评样本"),
+                                                inspector::hot_comments_header(locale),
                                                 comments.len()
                                             )),
                                     )
@@ -505,9 +469,8 @@ impl InspectorView {
                                                     window.push_notification(
                                                         (
                                                             NotificationType::Success,
-                                                            locale.pick(
-                                                                "Copied all hot comments",
-                                                                "已复制全部高赞热评",
+                                                            inspector::toast_copied_all_comments(
+                                                                locale,
                                                             ),
                                                         ),
                                                         cx,
@@ -548,10 +511,7 @@ impl InspectorView {
                                 .text_size(rt.fs(12.0))
                                 .text_color(pal.text_muted)
                                 .text_center()
-                                .child(locale.pick(
-                                    "No public comments found on this video.",
-                                    "该视频下暂无公开评论。",
-                                )),
+                                .child(inspector::comments_empty(locale)),
                         )
                     })
                     .children(comments.iter().enumerate().map(|(ix, c)| {

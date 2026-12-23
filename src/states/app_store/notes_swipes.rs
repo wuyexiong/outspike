@@ -6,7 +6,7 @@ use outspike_core::{
         AtomSearchFilters, AtomSearchReport, generate_swipe_atom_id, render_atom_search_markdown,
     },
     export::build_scoped_export_filename,
-    i18n::Locale,
+    i18n::tr::swipe_notes as tr_sn,
     models::{
         PLATFORM_YOUTUBE, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, VideoOutlier,
         VideoStudyNote,
@@ -96,26 +96,14 @@ impl AppStore {
         }
 
         if atom.title_or_template.is_empty() {
-            return Err(self
-                .locale
-                .pick(
-                    "Title or formula must not be empty.",
-                    "标题或填空母版不能为空。",
-                )
-                .to_owned());
+            return Err(tr_sn::err_title_empty(self.locale).to_owned());
         }
         if contains_forbidden_emoji(&atom.title_or_template)
             || contains_forbidden_emoji(&atom.content_body)
             || contains_forbidden_emoji(&atom.takeaway_note)
             || atom.tags.iter().any(|t| contains_forbidden_emoji(t))
         {
-            return Err(self
-                .locale
-                .pick(
-                    "Unicode emoji glyphs are prohibited by Outspike's Zero-Emoji policy.",
-                    "系统零 Emoji 契约禁止写入 Unicode 表情符号。",
-                )
-                .to_owned());
+            return Err(tr_sn::err_emoji_prohibited(self.locale).to_owned());
         }
 
         let db_path = self.paths.sqlite_db_path();
@@ -135,18 +123,8 @@ impl AppStore {
 
         cx.emit(StoreEvent::SwipeAtomsUpdated);
         if notify_toast {
-            let msg: SharedString = match self.locale {
-                Locale::En => format!(
-                    "Saved [{}] to Atomic Swipe Library.",
-                    atom.atom_kind.label(Locale::En)
-                )
-                .into(),
-                Locale::ZhCn => format!(
-                    "已保存「{}」到原子级爆款元件库。",
-                    atom.atom_kind.label(Locale::ZhCn)
-                )
-                .into(),
-            };
+            let msg: SharedString =
+                tr_sn::toast_saved_atom(self.locale, atom.atom_kind.label(self.locale)).into();
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Success,
                 message: msg,
@@ -176,13 +154,7 @@ impl AppStore {
             cx.emit(StoreEvent::SwipeAtomsUpdated);
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Info,
-                message: self
-                    .locale
-                    .pick(
-                        "Removed atom from Swipe Library.",
-                        "已从爆款元件库删除该元件。",
-                    )
-                    .into(),
+                message: SharedString::new_static(tr_sn::toast_deleted_atom(self.locale)),
             });
             cx.notify();
         }
@@ -230,13 +202,7 @@ impl AppStore {
         } else {
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Warning,
-                message: self
-                    .locale
-                    .pick(
-                        "Source video is not in local cache; paste its ID in Cmd+K to inspect.",
-                        "原视频不在本地缓存中，可在顶部 Cmd+K 粘贴视频 ID 重新直拆。",
-                    )
-                    .into(),
+                message: SharedString::new_static(tr_sn::toast_source_not_in_cache(self.locale)),
             });
             false
         }
@@ -255,13 +221,7 @@ impl AppStore {
         if atoms.is_empty() {
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Warning,
-                message: self
-                    .locale
-                    .pick(
-                        "No matching swipe atoms to export.",
-                        "当前筛选下无可导出的爆款元件。",
-                    )
-                    .into(),
+                message: SharedString::new_static(tr_sn::toast_no_atoms_to_export(self.locale)),
             });
             return;
         }
@@ -494,21 +454,9 @@ impl AppStore {
         cx.emit(StoreEvent::OutliersUpdated);
         if notify_toast {
             let msg = if auto_bookmarked {
-                match self.locale {
-                    Locale::En => format!(
-                        "Saved study note ({}) & added to Bookmarks.",
-                        status.label(self.locale)
-                    ),
-                    Locale::ZhCn => format!(
-                        "已保存复盘笔记（{}）并自动加入收藏。",
-                        status.label(self.locale)
-                    ),
-                }
+                tr_sn::toast_saved_note_bookmarked(self.locale, status.label(self.locale))
             } else {
-                match self.locale {
-                    Locale::En => format!("Updated study note ({}).", status.label(self.locale)),
-                    Locale::ZhCn => format!("已更新复盘笔记（{}）。", status.label(self.locale)),
-                }
+                tr_sn::toast_updated_note(self.locale, status.label(self.locale))
             };
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Success,
@@ -582,15 +530,13 @@ impl AppStore {
         self.recompute_visible_snapshot();
         cx.emit(StoreEvent::OutliersUpdated);
         let toast_msg = if next_bookmarked {
-            self.locale
-                .pick("Saved outlier to Bookmarks.", "已收藏至爆款样板库。")
+            tr_sn::toast_bookmarked(self.locale)
         } else {
-            self.locale
-                .pick("Removed from Saved Bookmarks.", "已从收藏库移除。")
+            tr_sn::toast_unbookmarked(self.locale)
         };
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Success,
-            message: toast_msg.into(),
+            message: SharedString::new_static(toast_msg),
         });
         cx.notify();
 

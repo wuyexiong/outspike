@@ -10,7 +10,10 @@ use outspike_core::{
     creator_lab::{
         ChannelDnaProfile, ChannelSelfComparison, CohortMetrics, MIN_CONTRAST_SAMPLE_COUNT,
     },
-    i18n::Locale,
+    i18n::{
+        Locale,
+        tr::{creator_lab, radar},
+    },
     scoring::{format_compact_views, format_duration},
 };
 
@@ -59,26 +62,15 @@ impl CreatorLabView {
         cx: &App,
     ) -> impl IntoElement {
         let c = &profile.contrast.cleaning;
-        let summary = match locale {
-            Locale::En => format!(
-                "Sample Hygiene: fetched {} uploads -> {} matured long-form (excluded {} Shorts <180s · {} cold-start <7d · {} paid-ad <0.15% like/view · {} on wall)",
-                c.total_fetched,
-                c.matured_sample_count,
-                c.dropped_shorts,
-                c.dropped_cold_start,
-                c.dropped_paid_ad,
-                c.organic_longform_count
-            ),
-            Locale::ZhCn => format!(
-                "样本清洗透明度：拉取 {} 期 -> 保留 {} 期成熟长片用于对照（剔除 {} 条 Shorts <180s · {} 条 <7天冷启动 · {} 条疑似投流 <0.15% 赞播比 · 视觉墙展示 {} 期）",
-                c.total_fetched,
-                c.matured_sample_count,
-                c.dropped_shorts,
-                c.dropped_cold_start,
-                c.dropped_paid_ad,
-                c.organic_longform_count
-            ),
-        };
+        let summary = creator_lab::cleaning_summary(
+            locale,
+            c.total_fetched,
+            c.matured_sample_count,
+            c.dropped_shorts,
+            c.dropped_cold_start,
+            c.dropped_paid_ad,
+            c.organic_longform_count,
+        );
 
         h_flex()
             .w_full()
@@ -155,14 +147,10 @@ impl CreatorLabView {
                                     .size(px(14.0))
                                     .text_color(pal.accent),
                             )
-                            .child(match locale {
-                                Locale::En => {
-                                    format!("Benchmark vs My Channel ({})", cmp.self_channel_handle)
-                                }
-                                Locale::ZhCn => {
-                                    format!("与「我的频道」横向对标 ({})", cmp.self_channel_handle)
-                                }
-                            }),
+                            .child(creator_lab::self_cmp_title(
+                                locale,
+                                &cmp.self_channel_handle,
+                            )),
                     )
                     .child(
                         div()
@@ -172,8 +160,8 @@ impl CreatorLabView {
                             .child(format!(
                                 "{} {} · {} {}",
                                 format_compact_views(cmp.self_subs),
-                                locale.strings().metric_subs,
-                                locale.strings().metric_channel_median,
+                                radar::metric_subs(locale),
+                                radar::metric_channel_median(locale),
                                 format_compact_views(cmp.self_median_views)
                             )),
                     ),
@@ -184,7 +172,7 @@ impl CreatorLabView {
                     .flex_wrap()
                     .gap_2()
                     .child(Self::kpi_chip(
-                        locale.pick("Peer / My Subs", "同行 / 我的订阅比"),
+                        creator_lab::kpi_peer_my_subs(locale),
                         format!(
                             "{:.2}x ({} vs {})",
                             cmp.subs_ratio,
@@ -197,7 +185,7 @@ impl CreatorLabView {
                         cx,
                     ))
                     .child(Self::kpi_chip(
-                        locale.pick("Peer / My Median", "同行 / 我的中位播放比"),
+                        creator_lab::kpi_peer_my_median(locale),
                         format!(
                             "{:.2}x ({} vs {})",
                             cmp.median_views_ratio,
@@ -210,7 +198,7 @@ impl CreatorLabView {
                         cx,
                     ))
                     .child(Self::kpi_chip(
-                        locale.pick("Duration Gap", "平均时长差"),
+                        creator_lab::kpi_duration_gap(locale),
                         format!(
                             "{dur_delta_str} ({} vs {})",
                             format_duration(profile.contrast.avg_duration_sec),
@@ -222,7 +210,7 @@ impl CreatorLabView {
                         cx,
                     ))
                     .child(Self::kpi_chip(
-                        locale.pick("Cadence & >2x Rate", "更新节奏与爆款率差"),
+                        creator_lab::kpi_cadence_breakout_gap(locale),
                         format!(
                             "{cadence_sign}{:.1}d · {br_sign}{:.1}%",
                             cmp.cadence_delta_days, cmp.breakout_rate_delta_pct
@@ -311,25 +299,17 @@ impl CreatorLabView {
                         .font_bold()
                         .text_color(pal.text)
                         .child(Icon::new(IconName::ChartColumn).size(px(14.0)))
-                        .child(locale.pick(
-                            "Top 20% vs Bottom 20% Controlled Contrast",
-                            "Top 20% 爆款 vs Bottom 20% 扑街控制变量对照",
-                        )),
+                        .child(creator_lab::contrast_title(locale)),
                 )
                 .child(
                     div()
                         .text_size(scaled_f32(11.8, cx))
                         .text_color(pal.text_sec)
-                        .child(match locale {
-                            Locale::En => format!(
-                                "Requires at least {MIN_CONTRAST_SAMPLE_COUNT} matured long-form uploads (>= 180s, >= 7d old) for reliable cohort contrast (currently {}).",
-                                profile.sample_count
-                            ),
-                            Locale::ZhCn => format!(
-                                "需至少 {MIN_CONTRAST_SAMPLE_COUNT} 期成熟长片（>= 180 秒且发布 >= 7 天）才计算高低分位对照，当前有效样本仅 {} 期（诚实呈现，拒绝小样本硬凑）。",
-                                profile.sample_count
-                            ),
-                        }),
+                        .child(creator_lab::contrast_min_sample_notice(
+                            locale,
+                            MIN_CONTRAST_SAMPLE_COUNT,
+                            profile.sample_count,
+                        )),
                 );
         };
 
@@ -378,23 +358,19 @@ impl CreatorLabView {
                     div()
                         .flex_1()
                         .min_w(px(140.0))
-                        .child(locale.pick("SIGNAL DIMENSION", "对照维度")),
+                        .child(creator_lab::col_signal_dimension(locale)),
                 )
                 .child(div().w(px(110.0)).text_color(pal.accent).child(format!(
                     "{} ({})",
-                    locale.pick("TOP 20%", "前 20% 赢家"),
+                    creator_lab::col_top_20(locale),
                     t.video_count
                 )))
                 .child(div().w(px(110.0)).child(format!(
                     "{} ({})",
-                    locale.pick("BOTTOM 20%", "后 20% 扑街"),
+                    creator_lab::col_bottom_20(locale),
                     b.video_count
                 )))
-                .child(
-                    div()
-                        .w(px(100.0))
-                        .child(locale.pick("DELTA", "差值 / 倍数")),
-                )
+                .child(div().w(px(100.0)).child(creator_lab::col_delta(locale)))
         };
 
         v_flex()
@@ -425,10 +401,7 @@ impl CreatorLabView {
                                     .size(px(14.0))
                                     .text_color(pal.accent),
                             )
-                            .child(locale.pick(
-                                "Top 20% vs Bottom 20% Controlled Contrast",
-                                "Top 20% 爆款 vs Bottom 20% 扑街控制变量对照",
-                            )),
+                            .child(creator_lab::contrast_title(locale)),
                     )
                     .child(
                         div()
@@ -440,7 +413,7 @@ impl CreatorLabView {
             )
             .child(render_cohort_header(top, bot))
             .child(Self::render_contrast_row(
-                locale.pick("Median Views", "中位播放量"),
+                creator_lab::row_median_views(locale),
                 format_compact_views(top.median_views),
                 format_compact_views(bot.median_views),
                 views_ratio,
@@ -449,7 +422,7 @@ impl CreatorLabView {
                 cx,
             ))
             .child(Self::render_contrast_row(
-                locale.pick("Avg Duration (Sweet Spot)", "平均时长甜点"),
+                creator_lab::row_avg_duration(locale),
                 format_duration(top.avg_duration_sec),
                 format_duration(bot.avg_duration_sec),
                 dur_delta,
@@ -458,7 +431,7 @@ impl CreatorLabView {
                 cx,
             ))
             .child(Self::render_contrast_row(
-                locale.pick("Avg Upload Gap", "发片间隔天数"),
+                creator_lab::row_avg_upload_gap(locale),
                 if top.avg_upload_gap_days > 0.0 {
                     format!("{:.1}d", top.avg_upload_gap_days)
                 } else {
@@ -475,7 +448,7 @@ impl CreatorLabView {
                 cx,
             ))
             .child(Self::render_contrast_row(
-                locale.pick("Avg Title Length (chars)", "标题平均字数"),
+                creator_lab::row_avg_title_len(locale),
                 format!("{:.1}", top.title_style.avg_title_chars),
                 format!("{:.1}", bot.title_style.avg_title_chars),
                 char_delta,
@@ -484,7 +457,7 @@ impl CreatorLabView {
                 cx,
             ))
             .child(Self::render_contrast_row(
-                locale.pick("Title Contains Number / $", "标题含数字 / 金额"),
+                creator_lab::row_title_number(locale),
                 format!("{:.0}%", top.title_style.has_number_pct),
                 format!("{:.0}%", bot.title_style.has_number_pct),
                 fmt_pct_delta(
@@ -496,7 +469,7 @@ impl CreatorLabView {
                 cx,
             ))
             .child(Self::render_contrast_row(
-                locale.pick("Title Contains Question (?)", "标题含反问 / 问号"),
+                creator_lab::row_title_question(locale),
                 format!("{:.0}%", top.title_style.has_question_pct),
                 format!("{:.0}%", bot.title_style.has_question_pct),
                 fmt_pct_delta(
@@ -508,7 +481,7 @@ impl CreatorLabView {
                 cx,
             ))
             .child(Self::render_contrast_row(
-                locale.pick("Title Negative / Warning Cue", "标题含否定 / 警示词"),
+                creator_lab::row_title_negative(locale),
                 format!("{:.0}%", top.title_style.has_negative_warning_pct),
                 format!("{:.0}%", bot.title_style.has_negative_warning_pct),
                 fmt_pct_delta(
@@ -520,7 +493,7 @@ impl CreatorLabView {
                 cx,
             ))
             .child(Self::render_contrast_row(
-                locale.pick("Title Brackets () / []", "标题含括号补充说明"),
+                creator_lab::row_title_brackets(locale),
                 format!("{:.0}%", top.title_style.has_brackets_pct),
                 format!("{:.0}%", bot.title_style.has_brackets_pct),
                 fmt_pct_delta(

@@ -9,7 +9,7 @@ use gpui_kit::{TestAppContext, px, size};
 use outspike::actions;
 use outspike::core::i18n::Locale;
 use outspike::core::niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_PETS_ANIMALS};
-use outspike::dialogs::open_settings_dialog;
+use outspike::dialogs::{open_settings_dialog, open_settings_dialog_with_handle};
 use outspike::states::{AppStore, GlobalStore, NavTarget};
 use outspike::storage::settings::{
     AppIcon, AppSettings, DEFAULT_DARK_THEME_NAME, ThemePreference, UiScale, load_settings_from,
@@ -228,10 +228,12 @@ fn titlebar_responsive_geometry_empty_proxy_persistence_and_logs_button_work_bil
         let (_temp, _paths, window, _ws) =
             mount_isolated_workspace_with_size(cx, size(px(win_w), px(win_h)));
 
-        for step_locale in [Locale::En, Locale::ZhCn] {
+        for step_locale in Locale::ALL {
             let check = cx.update_window(window.into(), |_, window, cx| {
                 if cx.global::<GlobalStore>().read(cx).locale != step_locale {
-                    GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+                    GlobalStore::get(cx).update(cx, |store, cx| {
+                        store.set_locale(step_locale, cx);
+                    });
                 }
                 window.render_frame(cx);
                 window.render_frame(cx);
@@ -399,9 +401,10 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
     //    Enter anti-accidental-close, global shortcut isolation, and Cancel rollback
     let cancel_flow = cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
-        open_settings_dialog(window, cx);
+        let form = open_settings_dialog_with_handle(window, cx);
         window.render_frame(cx);
         assert!(window.has_active_dialog(cx));
+        assert!(window.find("settings-locale-select").visible());
 
         // 1a. Both Cancel & Save buttons stay fully inside 1120x640 viewport at 100%
         let cancel_b = window.find("cancel-settings").bounds();
@@ -409,11 +412,23 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
         assert!(cancel_b.top() >= px(0.0) && cancel_b.bottom() <= px(640.0));
         assert!(save_b.top() >= px(0.0) && save_b.bottom() <= px(640.0));
 
-        // 1b. Switch language inside Settings dialog -> updates placeholder & buttons same frame
-        window.click("settings-locale-zh", cx);
-        window.render_frame(cx);
-        assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::ZhCn);
-        assert_eq!(window.find("save-settings").label(), Some("保存设置"));
+        // 1b. Switch language across 5 locales inside Settings dialog -> updates placeholder & buttons same frame
+        for (target_loc, expected_save_label) in [
+            (Locale::ZhTw, "儲存設定"),
+            (Locale::Ja, "設定を保存"),
+            (Locale::Ko, "설정 저장"),
+            (Locale::ZhCn, "保存设置"),
+        ] {
+            form.update(cx, |f, cx| {
+                f.set_locale_choice_preview(Some(target_loc), window, cx);
+            });
+            window.render_frame(cx);
+            assert_eq!(cx.global::<GlobalStore>().read(cx).locale, target_loc);
+            assert_eq!(
+                window.find("save-settings").label(),
+                Some(expected_save_label)
+            );
+        }
         assert!(
             window
                 .find("settings-api-key")
@@ -595,9 +610,11 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
     // 4. Commit path: save Amber Ice Dark + Round (12px) + 125% scale + ZhCn + Obsidian icon
     //    and verify TitleBar/FilterBar stay non-overlapping at 1120x640 + 125% + ZhCn
     let commit_flow = cx.update_window(window.into(), |_, window, cx| {
-        open_settings_dialog(window, cx);
+        let form = open_settings_dialog_with_handle(window, cx);
         window.render_frame(cx);
-        window.click("settings-locale-zh", cx);
+        form.update(cx, |f, cx| {
+            f.set_locale_choice_preview(Some(Locale::ZhCn), window, cx);
+        });
         window.click("settings-nav-appearance", cx);
         window.render_frame(cx);
         #[cfg(target_os = "macos")]

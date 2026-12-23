@@ -23,7 +23,7 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, point, px,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{Locale, tr::radar},
     models::{RadarViewMode, StudyWorkflowStatus, VideoOutlier},
 };
 use std::collections::{HashMap, HashSet};
@@ -235,17 +235,11 @@ impl RadarGridView {
     }
 
     pub(super) fn shadowbox_title_a_placeholder(locale: Locale) -> &'static str {
-        locale.pick(
-            "Candidate Title A (e.g., I Tested 7 AI Workflows So You Don't Have To)",
-            "候选标题 A（例如：我实测了 7 套 AI 工作流，结果完全出乎意料）",
-        )
+        radar::shadowbox_title_a_placeholder(locale)
     }
 
     pub(super) fn shadowbox_title_b_placeholder(locale: Locale) -> &'static str {
-        locale.pick(
-            "Optional Title B for A/B blind test in the same feed...",
-            "可选候选标题 B（同屏混排做 A/B 盲测对比）...",
-        )
+        radar::shadowbox_title_b_placeholder(locale)
     }
 
     pub const fn is_shadowbox_open(&self) -> bool {
@@ -370,7 +364,7 @@ impl RadarGridView {
                 )
             } else {
                 (
-                    SharedString::from(locale.pick("Your Channel", "你的频道")),
+                    SharedString::new_static(radar::shadowbox_your_channel(locale)),
                     12_400,
                 )
             }
@@ -378,19 +372,14 @@ impl RadarGridView {
 
         let raw_a = self.shadowbox_title_a.read(cx).value();
         let title_a: SharedString = if raw_a.trim().is_empty() {
-            locale
-                .pick(
-                    "Your Next Outlier Title (Type in Draft A above)",
-                    "你的下一期爆款候选标题（在上方输入草稿 A）",
-                )
-                .into()
+            SharedString::new_static(radar::shadowbox_default_title_a(locale))
         } else {
             raw_a.trim().to_owned().into()
         };
 
         let mut drafts = vec![ShadowBoxDraft {
             slot_key: "a",
-            variant_label: locale.pick("DRAFT A", "草稿 A").into(),
+            variant_label: SharedString::new_static(radar::shadowbox_draft_a(locale)),
             title: title_a,
             channel_title: channel_title.clone(),
             subs,
@@ -403,7 +392,7 @@ impl RadarGridView {
         if !raw_b.trim().is_empty() {
             drafts.push(ShadowBoxDraft {
                 slot_key: "b",
-                variant_label: locale.pick("DRAFT B", "草稿 B").into(),
+                variant_label: SharedString::new_static(radar::shadowbox_draft_b(locale)),
                 title: raw_b.trim().to_owned().into(),
                 channel_title,
                 subs,
@@ -416,12 +405,7 @@ impl RadarGridView {
     }
 
     fn pick_shadowbox_image(locale: Locale, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt_title: SharedString = locale
-            .pick(
-                "Select Local Cover Draft (PNG / JPG / WebP)",
-                "选择本地封面草图（PNG / JPG / WebP）",
-            )
-            .into();
+        let prompt_title: SharedString = radar::shadowbox_file_prompt(locale).into();
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -442,10 +426,7 @@ impl RadarGridView {
                     window.push_notification(
                         (
                             NotificationType::Warning,
-                            locale.pick(
-                                "Please pick a PNG, JPG, or WebP image file.",
-                                "请选择 PNG、JPG 或 WebP 格式的本地封面图片。",
-                            ),
+                            radar::shadowbox_invalid_image_toast(locale),
                         ),
                         cx,
                     );
@@ -519,7 +500,7 @@ impl RadarGridView {
                                     .text_size(fs_hdr)
                                     .font_bold()
                                     .child(Icon::new(IconName::Image).size(px(12.0)))
-                                    .child(locale.pick("Feed Shadow-Boxing", "信息流草稿盲测")),
+                                    .child(radar::shadowbox_header(locale)),
                             )
                             .child(
                                 Button::new("btn-shadowbox-pick-image")
@@ -528,9 +509,7 @@ impl RadarGridView {
                                     .px(px(10.0))
                                     .icon(IconName::FolderOpen)
                                     .label(image_name.clone().unwrap_or_else(|| {
-                                        locale
-                                            .pick("Pick Cover (PNG/JPG)", "选择本地封面图")
-                                            .to_owned()
+                                        radar::shadowbox_pick_cover_btn(locale).to_owned()
                                     }))
                                     .on_click(cx.listener(move |_this, _, window, cx| {
                                         Self::pick_shadowbox_image(locale, window, cx);
@@ -542,7 +521,7 @@ impl RadarGridView {
                                         .ghost()
                                         .h(ctrl_h)
                                         .icon(IconName::Trash)
-                                        .tooltip(locale.pick("Clear cover image", "清除封面草图"))
+                                        .tooltip(radar::shadowbox_clear_cover_tooltip(locale))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.set_shadowbox_draft_image(None, window, cx);
                                         })),
@@ -553,10 +532,7 @@ impl RadarGridView {
                                     div()
                                         .text_size(fs_meta)
                                         .text_color(pal.text_muted)
-                                        .child(locale.pick(
-                                            "Tip: scout a pack to surround your draft with real outliers.",
-                                            "提示：先扫描任一赛道，即可把草稿混排进真实爆款堆中盲测。",
-                                        )),
+                                        .child(radar::shadowbox_empty_pack_tip(locale)),
                                 )
                             }),
                     )
@@ -571,7 +547,7 @@ impl RadarGridView {
                                     .h(ctrl_h)
                                     .px(px(9.0))
                                     .icon(IconName::Shuffle)
-                                    .label(locale.pick("Shuffle", "洗牌换位"))
+                                    .label(radar::shadowbox_btn_shuffle(locale))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.shuffle_shadowbox(real_count, cx);
                                     })),
@@ -583,7 +559,7 @@ impl RadarGridView {
                                     .when(self.shadowbox_180px_mode, Button::primary)
                                     .when(!self.shadowbox_180px_mode, Button::outline)
                                     .icon(IconName::Smartphone)
-                                    .label(locale.pick("180px Feed", "180px 小图"))
+                                    .label(radar::shadowbox_btn_180px(locale))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.set_shadowbox_180px_mode(
                                             !this.shadowbox_180px_mode,
@@ -603,9 +579,9 @@ impl RadarGridView {
                                         IconName::Eye
                                     })
                                     .label(if self.shadowbox_blind_mode {
-                                        locale.pick("Blind Mask: ON", "盲测伪装: 开")
+                                        radar::shadowbox_btn_blind_on(locale)
                                     } else {
-                                        locale.pick("Blind Mask", "盲测伪装")
+                                        radar::shadowbox_btn_blind_off(locale)
                                     })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.set_shadowbox_blind_mode(
@@ -625,9 +601,9 @@ impl RadarGridView {
                                         IconName::Moon
                                     })
                                     .label(if is_dark {
-                                        locale.pick("Light", "切浅色")
+                                        radar::shadowbox_btn_light(locale)
                                     } else {
-                                        locale.pick("Dark", "切深色")
+                                        radar::shadowbox_btn_dark(locale)
                                     })
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx)
@@ -639,7 +615,7 @@ impl RadarGridView {
                                     .ghost()
                                     .h(ctrl_h)
                                     .icon(IconName::X)
-                                    .tooltip(locale.pick("Close Shadow-Boxing", "关闭盲测沙盒"))
+                                    .tooltip(radar::shadowbox_close_tooltip(locale))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.set_shadowbox_open(false, cx);
                                     })),
@@ -677,7 +653,10 @@ impl RadarGridView {
                                     .min_w_0()
                                     .h(ctrl_h)
                                     .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                        if this.shadowbox_title_a.focus_handle(cx).is_focused(window)
+                                        if this
+                                            .shadowbox_title_a
+                                            .focus_handle(cx)
+                                            .is_focused(window)
                                         {
                                             window.blur(cx);
                                         }
@@ -716,7 +695,10 @@ impl RadarGridView {
                                     .min_w_0()
                                     .h(ctrl_h)
                                     .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                        if this.shadowbox_title_b.focus_handle(cx).is_focused(window)
+                                        if this
+                                            .shadowbox_title_b
+                                            .focus_handle(cx)
+                                            .is_focused(window)
                                         {
                                             window.blur(cx);
                                         }

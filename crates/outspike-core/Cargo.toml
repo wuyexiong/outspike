@@ -18,5 +18,8 @@ imbl.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
+[build-dependencies]
+toml = "0.8"
+
 [lints]
 workspace = true

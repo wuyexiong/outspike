@@ -1,0 +1,567 @@
+# Custom Niche Pack Editor Dialog & Dual-Page Preferences Workbench (`src/dialogs/`).
+
+# PackEditorDialog (`src/dialogs/pack_editor_dialog.rs`)
+
+[pack_lang_en]
+en = "English (EN)"
+zh_cn = "英文 (EN)"
+zh_tw = "英文 (EN)"
+ja = "英語 (EN)"
+ko = "영어 (EN)"
+
+[pack_lang_zh]
+en = "Chinese (ZH)"
+zh_cn = "中文 (ZH)"
+zh_tw = "中文 (ZH)"
+ja = "中国語 (ZH)"
+ko = "중국어 (ZH)"
+
+[pack_lang_ja]
+en = "Japanese (JA)"
+zh_cn = "日文 (JA)"
+zh_tw = "日文 (JA)"
+ja = "日本語 (JA)"
+ko = "일본어 (JA)"
+
+[pack_lang_es]
+en = "Spanish (ES)"
+zh_cn = "西语 (ES)"
+zh_tw = "西語 (ES)"
+ja = "スペイン語 (ES)"
+ko = "스페인어 (ES)"
+
+[pack_lang_ko]
+en = "Korean (KO)"
+zh_cn = "韩语 (KO)"
+zh_tw = "韓語 (KO)"
+ja = "韓国語 (KO)"
+ko = "한국어 (KO)"
+
+[pack_lang_any]
+en = "Global (Any)"
+zh_cn = "全球不限语种"
+zh_tw = "全球不限語種"
+ja = "全世界 (全言語)"
+ko = "글로벌 (언어 무관)"
+
+[pack_subs_unlimited]
+en = "Any"
+zh_cn = "不限"
+zh_tw = "不限"
+ja = "上限なし"
+ko = "제한 없음"
+
+[pack_icon_header]
+en = "Lucide Vector Icon (Zero-Emoji Specification)"
+zh_cn = "精选 Lucide 纯矢量图标（严格禁止 Emoji）"
+zh_tw = "精選 Lucide 純向量圖示（嚴格禁止 Emoji）"
+ja = "Lucide ベクターアイコン（絵文字禁止仕様）"
+ko = "Lucide 벡터 아이콘 (이모지 금지 규격)"
+
+[pack_templates_header]
+en = "Quick-Fill High-SNR Templates (AI / CS / App / Startup / Business)"
+zh_cn = "一键套用高信噪比赛道模板（AI / 计算机 / App / 创业 / 商业）"
+zh_tw = "一鍵套用高訊噪比賽道範本（AI / 電腦科學 / App / 創業 / 商業）"
+ja = "高精度テンプレートをワンクリック適用（AI / CS / アプリ / 起業 / ビジネス）"
+ko = "고신호 니치 템플릿 원클릭 적용 (AI / CS / 앱 / 스타트업 / 비즈니스)"
+
+[pack_active_seeds_count]
+en = "Active Seeds: {enabled}/{total}"
+zh_cn = "启用种子词：{enabled}/{total}"
+zh_tw = "啟用種子詞：{enabled}/{total}"
+ja = "有効シード: {enabled}/{total}"
+ko = "활성 시드: {enabled}/{total}"
+
+[pack_top45_guardrail_pill]
+en = "Top-45 Guardrail"
+zh_cn = "Top-45 护栏"
+zh_tw = "Top-45 護欄"
+ja = "上位45保護"
+ko = "상위 45 가드레일"
+
+[pack_enable_all_seeds]
+en = "Enable All"
+zh_cn = "全部启用"
+zh_tw = "全部啟用"
+ja = "すべて有効化"
+ko = "모두 활성화"
+
+[pack_seed_paused]
+en = "PAUSED"
+zh_cn = "已暂停"
+zh_tw = "已暫停"
+ja = "停止中"
+ko = "일시중지"
+
+[pack_seed_on]
+en = "ON"
+zh_cn = "启用"
+zh_tw = "啟用"
+ja = "有効"
+ko = "활성"
+
+[pack_name_label]
+en = "Niche Pack Name"
+zh_cn = "赛道包名称"
+zh_tw = "賽道包名稱"
+ja = "ジャンルパック名"
+ko = "니치 팩 이름"
+
+[pack_name_placeholder]
+en = "e.g. Camera & Filmmaking"
+zh_cn = "例如：摄影器材与电影感"
+zh_tw = "例如：攝影器材與電影感"
+ja = "例: カメラ機材・映像制作"
+ko = "예: 카메라 장비 및 영상 제작"
+
+[pack_clone_suffix]
+en = "{base} (Custom)"
+zh_cn = "{base}（自定义）"
+zh_tw = "{base}（自訂）"
+ja = "{base}（カスタム）"
+ko = "{base} (커스텀)"
+
+[pack_seeds_field_label]
+en = "Seed Search Phrases ({enabled}/{total} active · click chips below to pause/enable)"
+zh_cn = "种子搜索句式（当前启用 {enabled}/{total} 条 · 点击下方词条可单独启停控配额）"
+zh_tw = "種子搜尋句式（目前啟用 {enabled}/{total} 條 · 點擊下方詞條可單獨啟停控配額）"
+ja = "シード検索フレーズ（有効 {enabled}/{total} 件 · 下のチップをクリックして個別に一時停止/有効化）"
+ko = "시드 검색 문구 ({enabled}/{total}개 활성 · 아래 칩을 클릭하여 개별 일시중지/활성화로 할당량 조절)"
+
+[pack_seeds_field_desc]
+en = "One phrase per line. Toggle individual phrases below to save API quota without deleting them."
+zh_cn = "每行输入一条高意图爆款句式；可在下方单独暂停某条种子词以精细节省配额而不丢失原词。"
+zh_tw = "每行輸入一條高意圖爆款句式；可在下方單獨暫停某條種子詞以精細節省配額而不遺失原詞。"
+ja = "1行に1フレーズ入力。削除せずに下のチップで個別停止してAPI消費枠を節約できます。"
+ko = "한 줄에 하나씩 입력하세요. 문구를 삭제하지 않고 아래에서 개별 중지하여 API 할당량을 절약할 수 있습니다."
+
+[pack_queries_placeholder]
+en = "camera gear i wish i bought sooner\nhonest review after 1 year camera\ncinematography mistakes beginners make"
+zh_cn = "camera gear i wish i bought sooner\nhonest review after 1 year camera\n摄影新手最容易踩的坑"
+zh_tw = "camera gear i wish i bought sooner\nhonest review after 1 year camera\n攝影新手最容易踩的坑"
+ja = "camera gear i wish i bought sooner\nhonest review after 1 year camera\n映像制作 初心者 失敗"
+ko = "camera gear i wish i bought sooner\nhonest review after 1 year camera\n카메라 입문자 흔한 실수"
+
+[pack_default_lang_label]
+en = "Default Language"
+zh_cn = "默认检索语种"
+zh_tw = "預設檢索語種"
+ja = "既定の検索言語"
+ko = "기본 검색 언어"
+
+[pack_default_max_subs_label]
+en = "Default Max Subscribers"
+zh_cn = "默认频道订阅上限"
+zh_tw = "預設頻道訂閱上限"
+ja = "既定の最大登録者数"
+ko = "기본 최대 구독자 상한"
+
+[pack_btn_reset_builtins]
+en = "Reset Built-ins"
+zh_cn = "重置内置包"
+zh_tw = "重設內建包"
+ja = "内蔵を初期化"
+ko = "기본 팩 복원"
+
+[pack_btn_save]
+en = "Save Niche Pack"
+zh_cn = "保存赛道包"
+zh_tw = "儲存賽道包"
+ja = "パックを保存"
+ko = "니치 팩 저장"
+
+[pack_toast_saved]
+en = "Saved custom Niche Pack \"{name}\" ({enabled_cnt}/{total_cnt} active seed phrases)."
+zh_cn = "已保存自定义赛道包「{name}」（启用 {enabled_cnt}/{total_cnt} 条种子句式）。"
+zh_tw = "已儲存自訂賽道包「{name}」（啟用 {enabled_cnt}/{total_cnt} 條種子句式）。"
+ja = "カスタムパック「{name}」を保存しました（有効シード {enabled_cnt}/{total_cnt} 件）。"
+ko = "커스텀 니치 팩 \"{name}\"을(를) 저장했습니다(활성 시드 {enabled_cnt}/{total_cnt}개)."
+
+# Settings Workbench (`src/dialogs/settings_dialog/*`)
+
+[settings_dialog_title]
+en = "Outspike Preferences"
+zh_cn = "Outspike 系统偏好设置"
+zh_tw = "Outspike 系統偏好設定"
+ja = "Outspike 環境設定"
+ko = "Outspike 환경설정"
+
+[settings_nav_general]
+en = "General & Network"
+zh_cn = "通用与网络"
+zh_tw = "一般與網路"
+ja = "一般・ネットワーク"
+ko = "일반 및 네트워크"
+
+[settings_nav_appearance]
+en = "Appearance & Icon"
+zh_cn = "外观与图标"
+zh_tw = "外觀與圖示"
+ja = "外観・アイコン"
+ko = "외관 및 아이콘"
+
+[settings_btn_save]
+en = "Save Settings"
+zh_cn = "保存设置"
+zh_tw = "儲存設定"
+ja = "設定を保存"
+ko = "설정 저장"
+
+[settings_toast_saved]
+en = "Settings saved securely."
+zh_cn = "系统设置与外观偏好已安全保存。"
+zh_tw = "系統設定與外觀偏好已安全儲存。"
+ja = "設定と外観を安全に保存しました。"
+ko = "시스템 및 외관 설정이 안전하게 저장되었습니다."
+
+[settings_api_key_title]
+en = "YouTube Data API v3 Key"
+zh_cn = "YouTube Data API v3 密钥"
+zh_tw = "YouTube Data API v3 金鑰"
+ja = "YouTube Data API v3 キー"
+ko = "YouTube Data API v3 키"
+
+[settings_api_key_placeholder_env]
+en = "Provided via OUTSPIKE_YOUTUBE_API_KEY (in-memory only)"
+zh_cn = "当前由环境变量 OUTSPIKE_YOUTUBE_API_KEY 注入（不落盘）"
+zh_tw = "目前由環境變數 OUTSPIKE_YOUTUBE_API_KEY 注入（不寫入磁碟）"
+ja = "環境変数 OUTSPIKE_YOUTUBE_API_KEY から注入中（ディスク非保存）"
+ko = "환경 변수 OUTSPIKE_YOUTUBE_API_KEY로 주입됨 (디스크 미저장)"
+
+[settings_api_key_placeholder_input]
+en = "Paste YouTube Data API v3 Key (AIzaSy...)"
+zh_cn = "粘贴 YouTube Data API v3 密钥 (AIzaSy...)"
+zh_tw = "貼上 YouTube Data API v3 金鑰 (AIzaSy...)"
+ja = "YouTube Data API v3 キーを貼り付け (AIzaSy...)"
+ko = "YouTube Data API v3 키 붙여넣기 (AIzaSy...)"
+
+[settings_proxy_title]
+en = "HTTP / SOCKS5 Proxy"
+zh_cn = "HTTP / SOCKS5 本地代理"
+zh_tw = "HTTP / SOCKS5 本機代理"
+ja = "HTTP / SOCKS5 プロキシ"
+ko = "HTTP / SOCKS5 로컬 프록시"
+
+[settings_proxy_placeholder]
+en = "Empty = System proxy | http://127.0.0.1:7897 | 'none' = direct"
+zh_cn = "留空 = 自动系统代理 | http://127.0.0.1:7897 | none = 强制直连"
+zh_tw = "留空 = 自動系統代理 | http://127.0.0.1:7897 | none = 強制直連"
+ja = "空欄 = OSプロキシ | http://127.0.0.1:7897 | none = 直接接続"
+ko = "비워둠 = 시스템 프록시 | http://127.0.0.1:7897 | none = 직접 연결"
+
+[settings_my_channel_placeholder]
+en = "@yourhandle or UC... channel ID (optional, for Creator Lab benchmarking)"
+zh_cn = "@yourhandle 或 UC... 频道 ID（可选，用于 Creator Lab 个人频道对标）"
+zh_tw = "@yourhandle 或 UC... 頻道 ID（選填，用於 Creator Lab 個人頻道對標）"
+ja = "@yourhandle または UC... チャンネルID（任意・自チャンネル比較用）"
+ko = "@yourhandle 또는 UC... 채널 ID (선택 사항, 크리에이터 랩 내 채널 비교용)"
+
+[settings_theme_search_placeholder]
+en = "Search themes..."
+zh_cn = "搜索主题名称..."
+zh_tw = "搜尋主題名稱..."
+ja = "テーマを検索..."
+ko = "테마 이름 검색..."
+
+[settings_key_badge_env]
+en = "{env_var} Env (Zero-Disk)"
+zh_cn = "环境变量 {env_var}（不落盘）"
+zh_tw = "環境變數 {env_var}（不落盤）"
+ja = "環境変数 {env_var}（非保存）"
+ko = "환경 변수 {env_var} (디스크 미저장)"
+
+[settings_key_badge_isolated]
+en = "0600 Local AES-256-GCM Vault"
+zh_cn = "0600 本地隔离加密库"
+zh_tw = "0600 本機隔離加密庫"
+ja = "0600 ローカル AES-256-GCM 保管庫"
+ko = "0600 로컬 AES-256-GCM 암호화 볼트"
+
+[settings_key_badge_encrypted]
+en = "{vault_name} Encrypted"
+zh_cn = "{vault_name}已加密存储"
+zh_tw = "{vault_name}已加密儲存"
+ja = "{vault_name} に暗号化保存済"
+ko = "{vault_name} 암호화 저장됨"
+
+[settings_key_badge_stored_in]
+en = "Stored in {vault_name}"
+zh_cn = "将加密存入{vault_name}"
+zh_tw = "將加密存入{vault_name}"
+ja = "{vault_name} に暗号化保存"
+ko = "{vault_name}에 암호화 저장"
+
+[settings_key_desc_env]
+en = "Active via OUTSPIKE_YOUTUBE_API_KEY environment variable (in-memory only; never written to disk)."
+zh_cn = "当前由环境变量 OUTSPIKE_YOUTUBE_API_KEY 注入（仅内存生效，绝不落盘）。"
+zh_tw = "目前由環境變數 OUTSPIKE_YOUTUBE_API_KEY 注入（僅記憶體生效，絕不寫入磁碟）。"
+ja = "環境変数 OUTSPIKE_YOUTUBE_API_KEY から有効化されています（メモリ上のみ・ディスク書き込みなし）。"
+ko = "OUTSPIKE_YOUTUBE_API_KEY 환경 변수를 통해 활성화됨(메모리 전용, 디스크에 기록되지 않음)."
+
+[settings_key_desc_macos]
+en = "Free 10,000 daily quota units (resets Midnight PT). Machine-bound AES-256-GCM 0600 file; also supports OUTSPIKE_YOUTUBE_API_KEY."
+zh_cn = "官方每日免费赠送 10,000 点额度（太平洋午夜重置），本机 AES-256-GCM 加密存于 0600 隔离文件（亦支持 OUTSPIKE_YOUTUBE_API_KEY）。"
+zh_tw = "官方每日免費贈送 10,000 點額度（太平洋午夜重置），本機 AES-256-GCM 加密存於 0600 隔離檔案（亦支援 OUTSPIKE_YOUTUBE_API_KEY）。"
+ja = "毎日 10,000 単位の無料枠（太平洋時間0時リセット）。端末固有 AES-256-GCM 0600 ファイルに暗号化保存（OUTSPIKE_YOUTUBE_API_KEY も対応）。"
+ko = "매일 무료 10,000 할당량 유닛 제공(태평양 자정 초기화). 기기 귀속 AES-256-GCM 0600 파일에 암호화 보관(OUTSPIKE_YOUTUBE_API_KEY 지원)."
+
+[settings_key_desc_vault]
+en = "Free 10,000 daily quota units (resets Midnight PT). Encrypted in {vault_name}; also supports {env_var}."
+zh_cn = "官方每日免费赠送 10,000 点额度（太平洋午夜重置），加密托管于{vault_name}（亦支持 {env_var} 环境变量）。"
+zh_tw = "官方每日免費贈送 10,000 點額度（太平洋午夜重置），加密託管於{vault_name}（亦支援 {env_var} 環境變數）。"
+ja = "毎日 10,000 単位の無料枠（太平洋時間0時リセット）。{vault_name} に暗号化保存（{env_var} 環境変数も対応）。"
+ko = "매일 무료 10,000 할당량 유닛 제공(태평양 자정 초기화). {vault_name}에 암호화 보관({env_var} 환경 변수 지원)."
+
+[settings_proxy_desc]
+en = "Leave empty to auto-follow OS proxy (env vars & macOS/Windows manual system proxy; PAC scripts unsupported). Enter 'none' for direct connection."
+zh_cn = "留空自动跟随系统代理（支持环境变量与 macOS/Windows 系统手动代理，不含 PAC 脚本）；填入 none 强制直连。"
+zh_tw = "留空自動跟隨系統代理（支援環境變數與 macOS/Windows 系統手動代理，不含 PAC 腳本）；填入 none 強制直連。"
+ja = "空欄でOSシステムプロキシに自動追従（環境変数および macOS/Windows 手動プロキシ対応・PAC非対応）。none で直接接続。"
+ko = "비워두면 OS 시스템 프록시를 자동 적용합니다(환경 변수 및 macOS/Windows 수동 프록시 지원, PAC 미지원). 직접 연결하려면 none을 입력하세요."
+
+[settings_btn_test_ping]
+en = "Test Ping"
+zh_cn = "测试 Ping"
+zh_tw = "測試 Ping"
+ja = "接続テスト"
+ko = "핑 테스트"
+
+[settings_ping_testing]
+en = "Testing..."
+zh_cn = "测速中..."
+zh_tw = "測速中..."
+ja = "テスト中..."
+ko = "테스트 중..."
+
+[settings_my_channel_label]
+en = "My YouTube Channel (Creator Lab Benchmark)"
+zh_cn = "我的 YouTube 频道（Creator Lab 个人对标）"
+zh_tw = "我的 YouTube 頻道（Creator Lab 個人對標）"
+ja = "自分の YouTube チャンネル（Creator Lab 比較基準）"
+ko = "내 YouTube 채널 (크리에이터 랩 벤치마크)"
+
+[settings_my_channel_desc]
+en = "Bind your own @handle to track your true long-form median and benchmark peer channels side-by-side."
+zh_cn = "绑定你自己的频道 @handle，复盘自身真实长片中位数并在浏览对标同行时自动显示横向对照。"
+zh_tw = "綁定你自己的頻道 @handle，復盤自身真實長片中位數並在瀏覽對標同行時自動顯示橫向對照。"
+ja = "自身の @handle を連携すると、長尺動画の中央値を追跡し他チャンネルと横並びで比較できます。"
+ko = "내 채널 @handle을 연동하여 실제 장편 조회수 중앙값을 추적하고 경쟁 채널과 나란히 비교합니다."
+
+[settings_lang_title]
+en = "Interface Language"
+zh_cn = "界面显示语言"
+zh_tw = "介面顯示語言"
+ja = "表示言語"
+ko = "인터페이스 표시 언어"
+
+[settings_lang_desc]
+en = "Live preview across the entire studio (Cancel restores previous language)."
+zh_cn = "全工作台即时预览切换（点击取消可一键回滚至原语言）。"
+zh_tw = "全工作台即時預覽切換（點擊取消可一鍵回滾至原語言）。"
+ja = "スタジオ全体に即時プレビュー反映（キャンセルで元の言語に戻ります）。"
+ko = "스튜디오 전체 실시간 미리보기 적용 (취소 시 이전 언어로 복원)."
+
+[settings_cache_box_title]
+en = "Local SQLite & Thumbnail Cache"
+zh_cn = "本地 SQLite 与封面缩略图缓存"
+zh_tw = "本機 SQLite 與封面縮圖快取"
+ja = "ローカル SQLite・サムネイルキャッシュ"
+ko = "로컬 SQLite 및 썸네일 캐시"
+
+[settings_btn_logs]
+en = "Logs"
+zh_cn = "打开日志"
+zh_tw = "開啟日誌"
+ja = "ログ"
+ko = "로그 열기"
+
+[settings_btn_clear_24h_cache]
+en = "Clear 24h Cache"
+zh_cn = "清空 24h 缓存"
+zh_tw = "清空 24h 快取"
+ja = "24hキャッシュ消去"
+ko = "24h 캐시 비우기"
+
+[settings_clear_cache_alert_title]
+en = "Clear Local API & Thumbnail Cache?"
+zh_cn = "确认清空本地缓存与缩略图？"
+zh_tw = "確認清空本機快取與縮圖？"
+ja = "ローカル API キャッシュとサムネイルを消去しますか？"
+ko = "로컬 API 및 썸네일 캐시를 비우시겠습니까?"
+
+[settings_clear_cache_alert_desc]
+en = "This will remove the 24h YouTube API response cache and downloaded thumbnails (currently {size_human}). Your Saved Bookmarks, Channel Watchlist, Custom Niche Packs, and API Key will be preserved."
+zh_cn = "将清除 24 小时 API 响应缓存、未收藏的临时扫描结果及本地封面缩略图（当前占用 {size_human}）。已收藏样板视频、追踪频道库、自定义赛道包与 API 密钥均完整保留。"
+zh_tw = "將清除 24 小時 API 回應快取、未收藏的暫存掃描結果及本機封面縮圖（目前佔用 {size_human}）。已收藏樣板影片、追蹤頻道庫、自訂賽道包與 API 金鑰均完整保留。"
+ja = "24時間以内の API キャッシュと保存済みサムネイル（現在 {size_human}）を消去します。ブックマーク、ウォッチリスト、カスタムパック、APIキーは保持されます。"
+ko = "24시간 API 응답 캐시와 다운로드된 썸네일(현재 {size_human})을 삭제합니다. 저장된 북마크, 워치리스트, 커스텀 니치 팩 및 API 키는 그대로 유지됩니다."
+
+[settings_clear_cache_confirm]
+en = "Clear Cache"
+zh_cn = "确认清空"
+zh_tw = "確認清空"
+ja = "キャッシュを消去"
+ko = "캐시 비우기"
+
+[settings_toast_cache_cleared]
+en = "Cleared 24h API cache and local thumbnails (bookmarks preserved)."
+zh_cn = "已清空 24h API 缓存与本地封面文件（已收藏视频完整保留）。"
+zh_tw = "已清空 24h API 快取與本機封面檔案（已收藏影片完整保留）。"
+ja = "24h API キャッシュとサムネイルを消去しました（ブックマークは保持）。"
+ko = "24시간 API 캐시와 로컬 썸네일을 비웠습니다(북마크 유지됨)."
+
+# Appearance & Icon Page (`src/dialogs/settings_dialog/appearance_page.rs`)
+
+[appearance_mode_title]
+en = "Appearance Mode"
+zh_cn = "外观模式"
+zh_tw = "外觀模式"
+ja = "外観モード"
+ko = "외관 모드"
+
+[appearance_mode_desc]
+en = "Fixed Light/Dark mode or follow OS appearance automatically."
+zh_cn = "固定浅色/深色主题，或随系统外观自动切换（支持原生标题栏材质同步）。"
+zh_tw = "固定淺色/深色主題，或隨系統外觀自動切換（支援原生標題列材質同步）。"
+ja = "ライト/ダーク固定、またはOSの外観設定に自動追従します。"
+ko = "라이트/다크 모드 고정 또는 OS 시스템 외관에 맞춰 자동 전환합니다."
+
+[mode_light]
+en = "Light"
+zh_cn = "浅色"
+zh_tw = "淺色"
+ja = "ライト"
+ko = "라이트"
+
+[mode_dark]
+en = "Dark"
+zh_cn = "深色"
+zh_tw = "深色"
+ja = "ダーク"
+ko = "다크"
+
+[mode_light_short]
+en = "Light"
+zh_cn = "浅"
+zh_tw = "淺"
+ja = "明"
+ko = "밝음"
+
+[mode_dark_short]
+en = "Dark"
+zh_cn = "深"
+zh_tw = "深"
+ja = "暗"
+ko = "어두움"
+
+[appearance_icon_title]
+en = "Application Icon"
+zh_cn = "应用图标 (macOS)"
+zh_tw = "應用程式圖示 (macOS)"
+ja = "アプリアイコン (macOS)"
+ko = "앱 아이콘 (macOS)"
+
+[appearance_icon_desc]
+en = "Live Dock preview on click; Save Settings persists to Finder & Launchpad."
+zh_cn = "点击即刻实时预览 Dock 图标；点击「保存设置」同步持久化至访达与启动台。"
+zh_tw = "點擊即刻即時預覽 Dock 圖示；點擊「儲存設定」同步持久化至 Finder 與啟動台。"
+ja = "クリックで Dock アイコンを即時プレビュー。「設定を保存」で Finder に永続反映します。"
+ko = "클릭 시 Dock 아이콘 실시간 미리보기; '설정 저장'을 누르면 Finder에 영구 반영됩니다."
+
+[icon_amber_ice]
+en = "Amber Ice"
+zh_cn = "琥珀冰晶"
+zh_tw = "琥珀冰晶"
+ja = "アンバーアイス"
+ko = "앰버 아이스"
+
+[icon_obsidian]
+en = "Obsidian"
+zh_cn = "暗黑曜石"
+zh_tw = "暗黑曜石"
+ja = "オブシディアン"
+ko = "옵시디언"
+
+[icon_quartz]
+en = "Quartz"
+zh_cn = "银白石英"
+zh_tw = "銀白石英"
+ja = "クォーツ"
+ko = "쿼츠"
+
+[icon_prism]
+en = "Cyber Prism"
+zh_cn = "赛博棱镜"
+zh_tw = "賽博稜鏡"
+ja = "サイバープリズム"
+ko = "사이버 프리즘"
+
+[appearance_radius_title]
+en = "Corner Radius"
+zh_cn = "控件圆角档位"
+zh_tw = "控制項圓角檔位"
+ja = "角丸スタイル"
+ko = "모서리 둥글기"
+
+[appearance_radius_desc]
+en = "Roundness of buttons, cards, and inputs."
+zh_cn = "统一切换全工作台按钮、卡片、输入框与胶囊圆角风格。"
+zh_tw = "統一切換全工作台按鈕、卡片、輸入框與膠囊圓角風格。"
+ja = "ボタン、カード、入力欄の角丸スタイルを一括変更します。"
+ko = "버튼, 카드, 입력창의 모서리 둥글기를 일괄 변경합니다."
+
+[radius_sharp]
+en = "Sharp (0px)"
+zh_cn = "直角 (0px)"
+zh_tw = "直角 (0px)"
+ja = "シャープ (0px)"
+ko = "직각 (0px)"
+
+[radius_default]
+en = "Default"
+zh_cn = "默认"
+zh_tw = "預設"
+ja = "標準"
+ko = "기본"
+
+[radius_round]
+en = "Round (12px)"
+zh_cn = "圆润 (12px)"
+zh_tw = "圓潤 (12px)"
+ja = "ラウンド (12px)"
+ko = "둥글게 (12px)"
+
+[appearance_scale_title]
+en = "Interface Scale"
+zh_cn = "界面缩放比例"
+zh_tw = "介面縮放比例"
+ja = "表示スケール"
+ko = "인터페이스 배율"
+
+[appearance_scale_desc]
+en = "Scale workbench typography and control density."
+zh_cn = "联动缩放全工作台基准字号与交互控件密度。"
+zh_tw = "連動縮放全工作台基準字級與互動控制項密度。"
+ja = "フォントサイズとコントロール密度を一括スケーリングします。"
+ko = "글꼴 크기와 컨트롤 밀도를 연동하여 배율을 조정합니다."
+
+[appearance_theme_title]
+en = "Color Theme"
+zh_cn = "配色主题"
+zh_tw = "配色主題"
+ja = "カラーテーマ"
+ko = "컬러 테마"
+
+[theme_filter_all]
+en = "All"
+zh_cn = "全部"
+zh_tw = "全部"
+ja = "すべて"
+ko = "전체"
+
+[theme_empty_no_match]
+en = "No matching themes found."
+zh_cn = "未找到匹配的配色主题。"
+zh_tw = "找不到符合的配色主題。"
+ja = "一致するカラーテーマが見つかりません。"
+ko = "일치하는 컬러 테마가 없습니다."

@@ -1,0 +1,446 @@
+# Shared UI & domain primitives, OS facility names, and core enum labels.
+
+[app_name]
+en = "OUTSPIKE"
+zh_cn = "OUTSPIKE"
+zh_tw = "OUTSPIKE"
+ja = "OUTSPIKE"
+ko = "OUTSPIKE"
+
+[follow_system]
+en = "Follow System"
+zh_cn = "跟随系统"
+zh_tw = "跟隨系統"
+ja = "システムに従う"
+ko = "시스템 설정 따르기"
+
+[follow_system_resolved]
+en = "Follow System ({native})"
+zh_cn = "跟随系统 ({native})"
+zh_tw = "跟隨系統 ({native})"
+ja = "システムに従う ({native})"
+ko = "시스템 설정 ({native})"
+
+[action_save]
+en = "Save"
+zh_cn = "保存"
+zh_tw = "儲存"
+ja = "保存"
+ko = "저장"
+
+[action_saved]
+en = "Saved"
+zh_cn = "已收藏"
+zh_tw = "已收藏"
+ja = "保存済"
+ko = "저장됨"
+
+[action_cancel]
+en = "Cancel"
+zh_cn = "取消"
+zh_tw = "取消"
+ja = "キャンセル"
+ko = "취소"
+
+[action_delete]
+en = "Delete"
+zh_cn = "删除"
+zh_tw = "刪除"
+ja = "削除"
+ko = "삭제"
+
+[action_edit]
+en = "Edit"
+zh_cn = "编辑"
+zh_tw = "編輯"
+ja = "編集"
+ko = "편집"
+
+[action_close]
+en = "Close"
+zh_cn = "关闭"
+zh_tw = "關閉"
+ja = "閉じる"
+ko = "닫기"
+
+[action_reset]
+en = "Reset"
+zh_cn = "重置"
+zh_tw = "重設"
+ja = "リセット"
+ko = "초기화"
+
+[action_copy]
+en = "Copy"
+zh_cn = "复制"
+zh_tw = "複製"
+ja = "コピー"
+ko = "복사"
+
+[action_export]
+en = "Export"
+zh_cn = "导出"
+zh_tw = "匯出"
+ja = "書き出し"
+ko = "내보내기"
+
+[vault_macos]
+en = "Local 0600 Vault"
+zh_cn = "本地 0600 加密库"
+zh_tw = "本機 0600 加密庫"
+ja = "ローカル 0600 暗号保管庫"
+ko = "로컬 0600 암호화 볼트"
+
+[vault_windows]
+en = "Windows Credential Manager"
+zh_cn = "Windows 凭据管理器"
+zh_tw = "Windows 認證管理員"
+ja = "Windows 資格情報マネージャー"
+ko = "Windows 자격 증명 관리자"
+
+[vault_linux]
+en = "OS Secret Service"
+zh_cn = "系统密钥环"
+zh_tw = "系統金鑰環"
+ja = "OS シークレットサービス"
+ko = "OS 시크릿 서비스"
+
+[file_manager_macos]
+en = "Finder"
+zh_cn = "访达"
+zh_tw = "Finder"
+ja = "Finder"
+ko = "Finder"
+
+[file_manager_windows]
+en = "Explorer"
+zh_cn = "资源管理器"
+zh_tw = "檔案總管"
+ja = "エクスプローラー"
+ko = "파일 탐색기"
+
+[file_manager_linux]
+en = "File Manager"
+zh_cn = "文件管理器"
+zh_tw = "檔案管理員"
+ja = "ファイルマネージャー"
+ko = "파일 관리자"
+
+# Core domain model enum labels (`models/mod.rs` & `models/studio.rs`)
+
+[search_order_relevance]
+en = "Relevance"
+zh_cn = "相关性 (保低粉)"
+zh_tw = "關聯性 (保低粉)"
+ja = "関連度 (小規模優先)"
+ko = "관련성 (소규모 우선)"
+
+[search_order_view_count]
+en = "View Count"
+zh_cn = "播放量直排"
+zh_tw = "觀看數直排"
+ja = "再生回数順"
+ko = "조회수 순"
+
+[view_mode_grid]
+en = "Grid"
+zh_cn = "封面墙"
+zh_tw = "封面牆"
+ja = "グリッド"
+ko = "그리드"
+
+[view_mode_table]
+en = "Table"
+zh_cn = "紧凑热榜"
+zh_tw = "緊湊熱榜"
+ja = "テーブル"
+ko = "테이블"
+
+[radar_mode_outlier]
+en = "Outlier"
+zh_cn = "低粉黑马"
+zh_tw = "低粉黑馬"
+ja = "異常値発掘"
+ko = "저구독 다크호스"
+
+[radar_mode_fresh_breakout]
+en = "Fresh Breakout"
+zh_cn = "最新爆款"
+zh_tw = "最新爆款"
+ja = "急上昇ヒット"
+ko = "최신 급상승"
+
+[style_teardown]
+en = "Case Teardown"
+zh_cn = "商业/案例拆解"
+zh_tw = "商業/案例拆解"
+ja = "事例・構造解剖"
+ko = "사례/비즈니스 해부"
+
+[style_vlog]
+en = "Creator Vlog"
+zh_cn = "个人经验/Vlog"
+zh_tw = "個人經驗/Vlog"
+ja = "個人体験・Vlog"
+ko = "개인 경험/브이로그"
+
+[sort_teardown_priority]
+en = "Teardown Score"
+zh_cn = "拆解综合优先度"
+zh_tw = "拆解綜合優先度"
+ja = "解剖優先スコア"
+ko = "해부 종합 우선순위"
+
+[sort_outlier_multiplier]
+en = "Outlier Multiplier"
+zh_cn = "中位数异常倍数"
+zh_tw = "中位數異常倍數"
+ja = "中央値異常倍率"
+ko = "중앙값 이상치 배수"
+
+[sort_velocity_multiplier]
+en = "Velocity Multiplier"
+zh_cn = "相对流速倍数"
+zh_tw = "相對流速倍數"
+ja = "相対初速倍率"
+ko = "상대 속도 배수"
+
+[sort_views_per_hour]
+en = "VPH Velocity"
+zh_cn = "小时飙升 (VPH)"
+zh_tw = "小時飆升 (VPH)"
+ja = "時間再生速度 (VPH)"
+ko = "시간당 조회수 (VPH)"
+
+[sort_views_to_subs]
+en = "Views / Subs"
+zh_cn = "播粉比 (播放/订阅)"
+zh_tw = "觀訂比 (觀看/訂閱)"
+ja = "再生/登録比"
+ko = "조회/구독 비율"
+
+[sort_total_views]
+en = "Total Views"
+zh_cn = "单条总播放量"
+zh_tw = "單支總觀看數"
+ja = "総再生回数"
+ko = "총 조회수"
+
+[sort_views_per_day]
+en = "Daily Velocity"
+zh_cn = "日均播放增速"
+zh_tw = "日均觀看增速"
+ja = "日次再生速度"
+ko = "일평균 조회 속도"
+
+[sort_newest]
+en = "Newest First"
+zh_cn = "最新发布优先"
+zh_tw = "最新發布優先"
+ja = "公開が新しい順"
+ko = "최신 업로드 순"
+
+[sort_lowest_subs]
+en = "Lowest Subs"
+zh_cn = "极低订阅优先"
+zh_tw = "極低訂閱優先"
+ja = "登録者が少ない順"
+ko = "최저 구독자 순"
+
+[watchlist_dur_longform]
+en = "Longform >=3m"
+zh_cn = "仅长片 >=3分"
+zh_tw = "僅長片 >=3分"
+ja = "長尺のみ >=3分"
+ko = "장편만 >=3분"
+
+[watchlist_dur_clips]
+en = "Clips >=1m"
+zh_cn = "含短片 >=1分"
+zh_tw = "含短片 >=1分"
+ja = "短尺含む >=1分"
+ko = "클립 포함 >=1분"
+
+[watchlist_dur_all]
+en = "All incl. Shorts"
+zh_cn = "全部含 Shorts"
+zh_tw = "全部含 Shorts"
+ja = "Shorts 含むすべて"
+ko = "Shorts 포함 전체"
+
+[prompt_full_forensic]
+en = "Full Forensic Outlier Teardown"
+zh_cn = "全维爆款基因法医解剖"
+zh_tw = "全維爆款基因法醫解剖"
+ja = "異常値ヒット構造の完全解剖"
+ko = "아웃라이어 흥행 유전자 정밀 해부"
+
+[prompt_ctr_diagnosis]
+en = "Cover x Title CTR Gap Diagnosis"
+zh_cn = "封面 x 标题 CTR 好奇缺口诊断"
+zh_tw = "封面 x 標題 CTR 好奇缺口診斷"
+ja = "サムネ x タイトル CTR ギャップ診断"
+ko = "썸네일 x 제목 CTR 호기심 격차 진단"
+
+[prompt_hook_reverse]
+en = "First 45s Retention Hook Reverse"
+zh_cn = "前 45 秒黄金留存钩子逐句逆向"
+zh_tw = "前 45 秒黃金留存鉤子逐句逆向"
+ja = "冒頭45秒リテンションフック逆算"
+ko = "초반 45초 골든 리텐션 훅 역설계"
+
+[prompt_cross_niche]
+en = "Cross-Niche Structural Adaptation"
+zh_cn = "跨赛道借骨还魂改编蓝图"
+zh_tw = "跨賽道借骨還魂改編藍圖"
+ja = "異ジャンル構造転用ブループリント"
+ko = "타 분야 구조 이식 각색 블루프린트"
+
+[workflow_to_study]
+en = "To Study"
+zh_cn = "待拆解"
+zh_tw = "待拆解"
+ja = "未解剖"
+ko = "분석 대기"
+
+[workflow_adaptable]
+en = "Adaptable"
+zh_cn = "可改编"
+zh_tw = "可改編"
+ja = "転用可"
+ko = "각색 가능"
+
+[workflow_produced]
+en = "Produced"
+zh_cn = "已制作"
+zh_tw = "已製作"
+ja = "制作済"
+ko = "제작 완료"
+
+[lookup_kind_video]
+en = "Video"
+zh_cn = "单条视频"
+zh_tw = "單支影片"
+ja = "単体動画"
+ko = "단일 영상"
+
+[lookup_kind_channel]
+en = "Channel"
+zh_cn = "对标频道"
+zh_tw = "對標頻道"
+ja = "ベンチマークCH"
+ko = "벤치마크 채널"
+
+[lookup_kind_keyword]
+en = "Keyword"
+zh_cn = "关键词"
+zh_tw = "關鍵字"
+ja = "キーワード"
+ko = "키워드"
+
+[swipe_kind_hook]
+en = "Opening Hook"
+zh_cn = "黄金开场钩子"
+zh_tw = "黃金開場鉤子"
+ja = "冒頭フック"
+ko = "오프닝 훅"
+
+[swipe_kind_title_formula]
+en = "Title Formula"
+zh_cn = "标题填空母版"
+zh_tw = "標題填空母版"
+ja = "タイトル型"
+ko = "제목 공식 템플릿"
+
+[swipe_kind_thumbnail_frame]
+en = "Thumbnail Frame"
+zh_cn = "封面视觉骨架"
+zh_tw = "封面視覺骨架"
+ja = "サムネ構図"
+ko = "썸네일 구도 프레임"
+
+[swipe_kind_peak_clip]
+en = "Retention Peak Clip"
+zh_cn = "高留存波峰片段"
+zh_tw = "高留存波峰片段"
+ja = "高維持ピーク区間"
+ko = "리텐션 피크 클립"
+
+# ScanQuotaEstimate formatting (`models/scan_quota.rs`)
+
+[quota_est_paused_compact]
+en = "0 units (seeds paused)"
+zh_cn = "0 点（种子词已暂停）"
+zh_tw = "0 點（種子詞已暫停）"
+ja = "0 pt（シード一時停止）"
+ko = "0 유닛 (시드 일시중지)"
+
+[quota_est_cache_compact]
+en = "0 units (cache hit)"
+zh_cn = "0 点缓存命中"
+zh_tw = "0 點快取命中"
+ja = "0 pt（キャッシュ命中）"
+ko = "0 유닛 (캐시 적중)"
+
+[quota_est_cost_compact]
+en = "~{cost} units"
+zh_cn = "~{cost} 点"
+zh_tw = "~{cost} 點"
+ja = "~{cost} pt"
+ko = "~{cost} 유닛"
+
+[quota_est_paused_with_rem]
+en = "0 units (all seeds paused) · {rem} left"
+zh_cn = "0 点（种子词已全部暂停） · 剩余 {rem} 点"
+zh_tw = "0 點（種子詞已全部暫停） · 剩餘 {rem} 點"
+ja = "0 pt（全シード停止中） · 残り {rem} pt"
+ko = "0 유닛 (모든 시드 중지됨) · 잔여 {rem} 유닛"
+
+[quota_est_cache_with_rem]
+en = "0 units (cache hit) · {rem} left"
+zh_cn = "0 点缓存命中 · 剩余 {rem} 点"
+zh_tw = "0 點快取命中 · 剩餘 {rem} 點"
+ja = "0 pt（キャッシュ命中） · 残り {rem} pt"
+ko = "0 유닛 (캐시 적중) · 잔여 {rem} 유닛"
+
+[quota_est_cost_with_rem]
+en = "~{cost} units · {rem} left"
+zh_cn = "~{cost} 点 · 剩余 {rem} 点"
+zh_tw = "~{cost} 點 · 剩餘 {rem} 點"
+ja = "~{cost} pt · 残り {rem} pt"
+ko = "~{cost} 유닛 · 잔여 {rem} 유닛"
+
+[quota_est_tooltip_all_paused]
+en = "All seed phrases in this Niche Pack are paused (0 API units). Enable at least 1 seed phrase to scan."
+zh_cn = "当前赛道包所有种子词均处于暂停状态（消耗 0 点配额）。请启用至少 1 条种子词后再发起实扫。"
+zh_tw = "目前賽道包所有種子詞均處於暫停狀態（消耗 0 點配額）。請啟用至少 1 條種子詞後再發起掃描。"
+ja = "このパックのシード語句はすべて一時停止中です（消費 0 pt）。スキャンするには少なくとも 1 件を有効にしてください。"
+ko = "이 니치 팩의 모든 시드 문구가 일시중지 상태입니다(0 API 유닛). 스캔하려면 최소 1개 이상의 시드를 활성화하세요."
+
+[quota_est_tooltip_cache_hit]
+en = "Exact local SQLite cache hit (0 API units spent · {rem} remaining today). Hold or click Rescan to force a live refresh."
+zh_cn = "命中本地 SQLite 有效快照（本次消耗 0 点配额 · 今日剩余 {rem} 点）。如需绕过缓存获取实时播放量可点击强制重扫。"
+zh_tw = "命中本機 SQLite 有效快照（本次消耗 0 點配額 · 今日剩餘 {rem} 點）。如需繞過快取取得即時觀看數可點擊強制重掃。"
+ja = "ローカル SQLite キャッシュに命中（消費 0 pt · 本日残り {rem} pt）。最新データを再取得するには再スキャンを実行してください。"
+ko = "로컬 SQLite 캐시 적중(0 API 유닛 소모 · 오늘 잔여 {rem} 유닛). 실시간 조회수를 다시 가져오려면 강제 재스캔을 클릭하세요."
+
+[quota_est_guardrail_top45]
+en = "Top-45 VPH guardrail ON"
+zh_cn = "Top-45 高流速频道护栏开启"
+zh_tw = "Top-45 高流速頻道護欄開啟"
+ja = "上位45高VPHチャンネル保護ON"
+ko = "상위 45 고VPH 채널 가드레일 켜짐"
+
+[quota_est_guardrail_low_sub]
+en = "Low-sub Stage 3 filter"
+zh_cn = "低粉频道前置收敛"
+zh_tw = "低粉頻道前置收斂"
+ja = "小規模CH事前フィルタ"
+ko = "저구독 채널 사전 필터"
+
+[quota_est_tooltip_breakdown]
+en = "Est. ~{cost} units ({enabled}/{total} seeds x {buckets} duration = {search} pts search + ~{hydration} pts Stage 2-4 [{guardrail}, ~{channels} ch]) · Today: {rem} left -> ~{after} after"
+zh_cn = "预估消耗 ~{cost} 点（启用 {enabled}/{total} 词 x {buckets} 档时长 = {search} 点检索 + ~{hydration} 点基线核验 [{guardrail}, ~{channels} 频道]）· 今日剩余 {rem} 点 -> 扫后约剩 {after} 点"
+zh_tw = "預估消耗 ~{cost} 點（啟用 {enabled}/{total} 詞 x {buckets} 檔時長 = {search} 點檢索 + ~{hydration} 點基線核驗 [{guardrail}, ~{channels} 頻道]）· 今日剩餘 {rem} 點 -> 掃後約剩 {after} 點"
+ja = "推定消費 ~{cost} pt（有効 {enabled}/{total} 語 x 長さ {buckets} 区分 = 検索 {search} pt + 基準検証 ~{hydration} pt [{guardrail}, ~{channels} CH]）· 本日残り {rem} pt -> 実行後 ~{after} pt"
+ko = "예상 소모 ~{cost} 유닛 (활성 {enabled}/{total}개 시드 x 길이 {buckets}구간 = 검색 {search} + 기준 검증 ~{hydration} [{guardrail}, ~{channels} 채널]) · 오늘 잔여 {rem} -> 스캔 후 ~{after}"

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     forensics::{VideoChapter, find_transcript_excerpt_at},
-    i18n::Locale,
+    i18n::{Locale, tr},
     models::PLATFORM_YOUTUBE,
     retention::{ProductionHintKind, RetentionPeakWindow},
     scoring::{format_compact_views, format_duration, round2},
@@ -28,8 +28,35 @@ fn infer_act_intent(
     }
     let lower = label.to_ascii_lowercase();
     let is_twist = [
-        "mistake", "problem", "catch", "twist", "flaw", "trap", "warning", "fail", "wrong", "but ",
-        "误区", "反转", "坑", "问题", "陷阱", "转折", "代价",
+        "mistake",
+        "problem",
+        "catch",
+        "twist",
+        "flaw",
+        "trap",
+        "warning",
+        "fail",
+        "wrong",
+        "but ",
+        "误区",
+        "反转",
+        "坑",
+        "问题",
+        "陷阱",
+        "转折",
+        "代价",
+        "誤區",
+        "反轉",
+        "問題",
+        "轉折",
+        "失敗",
+        "落とし穴",
+        "罠",
+        "注意点",
+        "실수",
+        "함정",
+        "반전",
+        "문제",
     ]
     .iter()
     .any(|kw| lower.contains(kw) || label.contains(kw));
@@ -132,53 +159,16 @@ fn build_act_tension_focus(
     locale: Locale,
 ) -> String {
     if has_peak {
-        return match locale {
-            Locale::En => format!(
-                "Verified replay magnet around '{label}': preserve a crisp visual payoff and concrete evidence here."
-            ),
-            Locale::ZhCn => format!(
-                "「{label}」包含已验证的高频回看波峰：务必在此幕配置最清晰的视觉证据或对比结论。"
-            ),
-        };
+        return tr::briefing::tension_peak_magnet(locale, label);
     }
-    match (intent, locale) {
-        (ActIntentKind::ClickConfirmationHook, Locale::En) => {
-            "Confirm the viewer clicked the right video in <=15s and frame the central stakes."
-                .to_owned()
-        }
-        (ActIntentKind::ClickConfirmationHook, Locale::ZhCn) => {
-            "15 秒内确认观众没有点错片，直给反差结果并立住本片主悬念。".to_owned()
-        }
-        (ActIntentKind::SetupAndStakes, Locale::En) => {
-            format!("Frame why '{label}' matters before walking into solutions.")
-        }
-        (ActIntentKind::SetupAndStakes, Locale::ZhCn) => {
-            format!("在给出解法前，先把「{label}」背后的现实代价和卡点讲透。")
-        }
-        (ActIntentKind::EscalationAndProof, Locale::En) => {
-            format!("Prove '{label}' with tangible artifacts rather than abstract claims.")
-        }
-        (ActIntentKind::EscalationAndProof, Locale::ZhCn) => {
-            format!("围绕「{label}」用实测画面、数字或案例实证推进，避免空泛说教。")
-        }
-        (ActIntentKind::TurningPointOrTwist, Locale::En) => {
-            format!("Re-energize attention at '{label}' by contrasting expectation vs reality.")
-        }
-        (ActIntentKind::TurningPointOrTwist, Locale::ZhCn) => {
-            format!("在「{label}」制造预期与现实的反差转折，重新拉起中段注意力。")
-        }
-        (ActIntentKind::PeakPayoff, Locale::En) => {
-            format!("Close the primary curiosity loop inside '{label}' with unambiguous proof.")
-        }
-        (ActIntentKind::PeakPayoff, Locale::ZhCn) => {
-            format!("在「{label}」集中回收开场主悬念，交付最硬核的结果与方法。")
-        }
-        (ActIntentKind::ResolutionAndNextLoop, Locale::En) => {
-            "End swiftly after delivering the takeaway; point naturally to the next audience question."
-                .to_owned()
-        }
-        (ActIntentKind::ResolutionAndNextLoop, Locale::ZhCn) => {
-            "干脆收尾并提炼行动清单，顺势引出观众评论区最关心的下一步话题。".to_owned()
+    match intent {
+        ActIntentKind::ClickConfirmationHook => tr::briefing::tension_click_hook(locale).to_owned(),
+        ActIntentKind::SetupAndStakes => tr::briefing::tension_setup_stakes(locale, label),
+        ActIntentKind::EscalationAndProof => tr::briefing::tension_escalation_proof(locale, label),
+        ActIntentKind::TurningPointOrTwist => tr::briefing::tension_turning_point(locale, label),
+        ActIntentKind::PeakPayoff => tr::briefing::tension_peak_payoff(locale, label),
+        ActIntentKind::ResolutionAndNextLoop => {
+            tr::briefing::tension_resolution_loop(locale).to_owned()
         }
     }
 }
@@ -228,6 +218,7 @@ fn normalize_chapter_windows(
 
 /// Synthesizes a [`StoryBlueprint`] narrative intent contract from a [`VideoInspectReport`].
 /// Always sets `platform = "youtube"` and never locks verbatim sentence templates.
+#[must_use]
 pub fn build_story_blueprint(report: &VideoInspectReport, locale: Locale) -> StoryBlueprint {
     let v = &report.video;
     let total_dur = v.duration_sec.max(60);
@@ -239,16 +230,9 @@ pub fn build_story_blueprint(report: &VideoInspectReport, locale: Locale) -> Sto
         .is_some_and(|p| !p.opening_15s_excerpt.trim().is_empty())
         || !report.golden_hook_transcript.is_empty();
 
-    let click_promise_summary = match locale {
-        Locale::En => format!(
-            "Title ({} chars) + cover promise a clear payoff on \"{}\" (validated at {:.2}x channel median); confirm this premise inside 00:00--00:15 without preamble.",
-            title_sig.char_count, v.title, v.outlier_multiplier
-        ),
-        Locale::ZhCn => format!(
-            "标题（{} 字）与封面共同锚定「{}」的核心回报（已验证跑出频道中位数 {:.2}x）；必须在 00:00--00:15 直接兑现预期、零铺垫切入。",
-            title_sig.char_count, v.title, v.outlier_multiplier
-        ),
-    };
+    let mult_fmt = format!("{:.2}", v.outlier_multiplier);
+    let click_promise_summary =
+        tr::briefing::bp_click_promise_summary(locale, title_sig.char_count, &v.title, &mult_fmt);
 
     let packaging_hypothesis = PackagingHypothesis {
         reference_title: v.title.clone(),
@@ -285,37 +269,19 @@ pub fn build_story_blueprint(report: &VideoInspectReport, locale: Locale) -> Sto
                     (
                         0,
                         hook_end,
-                        locale
-                            .pick("Opening Hook & Click Payoff", "黄金开场与点击承诺兑现")
-                            .to_owned(),
+                        tr::briefing::bp_act_opening_hook(locale).to_owned(),
                     ),
                     (
                         hook_end,
                         p2,
-                        locale
-                            .pick("Context, Baseline & Stakes", "背景基线与痛点铺垫")
-                            .to_owned(),
+                        tr::briefing::bp_act_context_baseline(locale).to_owned(),
                     ),
-                    (
-                        p2,
-                        p3,
-                        locale
-                            .pick("Core Proof & Escalation", "核心实证与层层拆解")
-                            .to_owned(),
-                    ),
-                    (
-                        p3,
-                        p4,
-                        locale
-                            .pick("Peak Reveal & Turning Point", "关键转折与高光爆发")
-                            .to_owned(),
-                    ),
+                    (p2, p3, tr::briefing::bp_act_core_proof(locale).to_owned()),
+                    (p3, p4, tr::briefing::bp_act_peak_reveal(locale).to_owned()),
                     (
                         p4,
                         total_dur,
-                        locale
-                            .pick("Synthesis & Next Loop", "结论收束与延展伏笔")
-                            .to_owned(),
+                        tr::briefing::bp_act_synthesis_loop(locale).to_owned(),
                     ),
                 ],
             )
@@ -331,30 +297,22 @@ pub fn build_story_blueprint(report: &VideoInspectReport, locale: Locale) -> Sto
                     (
                         0,
                         hook_end,
-                        locale
-                            .pick("Opening Hook & Click Payoff", "黄金开场与点击承诺兑现")
-                            .to_owned(),
+                        tr::briefing::bp_act_opening_hook(locale).to_owned(),
                     ),
                     (
                         hook_end,
                         setup_end,
-                        locale
-                            .pick("Context & Core Stakes", "背景建立与冲突赌注")
-                            .to_owned(),
+                        tr::briefing::bp_act_context_stakes(locale).to_owned(),
                     ),
                     (
                         setup_end,
                         body_end,
-                        locale
-                            .pick("Proof Escalation & Core Payoff", "核心拆解、实证与高潮回报")
-                            .to_owned(),
+                        tr::briefing::bp_act_proof_payoff(locale).to_owned(),
                     ),
                     (
                         body_end,
                         total_dur,
-                        locale
-                            .pick("Resolution & Actionable Takeaway", "收束闭环与行动清单")
-                            .to_owned(),
+                        tr::briefing::bp_act_resolution_takeaway(locale).to_owned(),
                     ),
                 ],
             )
@@ -383,7 +341,7 @@ pub fn build_story_blueprint(report: &VideoInspectReport, locale: Locale) -> Sto
                 metric_note: format!(
                     "{} {}",
                     p.opening_15s_units,
-                    locale.pick("spoken units in first 15s", "前15秒字词")
+                    tr::briefing::bp_spoken_units_15s(locale)
                 ),
                 excerpt: Some(collapse_and_truncate(&p.opening_15s_excerpt, 200)),
             });
@@ -454,18 +412,11 @@ pub fn build_story_blueprint(report: &VideoInspectReport, locale: Locale) -> Sto
         });
     }
 
-    let guardrails = match locale {
-        Locale::En => vec![
-            "Use each act's psychological intent and proof carrier as structural scaffolding -- write spoken lines in your own natural voice rather than filling stiff sentence templates.".to_owned(),
-            "Verify your opening 00:00--00:15 directly confirms the thumbnail and title promise before introducing backstory.".to_owned(),
-            "Weave at least 1--2 unmet audience demands from the source comments into your escalation or payoff acts to surpass the reference video.".to_owned(),
-        ],
-        Locale::ZhCn => vec![
-            "本蓝图只锁定分幕心理意图、时长预算与视觉实证载体，绝不锁死逐字台词 -- 请用你自己的自然口语表达，避免套壳翻译腔。".to_owned(),
-            "务必核验前 00:00--00:15 口播是否立刻承接封面与标题悬念，不要用冗长自我介绍消耗留存。".to_owned(),
-            "至少将评论区 1--2 条观众未满足痛点吸收进中段证据升级或高潮幕，形成对原片的实质超越。".to_owned(),
-        ],
-    };
+    let guardrails = vec![
+        tr::briefing::bp_guardrail_1(locale).to_owned(),
+        tr::briefing::bp_guardrail_2(locale).to_owned(),
+        tr::briefing::bp_guardrail_3(locale).to_owned(),
+    ];
 
     StoryBlueprint {
         schema_version: STORY_BLUEPRINT_SCHEMA_VERSION.to_owned(),
@@ -492,13 +443,14 @@ pub fn build_story_blueprint(report: &VideoInspectReport, locale: Locale) -> Sto
 }
 
 /// Renders a [`StoryBlueprint`] into clean, creator-friendly Markdown (zero Emoji, zero locked verbatim templates).
+#[must_use]
 pub fn render_story_blueprint_markdown(bp: &StoryBlueprint, locale: Locale) -> String {
     let mut out = String::with_capacity(4_096);
 
     let _ = writeln!(
         out,
         "# {}: {}",
-        locale.pick("StoryBlueprint", "分幕叙事意图蓝图 (StoryBlueprint)"),
+        tr::briefing::bp_md_title(locale),
         bp.packaging_hypothesis.reference_title
     );
     let _ = writeln!(
@@ -506,40 +458,33 @@ pub fn render_story_blueprint_markdown(bp: &StoryBlueprint, locale: Locale) -> S
         "\n> `schema`: `{}` | `platform`: `{}` | {}: `{}` | {}: {}x | {}: {} | {}: `{}`\n",
         bp.schema_version,
         bp.platform,
-        locale.pick("Source", "参考原片"),
+        tr::briefing::bp_md_source(locale),
         bp.source_video_id,
-        locale.pick("Outlier", "异常倍数"),
+        tr::briefing::bp_md_outlier(locale),
         bp.outlier_multiplier,
-        locale.pick("Runtime", "总时长"),
+        tr::briefing::bp_md_runtime(locale),
         bp.total_duration_fmt,
-        locale.pick("Act Mode", "分幕依据"),
+        tr::briefing::bp_md_act_mode(locale),
         bp.act_derivation_mode
     );
 
-    let _ = writeln!(
-        out,
-        "## {}",
-        locale.pick(
-            "1. Packaging Hypothesis & Click Promise",
-            "1. 包装假设与点击承诺"
-        )
-    );
+    let _ = writeln!(out, "## {}", tr::briefing::bp_md_sec1_packaging(locale));
     let _ = writeln!(
         out,
         "- {}: {}",
-        locale.pick("Source URL", "原片链接"),
+        tr::briefing::bp_md_source_url(locale),
         bp.source_url
     );
     let _ = writeln!(
         out,
         "- {}: {}",
-        locale.pick("Reference Thumbnail", "参考封面"),
+        tr::briefing::bp_md_ref_thumbnail(locale),
         bp.packaging_hypothesis.reference_thumbnail_url
     );
     let _ = writeln!(
         out,
         "- {}: {}",
-        locale.pick("Click Promise", "点击预期"),
+        tr::briefing::bp_md_click_promise(locale),
         bp.packaging_hypothesis.click_promise_summary
     );
     if !bp.production_hints.is_empty() {
@@ -551,19 +496,12 @@ pub fn render_story_blueprint_markdown(bp: &StoryBlueprint, locale: Locale) -> S
         let _ = writeln!(
             out,
             "- {}: {}",
-            locale.pick("Production Format Hints", "制作形态参考"),
+            tr::briefing::bp_md_prod_hints(locale),
             hints.join(" | ")
         );
     }
 
-    let _ = writeln!(
-        out,
-        "\n## {}",
-        locale.pick(
-            "2. Act-by-Act Psychological Intent & Visual Carriers",
-            "2. 分幕心理意图、时长预算与视觉载体"
-        )
-    );
+    let _ = writeln!(out, "\n## {}", tr::briefing::bp_md_sec2_acts(locale));
     for act in &bp.acts {
         let peak_badge = act
             .retention_peak_intensity_pct
@@ -582,13 +520,13 @@ pub fn render_story_blueprint_markdown(bp: &StoryBlueprint, locale: Locale) -> S
         let _ = writeln!(
             out,
             "- {}: {}",
-            locale.pick("Psychological Intent", "心理意图"),
+            tr::briefing::bp_md_psych_intent(locale),
             act.psychological_intent
         );
         let _ = writeln!(
             out,
             "- {}: {}",
-            locale.pick("Viewer Tension Focus", "留存抓手"),
+            tr::briefing::bp_md_tension_focus(locale),
             act.viewer_tension_focus
         );
         let carriers: Vec<&str> = act
@@ -599,15 +537,11 @@ pub fn render_story_blueprint_markdown(bp: &StoryBlueprint, locale: Locale) -> S
         let _ = writeln!(
             out,
             "- {}: {}",
-            locale.pick("Visual Carriers", "推荐视觉载体"),
+            tr::briefing::bp_md_visual_carriers(locale),
             carriers.join(" + ")
         );
         if !act.evidence_refs.is_empty() {
-            let _ = writeln!(
-                out,
-                "- {}:",
-                locale.pick("Verified Evidence Anchors", "已验证留存/评论证据")
-            );
+            let _ = writeln!(out, "- {}:", tr::briefing::bp_md_evidence_anchors(locale));
             for ev in &act.evidence_refs {
                 let ex = ev
                     .excerpt
@@ -623,14 +557,7 @@ pub fn render_story_blueprint_markdown(bp: &StoryBlueprint, locale: Locale) -> S
     }
 
     if !bp.audience_unmet_demands.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n## {}",
-            locale.pick(
-                "3. Audience Unmet Demands to Absorb into Your Version",
-                "3. 建议吸收进新版视频的观众未满足需求"
-            )
-        );
+        let _ = writeln!(out, "\n## {}", tr::briefing::bp_md_sec3_demands(locale));
         for sig in &bp.audience_unmet_demands {
             let _ = writeln!(
                 out,
@@ -645,14 +572,7 @@ pub fn render_story_blueprint_markdown(bp: &StoryBlueprint, locale: Locale) -> S
     }
 
     if !bp.guardrails.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n## {}",
-            locale.pick(
-                "4. Anti-Template Adaptation Guardrails",
-                "4. 改编防套壳护栏"
-            )
-        );
+        let _ = writeln!(out, "\n## {}", tr::briefing::bp_md_sec4_guardrails(locale));
         for g in &bp.guardrails {
             let _ = writeln!(out, "- {g}");
         }

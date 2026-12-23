@@ -1,9 +1,10 @@
 use super::{CONTROL_RADIUS, DESKTOP_BASE_FONT_SIZE};
-use gpui_kit::component::{Theme, input::Input};
+use gpui_kit::component::{Theme, input::Input, select::SelectItem};
 use gpui_kit::{
-    App, Div, Hsla, IntoElement, ParentElement as _, Pixels, Rgba, Styled as _, div, px, rgb,
+    App, Div, Hsla, IntoElement, ParentElement as _, Pixels, Rgba, SharedString, Styled as _, div,
+    px, rgb,
 };
-use outspike_core::i18n::Locale;
+use outspike_core::i18n::{Locale, active_ui_locale};
 
 // ── Dynamic Scale, Corner Radius & Control Sizing Helpers (§5.2) ──
 
@@ -67,6 +68,91 @@ pub fn full_width_select_box(height: Pixels, select: impl IntoElement) -> Div {
 /// Applies an exact single-line pixel height to a `gpui-kit` `Input`.
 pub fn fixed_height_input(input: Input, height: Pixels) -> Input {
     gpui_kit::Styled::h(input, height)
+}
+
+/// Zero-allocation / reactive label descriptor for [`LocalizedOption`].
+///
+/// Because [`SelectItem::title`] evaluates dynamically against [`active_ui_locale`] on every paint,
+/// GPUI `SelectState` controls automatically relocalize across all 5 languages when windows refresh
+/// without requiring manual `set_items` + `set_selected_value` synchronization per view.
+#[derive(Clone, Copy)]
+enum OptionLabelSource {
+    Static(&'static str),
+    Localized(fn(Locale) -> &'static str),
+    Dynamic(fn(Locale) -> SharedString),
+}
+
+#[derive(Clone)]
+pub struct LocalizedOption<V: Clone + PartialEq + 'static> {
+    label: OptionLabelSource,
+    pub value: V,
+}
+
+impl<V: Clone + PartialEq + 'static> std::fmt::Debug for LocalizedOption<V>
+where
+    V: std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalizedOption")
+            .field("label", &self.resolve_label(active_ui_locale()))
+            .field("value", &self.value)
+            .finish()
+    }
+}
+
+impl<V: Clone + PartialEq + 'static> PartialEq for LocalizedOption<V> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<V: Clone + Eq + 'static> Eq for LocalizedOption<V> {}
+
+impl<V: Clone + PartialEq + 'static> LocalizedOption<V> {
+    #[must_use]
+    pub const fn fixed(label: &'static str, value: V) -> Self {
+        Self {
+            label: OptionLabelSource::Static(label),
+            value,
+        }
+    }
+
+    #[must_use]
+    pub const fn localized(label_fn: fn(Locale) -> &'static str, value: V) -> Self {
+        Self {
+            label: OptionLabelSource::Localized(label_fn),
+            value,
+        }
+    }
+
+    #[must_use]
+    pub const fn dynamic(label_fn: fn(Locale) -> SharedString, value: V) -> Self {
+        Self {
+            label: OptionLabelSource::Dynamic(label_fn),
+            value,
+        }
+    }
+
+    #[must_use]
+    pub fn resolve_label(&self, locale: Locale) -> SharedString {
+        match self.label {
+            OptionLabelSource::Static(s) => SharedString::new_static(s),
+            OptionLabelSource::Localized(f) => SharedString::new_static(f(locale)),
+            OptionLabelSource::Dynamic(f) => f(locale),
+        }
+    }
+}
+
+impl<V: Clone + PartialEq + 'static> SelectItem for LocalizedOption<V> {
+    type Value = V;
+
+    fn title(&self) -> SharedString {
+        self.resolve_label(active_ui_locale())
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.value
+    }
 }
 
 // ── WCAG 2.1 Color Math & Self-Healing Contrast Engine ──
@@ -375,18 +461,19 @@ pub fn format_reset_countdown(seconds: u64) -> String {
 
 /// Summarizes a proxy URI for the compact titlebar status chip (`"Proxy :7897"` / `"Direct"`).
 pub fn format_proxy_chip_label(proxy_uri: &str, locale: Locale) -> (bool, String) {
+    use outspike_core::i18n::tr::workspace;
     let trimmed = proxy_uri.trim();
     if trimmed.eq_ignore_ascii_case("none") {
-        return (false, locale.strings().proxy_direct.to_owned());
+        return (false, workspace::proxy_direct(locale).to_owned());
     }
     if trimmed.is_empty() {
-        return (true, locale.pick("Sys Proxy", "系统代理").to_owned());
+        return (true, workspace::proxy_system(locale).to_owned());
     }
     if let Some((_, port_part)) = trimmed.rsplit_once(':') {
         let port: String = port_part.chars().take_while(char::is_ascii_digit).collect();
         if !port.is_empty() {
-            return (true, format!("{} :{port}", locale.pick("Proxy", "代理")));
+            return (true, workspace::proxy_port(locale, port));
         }
     }
-    (true, locale.pick("Proxy ON", "代理开启").to_owned())
+    (true, workspace::proxy_on(locale).to_owned())
 }

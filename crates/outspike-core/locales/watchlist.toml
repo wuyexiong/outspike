@@ -1,0 +1,792 @@
+# Channel Watchlist Seed Catalog, SNR Health Signals, Banner, Dialogs, and RSS/Deep Sync Jobs.
+
+# Built-in Curated Seed Subtitles (`outspike-core/src/watchlist.rs`)
+
+[seed_sub_ai_agents]
+en = "Frontier AI, coding agents & MCP workflows"
+zh_cn = "AI 前沿、智能体与编程工作流"
+zh_tw = "AI 前沿、智慧代理與程式開發工作流"
+ja = "最先端AI・コーディングエージェント・MCP"
+ko = "최신 AI, 코딩 에이전트 및 MCP 워크플로우"
+
+[seed_sub_cs_systems]
+en = "Systems engineering, architecture & low-level CS"
+zh_cn = "计算机底层系统与软件架构"
+zh_tw = "電腦底層系統與軟體架構"
+ja = "システム基盤・ソフトウェア設計・低レイヤCS"
+ko = "시스템 엔지니어링, 소프트웨어 아키텍처 및 저수준 CS"
+
+[seed_sub_indie_app_saas]
+en = "Solo apps, Micro-SaaS & real MRR breakdowns"
+zh_cn = "独立 App、出海工具与 Micro-SaaS"
+zh_tw = "獨立 App、全球工具與 Micro-SaaS"
+ja = "個人開発アプリ・Micro-SaaS・MRR解剖"
+ko = "1인 앱, 마이크로 SaaS 및 실제 MRR 분석"
+
+[seed_sub_startups_founders]
+en = "Startup playbooks, solo founders & growth"
+zh_cn = "创业实战、一人公司与产品增长"
+zh_tw = "創業實戰、一人公司與產品增長"
+ja = "スタートアップ実践・ひとり起業・グロース"
+ko = "스타트업 플레이북, 1인 창업가 및 그로스"
+
+[seed_sub_business_tech_forensics]
+en = "Business model teardowns & tech documentaries"
+zh_cn = "商业模式法医拆解与科技纪录片"
+zh_tw = "商業模式法醫拆解與科技紀錄片"
+ja = "ビジネスモデル解剖・テックドキュメンタリー"
+ko = "비즈니스 모델 정밀 해부 및 테크 다큐멘터리"
+
+# 0-Quota Watchlist SNR Health Diagnostics (`outspike-core/src/watchlist.rs`)
+
+[health_badge_dormant]
+en = "Dormant {days}d"
+zh_cn = "停更 {days}天"
+zh_tw = "停更 {days}天"
+ja = "休止 {days}日"
+ko = "휴면 {days}일"
+
+[health_badge_low_organic]
+en = "Low Organic"
+zh_cn = "低有机互动"
+zh_tw = "低自然互動"
+ja = "低自然反応"
+ko = "낮은 자연 반응"
+
+[health_tip_dormant]
+en = "Inactive ~{days}d (>90d since latest locally cached upload)"
+zh_cn = "长期停更：距本地缓存最新一期视频约 {days} 天（>90 天未更）"
+zh_tw = "長期停更：距本機快取最新一支影片約 {days} 天（>90 天未更）"
+ja = "長期休止：ローカルキャッシュ上の最新投稿から約 {days} 日経過（90日超未更新）"
+ko = "장기 휴면: 로컬 캐시 최신 업로드 이후 약 {days}일 경과 (90일 초과 미업로드)"
+
+[health_tip_shorts_heavy]
+en = "High Shorts ratio: {shorts_count}/{total_sampled} sampled uploads are <3m Shorts (dilutes long-form baseline)"
+zh_cn = "高占比 Shorts：本地抽样 {shorts_count}/{total_sampled} 条为 <3分钟短视频（易稀释长片基线）"
+zh_tw = "高佔比 Shorts：本機抽樣 {shorts_count}/{total_sampled} 支為 <3分鐘短片（易稀釋長片基線）"
+ja = "Shorts比率高：サンプル {shorts_count}/{total_sampled} 本が3分未満の短尺（長尺基準を希釈）"
+ko = "높은 Shorts 비율: 표본 {shorts_count}/{total_sampled}편이 3분 미만 숏폼 (장편 기준선 희석 주의)"
+
+[health_tip_low_organic]
+en = "Low organic engagement / ad-spike risk: {flagged_count}/{measured_count} measured uploads show thin like/view ratio (median {rate}%)"
+zh_cn = "疑似低有机互动或投流高发：{flagged_count}/{measured_count} 条公开点赞样本赞播比偏低（中位 {rate}%）"
+zh_tw = "疑似低自然互動或投流高發：{flagged_count}/{measured_count} 支公開按讚樣本讚觀比偏低（中位 {rate}%）"
+ja = "低エンゲージメント／広告流入疑い：公開高評価サンプル {flagged_count}/{measured_count} 本で高評価率が低水準（中央値 {rate}%）"
+ko = "낮은 자연 반응 / 광고 스파이크 의심: 공개 좋아요 표본 {flagged_count}/{measured_count}편의 좋아요/조회 비율 저조 (중앙값 {rate}%)"
+
+# Watchlist Actions & Banner (`views/radar_grid/watchlist_banner.rs`)
+
+[action_watch_channel]
+en = "+ Watchlist"
+zh_cn = "+ 关注号"
+zh_tw = "+ 追蹤頻道"
+ja = "+ ウォッチ"
+ko = "+ 워치리스트"
+
+[action_watching_channel]
+en = "Watching"
+zh_cn = "已关注"
+zh_tw = "追蹤中"
+ja = "追跡中"
+ko = "추적 중"
+
+[win_today_24h]
+en = "Today (24h)"
+zh_cn = "今日(24h)"
+zh_tw = "今日(24h)"
+ja = "本日(24h)"
+ko = "오늘(24h)"
+
+[win_5d]
+en = "5d"
+zh_cn = "5日"
+zh_tw = "5日"
+ja = "5日"
+ko = "5일"
+
+[win_7d]
+en = "7d"
+zh_cn = "7日"
+zh_tw = "7日"
+ja = "7日"
+ko = "7일"
+
+[win_30d]
+en = "30d"
+zh_cn = "30日"
+zh_tw = "30日"
+ja = "30日"
+ko = "30일"
+
+[sort_vph_surge]
+en = "VPH Surge"
+zh_cn = "VPH 小时飙升"
+zh_tw = "VPH 小時飆升"
+ja = "VPH 急上昇"
+ko = "VPH 급상승"
+
+[sort_daily_velocity]
+en = "Daily Velocity"
+zh_cn = "日均流速"
+zh_tw = "日均流速"
+ja = "日次速度"
+ko = "일일 속도"
+
+[sort_multiplier]
+en = "Multiplier"
+zh_cn = "频道倍数"
+zh_tw = "頻道倍數"
+ja = "異常倍率"
+ko = "채널 배수"
+
+[sort_total_views]
+en = "Total Views"
+zh_cn = "总播放量"
+zh_tw = "總觀看數"
+ja = "総再生回数"
+ko = "총 조회수"
+
+[banner_header_all]
+en = "TRACKED BENCHMARK CHANNELS ({total}) · Click any creator for Creator Lab"
+zh_cn = "分组垂直频道热点雷达 ({total}) · 点击任意作者进入 Creator Lab"
+zh_tw = "分組垂直頻道熱點雷達 ({total}) · 點擊任意頻道進入 Creator Lab"
+ja = "追跡ベンチマークCH ({total}) · クリックでチャンネル研究室を開く"
+ko = "추적 벤치마크 채널 ({total}) · 채널 클릭 시 크리에이터 랩 열기"
+
+[banner_header_filtered]
+en = "TRACKED BENCHMARK CHANNELS ({visible}/{total})"
+zh_cn = "分组垂直频道热点雷达 ({visible}/{total})"
+zh_tw = "分組垂直頻道熱點雷達 ({visible}/{total})"
+ja = "追跡ベンチマークCH ({visible}/{total})"
+ko = "추적 벤치마크 채널 ({visible}/{total})"
+
+[btn_edit_groups]
+en = "Edit Groups"
+zh_cn = "编辑分组"
+zh_tw = "編輯分組"
+ja = "グループ編集"
+ko = "그룹 편집"
+
+[btn_import_export]
+en = "Import / Export"
+zh_cn = "批量导入"
+zh_tw = "批次匯入"
+ja = "一括入出力"
+ko = "가져오기/내보내기"
+
+[btn_rss_fast_scan]
+en = "RSS Fast Scan (Low Quota)"
+zh_cn = "RSS 今日快扫（极省配额）"
+zh_tw = "RSS 今日快掃（極省配額）"
+ja = "RSS 高速スキャン（省クォータ）"
+ko = "RSS 빠른 스캔 (최소 쿼터)"
+
+[btn_rss_fast_scan_tooltip]
+en = "Probes official YouTube channel RSS feeds at 0 quota, then batch-fetches live views & VPH via videos.list (1 unit / 50 videos)."
+zh_cn = "0 配额探测 YouTube 官方频道 RSS 最新视频，再批量查询实时播放量与 VPH（50 条仅 1 点配额）。"
+zh_tw = "0 配額探測 YouTube 官方頻道 RSS 最新影片，再批次查詢即時觀看數與 VPH（50 支僅 1 點配額）。"
+ja = "YouTube公式RSSを 0 pt で巡回し、新着動画の再生回数とVPHを videos.list で一括取得（50本あたり 1 pt）。"
+ko = "0 쿼터로 YouTube 공식 채널 RSS 최신 영상을 감지한 뒤 videos.list로 실시간 조회수와 VPH를 일괄 조회합니다 (50개당 1 유닛)."
+
+[btn_deep_refresh]
+en = "Deep Refresh"
+zh_cn = "深度强刷"
+zh_tw = "深度強刷"
+ja = "深層更新"
+ko = "심층 새로고침"
+
+[btn_deep_refresh_tooltip]
+en = "Pulls up to 50 uploads per channel via playlistItems.list (1 unit/ch) and refreshes live subscriber & median baselines."
+zh_cn = "绕过 24h 缓存，单频道深度拉取最新 50 期视频（仍仅 1 点/频道）并刷新订阅与中位数基线。"
+zh_tw = "繞過 24h 快取，單頻道深度拉取最新 50 支影片（僅 1 點/頻道）並重新整理訂閱與中位數基線。"
+ja = "24hキャッシュをバイパスし、各CH最新50本を取得（1 pt/CH）して登録者数と中央値基準を更新します。"
+ko = "24시간 캐시를 우회해 채널당 최신 50개 영상을 수집(채널당 1 유닛)하고 구독자 및 중앙값 기준선을 갱신합니다."
+
+[label_group_colon]
+en = "Group:"
+zh_cn = "分组："
+zh_tw = "分組："
+ja = "グループ:"
+ko = "그룹:"
+
+[group_all_count]
+en = "All Groups ({count})"
+zh_cn = "全部频道 ({count})"
+zh_tw = "全部頻道 ({count})"
+ja = "全グループ ({count})"
+ko = "전체 그룹 ({count})"
+
+[group_ungrouped]
+en = "Ungrouped"
+zh_cn = "未分组"
+zh_tw = "未分組"
+ja = "未分類"
+ko = "미분류"
+
+[group_ungrouped_count]
+en = "Ungrouped ({count})"
+zh_cn = "未分组 ({count})"
+zh_tw = "未分組 ({count})"
+ja = "未分類 ({count})"
+ko = "미분류 ({count})"
+
+[label_window_colon]
+en = "Window:"
+zh_cn = "窗口："
+zh_tw = "期間："
+ja = "期間:"
+ko = "기간:"
+
+[label_sort_colon]
+en = "Sort:"
+zh_cn = "排序："
+zh_tw = "排序："
+ja = "並び順:"
+ko = "정렬:"
+
+[label_length_colon]
+en = "Length:"
+zh_cn = "时长："
+zh_tw = "片長："
+ja = "長さ:"
+ko = "길이:"
+
+[chip_lab_arrow]
+en = "Lab ->"
+zh_cn = "档案 ->"
+zh_tw = "檔案 ->"
+ja = "研究室 ->"
+ko = "랩 ->"
+
+[tooltip_edit_channel_group]
+en = "Edit channel group"
+zh_cn = "编辑频道分组"
+zh_tw = "編輯頻道分組"
+ja = "チャンネルのグループを編集"
+ko = "채널 그룹 편집"
+
+# Watchlist Import / Export Dialog (`dialogs/watchlist_dialog/import_dialog.rs`)
+
+[imp_file_prompt]
+en = "Select Watchlist Channel Manifest (.txt / .json)"
+zh_cn = "选择频道清单文件（.txt / .json）"
+zh_tw = "選擇頻道清單檔案（.txt / .json）"
+ja = "チャンネル一覧ファイルを選択（.txt / .json）"
+ko = "워치리스트 채널 목록 파일 선택 (.txt / .json)"
+
+[imp_err_read_file]
+en = "Failed to read file: {err}"
+zh_cn = "读取文件失败：{err}"
+zh_tw = "讀取檔案失敗：{err}"
+ja = "ファイルの読み込みに失敗しました: {err}"
+ko = "파일 읽기 실패: {err}"
+
+[imp_seed_selected_summary]
+en = "Selected {groups} group(s) · {channels} channels ({new_cnt} new, {tracked_cnt} already tracked)"
+zh_cn = "已选 {groups} 组 · 共 {channels} 个精选频道（新增 {new_cnt} 个，已追踪 {tracked_cnt} 个自动去重）"
+zh_tw = "已選 {groups} 組 · 共 {channels} 個精選頻道（新增 {new_cnt} 個，已追蹤 {tracked_cnt} 個自動去重）"
+ja = "{groups} グループ選択中 · 計 {channels} CH（新規 {new_cnt} 件、追跡済 {tracked_cnt} 件は自動除外）"
+ko = "{groups}개 그룹 선택됨 · 총 {channels}개 채널 (신규 {new_cnt}개, 기존 추적 {tracked_cnt}개 자동 중복 제거)"
+
+[imp_seed_hint]
+en = "Check 1--5 groups above to 1-click seed your Watchlist for 0-quota RSS Fast Scan."
+zh_cn = "勾选上方 1--5 个主题分组一键写入对应分组，配合 0 配额官方 RSS 快扫形成闭环。"
+zh_tw = "勾選上方 1--5 個主題分組一鍵寫入對應分組，搭配 0 配額官方 RSS 快掃形成閉環。"
+ja = "上の 1〜5 グループを選択してワンクリック登録し、0 pt の RSS 高速スキャンですぐ巡回できます。"
+ko = "위 1~5개 테마 그룹을 선택해 원클릭으로 추가하고 0 쿼터 RSS 빠른 스캔을 바로 실행하세요."
+
+[imp_btn_seed_packs_count]
+en = "Import Seed Packs ({count})"
+zh_cn = "一键导入种子包 ({count})"
+zh_tw = "一鍵匯入種子包 ({count})"
+ja = "シード一括登録 ({count})"
+ko = "시드 팩 가져오기 ({count})"
+
+[imp_btn_seed_packs]
+en = "Import Seed Packs"
+zh_cn = "一键导入种子包"
+zh_tw = "一鍵匯入種子包"
+ja = "シード一括登録"
+ko = "시드 팩 가져오기"
+
+[imp_preview_ready]
+en = "Detected {count} channels ready to import"
+zh_cn = "已识别 {count} 个有效频道，可直接导入"
+zh_tw = "已識別 {count} 個有效頻道，可直接匯入"
+ja = "有効なチャンネル {count} 件を検出（登録可能）"
+ko = "가져올 수 있는 유효 채널 {count}개 감지됨"
+
+[imp_preview_with_skipped]
+en = "Detected {count} channels ({skipped} unrecognized lines skipped)"
+zh_cn = "已识别 {count} 个有效频道（自动跳过 {skipped} 行无效文本）"
+zh_tw = "已識別 {count} 個有效頻道（自動略過 {skipped} 行無效文字）"
+ja = "有効なチャンネル {count} 件を検出（無効な {skipped} 行をスキップ）"
+ko = "유효 채널 {count}개 감지됨 (인식 불가 {skipped}줄 건너뜀)"
+
+[imp_preview_placeholder_hint]
+en = "Paste @handles, youtube.com/channel/UC... URLs (one per line), [Group] sections, or exported JSON."
+zh_cn = "支持每行一条 @handle、youtube.com/channel/UC... 链接、[分组名] 段落或导出的 JSON 清单。"
+zh_tw = "支援每行一條 @handle、youtube.com/channel/UC... 連結、[分組名] 段落或匯出的 JSON 清單。"
+ja = "1行につき1件の @handle、youtube.com/channel/UC...、[グループ名] セクション、または書き出した JSON に対応。"
+ko = "줄당 하나의 @handle, youtube.com/channel/UC... 링크, [그룹명] 섹션 또는 내보낸 JSON을 붙여넣으세요."
+
+[imp_seed_catalog_title]
+en = "Built-in Curated Seed Packs ({groups} Groups / {channels} Channels)"
+zh_cn = "内置精选频道种子包（{groups} 组 / {channels} 频道）"
+zh_tw = "內建精選頻道種子包（{groups} 組 / {channels} 頻道）"
+ja = "厳選シードチャンネルパック（{groups} グループ / {channels} CH）"
+ko = "내장 엄선 채널 시드 팩 ({groups}개 그룹 / {channels}개 채널)"
+
+[imp_btn_select_all]
+en = "Select All ({total})"
+zh_cn = "全选 ({total})"
+zh_tw = "全選 ({total})"
+ja = "すべて選択 ({total})"
+ko = "전체 선택 ({total})"
+
+[imp_btn_fill_txt]
+en = "Fill TXT"
+zh_cn = "填入编辑框"
+zh_tw = "填入編輯框"
+ja = "エディタへ展開"
+ko = "편집창에 채우기"
+
+[imp_field_default_group]
+en = "Default Target Group (optional)"
+zh_cn = "默认归入分组（可选，未显式声明分组时生效）"
+zh_tw = "預設歸入分組（可選，未明確指定分組時生效）"
+ja = "既定の登録先グループ（任意・グループ未指定時に適用）"
+ko = "기본 대상 그룹 (선택 사항, 그룹 미지정 항목에 적용)"
+
+[imp_field_manifest]
+en = "Custom Channel Manifest (TXT / JSON)"
+zh_cn = "自定义频道清单内容（TXT / JSON）"
+zh_tw = "自訂頻道清單內容（TXT / JSON）"
+ja = "カスタムチャンネル一覧（TXT / JSON）"
+ko = "사용자 지정 채널 목록 (TXT / JSON)"
+
+[imp_btn_load_file]
+en = "Load .txt / .json"
+zh_cn = "导入本地文件"
+zh_tw = "載入本機檔案"
+ja = ".txt / .json を読込"
+ko = "로컬 파일 불러오기"
+
+[imp_export_desc]
+en = "Export current Watchlist ({count} channels) to Downloads"
+zh_cn = "导出当前追踪频道库（共 {count} 个）至下载目录"
+zh_tw = "匯出目前追蹤頻道庫（共 {count} 個）至下載目錄"
+ja = "現在のウォッチリスト（{count} CH）をダウンロードフォルダへ書き出し"
+ko = "현재 워치리스트({count}개 채널)를 다운로드 폴더로 내보내기"
+
+[imp_btn_export_txt]
+en = "Export TXT"
+zh_cn = "导出 TXT"
+zh_tw = "匯出 TXT"
+ja = "TXT 書き出し"
+ko = "TXT 내보내기"
+
+[imp_btn_export_json]
+en = "Export JSON"
+zh_cn = "导出 JSON"
+zh_tw = "匯出 JSON"
+ja = "JSON 書き出し"
+ko = "JSON 내보내기"
+
+[imp_group_placeholder]
+en = "e.g. AI & Dev (optional)"
+zh_cn = "例如：AI & Dev（可留空）"
+zh_tw = "例如：AI & Dev（可留空）"
+ja = "例: AI & Dev（空欄可）"
+ko = "예: AI & Dev (비워둘 수 있음)"
+
+[imp_payload_placeholder]
+en = "[AI & Dev]\n@fireship\nhttps://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx"
+zh_cn = "[AI 与开发]\n@fireship\nhttps://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx"
+zh_tw = "[AI 與開發]\n@fireship\nhttps://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx"
+ja = "[AI・開発]\n@fireship\nhttps://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx"
+ko = "[AI & 개발]\n@fireship\nhttps://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx"
+
+[imp_dialog_title]
+en = "Batch Import / Export Watchlist"
+zh_cn = "批量导入 / 导出频道清单"
+zh_tw = "批次匯入 / 匯出頻道清單"
+ja = "ウォッチリスト一括読込 / 書き出し"
+ko = "워치리스트 일괄 가져오기 / 내보내기"
+
+[imp_btn_submit]
+en = "Import Channels"
+zh_cn = "确认批量导入"
+zh_tw = "確認批次匯入"
+ja = "チャンネルを一括登録"
+ko = "채널 일괄 가져오기"
+
+# Watchlist Group Editor Dialog (`dialogs/watchlist_dialog/group_dialog.rs`)
+
+[grp_step1_select_channel]
+en = "1. Select Tracked Channel"
+zh_cn = "1. 选择要分组的追踪频道"
+zh_tw = "1. 選擇要分組的追蹤頻道"
+ja = "1. グループ変更する追跡チャンネルを選択"
+ko = "1. 그룹을 지정할 추적 채널 선택"
+
+[grp_field_group_name]
+en = "Group Name (leave blank for Ungrouped)"
+zh_cn = "频道分组名称（留空则移入「未分组」）"
+zh_tw = "頻道分組名稱（留空則移入「未分組」）"
+ja = "グループ名（空欄で「未分類」へ移動）"
+ko = "그룹 이름 (비워두면 '미분류'로 이동)"
+
+[grp_quick_pick]
+en = "Quick Pick:"
+zh_cn = "快速选择："
+zh_tw = "快速選擇："
+ja = "クイック選択:"
+ko = "빠른 선택:"
+
+[grp_step2_rename_group]
+en = "2. Rename Existing Group (Batch Update)"
+zh_cn = "2. 批量重命名已有分组"
+zh_tw = "2. 批次重新命名現有分組"
+ja = "2. 既存グループ名を一括変更"
+ko = "2. 기존 그룹 이름 일괄 변경"
+
+[grp_btn_rename]
+en = "Rename Group"
+zh_cn = "重命名分组"
+zh_tw = "重新命名分組"
+ja = "グループ名を変更"
+ko = "그룹 이름 변경"
+
+[grp_input_placeholder]
+en = "e.g. AI & Dev, Indie Apps, Business"
+zh_cn = "例如：AI 与开发、独立 App、商业拆解"
+zh_tw = "例如：AI 與開發、獨立 App、商業拆解"
+ja = "例: AI・開発、個人開発、ビジネス解剖"
+ko = "예: AI & 개발, 인디 앱, 비즈니스 해부"
+
+[grp_rename_placeholder]
+en = "New group name..."
+zh_cn = "输入新分组名称..."
+zh_tw = "輸入新分組名稱..."
+ja = "新しいグループ名を入力..."
+ko = "새 그룹 이름 입력..."
+
+[grp_dialog_title]
+en = "Manage Watchlist Groups"
+zh_cn = "编辑频道分组"
+zh_tw = "編輯頻道分組"
+ja = "ウォッチリストのグループ管理"
+ko = "워치리스트 그룹 관리"
+
+[grp_btn_save]
+en = "Save Group"
+zh_cn = "保存分组"
+zh_tw = "儲存分組"
+ja = "グループを保存"
+ko = "그룹 저장"
+
+# Watchlist Batch Assign Dialog (`dialogs/watchlist_dialog/batch_assign_dialog.rs`)
+
+[assign_header_deduped]
+en = "{ch_cnt} unique channel(s) (auto-deduplicated from {src_cnt} selected videos)"
+zh_cn = "已自动去重为 {ch_cnt} 个独立频道（来自所选 {src_cnt} 条视频）"
+zh_tw = "已自動去重為 {ch_cnt} 個獨立頻道（來自所選 {src_cnt} 支影片）"
+ja = "ユニーク {ch_cnt} チャンネル（選択 {src_cnt} 本の動画から自動重複除外）"
+ko = "고유 채널 {ch_cnt}개 (선택한 영상 {src_cnt}개에서 자동 중복 제거)"
+
+[assign_header_direct]
+en = "{ch_cnt} channel(s) ready to add / group"
+zh_cn = "待加入 / 归组的 {ch_cnt} 个目标频道"
+zh_tw = "待加入 / 歸組的 {ch_cnt} 個目標頻道"
+ja = "追加・グループ設定する対象 {ch_cnt} チャンネル"
+ko = "추가 / 그룹 지정할 대상 채널 {ch_cnt}개"
+
+[assign_chip_tracked_ungrouped]
+en = "Tracked · Ungrouped"
+zh_cn = "已关注 · 未分组"
+zh_tw = "已追蹤 · 未分組"
+ja = "追跡中 · 未分類"
+ko = "추적 중 · 미분류"
+
+[assign_chip_tracked]
+en = "Tracked"
+zh_cn = "已关注"
+zh_tw = "已追蹤"
+ja = "追跡中"
+ko = "추적 중"
+
+[assign_field_target_group]
+en = "Target Watchlist Group (choose existing or type new; blank = Ungrouped)"
+zh_cn = "目标观察分组（选择已有分组或输入新分组名；留空归入「未分组」）"
+zh_tw = "目標觀察分組（選擇現有分組或輸入新分組名；留空歸入「未分組」）"
+ja = "登録先グループ（既存を選択または新規入力・空欄で「未分類」）"
+ko = "대상 워치리스트 그룹 (기존 그룹 선택 또는 새 이름 입력, 비워두면 '미분류')"
+
+[assign_existing_groups]
+en = "Existing Groups:"
+zh_cn = "已有分组："
+zh_tw = "現有分組："
+ja = "既存グループ:"
+ko = "기존 그룹:"
+
+[assign_suggested_groups]
+en = "Suggested:"
+zh_cn = "推荐分组："
+zh_tw = "推薦分組："
+ja = "おすすめ:"
+ko = "추천 그룹:"
+
+[assign_group_placeholder]
+en = "e.g. AI & Agents, Indie App & SaaS (blank = Ungrouped)"
+zh_cn = "例如：AI & Agents、独立 App（留空归入未分组）"
+zh_tw = "例如：AI & Agents、獨立 App（留空歸入未分組）"
+ja = "例: AI & Agents、個人開発（空欄で未分類）"
+ko = "예: AI & Agents, 인디 앱 (비워두면 미분류)"
+
+[assign_dialog_title]
+en = "Add Channels to Watchlist Group"
+zh_cn = "加入观察列表并分配分组"
+zh_tw = "加入觀察清單並分配分組"
+ja = "ウォッチリストへ追加・グループ割り当て"
+ko = "워치리스트 추가 및 그룹 지정"
+
+[assign_btn_save]
+en = "Save to Watchlist"
+zh_cn = "确认加入观察分组"
+zh_tw = "確認加入觀察分組"
+ja = "ウォッチリストに保存"
+ko = "워치리스트에 저장"
+
+# AppStore Watchlist Mutations & Sync Jobs (`states/app_store/watchlist.rs` & `watchlist_jobs.rs`)
+
+[err_group_no_emoji]
+en = "Group name must not contain Unicode emoji (Zero-Emoji policy)."
+zh_cn = "分组名称禁止包含 Emoji 表情符号（遵循 Zero-Emoji 规范）。"
+zh_tw = "分組名稱禁止包含 Emoji 表情符號（遵循 Zero-Emoji 規範）。"
+ja = "グループ名に絵文字は使用できません（Zero-Emoji ポリシー）。"
+ko = "그룹 이름에는 이모지를 포함할 수 없습니다 (Zero-Emoji 정책)."
+
+[err_channel_not_found]
+en = "Tracked channel not found."
+zh_cn = "未找到该追踪频道。"
+zh_tw = "找不到該追蹤頻道。"
+ja = "対象の追跡チャンネルが見つかりません。"
+ko = "해당 추적 채널을 찾을 수 없습니다."
+
+[toast_moved_to_ungrouped]
+en = "Moved {channel} to Ungrouped."
+zh_cn = "已将 {channel} 移至「未分组」。"
+zh_tw = "已將 {channel} 移至「未分組」。"
+ja = "{channel} を「未分類」に移動しました。"
+ko = "{channel} 채널을 '미분류'로 이동했습니다."
+
+[toast_assigned_to_group]
+en = "Assigned {channel} to group \"{group}\"."
+zh_cn = "已将 {channel} 归入分组「{group}」。"
+zh_tw = "已將 {channel} 歸入分組「{group}」。"
+ja = "{channel} をグループ「{group}」に設定しました。"
+ko = "{channel} 채널을 \"{group}\" 그룹으로 지정했습니다."
+
+[err_choose_group_to_rename]
+en = "Choose an existing group to rename."
+zh_cn = "请选择要重命名的已有分组。"
+zh_tw = "請選擇要重新命名的現有分組。"
+ja = "名前を変更する既存グループを選択してください。"
+ko = "이름을 변경할 기존 그룹을 선택하세요."
+
+[err_no_channels_in_group]
+en = "No channels found in that group."
+zh_cn = "该分组下暂无频道。"
+zh_tw = "該分組下暫無頻道。"
+ja = "そのグループにはチャンネルがありません。"
+ko = "해당 그룹에 채널이 없습니다."
+
+[toast_cleared_group]
+en = "Cleared group \"{old_group}\" ({count} channels)."
+zh_cn = "已解散分组「{old_group}」（共 {count} 个频道）。"
+zh_tw = "已解散分組「{old_group}」（共 {count} 個頻道）。"
+ja = "グループ「{old_group}」を解除しました（{count} CH）。"
+ko = "\"{old_group}\" 그룹을 해제했습니다 ({count}개 채널)."
+
+[toast_renamed_group]
+en = "Renamed group \"{old_group}\" -> \"{new_group}\" ({count} channels)."
+zh_cn = "已将分组「{old_group}」重命名为「{new_group}」（{count} 个频道）。"
+zh_tw = "已將分組「{old_group}」重新命名為「{new_group}」（{count} 個頻道）。"
+ja = "グループ「{old_group}」を「{new_group}」に変更しました（{count} CH）。"
+ko = "그룹 이름을 \"{old_group}\" -> \"{new_group}\"(으)로 변경했습니다 ({count}개 채널)."
+
+[err_no_valid_handles_in_input]
+en = "No valid @handle or channel/UC... URLs found in the input."
+zh_cn = "输入中未解析出有效的 @handle 或 channel/UC... 频道链接。"
+zh_tw = "輸入中未解析出有效的 @handle 或 channel/UC... 頻道連結。"
+ja = "入力内容から有効な @handle または channel/UC... URL が見つかりませんでした。"
+ko = "입력에서 유효한 @handle 또는 channel/UC... 채널 링크를 찾지 못했습니다."
+
+[err_select_at_least_one_seed_group]
+en = "Select at least one built-in curated seed group to import."
+zh_cn = "请至少勾选一个内置精选频道种子分组。"
+zh_tw = "請至少勾選一個內建精選頻道種子分組。"
+ja = "少なくとも 1 つの厳選シードグループを選択してください。"
+ko = "가져올 내장 시드 그룹을 최소 1개 이상 선택하세요."
+
+[err_select_seed_or_paste_links]
+en = "Select a curated seed group or paste @handle / channel/UC... links first."
+zh_cn = "请先勾选内置精选种子分组，或在下方粘贴 @handle / channel/UC... 链接。"
+zh_tw = "請先勾選內建精選種子分組，或在下方貼上 @handle / channel/UC... 連結。"
+ja = "厳選シードグループを選択するか、下に @handle / channel/UC... URL を貼り付けてください。"
+ko = "먼저 시드 그룹을 선택하거나 아래에 @handle / channel/UC... 링크를 붙여넣으세요."
+
+[err_no_channels_selected]
+en = "No channels selected to add to Watchlist."
+zh_cn = "未选择要加入观察列表的频道。"
+zh_tw = "未選擇要加入觀察清單的頻道。"
+ja = "ウォッチリストに追加するチャンネルが選択されていません。"
+ko = "워치리스트에 추가할 채널이 선택되지 않았습니다."
+
+[err_no_valid_channels]
+en = "No valid channels found."
+zh_cn = "未解析到有效频道。"
+zh_tw = "未解析到有效頻道。"
+ja = "有効なチャンネルが見つかりません。"
+ko = "유효한 채널을 찾지 못했습니다."
+
+[toast_batch_added_ungrouped]
+en = "Added {count} channel(s) to Watchlist (Ungrouped)."
+zh_cn = "已将 {count} 个频道加入观察列表（未分组）。"
+zh_tw = "已將 {count} 個頻道加入觀察清單（未分組）。"
+ja = "{count} チャンネルをウォッチリスト（未分類）に追加しました。"
+ko = "{count}개 채널을 워치리스트(미분류)에 추가했습니다."
+
+[toast_batch_assigned_group]
+en = "Assigned {count} channel(s) to Watchlist group \"{group}\"."
+zh_cn = "已将 {count} 个频道批量归入观察分组「{group}」。"
+zh_tw = "已將 {count} 個頻道批次歸入觀察分組「{group}」。"
+ja = "{count} チャンネルをグループ「{group}」に登録しました。"
+ko = "{count}개 채널을 워치리스트 \"{group}\" 그룹에 지정했습니다."
+
+[toast_no_channels_to_export]
+en = "No tracked channels available to export."
+zh_cn = "当前没有可导出的追踪频道。"
+zh_tw = "目前沒有可匯出的追蹤頻道。"
+ja = "書き出し可能な追跡チャンネルがありません。"
+ko = "내보낼 추적 채널이 없습니다."
+
+[toast_exported_channels]
+en = "Exported {count} channels -> {filename}"
+zh_cn = "已导出 {count} 个追踪频道 -> {filename}"
+zh_tw = "已匯出 {count} 個追蹤頻道 -> {filename}"
+ja = "{count} チャンネルを書き出しました -> {filename}"
+ko = "{count}개 추적 채널 내보내기 완료 -> {filename}"
+
+[toast_added_channel]
+en = "Added channel to Watchlist."
+zh_cn = "已将该黑马频道加入追踪列表。"
+zh_tw = "已將該黑馬頻道加入追蹤清單。"
+ja = "チャンネルをウォッチリストに追加しました。"
+ko = "채널을 워치리스트에 추가했습니다."
+
+[toast_removed_channel]
+en = "Removed channel from Watchlist."
+zh_cn = "已从追踪列表移除该频道。"
+zh_tw = "已從追蹤清單移除該頻道。"
+ja = "ウォッチリストからチャンネルを削除しました。"
+ko = "워치리스트에서 채널을 제거했습니다."
+
+[toast_need_channel_for_rss]
+en = "Add or select at least one tracked creator before running RSS Fast Scan."
+zh_cn = "请先添加或选择至少一位关注频道后再执行 RSS 今日快扫。"
+zh_tw = "請先新增或選擇至少一個追蹤頻道後再執行 RSS 今日快掃。"
+ja = "RSS 高速スキャンを実行する前に追跡チャンネルを追加または選択してください。"
+ko = "RSS 빠른 스캔을 실행하기 전에 최소 1개 이상의 추적 채널을 추가하거나 선택하세요."
+
+[job_rss_fast_scanning]
+en = "RSS fast-scanning {count} tracked channels (0-quota probe)..."
+zh_cn = "正在 0 配额 RSS 快扫 {count} 个追踪频道最新视频..."
+zh_tw = "正在 0 配額 RSS 快掃 {count} 個追蹤頻道最新影片..."
+ja = "{count} 件の追跡チャンネルを 0 pt RSS 高速スキャン中..."
+ko = "추적 채널 {count}개 0 쿼터 RSS 빠른 스캔 중..."
+
+[toast_rss_ready_ok]
+en = "RSS Fast Scan ready: {total} videos ({fresh} in 24h) across {probed} channels."
+zh_cn = "RSS 今日快扫完成：{probed} 个频道捕获 {total} 条视频（24h 内 {fresh} 条）。"
+zh_tw = "RSS 今日快掃完成：{probed} 個頻道捕獲 {total} 支影片（24h 內 {fresh} 支）。"
+ja = "RSS 高速スキャン完了：{probed} CH から {total} 本を取得（24h以内 {fresh} 本）。"
+ko = "RSS 빠른 스캔 완료: {probed}개 채널에서 {total}개 영상 수집 (24시간 내 {fresh}개)."
+
+[toast_rss_ready_with_failed]
+en = "RSS Fast Scan: {total} videos ({fresh} in 24h) from {probed} channels ({failed} RSS failed/429, skipped safely)."
+zh_cn = "RSS 今日快扫完成：{probed} 个频道成功获取 {total} 条视频（24h 内 {fresh} 条，{failed} 个频道 RSS 429/超时已跳过）。"
+zh_tw = "RSS 今日快掃完成：{probed} 個頻道成功取得 {total} 支影片（24h 內 {fresh} 支，{failed} 個頻道 RSS 429/逾時已略過）。"
+ja = "RSS 高速スキャン完了：{probed} CH から {total} 本取得（24h以内 {fresh} 本 · {failed} CH は 429/タイムアウトのため安全にスキップ）。"
+ko = "RSS 빠른 스캔 완료: {probed}개 채널에서 {total}개 영상 수집 (24시간 내 {fresh}개, {failed}개 채널 RSS 오류/429 안전 건너뜀)."
+
+[toast_need_channel_for_refresh]
+en = "Add at least one creator to Watchlist first."
+zh_cn = "请先将至少一位对标作者加入追踪列表。"
+zh_tw = "請先將至少一位對標創作者加入追蹤清單。"
+ja = "先に少なくとも 1 件のチャンネルをウォッチリストへ追加してください。"
+ko = "먼저 최소 1개 이상의 채널을 워치리스트에 추가하세요."
+
+[job_deep_refreshing]
+en = "Deep-refreshing {count} tracked Watchlist creators (up to 50 uploads/ch)..."
+zh_cn = "正在深度强刷 {count} 位关注作者（单频道最多 50 期）..."
+zh_tw = "正在深度強刷 {count} 位追蹤創作者（單頻道最多 50 支）..."
+ja = "追跡中の {count} CH を深層更新中（各CH最大50本）..."
+ko = "추적 크리에이터 {count}명 심층 새로고침 중 (채널당 최대 50편)..."
+
+[toast_deep_sync_ready]
+en = "Deep Watchlist sync ready: {fresh_30d} uploads in 30d ({total} total refreshed)."
+zh_cn = "深度强刷完成：近 30 天新增 {fresh_30d} 条视频（共刷新 {total} 条）。"
+zh_tw = "深度強刷完成：近 30 天新增 {fresh_30d} 支影片（共重新整理 {total} 支）。"
+ja = "深層更新完了：直近30日の新着 {fresh_30d} 本（計 {total} 本を更新）。"
+ko = "심층 동기화 완료: 최근 30일 업로드 {fresh_30d}편 (총 {total}편 갱신)."
+
+[err_no_valid_to_import]
+en = "No valid Watchlist channels to import."
+zh_cn = "没有可导入的有效频道。"
+zh_tw = "沒有可匯入的有效頻道。"
+ja = "登録可能な有効チャンネルがありません。"
+ko = "가져올 유효한 채널이 없습니다."
+
+[toast_imported_offline_new]
+en = "Imported {count} channels into Watchlist."
+zh_cn = "已导入 {count} 个频道至追踪列表。"
+zh_tw = "已匯入 {count} 個頻道至追蹤清單。"
+ja = "{count} チャンネルをウォッチリストへ登録しました。"
+ko = "{count}개 채널을 워치리스트로 가져왔습니다."
+
+[toast_imported_offline_preserved]
+en = "Imported {count} new/grouped channels ({preserved} existing channels preserved)."
+zh_cn = "已导入/归组 {count} 个频道（{preserved} 个已有频道保留原分组与统计基线）。"
+zh_tw = "已匯入/歸組 {count} 個頻道（{preserved} 個現有頻道保留原分組與統計基線）。"
+ja = "{count} CH を新規登録・グループ化しました（既存 {preserved} CH のグループと基準値は維持）。"
+ko = "{count}개 채널 가져오기/그룹화 완료 (기존 {preserved}개 채널의 그룹 및 기준선 유지)."
+
+[toast_resolving_channels]
+en = "Resolving {count} YouTube channels..."
+zh_cn = "正在解析 {count} 个 YouTube 频道信息..."
+zh_tw = "正在解析 {count} 個 YouTube 頻道資訊..."
+ja = "{count} 件の YouTube チャンネル情報を解決中..."
+ko = "YouTube 채널 {count}개 정보 확인 중..."
+
+[toast_imported_online_ok]
+en = "Imported {count} channels into Watchlist."
+zh_cn = "已批量导入 {count} 个频道至追踪列表。"
+zh_tw = "已批次匯入 {count} 個頻道至追蹤清單。"
+ja = "{count} チャンネルをウォッチリストへ一括登録しました。"
+ko = "{count}개 채널을 워치리스트에 일괄 추가했습니다."
+
+[toast_imported_online_with_failed]
+en = "Imported {count} channels ({failed} could not be resolved)."
+zh_cn = "已批量导入 {count} 个频道（{failed} 条未能解析）。"
+zh_tw = "已批次匯入 {count} 個頻道（{failed} 條未能解析）。"
+ja = "{count} CH を一括登録しました（{failed} 件は解決不可）。"
+ko = "{count}개 채널 일괄 가져오기 완료 ({failed}개 확인 불가)."
+
+[toast_saved_locally_need_api_key]
+en = "Saved channels locally; configure YouTube Data API v3 Key in Settings ({mod_key}+,) to resolve @handles."
+zh_cn = "频道已存入本地分组；按 {mod_key}+, 配置 YouTube API 密钥后即可联网解析 @handle。"
+zh_tw = "頻道已存入本機分組；按 {mod_key}+, 設定 YouTube API 金鑰後即可連線解析 @handle。"
+ja = "チャンネルをローカル保存しました。@handle を解決するには設定 ({mod_key}+,) で API キーを保存してください。"
+ko = "채널을 로컬 그룹에 저장했습니다. 설정({mod_key}+,)에서 YouTube API 키를 등록하면 @handle을 온라인으로 확인할 수 있습니다."

@@ -19,6 +19,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     forensics::{CommentInsights, VideoChapter},
+    i18n::tr::inspector,
     models::{SwipeAtomKind, TranscriptSegment, VideoOutlier},
     retention::{
         VideoForensicsExt, bind_retention_peaks, compute_pacing_telemetry,
@@ -49,13 +50,11 @@ impl InspectorView {
         let badge_label: Option<&'static str> = match forensics_state {
             ForensicsLoadState::Loaded {
                 from_cache: true, ..
-            } => Some(locale.pick("SQLite Cached · 0 Quota", "SQLite 离线秒读 · 0 配额")),
+            } => Some(inspector::badge_sqlite_cached_zero_quota(locale)),
             ForensicsLoadState::Loaded {
                 from_cache: false, ..
-            } => Some(locale.pick("Fetched · 0 Quota", "已提取落盘 · 0 配额")),
-            ForensicsLoadState::Degraded { .. } => {
-                Some(locale.pick("Offline Fallback", "已离线降级"))
-            }
+            } => Some(inspector::badge_fetched_zero_quota(locale)),
+            ForensicsLoadState::Degraded { .. } => Some(inspector::badge_offline_fallback(locale)),
             _ => None,
         };
         let show_refresh = matches!(
@@ -76,10 +75,7 @@ impl InspectorView {
                     div()
                         .text_size(rt.fs(11.4))
                         .text_color(pal.text_sec)
-                        .child(locale.pick(
-                            "Loading Most Replayed retention peaks & Storyboard metadata (0 quota)...",
-                            "正在懒加载 Most Replayed 留存波峰与 Storyboard 规格（0 API 配额）...",
-                        )),
+                        .child(inspector::forensics_loading(locale)),
                 )
                 .into_any_element(),
 
@@ -96,20 +92,14 @@ impl InspectorView {
                         .text_size(rt.fs(11.4))
                         .line_height(relative(1.4))
                         .text_color(pal.text_sec)
-                        .child(locale.pick(
-                            "On-demand single-video probe for YouTube's Most Replayed heatmap (Top 3 replay peaks bound to script), Storyboard sprite spec, and optional SponsorBlock.",
-                            "单视频按需懒加载 YouTube Most Replayed 真实回看热力曲线（自动绑定 Top 3 波峰原话）、Storyboard 预览规格与可选 SponsorBlock 标注（0 API 配额）。",
-                        )),
+                        .child(inspector::forensics_not_loaded_desc(locale)),
                 )
                 .child(
                     Button::new("btn-fetch-forensics")
                         .outline()
                         .xsmall()
                         .icon(IconName::Activity)
-                        .label(locale.pick(
-                            "Fetch Retention Peaks & Signals (0 Quota)",
-                            "按需提取真实留存波峰与信号 (0 配额)",
-                        ))
+                        .label(inspector::btn_fetch_forensics(locale))
                         .on_click(|_, _, cx| {
                             GlobalStore::get(cx).update(cx, |store, cx| {
                                 store.fetch_forensics_for_selected(false, cx);
@@ -242,9 +232,8 @@ impl InspectorView {
                                                                     window.push_notification(
                                                                         (
                                                                             NotificationType::Success,
-                                                                            locale.pick(
-                                                                                "Retention peak copied",
-                                                                                "已复制留存波峰时间窗",
+                                                                            inspector::toast_retention_peak_copied(
+                                                                                locale,
                                                                             ),
                                                                         ),
                                                                         cx,
@@ -325,10 +314,7 @@ impl InspectorView {
                                                     .ghost()
                                                     .xsmall()
                                                     .icon(IconName::Scissors)
-                                                    .tooltip(locale.pick(
-                                                        "Clip peak to Swipe Library",
-                                                        "剪藏此留存波峰到元件库",
-                                                    ))
+                                                    .tooltip(inspector::clip_peak_tooltip(locale))
                                                     .on_click(move |_, window, cx| {
                                                         if !window.has_active_dialog(cx) {
                                                             let draft =
@@ -395,20 +381,14 @@ impl InspectorView {
                             .font_semibold()
                             .text_color(pal.text_sec)
                             .child(Icon::new(IconName::Info).size(px(12.5)))
-                            .child(locale.pick(
-                                "Official Most Replayed curve unavailable on this video",
-                                "该视频暂未生成官方 Most Replayed 热力曲线",
-                            )),
+                            .child(inspector::retention_unavailable_title(locale)),
                     )
                     .child(
                         div()
                             .text_size(rt.fs(10.8))
                             .line_height(relative(1.4))
                             .text_color(pal.text_muted)
-                            .child(locale.pick(
-                                "Gracefully falling back to official chapters & comment timestamp hotspots (common on newer or smaller-volume uploads).",
-                                "已平滑降级：请参考官方章节与评论区时间戳共鸣热点（新片或播放量较小的视频常见此情况）。",
-                            )),
+                            .child(inspector::retention_unavailable_desc(locale)),
                     )
                     .when_some(degraded_reason, |el, msg| {
                         el.child(
@@ -465,7 +445,7 @@ impl InspectorView {
                                     .size(px(12.5))
                                     .text_color(pal.hot),
                             )
-                            .child(locale.pick("MOST REPLAYED PEAKS", "真实留存波峰 (TOP 3)")),
+                            .child(inspector::most_replayed_peaks_header(locale)),
                     )
                     .child(
                         h_flex()
@@ -487,10 +467,7 @@ impl InspectorView {
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::RefreshCw)
-                                        .tooltip(locale.pick(
-                                            "Refresh Most Replayed & Storyboard (0 Quota)",
-                                            "重新拉取留存曲线与预览规格 (0 配额)",
-                                        ))
+                                        .tooltip(inspector::refresh_forensics_tooltip(locale))
                                         .on_click(|_, _, cx| {
                                             GlobalStore::get(cx).update(cx, |store, cx| {
                                                 store.fetch_forensics_for_selected(true, cx);
@@ -560,16 +537,14 @@ impl InspectorView {
                                         .size(px(12.5))
                                         .text_color(pal.cyan),
                                 )
-                                .child(
-                                    locale.pick("PACING & FORMAT REFERENCE", "节奏与制作形态参考"),
-                                ),
+                                .child(inspector::pacing_format_ref_header(locale)),
                         )
                         .child(
                             div()
                                 .font_family(mono_font.clone())
                                 .text_size(rt.fs(9.6))
                                 .text_color(pal.text_muted)
-                                .child(locale.pick("Neutral · Not a Score", "客观参考 · 非打分")),
+                                .child(inspector::pacing_neutral_badge(locale)),
                         ),
                 )
                 .when_some(pacing, |el, p| {
@@ -592,7 +567,7 @@ impl InspectorView {
                                         div()
                                             .text_size(rt.fs(9.8))
                                             .text_color(pal.text_muted)
-                                            .child(locale.pick("0-45s Hook", "前45秒语速")),
+                                            .child(inspector::pacing_hook_label(locale)),
                                     )
                                     .child(
                                         div()
@@ -618,7 +593,7 @@ impl InspectorView {
                                         div()
                                             .text_size(rt.fs(9.8))
                                             .text_color(pal.text_muted)
-                                            .child(locale.pick("0:45+ Body", "正片语速")),
+                                            .child(inspector::pacing_body_label(locale)),
                                     )
                                     .child(
                                         div()
@@ -644,7 +619,7 @@ impl InspectorView {
                                         div()
                                             .text_size(rt.fs(9.8))
                                             .text_color(pal.text_muted)
-                                            .child(locale.pick("Proof / Gap", "实证 / 停顿")),
+                                            .child(inspector::pacing_proof_gap_label(locale)),
                                     )
                                     .child(
                                         div()
@@ -677,10 +652,7 @@ impl InspectorView {
                                         .text_size(rt.fs(9.6))
                                         .font_semibold()
                                         .text_color(pal.text_muted)
-                                        .child(locale.pick(
-                                            "00:00 - 00:15 CLICK-TO-HOOK CHECK",
-                                            "前 15 秒标题承诺兑现速览",
-                                        )),
+                                        .child(inspector::click_to_hook_check_header(locale)),
                                 )
                                 .child(
                                     div()
@@ -728,7 +700,7 @@ impl InspectorView {
                                     )
                                     .child(format!(
                                         "SponsorBlock · {} {cut_in} ({:.0}s)",
-                                        locale.pick("cut-in", "首次切入"),
+                                        inspector::sponsorblock_first_cut_in(locale),
                                         sb.total_skippable_sec
                                     )),
                             )
@@ -741,7 +713,7 @@ impl InspectorView {
                                     .text_color(pal.cyan)
                                     .child(format!(
                                         "{} {ratio_txt}",
-                                        locale.pick("Effective", "干货占比")
+                                        inspector::sponsorblock_effective(locale)
                                     )),
                             ),
                     )

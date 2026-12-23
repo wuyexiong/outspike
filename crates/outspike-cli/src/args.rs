@@ -47,15 +47,10 @@ fn try_consume_global_flag(
         }
         "--lang" => {
             let val = next_flag_value(args, idx, "--lang")?;
-            let norm = val.trim().to_ascii_lowercase();
-            let loc = match norm.as_str() {
-                "en" | "en-us" | "en-gb" => Locale::En,
-                "zh" | "zh-cn" | "zh_cn" | "cn" => Locale::ZhCn,
-                _ => {
-                    return Err(CliError::Usage(format!(
-                        "unsupported --lang '{val}'; expected 'en' or 'zh'"
-                    )));
-                }
+            let Some(loc) = Locale::parse_cli_lang(&val) else {
+                return Err(CliError::Usage(format!(
+                    "unsupported --lang '{val}'; expected one of: en, zh-CN (zh), zh-TW, ja, ko"
+                )));
             };
             global.locale = Some(loc);
             Ok(true)

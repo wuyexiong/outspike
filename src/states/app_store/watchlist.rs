@@ -2,7 +2,7 @@ use super::{AppStore, NavTarget, StoreEvent};
 use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
 use outspike_core::{
-    i18n::Locale,
+    i18n::tr::watchlist as tr_wl,
     models::{SortBy, VideoOutlier, WatchedChannel, WatchlistDurationMode},
     niche_presets::contains_forbidden_emoji,
     watchlist::{ChannelHealthReport, diagnose_watchlist_channel_health},
@@ -106,12 +106,7 @@ impl AppStore {
         let locale = self.locale;
         let clean_group = group_name.trim().to_owned();
         if contains_forbidden_emoji(&clean_group) {
-            return Err(locale
-                .pick(
-                    "Group name must not contain Unicode emoji (Zero-Emoji policy).",
-                    "分组名称禁止包含 Emoji 表情符号（遵循 Zero-Emoji 规范）。",
-                )
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_group_no_emoji(locale)));
         }
         let cid = channel_id.trim().to_owned();
         let Some(target) = self
@@ -119,9 +114,9 @@ impl AppStore {
             .iter_mut()
             .find(|ch| ch.channel_id == cid)
         else {
-            return Err(locale
-                .pick("Tracked channel not found.", "未找到该追踪频道。")
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_channel_not_found(
+                locale,
+            )));
         };
         let ch_title = target.channel_title.clone();
         target.group_name.clone_from(&clean_group);
@@ -135,15 +130,9 @@ impl AppStore {
         }
         cx.emit(StoreEvent::OutliersUpdated);
         let msg: SharedString = if clean_group.is_empty() {
-            match locale {
-                Locale::En => format!("Moved {ch_title} to Ungrouped.").into(),
-                Locale::ZhCn => format!("已将 {ch_title} 移至「未分组」。").into(),
-            }
+            tr_wl::toast_moved_to_ungrouped(locale, &ch_title).into()
         } else {
-            match locale {
-                Locale::En => format!("Assigned {ch_title} to group \"{clean_group}\".").into(),
-                Locale::ZhCn => format!("已将 {ch_title} 归入分组「{clean_group}」。").into(),
-            }
+            tr_wl::toast_assigned_to_group(locale, &ch_title, &clean_group).into()
         };
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Success,
@@ -173,20 +162,12 @@ impl AppStore {
         let clean_old = old_group.trim().to_owned();
         let clean_new = new_group.trim().to_owned();
         if clean_old.is_empty() {
-            return Err(locale
-                .pick(
-                    "Choose an existing group to rename.",
-                    "请选择要重命名的已有分组。",
-                )
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_choose_group_to_rename(
+                locale,
+            )));
         }
         if contains_forbidden_emoji(&clean_new) {
-            return Err(locale
-                .pick(
-                    "Group name must not contain Unicode emoji (Zero-Emoji policy).",
-                    "分组名称禁止包含 Emoji 表情符号（遵循 Zero-Emoji 规范）。",
-                )
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_group_no_emoji(locale)));
         }
 
         let mut moved = 0usize;
@@ -197,9 +178,9 @@ impl AppStore {
             }
         }
         if moved == 0 {
-            return Err(locale
-                .pick("No channels found in that group.", "该分组下暂无频道。")
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_no_channels_in_group(
+                locale,
+            )));
         }
         if self.watchlist_group_filter.as_deref() == Some(clean_old.as_str()) {
             self.watchlist_group_filter = if clean_new.is_empty() {
@@ -213,21 +194,9 @@ impl AppStore {
         }
         cx.emit(StoreEvent::OutliersUpdated);
         let msg: SharedString = if clean_new.is_empty() {
-            match locale {
-                Locale::En => format!("Cleared group \"{clean_old}\" ({moved} channels).").into(),
-                Locale::ZhCn => format!("已解散分组「{clean_old}」（共 {moved} 个频道）。").into(),
-            }
+            tr_wl::toast_cleared_group(locale, &clean_old, moved).into()
         } else {
-            match locale {
-                Locale::En => {
-                    format!("Renamed group \"{clean_old}\" -> \"{clean_new}\" ({moved} channels).")
-                        .into()
-                }
-                Locale::ZhCn => {
-                    format!("已将分组「{clean_old}」重命名为「{clean_new}」（{moved} 个频道）。")
-                        .into()
-                }
-            }
+            tr_wl::toast_renamed_group(locale, &clean_old, &clean_new, moved).into()
         };
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Success,
@@ -363,12 +332,9 @@ impl AppStore {
         let report = parse_watchlist_import_text(raw_text, default_group)
             .map_err(|err| SharedString::from(err.to_string()))?;
         if report.entries.is_empty() {
-            return Err(locale
-                .pick(
-                    "No valid @handle or channel/UC... URLs found in the input.",
-                    "输入中未解析出有效的 @handle 或 channel/UC... 频道链接。",
-                )
-                .into());
+            return Err(SharedString::new_static(
+                tr_wl::err_no_valid_handles_in_input(locale),
+            ));
         }
         self.import_watchlist_entries(&report.entries, cx)
     }
@@ -385,12 +351,9 @@ impl AppStore {
         let entries = curated_seed_entries_for_groups(selected_groups)
             .map_err(|err| SharedString::from(err.to_string()))?;
         if entries.is_empty() {
-            return Err(locale
-                .pick(
-                    "Select at least one built-in curated seed group to import.",
-                    "请至少勾选一个内置精选频道种子分组。",
-                )
-                .into());
+            return Err(SharedString::new_static(
+                tr_wl::err_select_at_least_one_seed_group(locale),
+            ));
         }
         self.import_watchlist_entries(&entries, cx)
     }
@@ -407,13 +370,9 @@ impl AppStore {
         let has_seeds = !selected_seed_groups.is_empty();
         let has_text = !raw_text.trim().is_empty();
         match (has_seeds, has_text) {
-            (false, false) => Err(self
-                .locale
-                .pick(
-                    "Select a curated seed group or paste @handle / channel/UC... links first.",
-                    "请先勾选内置精选种子分组，或在下方粘贴 @handle / channel/UC... 链接。",
-                )
-                .into()),
+            (false, false) => Err(SharedString::new_static(
+                tr_wl::err_select_seed_or_paste_links(self.locale),
+            )),
             (true, false) => self.import_curated_watchlist_seed_groups(selected_seed_groups, cx),
             (false, true) => self.import_watchlist_from_text(raw_text, default_group, cx),
             (true, true) => {
@@ -438,21 +397,13 @@ impl AppStore {
     ) -> Result<usize, SharedString> {
         let locale = self.locale;
         if channels.is_empty() {
-            return Err(locale
-                .pick(
-                    "No channels selected to add to Watchlist.",
-                    "未选择要加入观察列表的频道。",
-                )
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_no_channels_selected(
+                locale,
+            )));
         }
         let clean_group = group_name.trim().to_owned();
         if contains_forbidden_emoji(&clean_group) {
-            return Err(locale
-                .pick(
-                    "Group name must not contain Unicode emoji (Zero-Emoji policy).",
-                    "分组名称禁止包含 Emoji 表情符号（遵循 Zero-Emoji 规范）。",
-                )
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_group_no_emoji(locale)));
         }
 
         let (upserted, obsolete_stubs) = assign_channels_to_group_deduped(
@@ -465,9 +416,9 @@ impl AppStore {
 
         let count = upserted.len();
         if count == 0 {
-            return Err(locale
-                .pick("No valid channels found.", "未解析到有效频道。")
-                .into());
+            return Err(SharedString::new_static(tr_wl::err_no_valid_channels(
+                locale,
+            )));
         }
 
         if matches!(self.active_nav, NavTarget::ChannelWatchlist) {
@@ -480,20 +431,9 @@ impl AppStore {
         cx.emit(StoreEvent::OutliersUpdated);
 
         let msg: SharedString = if clean_group.is_empty() {
-            match locale {
-                Locale::En => format!("Added {count} channel(s) to Watchlist (Ungrouped).").into(),
-                Locale::ZhCn => format!("已将 {count} 个频道加入观察列表（未分组）。").into(),
-            }
+            tr_wl::toast_batch_added_ungrouped(locale, count).into()
         } else {
-            match locale {
-                Locale::En => {
-                    format!("Assigned {count} channel(s) to Watchlist group \"{clean_group}\".")
-                        .into()
-                }
-                Locale::ZhCn => {
-                    format!("已将 {count} 个频道批量归入观察分组「{clean_group}」。").into()
-                }
-            }
+            tr_wl::toast_batch_assigned_group(locale, count, &clean_group).into()
         };
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Success,
@@ -532,13 +472,10 @@ impl AppStore {
             self.watched_channels.clone()
         };
         if channels.is_empty() {
-            let msg = locale.pick(
-                "No tracked channels available to export.",
-                "当前没有可导出的追踪频道。",
-            );
+            let msg = SharedString::new_static(tr_wl::toast_no_channels_to_export(locale));
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Info,
-                message: msg.into(),
+                message: msg,
             });
             return;
         }
@@ -580,10 +517,8 @@ impl AppStore {
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("watchlist-export");
-                    let msg: SharedString = match store.locale {
-                        Locale::En => format!("Exported {count} channels -> {filename}").into(),
-                        Locale::ZhCn => format!("已导出 {count} 个追踪频道 -> {filename}").into(),
-                    };
+                    let msg: SharedString =
+                        tr_wl::toast_exported_channels(store.locale, count, filename).into();
                     cx.emit(StoreEvent::Notify {
                         kind: NotificationType::Success,
                         message: msg,
@@ -627,13 +562,10 @@ impl AppStore {
             self.recompute_visible_snapshot();
         }
         cx.emit(StoreEvent::OutliersUpdated);
-        let msg = self.locale.pick(
-            "Added channel to Watchlist.",
-            "已将该黑马频道加入追踪列表。",
-        );
+        let msg = SharedString::new_static(tr_wl::toast_added_channel(self.locale));
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Success,
-            message: msg.into(),
+            message: msg,
         });
         cx.notify();
 
@@ -679,13 +611,10 @@ impl AppStore {
             self.recompute_visible_snapshot();
         }
         cx.emit(StoreEvent::OutliersUpdated);
-        let msg = self.locale.pick(
-            "Removed channel from Watchlist.",
-            "已从追踪列表移除该频道。",
-        );
+        let msg = SharedString::new_static(tr_wl::toast_removed_channel(self.locale));
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Info,
-            message: msg.into(),
+            message: msg,
         });
         cx.notify();
 

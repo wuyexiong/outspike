@@ -359,6 +359,7 @@ impl AppStore {
 
     pub fn new_with_paths(settings: AppSettings, paths: AppPaths, cx: &mut Context<Self>) -> Self {
         let locale = settings.locale;
+        outspike_core::i18n::set_active_ui_locale(locale);
         let theme_mode = theme_mode_from_pref(settings.theme);
         let proxy_uri: SharedString = settings.proxy_url.clone().into();
         let builtin = builtin_niche_packs();

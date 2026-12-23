@@ -34,12 +34,8 @@ use gpui_kit::{
     Pixels, Render, SharedString, Size, Styled as _, Subscription, TestSupportExt as _, Window,
     point, px, size,
 };
-use outspike_core::{
-    i18n::Locale,
-    models::{
-        ContentStyle, FilterSpec, RadarMode, RadarViewMode, SortBy, StudyWorkflowStatus,
-        VideoOutlier,
-    },
+use outspike_core::models::{
+    ContentStyle, FilterSpec, RadarMode, RadarViewMode, SortBy, StudyWorkflowStatus, VideoOutlier,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -87,7 +83,7 @@ impl RadarGridView {
 
         let max_subs_select = cx.new(|cx| {
             SelectState::new(
-                build_max_subs_options(initial_locale),
+                build_max_subs_options(),
                 Some(IndexPath::default().row(3)), // Default: <= 50K
                 window,
                 cx,
@@ -95,7 +91,7 @@ impl RadarGridView {
         });
         let min_mult_select = cx.new(|cx| {
             SelectState::new(
-                build_min_mult_options(initial_locale),
+                build_min_mult_options(),
                 Some(IndexPath::default().row(2)), // Default: >= 3.5x
                 window,
                 cx,
@@ -103,7 +99,7 @@ impl RadarGridView {
         });
         let lang_select = cx.new(|cx| {
             SelectState::new(
-                build_lang_options(initial_locale),
+                build_lang_options(),
                 Some(IndexPath::default().row(0)), // Default: EN
                 window,
                 cx,
@@ -111,7 +107,7 @@ impl RadarGridView {
         });
         let window_select = cx.new(|cx| {
             SelectState::new(
-                build_window_options(initial_locale),
+                build_window_options(),
                 Some(IndexPath::default().row(6)), // Default: 180d
                 window,
                 cx,
@@ -119,7 +115,7 @@ impl RadarGridView {
         });
         let per_channel_select = cx.new(|cx| {
             SelectState::new(
-                build_per_channel_options(initial_locale),
+                build_per_channel_options(),
                 Some(IndexPath::default().row(1)), // Default: Max 2
                 window,
                 cx,
@@ -127,7 +123,7 @@ impl RadarGridView {
         });
         let style_select = cx.new(|cx| {
             SelectState::new(
-                build_style_options(initial_locale),
+                build_style_options(),
                 Some(IndexPath::default().row(0)), // Default: All
                 window,
                 cx,
@@ -135,7 +131,7 @@ impl RadarGridView {
         });
         let sort_select = cx.new(|cx| {
             SelectState::new(
-                build_sort_options(initial_locale),
+                build_sort_options(),
                 Some(IndexPath::default().row(0)), // Default: TeardownPriority
                 window,
                 cx,
@@ -160,7 +156,6 @@ impl RadarGridView {
             window,
             |this, _store, event: &StoreEvent, window, cx| match event {
                 StoreEvent::LocaleChanged(locale) => {
-                    this.refresh_localized_selects(*locale, window, cx);
                     this.shadowbox_title_a.update(cx, |s, cx| {
                         s.set_placeholder(Self::shadowbox_title_a_placeholder(*locale), window, cx);
                     });
@@ -388,63 +383,6 @@ impl RadarGridView {
         self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
         self.sync_selects_from_filter_spec(&defaults, &lang, window, cx);
         GlobalStore::get(cx).update(cx, crate::states::AppStore::reset_all_filters);
-    }
-
-    fn refresh_localized_selects(
-        &mut self,
-        locale: Locale,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.max_subs_select.update(cx, |s, cx| {
-            let cur = s.selected_value().copied();
-            s.set_items(build_max_subs_options(locale), window, cx);
-            if let Some(val) = cur {
-                s.set_selected_value(&val, window, cx);
-            }
-        });
-        self.min_mult_select.update(cx, |s, cx| {
-            let cur = s.selected_value().copied();
-            s.set_items(build_min_mult_options(locale), window, cx);
-            if let Some(val) = cur {
-                s.set_selected_value(&val, window, cx);
-            }
-        });
-        self.lang_select.update(cx, |s, cx| {
-            let cur = s.selected_value().cloned();
-            s.set_items(build_lang_options(locale), window, cx);
-            if let Some(val) = cur {
-                s.set_selected_value(&val, window, cx);
-            }
-        });
-        self.window_select.update(cx, |s, cx| {
-            let cur = s.selected_value().copied();
-            s.set_items(build_window_options(locale), window, cx);
-            if let Some(val) = cur {
-                s.set_selected_value(&val, window, cx);
-            }
-        });
-        self.per_channel_select.update(cx, |s, cx| {
-            let cur = s.selected_value().copied();
-            s.set_items(build_per_channel_options(locale), window, cx);
-            if let Some(val) = cur {
-                s.set_selected_value(&val, window, cx);
-            }
-        });
-        self.style_select.update(cx, |s, cx| {
-            let cur = s.selected_value().copied();
-            s.set_items(build_style_options(locale), window, cx);
-            if let Some(val) = cur {
-                s.set_selected_value(&val, window, cx);
-            }
-        });
-        self.sort_select.update(cx, |s, cx| {
-            let cur = s.selected_value().copied();
-            s.set_items(build_sort_options(locale), window, cx);
-            if let Some(val) = cur {
-                s.set_selected_value(&val, window, cx);
-            }
-        });
     }
 
     fn sync_row_geometry(

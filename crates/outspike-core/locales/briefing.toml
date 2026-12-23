@@ -1,0 +1,1512 @@
+# 5-locale catalog for Outspike Markdown Briefings, `StoryBlueprint`, `TopicComparisonBrief`, and CLI reports (`briefing/*`).
+
+# ── Shared Briefing Labels & Columns ──
+
+[lbl_platform]
+en = "Platform"
+zh_cn = "平台"
+zh_tw = "平台"
+ja = "プラットフォーム"
+ko = "플랫폼"
+
+[lbl_video_id]
+en = "Video ID"
+zh_cn = "视频 ID"
+zh_tw = "影片 ID"
+ja = "動画 ID"
+ko = "영상 ID"
+
+[lbl_source_url]
+en = "URL"
+zh_cn = "原片链接"
+zh_tw = "原片連結"
+ja = "元動画URL"
+ko = "원본 URL"
+
+[lbl_channel]
+en = "Channel"
+zh_cn = "频道"
+zh_tw = "頻道"
+ja = "チャンネル"
+ko = "채널"
+
+[lbl_subscribers]
+en = "Subscribers"
+zh_cn = "订阅数"
+zh_tw = "訂閱數"
+ja = "登録者数"
+ko = "구독자 수"
+
+[lbl_duration]
+en = "Duration"
+zh_cn = "时长"
+zh_tw = "片長"
+ja = "動画尺"
+ko = "길이"
+
+[lbl_vph]
+en = "VPH"
+zh_cn = "小时流速"
+zh_tw = "小時流速"
+ja = "時間再生速度"
+ko = "시간당 조회수"
+
+[lbl_window]
+en = "Window"
+zh_cn = "窗口"
+zh_tw = "時間窗"
+ja = "期間"
+ko = "기간"
+
+[lbl_median_views]
+en = "Median Views"
+zh_cn = "中位播放"
+zh_tw = "中位觀看數"
+ja = "再生中央値"
+ko = "조회수 중앙값"
+
+[unit_mentions]
+en = "mentions"
+zh_cn = "条提及"
+zh_tw = "則提及"
+ja = "件の言及"
+ko = "회 언급"
+
+[col_title]
+en = "Title"
+zh_cn = "标题"
+zh_tw = "標題"
+ja = "タイトル"
+ko = "제목"
+
+[col_channel_subs]
+en = "Channel (Subs)"
+zh_cn = "频道 (订阅)"
+zh_tw = "頻道 (訂閱)"
+ja = "チャンネル (登録者)"
+ko = "채널 (구독자)"
+
+[col_views]
+en = "Views"
+zh_cn = "播放"
+zh_tw = "觀看數"
+ja = "再生回数"
+ko = "조회수"
+
+[col_daily]
+en = "Daily"
+zh_cn = "日均"
+zh_tw = "日均"
+ja = "日次"
+ko = "일평균"
+
+[col_mult]
+en = "Mult"
+zh_cn = "倍数"
+zh_tw = "倍數"
+ja = "倍率"
+ko = "배수"
+
+[col_v_sub]
+en = "V/Sub"
+zh_cn = "播粉比"
+zh_tw = "觀訂比"
+ja = "再生/登録比"
+ko = "조회/구독"
+
+[col_len]
+en = "Len"
+zh_cn = "时长"
+zh_tw = "片長"
+ja = "尺"
+ko = "길이"
+
+[col_published]
+en = "Published"
+zh_cn = "发布"
+zh_tw = "發布"
+ja = "公開日"
+ko = "게시일"
+
+[col_age]
+en = "Age"
+zh_cn = "发布"
+zh_tw = "發布"
+ja = "経過"
+ko = "경과"
+
+# ── `ActIntentKind` & `VisualCarrierKind` (`briefing/mod.rs`) ──
+
+[act_intent_click_hook]
+en = "Click Confirmation & Hook"
+zh_cn = "点击承诺兑现与开场钩子"
+zh_tw = "點擊承諾兌現與開場鉤子"
+ja = "クリック約束回収＆冒頭フック"
+ko = "클릭 약속 이행 및 오프닝 훅"
+
+[act_intent_setup_stakes]
+en = "Context, Stakes & Core Question"
+zh_cn = "背景铺垫与核心赌注"
+zh_tw = "背景鋪墊與核心賭注"
+ja = "前提共有・リスク提示・核心の問い"
+ko = "배경 맥락, 핵심 판돈 및 중심 질문"
+
+[act_intent_escalation_proof]
+en = "Evidence Escalation"
+zh_cn = "证据升级与拆解推进"
+zh_tw = "證據升級與拆解推進"
+ja = "エビデンス段階強化・解剖展開"
+ko = "근거 단계적 고조 및 해부 전개"
+
+[act_intent_turning_point]
+en = "Friction, Twist & Counterpoint"
+zh_cn = "冲突反转与避坑转折"
+zh_tw = "衝突反轉與避坑轉折"
+ja = "摩擦・転換点・落とし穴の提示"
+ko = "갈등 반전 및 함정 전환점"
+
+[act_intent_peak_payoff]
+en = "Peak Insight & Core Payoff"
+zh_cn = "核心高潮与认知回报"
+zh_tw = "核心高潮與認知回報"
+ja = "最高密度の洞察・コア報酬回収"
+ko = "핵심 인사이트 폭발 및 중심 보상"
+
+[act_intent_resolution_loop]
+en = "Synthesis, Takeaway & Next Loop"
+zh_cn = "收束闭环与下期承接"
+zh_tw = "收束閉環與下期承接"
+ja = "結論統合・実践まとめ・次回への接続"
+ko = "결론 요약, 실행 체크 및 차기 루프"
+
+[act_guidance_click_hook]
+en = "Validate the thumbnail/title promise within 15 seconds, prove why this matters now, and open one unmistakable curiosity loop without generic greetings."
+zh_cn = "前 15 秒立刻兑现封面与标题承诺，砍掉寒暄，直接亮出核心反差或实证筹码，并抛出一条贯穿全片的主悬念。"
+zh_tw = "前 15 秒立刻兌現封面與標題承諾，砍掉寒暄，直接亮出核心反差或實證籌碼，並拋出一條貫穿全片的主懸念。"
+ja = "定型挨拶を省き15秒以内にサムネイルとタイトルの約束を実証し、今見るべき理由と全編を貫く1つの明確な好奇心ループを提示する。"
+ko = "상투적인 인사를 생략하고 15초 이내에 썸네일·제목의 약속을 입증하며, 핵심 반전 근거와 영상 전체를 관통하는 중심 호기심 루프를 제시한다."
+
+[act_guidance_setup_stakes]
+en = "Establish the concrete baseline, constraint, or misconception so the audience feels what is at stake before diving into details."
+zh_cn = "建立观众的共识基线与痛点代价，明确为什么常规做法失效，为后续拆解或实验拉高心理期待。"
+zh_tw = "建立觀眾的共識基線與痛點代價，明確為什麼常規做法失效，為後續拆解或實驗拉高心理期待。"
+ja = "詳細に入る前に前提条件・制約・よくある誤解を明確にし、従来手法が通用しないコストと賭け金を視聴者に体感させる。"
+ko = "세부 해부에 들어가기 전 기준선과 제약 조건, 흔한 오해를 짚어 기존 방식이 실패하는 비용과 판돈을 시청자가 체감하게 만든다."
+
+[act_guidance_escalation_proof]
+en = "Deliver concrete demonstrations, numbers, or step-by-step artifacts that progressively earn trust and re-hook curiosity every 60--90 seconds."
+zh_cn = "通过可验证的数字、录屏演示或对照案例层层递进证据，每隔 60--90 秒完成一次小兑现并抛出下一层问题。"
+zh_tw = "透過可驗證的數字、螢幕錄影演示或對照案例層層遞進證據，每隔 60--90 秒完成一次小兌現並拋出下一層問題。"
+ja = "検証可能な数値、画面デモ、比較事例を段階的に積み上げ、60--90秒ごとに小さな納得と次の問いを作って視聴維持率を繋ぐ。"
+ko = "검증 가능한 수치, 화면 시연, 비교 사례로 증거를 단계적으로 쌓아 올리며 60--90초마다 작은 보상과 다음 질문을 던져 리텐션을 유지한다."
+
+[act_guidance_turning_point]
+en = "Introduce the unexpected bottleneck, hidden trade-off, or counter-intuitive failure mode that prevents mid-video fatigue."
+zh_cn = "抛出意料之外的瓶颈、隐藏代价或反常识误区，打破线性平铺节奏，防止观众在中段疲劳流失。"
+zh_tw = "拋出意料之外的瓶頸、隱藏代價或反常識誤區，打破線性平鋪節奏，防止觀眾在中段疲勞流失。"
+ja = "予想外のボトルネック、隠れたトレードオフ、直感に反する失敗パターンを投入し、中盤の単調化と離脱を防ぐ。"
+ko = "예상치 못한 병목, 숨겨진 트레이드오프, 반직관적 실패 사례를 제시해 단조로운 흐름을 깨고 중반부 이탈을 방지한다."
+
+[act_guidance_peak_payoff]
+en = "Deliver the highest-density insight, reveal, or proof artifact that answers the title's central curiosity gap (where viewers tend to replay)."
+zh_cn = "集中交付全场最高密度的核心结论、真实结果对比或关键方法论，彻底兑现标题悬念（最易触发反复回看）。"
+zh_tw = "集中交付全場最高密度的核心結論、真實結果對比或關鍵方法論，徹底兌現標題懸念（最易觸發反覆重播）。"
+ja = "タイトルの好奇心ギャップに正面から答える最高密度の結論・比較結果・決定的証拠を提示する（最もリプレイが集中する核）。"
+ko = "제목의 핵심 호기심 격차를 완전히 해소하는 최고 밀도의 결론, 실제 비교 결과 및 결정적 근거를 전달한다 (반복 재생이 집중되는 구간)."
+
+[act_guidance_resolution_loop]
+en = "Distill the actionable takeaway cleanly without dragging out an outro, and bridge naturally into the audience's next unanswered question."
+zh_cn = "干脆利落地沉淀可复用结论，避免拖沓告别，顺势承接评论区最常见的延伸疑问作为下期伏笔。"
+zh_tw = "乾脆俐落地沉澱可複用結論，避免拖沓告別，順勢承接留言區最常見的延伸疑問作為下期伏筆。"
+ja = "冗長なエンディング挨拶を避けて実践的な持ち帰り結論を端的に整理し、視聴者の次なる未解決疑問へ自然に接続する。"
+ko = "늘어지는 마무리 인사 없이 실행 가능한 핵심 결론만 간결히 정리하고, 시청자의 다음 미해결 질문으로 자연스럽게 연결한다."
+
+[carrier_face_anchor]
+en = "Face-to-Camera Anchor"
+zh_cn = "真人出镜/观点锚定"
+zh_tw = "真人出鏡/觀點錨定"
+ja = "顔出しトーク・主張アンカー"
+ko = "카메라 정면 토크 / 관점 앵커"
+
+[carrier_screen_demo]
+en = "Screen Demo / Live UI"
+zh_cn = "录屏实操 / 界面演示"
+zh_tw = "螢幕錄影實操 / 介面演示"
+ja = "画面キャプチャ実演 / UIデモ"
+ko = "화면 녹화 시연 / 라이브 UI"
+
+[carrier_data_chart]
+en = "Data Chart / Proof Card"
+zh_cn = "数据图表 / 实证卡片"
+zh_tw = "數據圖表 / 實證卡片"
+ja = "データ図解 / 証拠カード"
+ko = "데이터 차트 / 실증 카드"
+
+[carrier_before_after]
+en = "Before vs After Split"
+zh_cn = "前后对比 / 对照分屏"
+zh_tw = "前後對比 / 對照分割畫面"
+ja = "Before/After 比較スプリット"
+ko = "전후 비교 / 대조 분할 화면"
+
+[carrier_case_broll]
+en = "Case Timeline / Visual B-Roll"
+zh_cn = "案例时间轴 / 辅助画面"
+zh_tw = "案例時間軸 / 輔助 B-Roll"
+ja = "事例タイムライン / 補足Bロール"
+ko = "사례 타임라인 / 보조 B-Roll"
+
+[carrier_summary_checklist]
+en = "Takeaway Checklist Card"
+zh_cn = "总结清单卡片"
+zh_tw = "總結清單卡片"
+ja = "要点チェックリストカード"
+ko = "핵심 요약 체크리스트 카드"
+
+# ── `StoryBlueprint` (`briefing/blueprint.rs`) ──
+
+[tension_peak_magnet]
+en = "Verified replay magnet around '{label}': preserve a crisp visual payoff and concrete evidence here."
+zh_cn = "「{label}」包含已验证的高频回看波峰：务必在此幕配置最清晰的视觉证据或对比结论。"
+zh_tw = "「{label}」包含已驗證的高頻重播波峰：務必在此幕配置最清晰的視覺證據或對比結論。"
+ja = "「{label}」周辺に実証済みリプレイ集中ピークあり：明快な視覚的報酬と具体的エビデンスをここに配置する。"
+ko = "'{label}' 구간에 검증된 리텐션 피크 존재: 가장 선명한 시각적 보상과 구체적 실증 근거를 이 막에 배치하라."
+
+[tension_click_hook]
+en = "Confirm the viewer clicked the right video in <=15s and frame the central stakes."
+zh_cn = "15 秒内确认观众没有点错片，直给反差结果并立住本片主悬念。"
+zh_tw = "15 秒內確認觀眾沒有點錯片，直給反差結果並立住本片主懸念。"
+ja = "15秒以内にクリック期待を確証させ、対比結果と本編の中心となる問いを立てる。"
+ko = "15초 이내에 시청자가 제대로 클릭했음을 확증하고 핵심 반전 결과와 중심 현안을 세운다."
+
+[tension_setup_stakes]
+en = "Frame why '{label}' matters before walking into solutions."
+zh_cn = "在给出解法前，先把「{label}」背后的现实代价和卡点讲透。"
+zh_tw = "在給出解法前，先把「{label}」背後的現實代價與卡點講透。"
+ja = "解決策に入る前に、「{label}」がなぜ重大なボトルネックなのか現実的コストを明確にする。"
+ko = "해결책을 제시하기 전에 '{label}' 이면의 현실적 비용과 병목 지점을 명확히 짚는다."
+
+[tension_escalation_proof]
+en = "Prove '{label}' with tangible artifacts rather than abstract claims."
+zh_cn = "围绕「{label}」用实测画面、数字或案例实证推进，避免空泛说教。"
+zh_tw = "圍繞「{label}」用實測畫面、數字或案例實證推進，避免空泛說教。"
+ja = "抽象論ではなく実測映像・数値・具体事例で「{label}」を段階的に立証する。"
+ko = "추상적 주장이 아닌 실측 화면, 수치, 구체적 사례로 '{label}'을 입증하며 전개한다."
+
+[tension_turning_point]
+en = "Re-energize attention at '{label}' by contrasting expectation vs reality."
+zh_cn = "在「{label}」制造预期与现实的反差转折，重新拉起中段注意力。"
+zh_tw = "在「{label}」製造預期與現實的反差轉折，重新拉起中段注意力。"
+ja = "「{label}」で予想と現実のギャップを突きつけ、中盤の集中力を再点火する。"
+ko = "'{label}'에서 통념과 현실의 반전 대비를 만들어 중반부 집중력을 다시 끌어올린다."
+
+[tension_peak_payoff]
+en = "Close the primary curiosity loop inside '{label}' with unambiguous proof."
+zh_cn = "在「{label}」集中回收开场主悬念，交付最硬核的结果与方法。"
+zh_tw = "在「{label}」集中回收開場主懸念，交付最硬核的結果與方法。"
+ja = "「{label}」で冒頭のメイン好奇心ループを決定的な証拠とともに完全回収する。"
+ko = "'{label}'에서 오프닝 핵심 호기심 루프를 명확한 실증 결과와 방법론으로 회수한다."
+
+[tension_resolution_loop]
+en = "End swiftly after delivering the takeaway; point naturally to the next audience question."
+zh_cn = "干脆收尾并提炼行动清单，顺势引出观众评论区最关心的下一步话题。"
+zh_tw = "乾脆收尾並提煉行動清單，順勢引出觀眾留言區最關心的下一步話題。"
+ja = "要点を渡したら手短に締め、視聴者が次に知りたい疑問へ自然につなぐ。"
+ko = "핵심 실행 요점을 전달한 뒤 간결하게 마무리하고 시청자가 가장 궁금해할 다음 주제로 연결한다."
+
+[bp_click_promise_summary]
+en = "Title ({chars} chars) + cover promise a clear payoff on \"{title}\" (validated at {mult}x channel median); confirm this premise inside 00:00--00:15 without preamble."
+zh_cn = "标题（{chars} 字）与封面共同锚定「{title}」的核心回报（已验证跑出频道中位数 {mult}x）；必须在 00:00--00:15 直接兑现预期、零铺垫切入。"
+zh_tw = "標題（{chars} 字）與封面共同錨定「{title}」的核心回報（已驗證跑出頻道中位數 {mult}x）；必須在 00:00--00:15 直接兌現預期、零鋪墊切入。"
+ja = "タイトル（{chars}文字）とサムネイルが「{title}」の明確な報酬を約束（チャンネル中央値 {mult}x で実証済）。前置きなしで 00:00--00:15 以内にこの前提を即回収すること。"
+ko = "제목({chars}자)과 썸네일이 \"{title}\"의 명확한 보상을 약속함(채널 중앙값 대비 {mult}x 검증). 서론 없이 00:00--00:15 이내에 이 전제를 즉시 확인시킬 것."
+
+[bp_act_opening_hook]
+en = "Opening Hook & Click Payoff"
+zh_cn = "黄金开场与点击承诺兑现"
+zh_tw = "黃金開場與點擊承諾兌現"
+ja = "冒頭45秒フック＆クリック約束回収"
+ko = "초반 골든 훅 및 클릭 약속 이행"
+
+[bp_act_context_baseline]
+en = "Context, Baseline & Stakes"
+zh_cn = "背景基线与痛点铺垫"
+zh_tw = "背景基線與痛點鋪墊"
+ja = "前提ベースライン＆課題提示"
+ko = "배경 기준선 및 페인포인트 설정"
+
+[bp_act_core_proof]
+en = "Core Proof & Escalation"
+zh_cn = "核心实证与层层拆解"
+zh_tw = "核心實證與層層拆解"
+ja = "コア実証＆段階的解剖"
+ko = "핵심 실증 및 단계적 해부"
+
+[bp_act_peak_reveal]
+en = "Peak Reveal & Turning Point"
+zh_cn = "关键转折与高光爆发"
+zh_tw = "關鍵轉折與高光爆發"
+ja = "転換点＆クライマックス検証"
+ko = "결정적 전환점 및 하이라이트"
+
+[bp_act_synthesis_loop]
+en = "Synthesis & Next Loop"
+zh_cn = "结论收束与延展伏笔"
+zh_tw = "結論收束與延展伏筆"
+ja = "結論統合＆次回ループ"
+ko = "결론 종합 및 차기 루프"
+
+[bp_act_context_stakes]
+en = "Context & Core Stakes"
+zh_cn = "背景建立与冲突赌注"
+zh_tw = "背景建立與衝突賭注"
+ja = "前提構築＆コア対立軸"
+ko = "배경 구축 및 핵심 판돈"
+
+[bp_act_proof_payoff]
+en = "Proof Escalation & Core Payoff"
+zh_cn = "核心拆解、实证与高潮回报"
+zh_tw = "核心拆解、實證與高潮回報"
+ja = "エビデンス強化＆コア報酬回収"
+ko = "근거 고조 및 핵심 보상 회수"
+
+[bp_act_resolution_takeaway]
+en = "Resolution & Actionable Takeaway"
+zh_cn = "收束闭环与行动清单"
+zh_tw = "收束閉環與行動清單"
+ja = "結論回収＆アクションチェックリスト"
+ko = "마무리 회수 및 실행 체크리스트"
+
+[bp_spoken_units_15s]
+en = "spoken units in first 15s"
+zh_cn = "前15秒字词"
+zh_tw = "前15秒字詞"
+ja = "冒頭15秒の発話語数"
+ko = "초반 15초 발화량"
+
+[bp_guardrail_1]
+en = "Use each act's psychological intent and proof carrier as structural scaffolding -- write spoken lines in your own natural voice rather than filling stiff sentence templates."
+zh_cn = "本蓝图只锁定分幕心理意图、时长预算与视觉实证载体，绝不锁死逐字台词 -- 请用你自己的自然口语表达，避免套壳翻译腔。"
+zh_tw = "本藍圖只鎖定分幕心理意圖、時長預算與視覺實證載體，絕不鎖死逐字台詞 -- 請用你自己的自然口語表達，避免套殼翻譯腔。"
+ja = "本ブループリントは幕ごとの心理的意図・尺配分・視覚エビデンス媒体のみを規定します。不自然な定型文の穴埋めではなく、あなた自身の自然な語り口で台本を執筆してください。"
+ko = "이 스토리 블루프린트는 막별 심리적 의도, 시간 예산, 시각 실증 매체만 고정합니다. 딱딱한 문장 템플릿에 끼워 맞추지 말고 본인의 자연스러운 구어체로 대사를 작성하세요."
+
+[bp_guardrail_2]
+en = "Verify your opening 00:00--00:15 directly confirms the thumbnail and title promise before introducing backstory."
+zh_cn = "务必核验前 00:00--00:15 口播是否立刻承接封面与标题悬念，不要用冗长自我介绍消耗留存。"
+zh_tw = "務必核驗前 00:00--00:15 口播是否立刻承接封面與標題懸念，不要用冗長自我介紹消耗留存。"
+ja = "背景説明に入る前に、冒頭 00:00--00:15 の発話がサムネイルとタイトルの約束を直球で回収しているか必ず検証してください。"
+ko = "배경 설명을 시작하기 전에 초반 00:00--00:15 오프닝이 썸네일과 제목의 약속을 직관적으로 즉시 확인시키는지 반드시 점검하세요."
+
+[bp_guardrail_3]
+en = "Weave at least 1--2 unmet audience demands from the source comments into your escalation or payoff acts to surpass the reference video."
+zh_cn = "至少将评论区 1--2 条观众未满足痛点吸收进中段证据升级或高潮幕，形成对原片的实质超越。"
+zh_tw = "至少將留言區 1--2 則觀眾未滿足痛點吸收進中段證據升級或高潮幕，形成對原片的實質超越。"
+ja = "元動画のコメント欄から抽出した未充足ニーズを少なくとも1--2点、中盤のエビデンス強化またはクライマックス幕に組み込み、元動画を明確に上回る価値を作ってください。"
+ko = "원본 댓글창에서 발굴한 시청자 미충족 니즈 중 최소 1--2가지를 중반 근거 고조 또는 하이라이트 막에 녹여내어 원본 영상을 실질적으로 뛰어넘으세요."
+
+[bp_md_title]
+en = "StoryBlueprint"
+zh_cn = "分幕叙事意图蓝图 (StoryBlueprint)"
+zh_tw = "分幕敘事意圖藍圖 (StoryBlueprint)"
+ja = "構成ブループリント (StoryBlueprint)"
+ko = "막별 서사 의도 스토리 블루프린트 (StoryBlueprint)"
+
+[bp_md_source]
+en = "Source"
+zh_cn = "参考原片"
+zh_tw = "參考原片"
+ja = "参照元動画"
+ko = "참고 원본"
+
+[bp_md_outlier]
+en = "Outlier"
+zh_cn = "异常倍数"
+zh_tw = "異常倍數"
+ja = "異常倍率"
+ko = "이상치 배수"
+
+[bp_md_runtime]
+en = "Runtime"
+zh_cn = "总时长"
+zh_tw = "總片長"
+ja = "総尺"
+ko = "총 길이"
+
+[bp_md_act_mode]
+en = "Act Mode"
+zh_cn = "分幕依据"
+zh_tw = "分幕依據"
+ja = "幕分割基準"
+ko = "막 구성 기준"
+
+[bp_md_sec1_packaging]
+en = "1. Packaging Hypothesis & Click Promise"
+zh_cn = "1. 包装假设与点击承诺"
+zh_tw = "1. 包裝假設與點擊承諾"
+ja = "1. パッケージング仮説＆クリック約束"
+ko = "1. 패키징 가설 및 클릭 약속"
+
+[bp_md_source_url]
+en = "Source URL"
+zh_cn = "原片链接"
+zh_tw = "原片連結"
+ja = "元動画URL"
+ko = "원본 영상 URL"
+
+[bp_md_ref_thumbnail]
+en = "Reference Thumbnail"
+zh_cn = "参考封面"
+zh_tw = "參考封面"
+ja = "参照サムネイル"
+ko = "참고 썸네일"
+
+[bp_md_click_promise]
+en = "Click Promise"
+zh_cn = "点击预期"
+zh_tw = "點擊預期"
+ja = "クリック約束"
+ko = "클릭 기대 약속"
+
+[bp_md_prod_hints]
+en = "Production Format Hints"
+zh_cn = "制作形态参考"
+zh_tw = "製作形態參考"
+ja = "制作フォーマット参考"
+ko = "제작 포맷 참고"
+
+[bp_md_sec2_acts]
+en = "2. Act-by-Act Psychological Intent & Visual Carriers"
+zh_cn = "2. 分幕心理意图、时长预算与视觉载体"
+zh_tw = "2. 分幕心理意圖、時長預算與視覺載體"
+ja = "2. 幕別の心理的意図・尺配分・推奨視覚キャリア"
+ko = "2. 막별 심리적 의도, 시간 예산 및 시각 매체"
+
+[bp_md_psych_intent]
+en = "Psychological Intent"
+zh_cn = "心理意图"
+zh_tw = "心理意圖"
+ja = "心理的意図"
+ko = "심리적 의도"
+
+[bp_md_tension_focus]
+en = "Viewer Tension Focus"
+zh_cn = "留存抓手"
+zh_tw = "留存抓手"
+ja = "視聴維持の焦点"
+ko = "리텐션 핵심 포인트"
+
+[bp_md_visual_carriers]
+en = "Visual Carriers"
+zh_cn = "推荐视觉载体"
+zh_tw = "推薦視覺載體"
+ja = "推奨視覚キャリア"
+ko = "추천 시각 매체"
+
+[bp_md_evidence_anchors]
+en = "Verified Evidence Anchors"
+zh_cn = "已验证留存/评论证据"
+zh_tw = "已驗證留存/留言證據"
+ja = "実証済み視聴維持・コメント根拠"
+ko = "검증된 리텐션/댓글 근거"
+
+[bp_md_sec3_demands]
+en = "3. Audience Unmet Demands to Absorb into Your Version"
+zh_cn = "3. 建议吸收进新版视频的观众未满足需求"
+zh_tw = "3. 建議吸收進新版影片的觀眾未滿足需求"
+ja = "3. 次回制作版に吸収すべき視聴者の未充足ニーズ"
+ko = "3. 새 버전에 흡수해야 할 시청자 미충족 수요"
+
+[bp_md_sec4_guardrails]
+en = "4. Anti-Template Adaptation Guardrails"
+zh_cn = "4. 改编防套壳护栏"
+zh_tw = "4. 改編防套殼護欄"
+ja = "4. テンプレ化防止ガードレール"
+ko = "4. 기계적 템플릿 방지 가드레일"
+
+# ── `TopicComparisonBrief` Differentiation Angles (`briefing/comparison.rs`) ──
+
+[cmp_angle_runtime]
+en = "Runtime sweet spot across these {total} outliers is {min_dur} to {max_dur} (avg {avg_dur}); target a tighter proof-dense cut unless your added audience gap justifies extra length."
+zh_cn = "这 {total} 条同主题爆款的时长集中在 {min_dur} -- {max_dur}（均值 {avg_dur}）；若无新增硬核实证，建议控制在均值附近避免中段注水。"
+zh_tw = "這 {total} 支同主題爆款影片的片長集中在 {min_dur} -- {max_dur}（均值 {avg_dur}）；若無新增硬核實證，建議控制在均值附近避免中段灌水。"
+ja = "比較した異常値動画 {total} 本の尺スイートスポットは {min_dur} -- {max_dur}（平均 {avg_dur}）。未充足ギャップの追加検証がない限り、平均尺前後で高密度にまとめるのが安全です。"
+ko = "비교한 아웃라이어 {total}편의 적정 러닝타임 구간은 {min_dur} -- {max_dur}(평균 {avg_dur})입니다. 추가 실증 주제가 없다면 평균 길이 안팎으로 밀도 있게 편집하세요."
+
+[cmp_angle_numbers]
+en = "{count}/{total} titles anchor on concrete numbers; keep numeric specificity in the title while reserving the 180px thumbnail for one stark visual contrast."
+zh_cn = "{count}/{total} 条标题使用了具体数字锚点；建议在标题保留量化反差，封面保持 0--4 字极简视觉主体避免图文复读。"
+zh_tw = "{count}/{total} 支標題使用了具體數字錨點；建議在標題保留量化反差，封面保持 0--4 字極簡視覺主體避免圖文複讀。"
+ja = "{count}/{total} 本のタイトルが具体的数値をアンカーに使用。タイトル側で数値の具体性を担保し、180px サムネイルは重複テキストを避けて1つの強烈な視覚対比に絞ってください。"
+ko = "{count}/{total}편의 제목이 구체적 숫자를 앵커로 활용했습니다. 제목에서 정량적 구체성을 유지하되, 180px 썸네일은 문구 반복 없이 단 하나의 강렬한 시각 대비에 집중하세요."
+
+[cmp_angle_negative]
+en = "{count}/{total} titles use negative/warning framing; test a counter-angle showing a concrete repeatable system or surprising upside."
+zh_cn = "{count}/{total} 条标题采用否定警示框架；可尝试差异化切入「已验证的正向解法/实测避坑对照」避开同质化。"
+zh_tw = "{count}/{total} 支標題採用否定警示框架；可嘗試差異化切入「已驗證的正向解法/實測避坑對照」避開同質化。"
+ja = "{count}/{total} 本が否定・警告型タイトルを採用。同質化を避けるため「実証済みの再現システム」や「意外な上振れ結果」を提示する逆張り切り口が有効です。"
+ko = "{count}/{total}편의 제목이 부정/경고 프레임을 사용 중입니다. 동질화를 피하려면 '검증된 재현 시스템'이나 '의외의 긍정적 실측 결과'로 역발상 차별화를 시도하세요."
+
+[cmp_angle_demands]
+en = "Mined {demands_len} cross-video audience gaps ({follow_ups} follow-up requests, {questions} unanswered questions, {omissions} omissions/debates) -- answer the top 2--3 directly inside your first 45 seconds."
+zh_cn = "跨视频评论区共挖出 {demands_len} 条观众未满足痛点（{follow_ups} 条催更延展、{questions} 条高频追问、{omissions} 条遗漏争议）-- 直接把前 2--3 个痛点做成你下一期的主承诺与差异化爽点。"
+zh_tw = "跨影片留言區共挖出 {demands_len} 則觀眾未滿足痛點（{follow_ups} 則敲碗延展、{questions} 則高頻追問、{omissions} 則遺漏爭議）-- 直接把前 2--3 個痛點做成你下一期的主承諾與差異化爽點。"
+ja = "動画横断コメントから未充足ニーズを計 {demands_len} 件抽出（続編要望 {follow_ups} 件、未回答の疑問 {questions} 件、抜け漏れ・議論 {omissions} 件）-- 上位2--3件への回答を冒頭45秒フックの主約束に据えてください。"
+ko = "교차 댓글 분석으로 총 {demands_len}개의 시청자 미충족 빈틈을 발굴했습니다(후속 요청 {follow_ups}건, 미해결 질문 {questions}건, 누락/논쟁 {omissions}건) -- 상위 2--3개 갈증을 초반 45초 골든 훅에서 직접 해결하겠다고 선언하세요."
+
+[cmp_angle_cache_coverage]
+en = "Local cache coverage: {transcripts}/{total} transcripts, {comments}/{total} comment sets, {heatmaps}/{total} Most Replayed curves (0 extra quota spent). Load missing items in the Inspector or run `outspike-cli inspect <id>` to enrich."
+zh_cn = "当前本地缓存覆盖：{transcripts}/{total} 份逐字稿、{comments}/{total} 份高赞热评、{heatmaps}/{total} 条 Most Replayed 留存曲线（本次 0 额外配额）。可在拆解台或运行 `outspike-cli inspect <id>` 补全缺失样本。"
+zh_tw = "目前本機快取覆蓋：{transcripts}/{total} 份逐字稿、{comments}/{total} 份熱門留言、{heatmaps}/{total} 條 Most Replayed 留存曲線（本次 0 額外配額）。可在拆解台或執行 `outspike-cli inspect <id>` 補齊缺失樣本。"
+ja = "ローカルキャッシュ網羅率：文字起こし {transcripts}/{total} 件、コメント {comments}/{total} 件、Most Replayed 曲線 {heatmaps}/{total} 件（追加クォータ消費 0）。未取得分は解剖パネルまたは `outspike-cli inspect <id>` で補完できます。"
+ko = "로컬 캐시 커버리지: 대본 {transcripts}/{total}건, 인기 댓글 {comments}/{total}건, Most Replayed 리텐션 곡선 {heatmaps}/{total}건 (추가 쿼터 소모 0). 누락된 항목은 해부 패널이나 `outspike-cli inspect <id>`로 보강할 수 있습니다."
+
+# ── Video Inspect & Channel DNA Markdown (`briefing/inspect_markdown.rs`) ──
+
+[insp_sec_baseline]
+en = "Outlier Baseline & Telemetry"
+zh_cn = "异常基线与核心硬指标"
+zh_tw = "異常基線與核心硬指標"
+ja = "異常値ベースライン＆主要テレメトリ"
+ko = "아웃라이어 기준선 및 핵심 지표"
+
+[insp_lbl_views]
+en = "Views"
+zh_cn = "播放量"
+zh_tw = "觀看數"
+ja = "再生回数"
+ko = "조회수"
+
+[insp_lbl_median_15]
+en = "15-Upload Median"
+zh_cn = "近15期中位数"
+zh_tw = "近15支中位數"
+ja = "直近15本中央値"
+ko = "최근 15편 중앙값"
+
+[insp_lbl_multiplier]
+en = "Multiplier"
+zh_cn = "异常倍数"
+zh_tw = "異常倍數"
+ja = "異常倍率"
+ko = "이상치 배수"
+
+[insp_lbl_vel_multiplier]
+en = "Velocity Multiplier"
+zh_cn = "相对流速倍数"
+zh_tw = "相對流速倍數"
+ja = "相対初速倍率"
+ko = "상대 속도 배수"
+
+[insp_lbl_views_subs]
+en = "Views/Subs"
+zh_cn = "播粉比"
+zh_tw = "觀訂比"
+ja = "再生/登録比"
+ko = "조회/구독 비율"
+
+[insp_lbl_published_date]
+en = "Published"
+zh_cn = "发布日期"
+zh_tw = "發布日期"
+ja = "公開日"
+ko = "게시일"
+
+[insp_unit_days_ago]
+en = "days ago"
+zh_cn = "天前"
+zh_tw = "天前"
+ja = "日前"
+ko = "일 전"
+
+[insp_lbl_daily_velocity]
+en = "Daily Velocity"
+zh_cn = "日均增速"
+zh_tw = "日均增速"
+ja = "日次再生速度"
+ko = "일평균 속도"
+
+[insp_lbl_engagement]
+en = "Engagement"
+zh_cn = "互动"
+zh_tw = "互動"
+ja = "エンゲージメント"
+ko = "참여"
+
+[insp_lbl_style]
+en = "Style"
+zh_cn = "内容形态"
+zh_tw = "內容形態"
+ja = "コンテンツ形態"
+ko = "콘텐츠 유형"
+
+[insp_lbl_prod_hints]
+en = "Production Format Hints"
+zh_cn = "制作形态提示"
+zh_tw = "製作形態提示"
+ja = "制作フォーマット特徴"
+ko = "제작 포맷 힌트"
+
+[insp_lbl_study_note]
+en = "Study Note"
+zh_cn = "个人复盘笔记"
+zh_tw = "個人復盤筆記"
+ja = "個人分析メモ"
+ko = "개인 분석 노트"
+
+[insp_sec_chapters]
+en = "Official Chapters"
+zh_cn = "官方章节目录"
+zh_tw = "官方章節目錄"
+ja = "公式チャプター目次"
+ko = "공식 챕터 목차"
+
+[insp_sec_peaks]
+en = "Most Replayed Retention Peaks (Top 3)"
+zh_cn = "Most Replayed 留存波峰 (Top 3)"
+zh_tw = "Most Replayed 留存波峰 (Top 3)"
+ja = "Most Replayed 視聴維持ピーク (Top 3)"
+ko = "Most Replayed 리텐션 피크 (Top 3)"
+
+[insp_lbl_peak]
+en = "Peak"
+zh_cn = "峰值"
+zh_tw = "峰值"
+ja = "ピーク"
+ko = "피크"
+
+[insp_lbl_spoken_line]
+en = "Spoken line"
+zh_cn = "原片口播"
+zh_tw = "原片口播"
+ja = "実際の発話"
+ko = "원본 대사"
+
+[insp_lbl_comment_anchor]
+en = "Comment anchor"
+zh_cn = "评论时间戳印证"
+zh_tw = "留言時間戳印證"
+ja = "コメントタイムスタンプ裏付け"
+ko = "댓글 타임스탬프 검증"
+
+[insp_sec_pacing]
+en = "Pacing Telemetry & Optional Signals (Neutral Reference)"
+zh_cn = "口播节奏参考与可选辅助信号（中性客观数据）"
+zh_tw = "口播節奏參考與可選輔助訊號（中性客觀數據）"
+ja = "発話テンポ＆補助シグナル（中立的な客観データ）"
+ko = "발화 템포 및 보조 신호 (중립적 객관 참고치)"
+
+[insp_lbl_speaking_pace]
+en = "Speaking Pace"
+zh_cn = "口播语速"
+zh_tw = "口播語速"
+ja = "発話テンポ"
+ko = "발화 속도"
+
+[insp_lbl_hook_45s]
+en = "Hook (00:00-00:45)"
+zh_cn = "前45秒钩子"
+zh_tw = "前45秒鉤子"
+ja = "冒頭45秒フック"
+ko = "초반 45초 훅"
+
+[insp_lbl_body_45s]
+en = "Body (00:45+)"
+zh_cn = "正片"
+zh_tw = "正片"
+ja = "本編 (00:45+)"
+ko = "본편 (00:45+)"
+
+[insp_lbl_numeric_evidence]
+en = "Numeric Evidence"
+zh_cn = "数字实证密度"
+zh_tw = "數字實證密度"
+ja = "数値エビデンス密度"
+ko = "수치 근거 밀도"
+
+[insp_lbl_avg_gap]
+en = "Avg Gap"
+zh_cn = "平均停顿"
+zh_tw = "平均停頓"
+ja = "平均ポーズ"
+ko = "평균 멈춤"
+
+[insp_lbl_click_to_hook_15s]
+en = "00:00-00:15 Click-to-Hook"
+zh_cn = "前15秒承诺兑现原话"
+zh_tw = "前15秒承諾兌現原話"
+ja = "冒頭15秒クリック約束回収"
+ko = "초반 15초 클릭 약속 이행"
+
+[insp_lbl_first_cut_in]
+en = "first cut-in"
+zh_cn = "首次切入"
+zh_tw = "首次切入"
+ja = "初回挿入"
+ko = "첫 진입"
+
+[insp_unit_segments]
+en = "segments"
+zh_cn = "段"
+zh_tw = "段"
+ja = "区間"
+ko = "구간"
+
+[insp_lbl_effective_ratio]
+en = "effective content ratio"
+zh_cn = "有效干货占比"
+zh_tw = "有效乾貨佔比"
+ja = "実質本編比率"
+ko = "실질 본편 비율"
+
+[insp_sec_comments]
+en = "Comment Signal Mine"
+zh_cn = "评论区信号矿脉"
+zh_tw = "留言區訊號礦脈"
+ja = "コメント欄シグナル鉱脈"
+ko = "댓글 신호 금광"
+
+[insp_sub_demands]
+en = "Audience Demands, Questions & Gaps"
+zh_cn = "观众追问、催更与遗漏争议"
+zh_tw = "觀眾追問、敲碗與遺漏爭議"
+ja = "視聴者の要望・疑問・未解決ギャップ"
+ko = "시청자 요청, 질문 및 미해결 빈틈"
+
+[insp_sub_hotspots]
+en = "Timestamp Hotspots"
+zh_cn = "时间戳共鸣热点"
+zh_tw = "時間戳共鳴熱點"
+ja = "タイムスタンプ共鳴ホットスポット"
+ko = "타임스탬프 공감 핫스팟"
+
+[insp_sec_transcript]
+en = "Timeline Transcript"
+zh_cn = "时间轴逐字稿"
+zh_tw = "時間軸逐字稿"
+ja = "タイムライン文字起こし"
+ko = "타임라인 대본"
+
+[insp_sub_hook_zone]
+en = "00:00 - 00:45 Opening Hook Zone"
+zh_cn = "00:00 - 00:45 黄金开场钩子区"
+zh_tw = "00:00 - 00:45 黃金開場鉤子區"
+ja = "00:00 - 00:45 冒頭45秒フック区間"
+ko = "00:00 - 00:45 초반 45초 골든 훅 구간"
+
+[insp_sub_main_body]
+en = "00:45+ Main Body"
+zh_cn = "00:45+ 正片逐字稿"
+zh_tw = "00:45+ 正片逐字稿"
+ja = "00:45+ 本編文字起こし"
+ko = "00:45+ 본편 대본"
+
+[dna_lbl_channel_id]
+en = "Channel ID"
+zh_cn = "频道 ID"
+zh_tw = "頻道 ID"
+ja = "チャンネル ID"
+ko = "채널 ID"
+
+[dna_lbl_home_url]
+en = "URL"
+zh_cn = "主页"
+zh_tw = "頻道首頁"
+ja = "チャンネルURL"
+ko = "채널 URL"
+
+[dna_sec_baseline]
+en = "Channel Baseline & Cleaning Audit"
+zh_cn = "频道基线与近 50 期清洗明细"
+zh_tw = "頻道基線與近 50 支清洗明細"
+ja = "チャンネル基準値＆直近50本クリーニング監査"
+ko = "채널 기준선 및 최근 50편 정제 내역"
+
+[dna_lbl_longform_median]
+en = "Long-Form Median"
+zh_cn = "长片中位数"
+zh_tw = "長片中位數"
+ja = "長尺再生中央値"
+ko = "장편 조회수 중앙값"
+
+[dna_lbl_breakout_rate]
+en = "Breakout Rate (>2x)"
+zh_cn = "爆款率 (>2x)"
+zh_tw = "爆款率 (>2x)"
+ja = "ブレイクアウト率 (>2x)"
+ko = "아웃라이어 비율 (>2x)"
+
+[dna_lbl_median_cadence]
+en = "Median Cadence"
+zh_cn = "中位更新间隔"
+zh_tw = "中位更新間隔"
+ja = "投稿間隔中央値"
+ko = "업로드 주기 중앙값"
+
+[dna_lbl_avg_film_duration]
+en = "Avg Duration"
+zh_cn = "平均片长"
+zh_tw = "平均片長"
+ja = "平均動画尺"
+ko = "평균 영상 길이"
+
+[dna_lbl_sample_cleaning]
+en = "Sample Cleaning"
+zh_cn = "样本清洗"
+zh_tw = "樣本清洗"
+ja = "サンプル精査"
+ko = "표본 정제"
+
+[dna_sec_vs_my_channel]
+en = "Benchmark vs My Channel"
+zh_cn = "对比「我的频道」"
+zh_tw = "對標「我的頻道」"
+ja = "「マイチャンネル」とのベンチマーク比較"
+ko = "'내 채널' 대비 벤치마크 비교"
+
+[dna_lbl_my_channel]
+en = "My Channel"
+zh_cn = "我的频道"
+zh_tw = "我的頻道"
+ja = "マイチャンネル"
+ko = "내 채널"
+
+[dna_lbl_subs_short]
+en = "Subs"
+zh_cn = "订阅"
+zh_tw = "訂閱"
+ja = "登録者"
+ko = "구독자"
+
+[dna_lbl_median_short]
+en = "Median"
+zh_cn = "中位数"
+zh_tw = "中位數"
+ja = "中央値"
+ko = "중앙값"
+
+[dna_lbl_duration_delta]
+en = "Duration Delta"
+zh_cn = "时长差"
+zh_tw = "片長差"
+ja = "動画尺差"
+ko = "길이 차이"
+
+[dna_lbl_cadence_delta]
+en = "Cadence Delta"
+zh_cn = "更频差"
+zh_tw = "更頻差"
+ja = "投稿間隔差"
+ko = "업로드 주기 차이"
+
+[dna_lbl_breakout_delta]
+en = "Breakout Rate Delta"
+zh_cn = "爆款率差"
+zh_tw = "爆款率差"
+ja = "ブレイク率差"
+ko = "아웃라이어율 차이"
+
+[dna_sec_top_bottom]
+en = "Top 20% vs Bottom 20% Controlled Contrast"
+zh_cn = "Top 20% 爆款 vs Bottom 20% 尾部控制变量对照"
+zh_tw = "Top 20% 爆款 vs Bottom 20% 尾部控制變因對照"
+ja = "Top 20% ヒット群 vs Bottom 20% 下位群 統制変数比較"
+ko = "Top 20% 흥행작 vs Bottom 20% 하위작 통제 변인 대조"
+
+[dna_col_metric]
+en = "Metric"
+zh_cn = "指标"
+zh_tw = "指標"
+ja = "指標"
+ko = "지표"
+
+[dna_row_avg_duration]
+en = "Avg Duration"
+zh_cn = "平均时长"
+zh_tw = "平均片長"
+ja = "平均尺"
+ko = "평균 길이"
+
+[dna_row_avg_upload_gap]
+en = "Avg Upload Gap"
+zh_cn = "平均发文间隔"
+zh_tw = "平均發片間隔"
+ja = "平均投稿間隔"
+ko = "평균 업로드 간격"
+
+[dna_row_avg_title_chars]
+en = "Avg Title Chars"
+zh_cn = "平均标题字数"
+zh_tw = "平均標題字數"
+ja = "平均タイトル文字数"
+ko = "평균 제목 글자 수"
+
+[dna_row_has_number]
+en = "Has Number"
+zh_cn = "含数字占比"
+zh_tw = "含數字佔比"
+ja = "数値含有率"
+ko = "숫자 포함 비율"
+
+[dna_row_has_question]
+en = "Has Question"
+zh_cn = "问句占比"
+zh_tw = "問句佔比"
+ja = "疑問形率"
+ko = "의문문 비율"
+
+[dna_row_negative_warning]
+en = "Negative/Warning"
+zh_cn = "否定警示占比"
+zh_tw = "否定警示佔比"
+ja = "否定・警告表現率"
+ko = "부정/경고 표현 비율"
+
+[dna_row_has_brackets]
+en = "Has Brackets"
+zh_cn = "括号补充占比"
+zh_tw = "括號補充佔比"
+ja = "括弧補足率"
+ko = "괄호 보조문구 비율"
+
+[dna_empty_top_bottom]
+en = "(Needs at least 10 matured >=7d long-form uploads for Top 20% vs Bottom 20% contrast.)"
+zh_cn = "（需要至少 10 期发布满 7 天的成熟长片才能生成 Top 20% vs Bottom 20% 对照矩阵。）"
+zh_tw = "（需要至少 10 支發布滿 7 天的成熟長片才能產生 Top 20% vs Bottom 20% 對照矩陣。）"
+ja = "（Top 20% vs Bottom 20% の比較マトリクス生成には、公開後7日以上経過した長尺動画が最低10本必要です。）"
+ko = "（Top 20% vs Bottom 20% 대조 매트릭스를 생성하려면 업로드 후 7일 이상 경과한 장편 영상이 최소 10편 필요합니다.）"
+
+[dna_sec_series]
+en = "Repeatable Series & Title Formulas"
+zh_cn = "可复用栏目与标题母版聚类"
+zh_tw = "可複用系列與標題母版聚類"
+ja = "再現可能なシリーズ企画＆タイトル型クラスタ"
+ko = "재현 가능한 시리즈 및 제목 공식 클러스터"
+
+[dna_unit_episodes]
+en = "videos"
+zh_cn = "期"
+zh_tw = "支"
+ja = "本"
+ko = "편"
+
+[dna_lbl_median_lower]
+en = "median"
+zh_cn = "中位数"
+zh_tw = "中位數"
+ja = "中央値"
+ko = "중앙값"
+
+[dna_sec_inflection]
+en = "Contemporary Breakout Inflection"
+zh_cn = "当代破圈拐点作"
+zh_tw = "當代破圈拐點作"
+ja = "ブレイクアウト転換点となった代表動画"
+ko = "채널 급성장 변곡점 대표작"
+
+[dna_lbl_trajectory]
+en = "Breakout Trajectory"
+zh_cn = "破圈跃升轨迹"
+zh_tw = "破圈躍升軌跡"
+ja = "ベースライン躍進軌跡"
+ko = "기준선 도약 궤적"
+
+[dna_sec_recent_uploads]
+en = "Recent Organic Long-Form Uploads (Top 20)"
+zh_cn = "近 20 期有机长片清单"
+zh_tw = "近 20 支自然流量長片清單"
+ja = "直近のオーガニック長尺動画一覧 (Top 20)"
+ko = "최근 오가닉 장편 업로드 목록 (Top 20)"
+
+# ── Multi-Video Comparison, Atoms Search, Watchlist & Scan Reports (`briefing/reports_markdown.rs`) ──
+
+[cmp_md_title]
+en = "Outspike Multi-Video Topic Comparison Brief"
+zh_cn = "Outspike 多片横向对比选题简报"
+zh_tw = "Outspike 多片橫向對比選題簡報"
+ja = "Outspike 複数動画テーマ横断比較ブリーフ"
+ko = "Outspike 다중 영상 주제 수평 비교 브리프"
+
+[cmp_lbl_videos_compared]
+en = "Videos Compared"
+zh_cn = "对比样本数"
+zh_tw = "對比樣本數"
+ja = "比較動画数"
+ko = "비교 영상 수"
+
+[cmp_lbl_median_mult]
+en = "Median Multiplier"
+zh_cn = "中位异常倍数"
+zh_tw = "中位異常倍數"
+ja = "異常倍率中央値"
+ko = "이상치 배수 중앙값"
+
+[cmp_lbl_duration_band]
+en = "Duration Band"
+zh_cn = "片长区间"
+zh_tw = "片長區間"
+ja = "動画尺レンジ"
+ko = "영상 길이 구간"
+
+[cmp_sec1_scorecard]
+en = "1. Side-by-Side Outlier Scorecard"
+zh_cn = "1. 横向硬指标对照表"
+zh_tw = "1. 橫向硬指標對照表"
+ja = "1. 異常値指標の横断スコアカード"
+ko = "1. 아웃라이어 핵심 지표 수평 비교표"
+
+[cmp_col_cached_signals]
+en = "Cached Signals"
+zh_cn = "已缓存信号"
+zh_tw = "已快取訊號"
+ja = "キャッシュ済シグナル"
+ko = "캐시된 신호"
+
+[cmp_sec2_packaging]
+en = "2. Shared Packaging & Structural Patterns"
+zh_cn = "2. 共性包装与结构规律"
+zh_tw = "2. 共性包裝與結構規律"
+ja = "2. 共通パッケージング＆構造パターン"
+ko = "2. 공통 패키징 및 구조 패턴"
+
+[cmp_lbl_title_length]
+en = "Title Length"
+zh_cn = "标题字数"
+zh_tw = "標題字數"
+ja = "タイトル文字数"
+ko = "제목 길이"
+
+[cmp_unit_chars]
+en = "chars"
+zh_cn = "字符"
+zh_tw = "字元"
+ja = "文字"
+ko = "자"
+
+[cmp_lbl_avg_lower]
+en = "avg"
+zh_cn = "均值"
+zh_tw = "均值"
+ja = "平均"
+ko = "평균"
+
+[cmp_lbl_title_framing]
+en = "Title Framing"
+zh_cn = "标题手法分布"
+zh_tw = "標題手法分佈"
+ja = "タイトル表現フレーム分布"
+ko = "제목 프레이밍 분포"
+
+[cmp_lbl_numbers]
+en = "Numbers"
+zh_cn = "含数字"
+zh_tw = "含數字"
+ja = "数値入り"
+ko = "숫자 포함"
+
+[cmp_lbl_questions]
+en = "Questions"
+zh_cn = "含问号"
+zh_tw = "含問號"
+ja = "疑問形"
+ko = "의문형"
+
+[cmp_lbl_neg_warning]
+en = "Negative/Warning"
+zh_cn = "否定警示"
+zh_tw = "否定警示"
+ja = "否定・警告"
+ko = "부정/경고"
+
+[cmp_lbl_brackets]
+en = "Brackets"
+zh_cn = "含括号"
+zh_tw = "含括號"
+ja = "括弧付き"
+ko = "괄호 포함"
+
+[cmp_lbl_has_chapters]
+en = "Official Chapters"
+zh_cn = "含官方章节"
+zh_tw = "含官方章節"
+ja = "公式チャプターあり"
+ko = "공식 챕터 포함"
+
+[cmp_lbl_shared_keywords]
+en = "Overlapping Topic Keywords"
+zh_cn = "跨标题高频共现词"
+zh_tw = "跨標題高頻共現詞"
+ja = "タイトル横断の頻出共起キーワード"
+ko = "제목 간 중복 핵심 키워드"
+
+[cmp_lbl_shared_prod_hints]
+en = "Shared Production Format Hints"
+zh_cn = "共性制作形态提示"
+zh_tw = "共性製作形態提示"
+ja = "共通する制作フォーマット特徴"
+ko = "공통 제작 포맷 특징"
+
+[cmp_sec3_per_video]
+en = "3. Per-Video Opening Hooks, Chapters & Retention Peaks"
+zh_cn = "3. 分片开场钩子、官方章节与留存波峰对照"
+zh_tw = "3. 分片開場鉤子、官方章節與留存波峰對照"
+ja = "3. 動画別の冒頭45秒フック・チャプター・視聴維持ピーク比較"
+ko = "3. 영상별 초반 골든 훅, 공식 챕터 및 리텐션 피크 대조"
+
+[cmp_lbl_thumbnail]
+en = "Thumbnail"
+zh_cn = "高清封面"
+zh_tw = "高畫質封面"
+ja = "サムネイル"
+ko = "썸네일"
+
+[cmp_lbl_creator_note]
+en = "Creator Note"
+zh_cn = "拉片笔记"
+zh_tw = "拆片筆記"
+ja = "分析メモ"
+ko = "분석 노트"
+
+[cmp_lbl_golden_hook]
+en = "00:00-00:45 Golden Hook"
+zh_cn = "前 45 秒黄金钩子"
+zh_tw = "前 45 秒黃金鉤子"
+ja = "00:00-00:45 冒頭45秒フック"
+ko = "00:00-00:45 초반 45초 골든 훅"
+
+[cmp_hook_not_cached]
+en = "(not cached locally yet)"
+zh_cn = "（本地尚未缓存逐字稿）"
+zh_tw = "（本機尚未快取逐字稿）"
+ja = "（ローカルに文字起こし未キャッシュ）"
+ko = "（로컬에 대본이 아직 캐시되지 않음）"
+
+[cmp_lbl_chapters_short]
+en = "Chapters"
+zh_cn = "官方章节"
+zh_tw = "官方章節"
+ja = "公式チャプター"
+ko = "공식 챕터"
+
+[cmp_lbl_most_replayed]
+en = "Most Replayed Peaks"
+zh_cn = "Most Replayed 留存波峰"
+zh_tw = "Most Replayed 留存波峰"
+ja = "Most Replayed 視聴維持ピーク"
+ko = "Most Replayed 리텐션 피크"
+
+[cmp_sec4_demands]
+en = "4. Cross-Video Unmet Audience Demands & Pain Points"
+zh_cn = "4. 跨片评论区聚合：观众共同未满足痛点与催更矿脉"
+zh_tw = "4. 跨片留言區聚合：觀眾共同未滿足痛點與敲碗礦脈"
+ja = "4. 動画横断コメント集約：視聴者の共通未充足ニーズ＆次回鉱脈"
+ko = "4. 교차 댓글 집계: 시청자 공통 미충족 페인포인트 및 후속 기획 금광"
+
+[cmp_empty_demands]
+en = "(No cached audience comments available across the selected videos yet.)"
+zh_cn = "（所选视频本地尚无已缓存高赞热评；可在拆解台拉取热评后再次零配额生成。）"
+zh_tw = "（所選影片本機尚無已快取熱門留言；可在拆解台擷取熱門留言後再次零配額產生。）"
+ja = "（選択した動画にはキャッシュ済みの人気コメントがまだありません。解剖パネルでコメント取得後に再生成できます。）"
+ko = "（선택한 영상에 캐시된 인기 댓글이 아직 없습니다. 해부 패널에서 댓글을 가져온 뒤 추가 쿼터 없이 다시 생성할 수 있습니다.）"
+
+[cmp_sec5_hotspots]
+en = "5. Cross-Video High-Resonance Moments"
+zh_cn = "5. 跨片高共鸣/高回看瞬间"
+zh_tw = "5. 跨片高共鳴/高重播瞬間"
+ja = "5. 動画横断の高共鳴・高リプレイ瞬間"
+ko = "5. 교차 영상 고공감 / 반복 재생 하이라이트"
+
+[cmp_sec6_diff_notes]
+en = "6. Evidence-Backed Differentiation Notes"
+zh_cn = "6. 基于实证的差异化定题切入建议"
+zh_tw = "6. 基於實證的差異化定題切入建議"
+ja = "6. エビデンスに基づく差別化企画メモ"
+ko = "6. 실증 데이터 기반 차별화 기획 제안"
+
+[cmp_default_target_niche]
+en = "my creator channel / next episode topic"
+zh_cn = "我的频道 / 下一期准备开拍的选题方向"
+zh_tw = "我的頻道 / 下一支準備開拍的選題方向"
+ja = "自分のチャンネル / 次回制作予定の企画テーマ"
+ko = "내 채널 / 다음 에피소드 기획 주제"
+
+[cmp_ai_prompt]
+en = """
+# Role: YouTube Multi-Outlier Topic Strategist & Packaging Architect
+You are analyzing **{count} proven YouTube outliers** side-by-side to eliminate single-video survivor bias and synthesize a superior, differentiated next episode for **{niche}**.
+
+{md_brief}
+## Required Differentiation Deliverables
+1. **Validated Core Demand (Zero Survivor Bias)**: What underlying curiosity, pain point, or desire consistently pulled views across all {count} videos, independent of individual creator luck?
+2. **Packaging White Space (Title x 180px Thumbnail)**: Identify what every incumbent repeated in titles/thumbnails and design **3 differentiated [180px Visual Concept + Anti-Parrot Title]** options that stand out in the same feed.
+3. **Exploit Unmet Comment Gaps**: Turn the cross-video audience questions, follow-up requests, and omissions above into the #1 unfair value advantage of my episode.
+4. **Winning Act-by-Act StoryBlueprint (No Stiff Script Templates)**: Outline a 5-act psychological intent blueprint (00:00-00:45 click-confirmation hook through final payoff), specifying what proof asset each act needs and how to beat the incumbents' retention peaks.
+"""
+zh_cn = """
+# 角色设定：YouTube 多片横向定题与差异化包装总策划
+请基于下方 **{count} 条已验证低粉爆款** 的横向对照证据包，剔除单片幸存者偏差，面向【**{niche}**】输出一套稳赢现有竞品的下一期差异化选题与结构方案。
+
+{md_brief}
+## 必须输出的四项差异化定题交付物
+1. **剥离幸存者偏差后的真需求共识**：这 {count} 条爆款共同验证了观众哪一个核心刚需/好奇缺口，剔除掉单一作者的偶然红利？
+2. **信息流包装空白区（封面 x 标题反同质化）**：指出这 {count} 条竞品在标题句式与封面套路上的趋同点，给出 **3 组差异化【180px 手机端极简封面锚点 + 不复读互补标题】** 方案。
+3. **评论区未满足痛点绝杀**：从上方跨视频聚合的观众追问、催更与遗漏争议中，提炼 2--3 个现有爆款都没讲透的增量价值点，作为我这一期的核心卖点。
+4. **分幕心理意图蓝图（拒绝死板话术模板）**：输出一份 5 幕叙事意图蓝图（覆盖前 15 秒兑现、前 45 秒留存开环、中段实证升级、高潮波峰与结尾收束），明确每幕的心理抓手与所需实证画面素材。
+"""
+zh_tw = """
+# 角色設定：YouTube 多片橫向定題與差異化包裝總策劃
+請基於下方 **{count} 支已驗證低粉爆款影片** 的橫向對照證據包，剔除單片倖存者偏差，面向【**{niche}**】輸出一套穩贏現有競品的下一支差異化選題與結構方案。無論原片語言為何，請全程以自然、專業的**繁體中文（台灣慣用語）**輸出完整策劃報告。
+
+{md_brief}
+## 必須輸出的四項差異化定題交付物
+1. **剝離倖存者偏差後的真需求共識**：這 {count} 支爆款共同驗證了觀眾哪一個核心剛需/好奇缺口，剔除掉單一創作者的偶然紅利？
+2. **動態牆包裝空白區（封面 x 標題反同質化）**：指出這 {count} 支競品在標題句式與封面套路上的趨同點，給出 **3 組差異化【180px 手機端極簡封面錨點 + 不複讀互補標題】** 方案。
+3. **留言區未滿足痛點絕殺**：從上方跨影片聚合的觀眾追問、敲碗與遺漏爭議中，提煉 2--3 個現有爆款都沒講透的增量價值點，作為我這一支的核心賣點。
+4. **分幕心理意圖藍圖（拒絕死板話術模板）**：輸出一份 5 幕敘事意圖藍圖（涵蓋前 15 秒兌現、前 45 秒留存開環、中段實證升級、高潮留存波峰與結尾收束），明確每幕的心理抓手與所需實證畫面素材。
+"""
+ja = """
+# ロール設定：YouTube 複数異常値横断テーマ戦略＆差別化パッケージング設計ディレクター
+単一動画の生存者バイアスを排除するため、下記 **{count} 本の実証済み YouTube 異常値ヒット動画** を横断比較し、【**{niche}**】向けに既存競合を上回る次回差別化企画と構成を設計してください。元動画の言語にかかわらず、分析と提案全体は自然でプロフェッショナルな**日本語**で出力してください。
+
+{md_brief}
+## 必須出力：4つの差別化企画成果物
+1. **生存者バイアスを排した真の需要コンセンサス**：個々の投稿者の偶然を除き、{count} 本すべてで一貫して再生を牽引した根源的な好奇心・ペインポイント・欲求は何か？
+2. **フィード上のパッケージング空白地帯（タイトル x 180px サムネイル）**：既存 {count} 本が繰り返しているタイトル型・サムネ構図の同質化を指摘し、同じフィードで際立つ **3組の差別化【180px 視覚コンセプト + オウム返しなし補完タイトル】** を設計する。
+3. **コメント欄の未充足ギャップ攻略**：横断集約された視聴者の疑問・続編要望・抜け漏れから、既存ヒット動画が答え切れていない決定的付加価値を2--3点抽出し、次回動画の最大の強みに据える。
+4. **勝てる5幕構成ブループリント（定型セリフ穴埋め禁止）**：冒頭15秒のクリック約束回収・冒頭45秒フックから最終報酬回収までの5幕心理意図ブループリントを作成し、各幕に必要な実証アセットと競合の視聴維持ピークを超える仕掛けを明示する。
+"""
+ko = """
+# 역할 설정: YouTube 다중 아웃라이어 교차 기획 전략가 & 차별화 패키징 아키텍트
+단일 영상의 생존자 편향을 제거하기 위해 아래 **{count}편의 검증된 유튜브 아웃라이어 영상**을 수평 비교하고, 【**{niche}**】를 위해 기존 경쟁작을 압도할 차기 차별화 기획과 구조를 설계하세요. 원본 영상들의 언어와 관계없이 전체 전략 리포트는 자연스럽고 전문적인 **한국어**로 작성하세요.
+
+{md_brief}
+## 필수 출력: 4가지 차별화 기획 산출물
+1. **생존자 편향을 제거한 검증된 핵심 수요**: 개별 크리에이터의 운을 배제하고 {count}편 모두에서 일관되게 조회수를 견인한 본질적 호기심, 페인포인트, 욕구는 무엇인가?
+2. **피드 내 패키징 공백 지대 (제목 x 180px 썸네일)**: 기존 {count}편이 반복하고 있는 제목 공식과 썸네일 클리셰를 짚어내고, 동일한 피드에서 시선을 빼앗을 **3세트의 차별화된 [180px 모바일 시각 콘셉트 + 단어 중복 없는 보완형 제목]**을 설계하라.
+3. **댓글창 미충족 빈틈 공략**: 교차 집계된 시청자 질문, 후속 요청, 누락/논쟁 포인트에서 기존 흥행작들이 해소하지 못한 결정적 차별화 가치를 2--3가지 도출하여 내 에피소드의 핵심 무기로 삼아라.
+4. **승리하는 5막 스토리 블루프린트 (기계적 대사 템플릿 금지)**: 초반 15초 클릭 약속 확인과 초반 45초 골든 훅부터 최종 보상 회수까지 5막 심리 의도 블루프린트를 설계하고, 각 막에 필요한 실증 자료와 경쟁작의 리텐션 피크를 뛰어넘을 장치를 명시하라.
+"""
+
+[atom_md_title]
+en = "Outspike Local Atoms & Study Notes Search"
+zh_cn = "Outspike 本地爆款元件与复盘笔记检索"
+zh_tw = "Outspike 本機爆款元件與復盤筆記檢索"
+ja = "Outspike ローカル構成アトム＆分析メモ検索"
+ko = "Outspike 로컬 스와이프 아톰 및 분석 노트 검색"
+
+[atom_filter_all_records]
+en = "all local records"
+zh_cn = "全部本地记录"
+zh_tw = "全部本機記錄"
+ja = "すべてのローカル記録"
+ko = "전체 로컬 기록"
+
+[atom_lbl_filters]
+en = "Filters"
+zh_cn = "检索条件"
+zh_tw = "檢索條件"
+ja = "検索条件"
+ko = "검색 조건"
+
+[atom_lbl_total_matches]
+en = "Total Matches"
+zh_cn = "命中条数"
+zh_tw = "命中筆數"
+ja = "一致件数"
+ko = "총 일치 건수"
+
+[atom_sec_swipe_library]
+en = "Atomic Swipe Library"
+zh_cn = "原子级爆款元件"
+zh_tw = "原子級爆款元件"
+ja = "アトミックスワイプライブラリ"
+ko = "아토믹 스와이프 라이브러리"
+
+[atom_lbl_note]
+en = "Note"
+zh_cn = "备注"
+zh_tw = "備註"
+ja = "メモ"
+ko = "메모"
+
+[atom_sec_study_notes]
+en = "Video Study Notes"
+zh_cn = "单视频复盘笔记"
+zh_tw = "單支影片復盤筆記"
+ja = "動画別の分析メモ"
+ko = "개별 영상 분석 노트"
+
+[atom_lbl_takeaway]
+en = "Takeaway"
+zh_cn = "复盘要点"
+zh_tw = "復盤要點"
+ja = "要点メモ"
+ko = "핵심 요약"
+
+[atom_empty_results]
+en = "(No matching atoms or study notes found in local SQLite.)"
+zh_cn = "（本地 SQLite 中未检索到匹配的元件或复盘笔记。）"
+zh_tw = "（本機 SQLite 中未檢索到相符的元件或復盤筆記。）"
+ja = "（ローカル SQLite 内に一致するアトムまたは分析メモが見つかりませんでした。）"
+ko = "（로컬 SQLite에서 일치하는 스와이프 아톰이나 분석 노트를 찾지 못했습니다.）"
+
+[wl_md_title]
+en = "Outspike Watchlist Hot Feed"
+zh_cn = "Outspike 分组频道热点雷达"
+zh_tw = "Outspike 分組頻道熱點雷達"
+ja = "Outspike ウォッチリスト急上昇フィード"
+ko = "Outspike 관심 채널 급상승 피드"
+
+[wl_all_groups]
+en = "All Groups"
+zh_cn = "全部分组"
+zh_tw = "全部分組"
+ja = "全グループ"
+ko = "전체 그룹"
+
+[wl_lbl_data_source]
+en = "Source"
+zh_cn = "数据来源"
+zh_tw = "資料來源"
+ja = "データソース"
+ko = "데이터 출처"
+
+[wl_lbl_group]
+en = "Group"
+zh_cn = "分组"
+zh_tw = "分組"
+ja = "グループ"
+ko = "그룹"
+
+[wl_lbl_sort]
+en = "Sort"
+zh_cn = "排序"
+zh_tw = "排序"
+ja = "並び順"
+ko = "정렬"
+
+[wl_lbl_channels]
+en = "Channels"
+zh_cn = "频道数"
+zh_tw = "頻道數"
+ja = "チャンネル数"
+ko = "채널 수"
+
+[wl_lbl_videos]
+en = "Videos"
+zh_cn = "视频数"
+zh_tw = "影片數"
+ja = "動画数"
+ko = "영상 수"
+
+[wl_lbl_skipped_rss]
+en = "Skipped RSS Channels (429/Timeout)"
+zh_cn = "跳过 RSS 频道 (429/超时)"
+zh_tw = "略過 RSS 頻道 (429/逾時)"
+ja = "スキップされた RSS チャンネル (429/タイムアウト)"
+ko = "건너뛴 RSS 채널 (429/타임아웃)"
+
+[wl_empty_results]
+en = "(No videos matched the selected Watchlist group, window, and duration filter.)"
+zh_cn = "（当前分组、时间窗与时长条件下暂无匹配视频。）"
+zh_tw = "（目前分組、時間窗與片長條件下暫無相符影片。）"
+ja = "（選択したグループ・期間・動画尺フィルタに一致する動画はありません。）"
+ko = "（선택한 그룹, 기간 및 길이 필터에 일치하는 영상이 없습니다.）"
+
+[scan_md_title]
+en = "Outspike Discovery Scan"
+zh_cn = "Outspike 赛道扫描发现报告"
+zh_tw = "Outspike 賽道掃描發現報告"
+ja = "Outspike ジャンル発掘スキャンレポート"
+ko = "Outspike 니치 발굴 스캔 리포트"
+
+[scan_dur_4m_plus]
+en = "4m+ (incl. >20m)"
+zh_cn = "4分+ (含>20分深度长片)"
+zh_tw = "4分+ (含>20分深度長片)"
+ja = "4分+ (20分超の長尺含む)"
+ko = "4분+ (20분 초과 심층 장편 포함)"
+
+[scan_dur_4_20m]
+en = "4-20m"
+zh_cn = "4-20分"
+zh_tw = "4-20分"
+ja = "4-20分"
+ko = "4-20분"
+
+[scan_lbl_target]
+en = "Target"
+zh_cn = "目标"
+zh_tw = "目標"
+ja = "対象"
+ko = "대상"
+
+[scan_lbl_mode]
+en = "Mode"
+zh_cn = "模式"
+zh_tw = "模式"
+ja = "モード"
+ko = "모드"
+
+[scan_lbl_order]
+en = "Order"
+zh_cn = "检索排序"
+zh_tw = "檢索排序"
+ja = "API取得順"
+ko = "검색 정렬"
+
+[scan_lbl_duration]
+en = "Duration"
+zh_cn = "检索时长"
+zh_tw = "檢索片長"
+ja = "対象動画尺"
+ko = "검색 길이"
+
+[scan_lbl_local_sort]
+en = "Sort"
+zh_cn = "本地排序"
+zh_tw = "本機排序"
+ja = "ローカル並び順"
+ko = "로컬 정렬"
+
+[scan_lbl_source]
+en = "Source"
+zh_cn = "来源"
+zh_tw = "來源"
+ja = "ソース"
+ko = "출처"
+
+[scan_lbl_quota_spent]
+en = "Quota Spent"
+zh_cn = "消耗配额"
+zh_tw = "消耗配額"
+ja = "消費クォータ"
+ko = "소모 쿼터"
+
+[scan_lbl_hit_count]
+en = "Videos"
+zh_cn = "命中数"
+zh_tw = "命中數"
+ja = "ヒット数"
+ko = "적중 수"
+
+[scan_empty_results]
+en = "(No videos matched the selected scan mode and time window.)"
+zh_cn = "（当前模式与时间窗口下暂无命中视频。）"
+zh_tw = "（目前模式與時間窗口下暫無命中影片。）"
+ja = "（選択したスキャンモードおよび期間に一致する動画はありません。）"
+ko = "（선택한 스캔 모드와 기간 조건에 일치하는 영상이 없습니다.）"
+
+[scan_col_vel_mult]
+en = "Vel Mult"
+zh_cn = "流速倍数"
+zh_tw = "流速倍數"
+ja = "初速倍率"
+ko = "속도 배수"
+
+[scan_col_mult_median]
+en = "Mult"
+zh_cn = "均值倍数"
+zh_tw = "均值倍數"
+ja = "中央値倍率"
+ko = "중앙값 배수"

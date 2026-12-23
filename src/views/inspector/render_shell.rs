@@ -22,7 +22,7 @@ use gpui_kit::{
     px,
 };
 use outspike_core::{
-    i18n::{Locale, PRIMARY_MOD},
+    i18n::{Locale, PRIMARY_MOD, tr::inspector},
     models::{StudyWorkflowStatus, TeardownMaterials, VideoOutlier},
     retention::VideoForensicsExt,
 };
@@ -97,7 +97,6 @@ impl InspectorView {
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let s = locale.strings();
         div()
             .w_full()
             .flex_shrink_0()
@@ -119,7 +118,7 @@ impl InspectorView {
                         Tab::new()
                             .flex_1()
                             .icon(IconName::ChartColumn)
-                            .label(s.tab_outlier_math),
+                            .label(inspector::tab_outlier_math(locale)),
                     )
                     .child(
                         Tab::new()
@@ -131,13 +130,13 @@ impl InspectorView {
                         Tab::new()
                             .flex_1()
                             .icon(IconName::FileText)
-                            .label(s.tab_transcript),
+                            .label(inspector::tab_transcript(locale)),
                     )
                     .child(
                         Tab::new()
                             .flex_1()
                             .icon(IconName::Terminal)
-                            .label(s.tab_prompt_studio),
+                            .label(inspector::tab_prompt_studio(locale)),
                     ),
             )
     }
@@ -185,17 +184,12 @@ impl Render for InspectorView {
                 st,
             )
         };
-        let s = locale.strings();
-
         let hot_tab_label: SharedString = match &comments_state {
             CommentsLoadState::Loaded { .. } => {
                 let cnt = active_materials.as_ref().map_or(0, |m| m.comments.len());
-                match locale {
-                    Locale::En => format!("Hot ({cnt})").into(),
-                    Locale::ZhCn => format!("热评({cnt})").into(),
-                }
+                inspector::tab_hot_comments_count(locale, cnt).into()
             }
-            _ => s.tab_hot_comments.into(),
+            _ => inspector::tab_hot_comments(locale).into(),
         };
 
         let entity_for_measure = cx.entity();
@@ -251,7 +245,7 @@ impl Render for InspectorView {
                             .font_bold()
                             .text_color(pal.text_sec)
                             .child(Icon::new(IconName::ChartColumn).size(px(13.5)))
-                            .child(s.inspector_title),
+                            .child(inspector::inspector_title(locale)),
                     )
                     .child(
                         h_flex()
@@ -263,19 +257,15 @@ impl Render for InspectorView {
                                         .outline()
                                         .xsmall()
                                         .icon(IconName::Database)
-                                        .label(locale.pick("Dossier", "素材档案"))
-                                        .tooltip(locale.pick(
-                                            "Copy or export tool-agnostic Source Dossier (MD / JSON, 0 quota)",
-                                            "一键复制或导出工具无关原始素材档案（MD / JSON，0 额外配额）",
-                                        ))
+                                        .label(inspector::dossier_btn(locale))
+                                        .tooltip(inspector::dossier_menu_tooltip(locale))
                                         .dropdown_menu_with_anchor(
                                             gpui_kit::Anchor::TopRight,
                                             move |menu, _window, _cx| {
                                                 menu.item(
-                                                    PopupMenuItem::new(locale.pick(
-                                                        "Copy Source Dossier (.md)",
-                                                        "复制原始素材档案 (Markdown)",
-                                                    ))
+                                                    PopupMenuItem::new(
+                                                        inspector::dossier_copy_md_menu(locale),
+                                                    )
                                                     .icon(IconName::Copy)
                                                     .on_click(|_, _, cx| {
                                                         GlobalStore::get(cx).update(
@@ -289,10 +279,9 @@ impl Render for InspectorView {
                                                     }),
                                                 )
                                                 .item(
-                                                    PopupMenuItem::new(locale.pick(
-                                                        "Copy Source Dossier (.json)",
-                                                        "复制原始素材档案 (JSON)",
-                                                    ))
+                                                    PopupMenuItem::new(
+                                                        inspector::dossier_copy_json_menu(locale),
+                                                    )
                                                     .icon(IconName::Code)
                                                     .on_click(|_, _, cx| {
                                                         GlobalStore::get(cx).update(
@@ -306,10 +295,9 @@ impl Render for InspectorView {
                                                     }),
                                                 )
                                                 .item(
-                                                    PopupMenuItem::new(locale.pick(
-                                                        "Export Source Dossier (.md)",
-                                                        "导出原始素材档案 (.md)",
-                                                    ))
+                                                    PopupMenuItem::new(
+                                                        inspector::dossier_export_md_menu(locale),
+                                                    )
                                                     .icon(IconName::Download)
                                                     .on_click(|_, _, cx| {
                                                         GlobalStore::get(cx).update(
@@ -324,10 +312,9 @@ impl Render for InspectorView {
                                                     }),
                                                 )
                                                 .item(
-                                                    PopupMenuItem::new(locale.pick(
-                                                        "Export Source Dossier (.json)",
-                                                        "导出原始素材档案 (.json)",
-                                                    ))
+                                                    PopupMenuItem::new(
+                                                        inspector::dossier_export_json_menu(locale),
+                                                    )
                                                     .icon(IconName::FileText)
                                                     .on_click(|_, _, cx| {
                                                         GlobalStore::get(cx).update(
@@ -352,7 +339,7 @@ impl Render for InspectorView {
                                     .icon(IconName::PanelRight)
                                     .tooltip(format!(
                                         "{} ({PRIMARY_MOD}+I)",
-                                        locale.pick("Hide Teardown Inspector", "收起拆解工作台")
+                                        inspector::hide_inspector(locale)
                                     ))
                                     .on_click(|_, window, cx| {
                                         window.dispatch_action(Box::new(ToggleInspector), cx);
@@ -379,10 +366,7 @@ impl Render for InspectorView {
                                 .text_size(scaled_f32(12.5, cx))
                                 .text_color(pal.text_muted)
                                 .text_center()
-                                .child(locale.pick(
-                                    "Select any outlier card in the center wall to open the 4-Tab Forensic Teardown Studio.",
-                                    "点击中栏任意爆款卡片，即可在此唤醒 4 大法医拆解工作台（异常数据图谱 / 热评 Top 20 / 黄金钩子逐字稿 / AI 拆解指令）。",
-                                )),
+                                .child(inspector::empty_select_outlier(locale)),
                         ),
                 ),
                 Some(video) => {
@@ -412,14 +396,10 @@ impl Render for InspectorView {
                     };
 
                     let active_tab_body = match self.active_tab {
-                        InspectorTab::Math => Self::render_math_tab(
-                            &video,
-                            mats_for_vid,
-                            forensics_for_vid,
-                            &rt,
-                            cx,
-                        )
-                        .into_any_element(),
+                        InspectorTab::Math => {
+                            Self::render_math_tab(&video, mats_for_vid, forensics_for_vid, &rt, cx)
+                                .into_any_element()
+                        }
                         InspectorTab::HotComments => Self::render_hot_comments_tab(
                             &video,
                             &comments_state,

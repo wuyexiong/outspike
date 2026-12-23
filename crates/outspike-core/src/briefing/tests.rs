@@ -225,9 +225,10 @@ fn comparison_brief_synthesizes_packaging_demands_and_clean_bilingual_markdown()
     let decoded: TopicComparisonBrief = serde_json::from_str(&json)?;
     assert_eq!(decoded.video_count, 2);
 
-    for loc in [Locale::En, Locale::ZhCn] {
-        let md = render_comparison_brief_markdown(&brief, loc);
-        let prompt = build_comparison_ai_prompt(&brief, Some("Indie Developer Tools"), loc);
+    for loc in Locale::ALL {
+        let brief_loc = build_topic_comparison_brief(&inputs, loc, 1_766_000_000)?;
+        let md = render_comparison_brief_markdown(&brief_loc, loc);
+        let prompt = build_comparison_ai_prompt(&brief_loc, Some("Indie Developer Tools"), loc);
         assert!(md.contains("vid_cmp_001"));
         assert!(md.contains("vid_cmp_002"));
         assert!(prompt.contains("Indie Developer Tools"));
@@ -287,7 +288,7 @@ fn story_blueprint_preserves_platform_and_derives_acts_without_locking_verbatim_
         "expected ~100% budget, got {sum_pct}"
     );
 
-    for loc in [Locale::En, Locale::ZhCn] {
+    for loc in Locale::ALL {
         let bp_loc = build_story_blueprint(&report, loc);
         let md = render_story_blueprint_markdown(&bp_loc, loc);
         assert!(md.contains("youtube"));
@@ -326,4 +327,43 @@ fn suggest_title_formula_and_atom_id_helpers_normalize_cleanly() {
 
     let id = generate_swipe_atom_id(SwipeAtomKind::Hook, Some("vid_abc123"), 1_766_000_000, 7);
     assert_eq!(id, "atom_hook_vid_abc123_1766000000_7");
+}
+
+#[test]
+fn forensic_prompts_render_cleanly_across_all_five_locales() {
+    use crate::{
+        models::PromptTemplateKind,
+        prompt_builder::{PromptContext, TranscriptBudget, build_forensic_prompt},
+    };
+
+    let video = sample_outlier(
+        "vid_pr_5loc",
+        "How One Boring Utility Hit $48K/Month",
+        480_000,
+        6_000,
+        64.0,
+        840,
+    );
+    let mats = sample_materials(&video.video_id);
+    let forensics = VideoForensicsExt {
+        video_id: video.video_id.clone(),
+        heatmap: Some(sample_heatmap(video.duration_sec)),
+        fetched_at_unix: 1_766_000_000,
+        ..VideoForensicsExt::default()
+    };
+
+    for loc in Locale::ALL {
+        assert_ne!(TranscriptBudget::Full.label(loc), "");
+        assert_ne!(TranscriptBudget::Compact12k.label(loc), "");
+        let ctx = PromptContext::new(&video, loc)
+            .with_materials(&mats)
+            .with_forensics(&forensics)
+            .with_target_niche("Local-First Developer Tools");
+        for kind in PromptTemplateKind::ALL {
+            let rendered = build_forensic_prompt(kind, &ctx);
+            assert!(rendered.contains("Local-First Developer Tools"));
+            assert!(rendered.contains("vid_pr_5loc"));
+            assert!(!contains_forbidden_emoji(&rendered));
+        }
+    }
 }

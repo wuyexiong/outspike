@@ -29,9 +29,17 @@ use states::{AppStore, GlobalStore};
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt as _, util::SubscriberInitExt as _};
 use views::WorkspaceView;
 
-/// Detects system locale (`Locale::ZhCn` when OS locale starts with `zh`, otherwise default `Locale::En`).
+/// Detects system locale onto one of Outspike's 5 shipped UI languages (defaults to `Locale::En`).
 pub fn detect_system_locale() -> Locale {
     sys_locale::get_locale().map_or(Locale::En, |code| Locale::from_code(&code))
+}
+
+/// Synchronizes Outspike's lock-free `ACTIVE_UI_LOCALE`, `gpui-component`'s widget locale, and
+/// native OS application menus in one atomic step.
+pub fn sync_runtime_ui_locale(locale: Locale, cx: &mut App) {
+    outspike_core::i18n::set_active_ui_locale(locale);
+    gpui_kit::component::set_locale(locale.gpui_code());
+    cx.set_menus(actions::build_app_menus(locale));
 }
 
 /// Returns Outspike's canonical application bundle identifier.
@@ -180,10 +188,10 @@ pub fn bind_workspace_global_actions(
     cx.on_action(move |_: &actions::AboutOutspike, cx: &mut App| {
         cx.defer(move |cx| {
             let _ = win_handle.update(cx, |_, window, cx| {
-                let note = concat!(
-                    "Outspike v",
+                let locale = cx.global::<GlobalStore>().read(cx).locale;
+                let note = outspike_core::i18n::tr::workspace::toast_about(
+                    locale,
                     env!("CARGO_PKG_VERSION"),
-                    " — Native GPU-accelerated YouTube outlier scout (GPUI Kit 1.0.0)."
                 );
                 window.push_notification((NotificationType::Info, note), cx);
             });
@@ -193,7 +201,10 @@ pub fn bind_workspace_global_actions(
     cx.on_action(move |_: &actions::OpenLogsFolder, cx: &mut App| {
         cx.defer(move |cx| {
             let _ = win_handle.update(cx, |_, window, cx| {
-                let paths = cx.global::<GlobalStore>().read(cx).paths.clone();
+                let (paths, locale) = {
+                    let s = cx.global::<GlobalStore>().read(cx);
+                    (s.paths.clone(), s.locale)
+                };
                 let logs_dir = paths.logs_dir();
                 let _ = std::fs::create_dir_all(&logs_dir);
                 if !paths.is_isolated {
@@ -202,7 +213,10 @@ pub fn bind_workspace_global_actions(
                 window.push_notification(
                     (
                         NotificationType::Info,
-                        format!("Logs folder: {}", logs_dir.display()),
+                        outspike_core::i18n::tr::workspace::toast_logs_folder(
+                            locale,
+                            logs_dir.display(),
+                        ),
                     ),
                     cx,
                 );
@@ -223,7 +237,14 @@ pub fn bind_workspace_global_actions(
 pub fn run() {
     let _log_guard = init_logging();
     let paths = AppPaths::resolve();
-    let settings = load_settings().unwrap_or_default();
+    let has_persisted_settings = paths.settings_file_path().exists();
+    let mut settings = load_settings().unwrap_or_default();
+    if !has_persisted_settings {
+        settings.follow_system_locale = true;
+        settings.locale = detect_system_locale();
+    } else if settings.follow_system_locale {
+        settings.locale = detect_system_locale();
+    }
 
     gpui_kit::application()
         .with_assets(assets::AppAssets)
@@ -237,17 +258,17 @@ pub fn run() {
             theme::register_builtin_themes(&paths, cx);
             platform::os::set_app_appearance(settings.theme, paths.is_isolated, cx);
             let _ = platform::app_icon::restore_on_startup(settings.app_icon, paths.is_isolated);
-            gpui_kit::component::set_locale(settings.locale.gpui_code());
 
             // 3. Initialize single-source-of-truth GlobalStore (spawns non-blocking SQLite/thumb hydration)
             let initial_win_geom = settings.window.clone().sanitized();
+            let initial_locale = settings.locale;
             let store_entity =
                 cx.new(|cx| AppStore::new_with_paths(settings.clone(), paths.clone(), cx));
             cx.set_global(GlobalStore::new(store_entity));
 
-            // 4. Register global shortcuts, macOS native menus (including Edit -> Paste), and app lifecycle actions
+            // 4. Register global shortcuts, localized native menus (including Edit -> Paste), and app lifecycle actions
             actions::register_keybindings(cx);
-            cx.set_menus(actions::build_app_menus());
+            sync_runtime_ui_locale(initial_locale, cx);
             cx.on_action(|_: &actions::Quit, cx: &mut App| cx.quit());
             #[cfg(target_os = "macos")]
             {
@@ -382,8 +403,7 @@ mod tests {
             gpui_kit::init(cx);
             theme::register_builtin_themes(&isolated_paths, cx);
             actions::register_keybindings(cx);
-            let _menus = actions::build_app_menus();
-            gpui_kit::component::set_locale("en");
+            sync_runtime_ui_locale(Locale::En, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
@@ -486,8 +506,7 @@ mod tests {
             gpui_kit::init(cx);
             theme::register_builtin_themes(&isolated_paths, cx);
             actions::register_keybindings(cx);
-            let _menus = actions::build_app_menus();
-            gpui_kit::component::set_locale("en");
+            sync_runtime_ui_locale(Locale::En, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));
@@ -606,8 +625,7 @@ mod tests {
             gpui_kit::init(cx);
             theme::register_builtin_themes(&isolated_paths, cx);
             actions::register_keybindings(cx);
-            let _menus = actions::build_app_menus();
-            gpui_kit::component::set_locale("en");
+            sync_runtime_ui_locale(Locale::En, cx);
             let store =
                 cx.new(|cx| AppStore::new_with_paths(AppSettings::default(), isolated_paths, cx));
             cx.set_global(GlobalStore::new(store));

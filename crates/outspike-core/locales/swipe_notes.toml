@@ -1,0 +1,252 @@
+# Atomic Swipe Library, Swipe Atom Editor Dialog, Bookmarks, and Video Study Notes.
+
+# Swipe Library Workbench (`views/swipe_library.rs`)
+
+[search_placeholder]
+en = "Filter swipe atoms by formula, spoken line, note, channel, or tag..."
+zh_cn = "按标题母版、开场原话、复盘要点、频道或标签检索爆款元件..."
+zh_tw = "按標題母版、開場原話、複盤要點、頻道或標籤檢索爆款元件..."
+ja = "タイトル型、冒頭セリフ、メモ、チャンネル、タグで素材を絞り込み..."
+ko = "제목 공식, 오프닝 대사, 분석 메모, 채널 또는 태그로 스와이프 원자 검색..."
+
+[delete_dialog_title]
+en = "Delete Swipe Atom?"
+zh_cn = "确认删除该爆款元件？"
+zh_tw = "確認刪除該爆款元件？"
+ja = "このスワイプ素材を削除しますか？"
+ko = "이 스와이프 원자를 삭제할까요?"
+
+[delete_dialog_desc]
+en = "Permanently delete \"{title}\" from your local SQLite Atomic Swipe Library? Source videos and bookmarks will remain untouched."
+zh_cn = "将从本地 SQLite 爆款元件库中永久删除「{title}」。原视频缓存与收藏记录不受影响。"
+zh_tw = "將從本機 SQLite 爆款元件庫中永久刪除「{title}」。原影片快取與收藏紀錄不受影響。"
+ja = "ローカル SQLite 素材庫から「{title}」を完全に削除します。元動画のキャッシュや保存済み記録には影響しません。"
+ko = "로컬 SQLite 스와이프 라이브러리에서 \"{title}\" 항목을 영구 삭제합니다. 원본 영상 캐시와 북마크는 그대로 유지됩니다."
+
+[btn_confirm_delete]
+en = "Delete"
+zh_cn = "确认删除"
+zh_tw = "確認刪除"
+ja = "削除する"
+ko = "삭제 확인"
+
+[header_title]
+en = "Atomic Swipe Library"
+zh_cn = "原子级爆款元件库"
+zh_tw = "原子級爆款元件庫"
+ja = "アトミック・スワイプ素材庫"
+ko = "아토믹 스와이프 라이브러리"
+
+[header_subtitle]
+en = "Reusable hooks, title formulas, thumbnail frames & retention peak clips · Shared SQLite with `outspike-cli atoms search`."
+zh_cn = "可复用的黄金开头、标题母版、封面骨架与高留存波峰片段 · 与 `outspike-cli atoms search` 共享本地 SQLite。"
+zh_tw = "可重用的黃金開頭、標題母版、封面骨架與高留存波峰片段 · 與 `outspike-cli atoms search` 共用本機 SQLite。"
+ja = "再利用可能な冒頭フック・タイトル型・サムネ構図・高維持ピーク区間 · `outspike-cli atoms search` と SQLite 共有。"
+ko = "재사용 가능한 오프닝 훅, 제목 공식, 썸네일 구도 및 리텐션 피크 클립 · `outspike-cli atoms search`와 로컬 SQLite 공유."
+
+[btn_new_atom]
+en = "New Atom"
+zh_cn = "新建元件"
+zh_tw = "新增元件"
+ja = "新規素材"
+ko = "새 원자"
+
+[label_tags_colon]
+en = "Tags:"
+zh_cn = "标签："
+zh_tw = "標籤："
+ja = "タグ:"
+ko = "태그:"
+
+[empty_no_atoms]
+en = "No Clipped Viral Atoms Yet"
+zh_cn = "暂无剪藏的爆款元件"
+zh_tw = "暫無剪藏的爆款元件"
+ja = "保存されたスワイプ素材はまだありません"
+ko = "아직 클리핑된 스와이프 원자가 없습니다"
+
+[empty_no_match]
+en = "No Atoms Match Current Filter"
+zh_cn = "当前筛选条件下无匹配元件"
+zh_tw = "目前篩選條件下無符合元件"
+ja = "現在の条件に一致する素材がありません"
+ko = "현재 필터와 일치하는 원자가 없습니다"
+
+[empty_subtitle]
+en = "Clip opening hooks, title formulas, thumbnail frames, and retention peaks directly from the right Teardown Inspector, or click New Atom above."
+zh_cn = "在右侧法医拆解台即可一键剪藏黄金开头、标题母版、封面骨架与留存波峰，也可点击右上角「新建元件」手动沉淀。"
+zh_tw = "在右側法醫拆解台即可一鍵剪藏黃金開頭、標題母版、封面骨架與留存波峰，也可點擊右上角「新增元件」手動建立。"
+ja = "右側の解剖インスペクタから冒頭フック・タイトル型・サムネ構図・維持ピークをワンクリック保存するか、上の「新規素材」から追加できます。"
+ko = "우측 해부 인스펙터에서 오프닝 훅, 제목 공식, 썸네일 구도, 리텐션 피크를 바로 클리핑하거나 상단의 '새 원자'를 클릭해 직접 추가하세요."
+
+[toast_atom_copied]
+en = "Swipe atom copied to clipboard"
+zh_cn = "已复制爆款元件到剪贴板"
+zh_tw = "已複製爆款元件到剪貼簿"
+ja = "スワイプ素材をクリップボードにコピーしました"
+ko = "스와이프 원자를 클립보드에 복사했습니다"
+
+[btn_source_video]
+en = "Source"
+zh_cn = "原片"
+zh_tw = "原片"
+ja = "元動画"
+ko = "원본 영상"
+
+# Swipe Atom Editor Dialog (`dialogs/swipe_atom_dialog.rs`)
+
+[field_atom_type]
+en = "Atom Type"
+zh_cn = "元件类型"
+zh_tw = "元件類型"
+ja = "素材タイプ"
+ko = "원자 유형"
+
+[field_headline_template]
+en = "Headline / Formula Template"
+zh_cn = "标题 / 填空母版"
+zh_tw = "標題 / 填空母版"
+ja = "見出し / 穴埋めテンプレート"
+ko = "헤드라인 / 빈칸 공식 템플릿"
+
+[field_excerpt_body]
+en = "Excerpt / Structure Body"
+zh_cn = "原话摘录 / 视觉与结构正文"
+zh_tw = "原話摘錄 / 視覺與結構內文"
+ja = "セリフ抜粋 / 構図・構造メモ"
+ko = "원문 발췌 / 시각 및 구조 본문"
+
+[field_takeaway_note]
+en = "Personal Takeaway Note"
+zh_cn = "为什么好用（复盘要点）"
+zh_tw = "為什麼好用（複盤要點）"
+ja = "機能した理由（転用メモ）"
+ko = "효과적이었던 이유 (핵심 인사이트)"
+
+[field_tags]
+en = "Tags (comma-separated, e.g. contrast, saas, proof)"
+zh_cn = "标签（逗号分隔，例如：反常识, 商业拆解, 数据冲击）"
+zh_tw = "標籤（逗號分隔，例如：反常識, 商業拆解, 數據衝擊）"
+ja = "タグ（カンマ区切り・例: 逆張り, SaaS解剖, 数値証拠）"
+ko = "태그 (쉼표로 구분, 예: 반전, 비즈니스해부, 데이터증명)"
+
+[placeholder_title]
+en = "e.g. I Tested [N] Tools in [N] Days -- Here's the Brutal Truth"
+zh_cn = "例如：我用 [N] 天实测了 [工具]，结果完全出乎意料"
+zh_tw = "例如：我用 [N] 天實測了 [工具]，結果完全出乎意料"
+ja = "例：[N]日間で[ツール]を徹底検証して分かった残酷な真実"
+ko = "예: [N]일 동안 [도구] [N]개를 직접 써보고 알게 된 냉정한 진실"
+
+[placeholder_body]
+en = "Spoken opening lines, thumbnail composition rules, or retention peak breakdown..."
+zh_cn = "粘贴开场原话、封面构图拆解、或高留存时间窗手法..."
+zh_tw = "貼上開場原話、封面構圖拆解、或高留存時間窗手法..."
+ja = "冒頭の語り出し、サムネイル構図ルール、または高維持区間の演出手法..."
+ko = "오프닝 대사 원문, 썸네일 구도 법칙 또는 리텐션 피크 구간 연출 기법..."
+
+[placeholder_note]
+en = "Why it worked & how to adapt it to my next video..."
+zh_cn = "它为什么奏效、下期我打算怎么借壳改编..."
+zh_tw = "它為什麼奏效、下一支影片我打算如何借殼改編..."
+ja = "なぜ刺さったのか、次回企画へどう構造転用するか..."
+ko = "왜 먹혔는지, 다음 내 영상에 어떻게 구조를 이식할지..."
+
+[placeholder_tags]
+en = "hook, data-proof, contrast"
+zh_cn = "开头钩子, 数据实证, 反常识"
+zh_tw = "開頭鉤子, 數據實證, 反常識"
+ja = "冒頭フック, データ実証, 逆張り"
+ko = "오프닝훅, 데이터증명, 반전"
+
+[dialog_title_edit]
+en = "Edit Swipe Atom"
+zh_cn = "编辑爆款元件"
+zh_tw = "編輯爆款元件"
+ja = "スワイプ素材を編集"
+ko = "스와이프 원자 편집"
+
+[dialog_title_clip]
+en = "Clip to Atomic Swipe Library"
+zh_cn = "剪藏到原子级爆款元件库"
+zh_tw = "剪藏到原子級爆款元件庫"
+ja = "スワイプ素材庫へクリップ保存"
+ko = "아토믹 스와이프 라이브러리에 클리핑"
+
+[btn_save_atom]
+en = "Save Atom"
+zh_cn = "保存元件"
+zh_tw = "儲存元件"
+ja = "素材を保存"
+ko = "원자 저장"
+
+# AppStore Study Notes, Bookmarks & Swipe Mutations (`states/app_store/notes_swipes.rs`)
+
+[err_title_empty]
+en = "Title or formula must not be empty."
+zh_cn = "标题或填空母版不能为空。"
+zh_tw = "標題或填空母版不能為空。"
+ja = "見出しまたはテンプレートを入力してください。"
+ko = "제목 또는 공식 템플릿을 비워둘 수 없습니다."
+
+[err_emoji_prohibited]
+en = "Unicode emoji glyphs are prohibited by Outspike's Zero-Emoji policy."
+zh_cn = "系统零 Emoji 契约禁止写入 Unicode 表情符号。"
+zh_tw = "系統零 Emoji 規範禁止寫入 Unicode 表情符號。"
+ja = "Zero-Emoji ポリシーにより絵文字の保存は禁止されています。"
+ko = "Outspike Zero-Emoji 정책에 따라 유니코드 이모지는 사용할 수 없습니다."
+
+[toast_saved_atom]
+en = "Saved [{kind}] to Atomic Swipe Library."
+zh_cn = "已保存「{kind}」到原子级爆款元件库。"
+zh_tw = "已儲存「{kind}」到原子級爆款元件庫。"
+ja = "「{kind}」をスワイプ素材庫に保存しました。"
+ko = "[{kind}] 항목을 스와이프 라이브러리에 저장했습니다."
+
+[toast_deleted_atom]
+en = "Removed atom from Swipe Library."
+zh_cn = "已从爆款元件库删除该元件。"
+zh_tw = "已從爆款元件庫刪除該元件。"
+ja = "スワイプ素材庫から削除しました。"
+ko = "스와이프 라이브러리에서 원자를 삭제했습니다."
+
+[toast_source_not_in_cache]
+en = "Source video is not in local cache; paste its ID in Cmd+K to inspect."
+zh_cn = "原视频不在本地缓存中，可在顶部 Cmd+K 粘贴视频 ID 重新直拆。"
+zh_tw = "原影片不在本機快取中，可在頂部搜尋欄貼上影片 ID 重新直拆。"
+ja = "元動画がローカルキャッシュにありません。検索欄に動画 ID を貼り付けて直接解剖してください。"
+ko = "원본 영상이 로컬 캐시에 없습니다. 상단 검색창에 영상 ID를 붙여넣어 직접 해부하세요."
+
+[toast_no_atoms_to_export]
+en = "No matching swipe atoms to export."
+zh_cn = "当前筛选下无可导出的爆款元件。"
+zh_tw = "目前篩選下無可匯出的爆款元件。"
+ja = "書き出し可能なスワイプ素材がありません。"
+ko = "현재 조건에서 내보낼 스와이프 원자가 없습니다."
+
+[toast_saved_note_bookmarked]
+en = "Saved study note ({status}) & added to Bookmarks."
+zh_cn = "已保存复盘笔记（{status}）并自动加入收藏。"
+zh_tw = "已儲存複盤筆記（{status}）並自動加入收藏。"
+ja = "研究メモ（{status}）を保存し、ブックマークに追加しました。"
+ko = "분석 메모({status})를 저장하고 북마크에 자동 추가했습니다."
+
+[toast_updated_note]
+en = "Updated study note ({status})."
+zh_cn = "已更新复盘笔记（{status}）。"
+zh_tw = "已更新複盤筆記（{status}）。"
+ja = "研究メモ（{status}）を更新しました。"
+ko = "분석 메모({status})를 업데이트했습니다."
+
+[toast_bookmarked]
+en = "Saved outlier to Bookmarks."
+zh_cn = "已收藏至爆款样板库。"
+zh_tw = "已收藏至爆款樣板庫。"
+ja = "動画を保存済みリストに追加しました。"
+ko = "아웃라이어 영상을 북마크에 저장했습니다."
+
+[toast_unbookmarked]
+en = "Removed from Saved Bookmarks."
+zh_cn = "已从收藏库移除。"
+zh_tw = "已從收藏庫移除。"
+ja = "保存済みリストから解除しました。"
+ko = "저장된 북마크에서 제거했습니다."

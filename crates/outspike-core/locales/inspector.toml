@@ -1,0 +1,1184 @@
+# Right-pane Forensic Teardown Inspector UI & core retention/forensics labels.
+
+# ── Core Forensics & Retention Signal Labels (`forensics.rs`, `retention/`) ──
+
+[demand_follow_up]
+en = "Follow-Up Request"
+zh_cn = "催更/延展选题"
+zh_tw = "催更/延伸選題"
+ja = "続編リクエスト"
+ko = "후속편 요청"
+
+[demand_question]
+en = "Viewer Question"
+zh_cn = "观众追问"
+zh_tw = "觀眾追問"
+ja = "視聴者の質問"
+ko = "시청자 질문"
+
+[demand_omission_debate]
+en = "Gap / Debate"
+zh_cn = "遗漏/争议点"
+zh_tw = "遺漏/爭議點"
+ja = "論点・補足"
+ko = "누락/논쟁점"
+
+[pace_unit_cjk_per_min]
+en = "CJK/min"
+zh_cn = "字/分"
+zh_tw = "字/分"
+ja = "文字/分"
+ko = "자/분"
+
+[prod_hint_screen_demo]
+en = "Screen Demo / Workflow"
+zh_cn = "录屏演示 / 实操流"
+zh_tw = "螢幕錄影 / 實作流"
+ja = "画面実演 / ワークフロー"
+ko = "화면 시연 / 워크플로"
+
+[prod_hint_case_study]
+en = "Case Study / Data Deck"
+zh_cn = "商业拆解 / 数据图解"
+zh_tw = "商業拆解 / 數據圖解"
+ja = "事例解剖 / データ図解"
+ko = "사례 해부 / 데이터 도해"
+
+[prod_hint_talking_head]
+en = "Narrative / Essay"
+zh_cn = "口播叙事 / 深度评述"
+zh_tw = "口播敘事 / 深度評述"
+ja = "語り / 深掘り解説"
+ko = "내러티브 / 심층 에세이"
+
+[prod_hint_hands_on]
+en = "Hands-On / Field Test"
+zh_cn = "实测验证 / 现场挑战"
+zh_tw = "實測驗證 / 現場挑戰"
+ja = "実機検証 / 現場テスト"
+ko = "직접 검증 / 현장 테스트"
+
+[prod_hint_chapters]
+en = "Chapter-Structured"
+zh_cn = "官方章节分段"
+zh_tw = "官方章節分段"
+ja = "公式チャプター構成"
+ko = "공식 챕터 구조"
+
+[prod_hint_tools]
+en = "Tools / Links Listed"
+zh_cn = "附带工具/参考清单"
+zh_tw = "附帶工具/參考清單"
+ja = "ツール・参考リンク付"
+ko = "도구/참고 링크 기재"
+
+[sb_cat_sponsor]
+en = "Sponsor"
+zh_cn = "商单植入"
+zh_tw = "業配植入"
+ja = "スポンサー"
+ko = "유료 광고"
+
+[sb_cat_selfpromo]
+en = "Self-Promo"
+zh_cn = "自推引流"
+zh_tw = "自推導流"
+ja = "自己宣伝"
+ko = "자체 홍보"
+
+[sb_cat_interaction]
+en = "Interaction CTA"
+zh_cn = "互动三连"
+zh_tw = "互動號召"
+ja = "登録・高評価CTA"
+ko = "구독/좋아요 유도"
+
+[sb_cat_intro]
+en = "Intro Filler"
+zh_cn = "片头过场"
+zh_tw = "片頭過場"
+ja = "イントロ演出"
+ko = "인트로 오프닝"
+
+[sb_cat_outro]
+en = "Outro"
+zh_cn = "片尾收束"
+zh_tw = "片尾收束"
+ja = "エンディング"
+ko = "아웃트로"
+
+[sb_cat_segment]
+en = "Segment"
+zh_cn = "跳过段"
+zh_tw = "跳過段落"
+ja = "スキップ区間"
+ko = "스킵 구간"
+
+# ── Shell, Header, Tabs & Placeholders (`mod.rs`, `render_shell.rs`) ──
+
+[inspector_title]
+en = "TEARDOWN INSPECTOR"
+zh_cn = "法医拆解工作台"
+zh_tw = "法醫拆解工作台"
+ja = "構造解剖スタジオ"
+ko = "정밀 해부 스튜디오"
+
+[tab_outlier_math]
+en = "Math"
+zh_cn = "异常图谱"
+zh_tw = "異常圖譜"
+ja = "異常マップ"
+ko = "이상치 맵"
+
+[tab_hot_comments]
+en = "Hot (20)"
+zh_cn = "热评(20)"
+zh_tw = "熱評(20)"
+ja = "注目(20)"
+ko = "댓글(20)"
+
+[tab_hot_comments_count]
+en = "Hot ({cnt})"
+zh_cn = "热评({cnt})"
+zh_tw = "熱評({cnt})"
+ja = "注目({cnt})"
+ko = "댓글({cnt})"
+
+[tab_transcript]
+en = "Script"
+zh_cn = "逐字稿"
+zh_tw = "逐字稿"
+ja = "台本"
+ko = "스크립트"
+
+[tab_prompt_studio]
+en = "Prompt"
+zh_cn = "AI 指令"
+zh_tw = "AI 指令"
+ja = "AI指示"
+ko = "AI 프롬프트"
+
+[dossier_btn]
+en = "Dossier"
+zh_cn = "素材档案"
+zh_tw = "素材檔案"
+ja = "素材資料"
+ko = "원본 자료"
+
+[dossier_menu_tooltip]
+en = "Copy or export tool-agnostic Source Dossier (MD / JSON, 0 quota)"
+zh_cn = "一键复制或导出工具无关原始素材档案（MD / JSON，0 额外配额）"
+zh_tw = "一鍵複製或匯出工具無關原始素材檔案（MD / JSON，0 額外配額）"
+ja = "ツール非依存のソース素材資料をコピー・書き出し（MD / JSON、追加枠 0）"
+ko = "도구 중립 원본 소재 자료 복사 또는 내보내기 (MD / JSON, 추가 쿼터 0)"
+
+[dossier_copy_md_menu]
+en = "Copy Source Dossier (.md)"
+zh_cn = "复制原始素材档案 (Markdown)"
+zh_tw = "複製原始素材檔案 (Markdown)"
+ja = "ソース素材資料をコピー (Markdown)"
+ko = "원본 소재 자료 복사 (Markdown)"
+
+[dossier_copy_json_menu]
+en = "Copy Source Dossier (.json)"
+zh_cn = "复制原始素材档案 (JSON)"
+zh_tw = "複製原始素材檔案 (JSON)"
+ja = "ソース素材資料をコピー (JSON)"
+ko = "원본 소재 자료 복사 (JSON)"
+
+[dossier_export_md_menu]
+en = "Export Source Dossier (.md)"
+zh_cn = "导出原始素材档案 (.md)"
+zh_tw = "匯出原始素材檔案 (.md)"
+ja = "ソース素材資料を書き出し (.md)"
+ko = "원본 소재 자료 내보내기 (.md)"
+
+[dossier_export_json_menu]
+en = "Export Source Dossier (.json)"
+zh_cn = "导出原始素材档案 (.json)"
+zh_tw = "匯出原始素材檔案 (.json)"
+ja = "ソース素材資料を書き出し (.json)"
+ko = "원본 소재 자료 내보내기 (.json)"
+
+[hide_inspector]
+en = "Hide Teardown Inspector"
+zh_cn = "收起拆解工作台"
+zh_tw = "收起拆解工作台"
+ja = "解剖パネルを隠す"
+ko = "해부 패널 숨기기"
+
+[empty_select_outlier]
+en = "Select any outlier card in the center wall to open the 4-Tab Forensic Teardown Studio."
+zh_cn = "点击中栏任意爆款卡片，即可在此唤醒 4 大法医拆解工作台（异常数据图谱 / 热评 Top 20 / 黄金钩子逐字稿 / AI 拆解指令）。"
+zh_tw = "點擊中欄任一爆款卡片，即可在此喚醒 4 大法醫拆解工作台（異常數據圖譜 / 熱評 Top 20 / 黃金鉤子逐字稿 / AI 拆解指令）。"
+ja = "中央グリッドの異常値カードを選択すると、4タブ解剖スタジオ（異常マップ / 注目コメント20 / 冒頭フック台本 / AI解剖指示）が開きます。"
+ko = "가운데 그리드에서 아웃라이어 카드를 선택하면 4탭 정밀 해부 스튜디오(이상치 맵 / 인기 댓글 20 / 오프닝 훅 스크립트 / AI 해부 프롬프트)가 열립니다."
+
+[study_note_placeholder]
+en = "One-line takeaway (e.g. steal the 02:15 twist)..."
+zh_cn = "一句话复盘（如：学它 02:15 的证据反转结构）..."
+zh_tw = "一句話復盤（如：學它 02:15 的證據反轉結構）..."
+ja = "一行メモ（例：02:15の証拠反転構成を転用）..."
+ko = "한 줄 복기 메모 (예: 02:15 증거 반전 구조 차용)..."
+
+[transcript_filter_placeholder]
+en = "Filter transcript keywords or [MM:SS]..."
+zh_cn = "过滤逐字稿关键词或 [MM:SS] 时间戳..."
+zh_tw = "篩選逐字稿關鍵字或 [MM:SS] 時間戳..."
+ja = "台本キーワードまたは [MM:SS] で絞り込み..."
+ko = "스크립트 키워드 또는 [MM:SS] 타임스탬프 필터..."
+
+[prompt_target_niche_placeholder]
+en = "Target niche or topic for adaptation..."
+zh_cn = "输入你的目标改编赛道或选题方向..."
+zh_tw = "輸入你的目標改編賽道或選題方向..."
+ja = "転用したいターゲットジャンルやテーマを入力..."
+ko = "각색할 타겟 분야나 주제를 입력하세요..."
+
+# ── Thumbnail Legibility Stage & Quick Actions (`legibility_stage.rs`) ──
+
+[metric_subs]
+en = "subs"
+zh_cn = "订"
+zh_tw = "訂"
+ja = "登録"
+ko = "구독"
+
+[legibility_audit_title]
+en = "Thumbnail Legibility Audit"
+zh_cn = "封面手机端可读性检验"
+zh_tw = "封面手機端可讀性檢驗"
+ja = "サムネ視認性チェック"
+ko = "썸네일 모바일 가독성 검증"
+
+[thumb_full_hd]
+en = "Full HD"
+zh_cn = "高清原图"
+zh_tw = "高畫質原圖"
+ja = "フルHD"
+ko = "원본 HD"
+
+[thumb_180px_feed]
+en = "180px Feed"
+zh_cn = "180px 缩略验字"
+zh_tw = "180px 縮圖驗字"
+ja = "180px 縮小"
+ko = "180px 피드"
+
+[action_open_youtube]
+en = "YouTube"
+zh_cn = "YouTube"
+zh_tw = "YouTube"
+ja = "YouTube"
+ko = "YouTube"
+
+[action_save_video]
+en = "Save"
+zh_cn = "收藏"
+zh_tw = "收藏"
+ja = "保存"
+ko = "저장"
+
+[action_saved_video]
+en = "Saved"
+zh_cn = "已收藏"
+zh_tw = "已收藏"
+ja = "保存済"
+ko = "저장됨"
+
+[action_watch_channel]
+en = "+ Watchlist"
+zh_cn = "+ 关注号"
+zh_tw = "+ 追蹤頻道"
+ja = "+ ウォッチ"
+ko = "+ 관심채널"
+
+[action_watching_channel]
+en = "Watching"
+zh_cn = "已关注"
+zh_tw = "已追蹤"
+ja = "ウォッチ中"
+ko = "관심 등록됨"
+
+[creator_lab_tooltip]
+en = "Open Creator Lab (50-upload DNA & Packaging Wall)"
+zh_cn = "打开作者实验室（近50期对照与封面视觉墙）"
+zh_tw = "開啟創作者實驗室（近 50 支影片對照與封面視覺牆）"
+ja = "クリエイターラボを開く（直近50本のDNA比較＆サムネ壁）"
+ko = "크리에이터 랩 열기 (최근 50개 업로드 DNA 및 썸네일 월)"
+
+[creator_lab_btn]
+en = "Lab"
+zh_cn = "作者档案"
+zh_tw = "作者檔案"
+ja = "ラボ"
+ko = "채널 랩"
+
+[study_note_label]
+en = "Study Note"
+zh_cn = "复盘笔记"
+zh_tw = "復盤筆記"
+ja = "解剖メモ"
+ko = "복기 노트"
+
+[save_study_note_tooltip]
+en = "Save study note"
+zh_cn = "保存复盘笔记"
+zh_tw = "儲存復盤筆記"
+ja = "解剖メモを保存"
+ko = "복기 노트 저장"
+
+[action_clip]
+en = "Clip"
+zh_cn = "剪藏"
+zh_tw = "剪藏"
+ja = "抜粋"
+ko = "클립"
+
+[clip_menu_tooltip]
+en = "Clip hook, title formula, thumbnail frame, or peak into Atomic Swipe Library"
+zh_cn = "一键剪藏开头钩子、标题母版、封面骨架或留存波峰到爆款元件库"
+zh_tw = "一鍵剪藏開場鉤子、標題母版、封面骨架或留存波峰到爆款元件庫"
+ja = "冒頭フック・タイトル型・サムネ構図・維持ピークをスワイプ庫へ抜粋保存"
+ko = "오프닝 훅, 제목 공식, 썸네일 구도, 리텐션 피크를 스와이프 라이브러리에 클립"
+
+# ── Tab 1: Outlier Math (`tab_math.rs`) ──
+
+[chart_slot_median]
+en = "Median"
+zh_cn = "基线"
+zh_tw = "基線"
+ja = "中央値"
+ko = "중앙값"
+
+[chart_title_channel_median]
+en = "Channel Long-Form Median"
+zh_cn = "频道长视频平时中位数"
+zh_tw = "頻道長片平時中位數"
+ja = "チャンネル長尺動画の中央値"
+ko = "채널 장편 영상 평소 중앙값"
+
+[chart_slot_outlier]
+en = "Outlier"
+zh_cn = "爆款"
+zh_tw = "爆款"
+ja = "異常値"
+ko = "아웃라이어"
+
+[metric_views]
+en = "Views"
+zh_cn = "该片总播放"
+zh_tw = "該片總觀看"
+ja = "再生回数"
+ko = "총 조회수"
+
+[likes_hidden_audited]
+en = "Likes Hidden (Views Audited)"
+zh_cn = "作者隐藏点赞 (播放已验真)"
+zh_tw = "創作者隱藏按讚 (觀看已驗真)"
+ja = "高評価非公開（再生検証済）"
+ko = "좋아요 비공개 (조회수 검증됨)"
+
+[likes_organic_verified]
+en = "Organic Verified"
+zh_cn = "自然推荐验真"
+zh_tw = "自然推薦驗真"
+ja = "自然流入を確認"
+ko = "자연 추천 검증됨"
+
+[likes_paid_ad_risk]
+en = "<0.15% Paid-Ad Risk"
+zh_cn = "<0.15% 疑似投流"
+zh_tw = "<0.15% 疑似投流"
+ja = "<0.15% 広告流入の疑い"
+ko = "<0.15% 유료 광고 의심"
+
+[badge_mined]
+en = "MINED"
+zh_cn = "顺藤摸瓜"
+zh_tw = "順藤摸瓜"
+ja = "芋づる発掘"
+ko = "연쇄 발굴"
+
+[chart_last_15_uploads]
+en = "Channel Last 15 Long-Form Uploads"
+zh_cn = "该频道近 15 期长视频播放对比"
+zh_tw = "該頻道近 15 支長片觀看數對比"
+ja = "チャンネル直近15本の長尺再生比較"
+ko = "채널 최근 장편 15개 조회수 비교"
+
+[vs_median_suffix]
+en = "vs Median"
+zh_cn = "均值倍数"
+zh_tw = "均值倍數"
+ja = "対中央値"
+ko = "중앙값 대비"
+
+[chart_footer_baseline_median]
+en = "Baseline Median"
+zh_cn = "频道平时中位数"
+zh_tw = "頻道平時中位數"
+ja = "通常中央値"
+ko = "평소 중앙값"
+
+[chart_footer_this_outlier]
+en = "This Outlier"
+zh_cn = "当前爆款"
+zh_tw = "目前爆款"
+ja = "今回の異常値"
+ko = "현재 아웃라이어"
+
+[math_row_baseline_median]
+en = "Baseline Median"
+zh_cn = "平时长片中位数"
+zh_tw = "平時長片中位數"
+ja = "長尺動画の通常中央値"
+ko = "장편 평소 중앙값"
+
+[math_uploads_unit]
+en = "uploads"
+zh_cn = "期样本"
+zh_tw = "支樣本"
+ja = "本サンプル"
+ko = "개 표본"
+
+[math_row_outlier_multiplier]
+en = "Outlier Multiplier"
+zh_cn = "中位数异常倍数"
+zh_tw = "中位數異常倍數"
+ja = "中央値異常倍率"
+ko = "중앙값 이상치 배수"
+
+[math_row_velocity_multiplier]
+en = "Velocity Multiplier"
+zh_cn = "相对流速倍数"
+zh_tw = "相對流速倍數"
+ja = "相対初速倍率"
+ko = "상대 속도 배수"
+
+[unit_hour_short]
+en = "hr"
+zh_cn = "时"
+zh_tw = "時"
+ja = "時"
+ko = "시간"
+
+[vs_15_upload_vph]
+en = "vs 15-upload VPH"
+zh_cn = "对比近15期流速"
+zh_tw = "對比近15支流速"
+ja = "直近15本VPH比"
+ko = "최근 15개 VPH 대비"
+
+[math_row_views_to_subs]
+en = "Views / Subs Ratio"
+zh_cn = "播粉比 (播放/订阅)"
+zh_tw = "觀訂比 (觀看/訂閱)"
+ja = "再生 / 登録者比"
+ko = "조회 / 구독자 비율"
+
+[math_row_hourly_velocity]
+en = "Hourly Velocity (VPH)"
+zh_cn = "小时增速 (VPH)"
+zh_tw = "小時增速 (VPH)"
+ja = "時間再生速度 (VPH)"
+ko = "시간당 조회 속도 (VPH)"
+
+[math_row_daily_velocity]
+en = "Daily Velocity"
+zh_cn = "日均自然增速"
+zh_tw = "日均自然增速"
+ja = "日次再生速度"
+ko = "일평균 자연 조회 속도"
+
+[unit_day_short]
+en = "day"
+zh_cn = "天"
+zh_tw = "天"
+ja = "日"
+ko = "일"
+
+[math_row_organic_check]
+en = "Organic / Ad Check"
+zh_cn = "有机推荐健康度核验"
+zh_tw = "自然推薦健康度核驗"
+ja = "自然流入 / 広告チェック"
+ko = "자연 추천 / 광고 검증"
+
+[math_row_matched_seed]
+en = "Matched Seed Phrase"
+zh_cn = "命中的种子搜索词"
+zh_tw = "命中的種子搜尋詞"
+ja = "一致したシード検索語"
+ko = "일치한 시드 검색어"
+
+[math_jump_script_btn]
+en = "Script ->"
+zh_cn = "看原话 ->"
+zh_tw = "看原話 ->"
+ja = "台本へ ->"
+ko = "대사 보기 ->"
+
+[math_row_most_replayed_1]
+en = "Most Replayed #1"
+zh_cn = "真实留存波峰 #1"
+zh_tw = "真實留存波峰 #1"
+ja = "リプレイ集中ピーク #1"
+ko = "최다 다시보기 피크 #1"
+
+[math_row_sponsorblock_purity]
+en = "SponsorBlock Purity"
+zh_cn = "SponsorBlock 干货占比"
+zh_tw = "SponsorBlock 乾貨佔比"
+ja = "SponsorBlock 本編純度"
+ko = "SponsorBlock 알짜 비중"
+
+[math_sb_cut_in]
+en = "cut-in"
+zh_cn = "切入"
+zh_tw = "切入"
+ja = "挿入"
+ko = "진입"
+
+[math_row_format_hints]
+en = "Format Hints"
+zh_cn = "制作形态参考"
+zh_tw = "製作形態參考"
+ja = "制作スタイル参考"
+ko = "제작 포맷 참고"
+
+# ── Tab 2: Hot Comments & Dual-Track Signal Mine (`tab_comments.rs`) ──
+
+[comment_signal_mine_title]
+en = "COMMENT SIGNAL MINE"
+zh_cn = "评论区信号矿脉"
+zh_tw = "留言區訊號礦脈"
+ja = "コメント需要シグナル"
+ko = "댓글 시그널 광맥"
+
+[zero_extra_quota]
+en = "0 Extra Quota"
+zh_cn = "0 额外配额"
+zh_tw = "0 額外配額"
+ja = "追加枠 0"
+ko = "추가 쿼터 0"
+
+[timestamp_hotspots_hint]
+en = "Timestamp Hotspots (click to inspect script)"
+zh_cn = "时间戳共鸣热点（点击跳转字幕窗口）"
+zh_tw = "時間戳共鳴熱點（點擊跳轉字幕視窗）"
+ja = "タイムスタンプ共鳴地点（クリックで台本へ移動）"
+ko = "타임스탬프 공감 핫스팟 (클릭하여 스크립트 이동)"
+
+[demand_signals_heading]
+en = "Audience Questions, Gaps & Follow-Up Ideas"
+zh_cn = "观众追问、遗漏争议与下期选题弹药"
+zh_tw = "觀眾追問、遺漏爭議與下期選題彈藥"
+ja = "視聴者の疑問・論点・次回企画ネタ"
+ko = "시청자 질문, 누락 쟁점 및 후속 기획 아이디어"
+
+[unit_likes]
+en = "likes"
+zh_cn = "赞"
+zh_tw = "讚"
+ja = "高評価"
+ko = "좋아요"
+
+[unit_replies]
+en = "replies"
+zh_cn = "回复"
+zh_tw = "回覆"
+ja = "返信"
+ko = "답글"
+
+[comments_loading]
+en = "Fetching Top 20 hot comments via commentThreads.list (1 quota unit)..."
+zh_cn = "正在通过 commentThreads.list 拉取 Top 20 高赞观众热评（耗 1 点配额）..."
+zh_tw = "正在透過 commentThreads.list 擷取 Top 20 高讚觀眾熱評（耗 1 點配額）..."
+ja = "commentThreads.list で注目コメント上位20件を取得中（消費 1 pt）..."
+ko = "commentThreads.list로 인기 댓글 상위 20개를 불러오는 중 (1 쿼터 소모)..."
+
+[comments_disabled_title]
+en = "Comments Disabled on This Video"
+zh_cn = "该视频已被创作者关闭评论区"
+zh_tw = "該影片已被創作者關閉留言區"
+ja = "この動画はコメント欄が無効です"
+ko = "크리에이터가 댓글을 사용 중지한 영상입니다"
+
+[comments_disabled_desc]
+en = "YouTube returned commentsDisabled for this upload. You can still generate full teardown prompts from packaging + 15-upload baseline + transcript."
+zh_cn = "YouTube 接口返回 commentsDisabled。你依然可以基于封面标题、近 15 期异常数据图谱与时间轴字幕生成拆解 Prompt。"
+zh_tw = "YouTube 介面回傳 commentsDisabled。你依然可以基於封面標題、近 15 支影片異常數據圖譜與時間軸字幕產生拆解 Prompt。"
+ja = "YouTube から commentsDisabled が返されました。サムネ・タイトル、直近15本の基準データ、台本から引き続き完全な解剖プロンプトを生成できます。"
+ko = "YouTube에서 commentsDisabled가 반환되었습니다. 썸네일/제목, 최근 15개 업로드 기준선, 스크립트로 전체 해부 프롬프트를 계속 생성할 수 있습니다."
+
+[comments_card_title]
+en = "Top 20 High-Signal Viewer Comments"
+zh_cn = "按需提取 Top 20 高赞观众热评"
+zh_tw = "按需擷取 Top 20 高讚觀眾熱評"
+ja = "注目コメント上位20件をオンデマンド取得"
+ko = "인기 댓글 상위 20개 온디맨드 추출"
+
+[comments_missing_key_desc]
+en = "Configure your YouTube Data API v3 Key in Settings ({mod_key}+,) to pull Top 20 hot comments (1 quota unit, cached in SQLite)."
+zh_cn = "请先在系统设置 ({mod_key}+,) 填入 YouTube Data API v3 密钥，即可耗 1 点配额拉取 Top 20 高赞评论并离线缓存至 SQLite。"
+zh_tw = "請先在系統設定 ({mod_key}+,) 填入 YouTube Data API v3 金鑰，即可耗 1 點配額擷取 Top 20 高讚留言並離線快取至 SQLite。"
+ja = "設定 ({mod_key}+,) で YouTube Data API v3 キーを登録すると、注目コメント上位20件を取得して SQLite にキャッシュできます（消費 1 pt）。"
+ko = "설정 ({mod_key}+,)에서 YouTube Data API v3 키를 입력하면 인기 댓글 상위 20개를 불러와 SQLite에 오프라인 캐시합니다 (1 쿼터 소모)."
+
+[comments_ready_to_fetch_desc]
+en = "Pulls the 20 highest-relevance viewer comments via commentThreads.list (costs 1 quota unit) and caches them permanently in SQLite."
+zh_cn = "调用 commentThreads.list 拉取最受认同的 Top 20 高赞评论（仅耗 1 点配额），写入本地 SQLite 供后续零配额秒读与 AI 情绪透视。"
+zh_tw = "呼叫 commentThreads.list 擷取最受認同的 Top 20 高讚留言（僅耗 1 點配額），寫入本機 SQLite 供後續零配額秒讀與 AI 情緒透視。"
+ja = "commentThreads.list で関連度上位20件のコメントを取得し（消費 1 pt）、ローカル SQLite に永続キャッシュして AI 分析に活用します。"
+ko = "commentThreads.list로 공감도 상위 20개 댓글을 가져와(1 쿼터 소모) 로컬 SQLite에 영구 캐시하고 AI 감정/수요 분석에 활용합니다."
+
+[action_open_settings]
+en = "Open Settings"
+zh_cn = "打开设置"
+zh_tw = "開啟設定"
+ja = "設定を開く"
+ko = "설정 열기"
+
+[btn_fetch_hot_comments]
+en = "Fetch Top 20 Hot Comments (1 Quota Unit)"
+zh_cn = "一键拉取 Top 20 高赞热评 (耗 1 点配额)"
+zh_tw = "一鍵擷取 Top 20 高讚熱評 (耗 1 點配額)"
+ja = "注目コメント上位20件を取得 (1 pt)"
+ko = "인기 댓글 상위 20개 불러오기 (1 쿼터)"
+
+[badge_sqlite_cached_zero_quota]
+en = "SQLite Cached · 0 Quota"
+zh_cn = "SQLite 离线秒读 · 0 配额"
+zh_tw = "SQLite 離線秒讀 · 0 配額"
+ja = "SQLite キャッシュ · 0 pt"
+ko = "SQLite 캐시 · 0 쿼터"
+
+[badge_comments_fetched_one_unit]
+en = "Fetched · 1 Quota Unit"
+zh_cn = "已拉取落盘 · 1 点配额"
+zh_tw = "已擷取落盤 · 1 點配額"
+ja = "取得済 · 1 pt"
+ko = "추출 완료 · 1 쿼터"
+
+[hot_comments_header]
+en = "HOT COMMENTS"
+zh_cn = "高赞热评样本"
+zh_tw = "高讚熱評樣本"
+ja = "注目コメント"
+ko = "인기 댓글 표본"
+
+[toast_copied_all_comments]
+en = "Copied all hot comments"
+zh_cn = "已复制全部高赞热评"
+zh_tw = "已複製全部高讚熱評"
+ja = "注目コメントをすべてコピーしました"
+ko = "인기 댓글 전체를 복사했습니다"
+
+[comments_empty]
+en = "No public comments found on this video."
+zh_cn = "该视频下暂无公开评论。"
+zh_tw = "該影片目前尚無公開留言。"
+ja = "この動画に公開コメントはありません。"
+ko = "이 영상에 공개된 댓글이 없습니다."
+
+# ── Tab 3: Script, Retention Cards & Film-Study Strip (`tab_script.rs`, `film_strip.rs`, `retention_cards.rs`) ──
+
+[toast_copied_transcript_line]
+en = "Copied [{ts}] transcript line"
+zh_cn = "已复制 [{ts}] 字幕行"
+zh_tw = "已複製 [{ts}] 字幕行"
+ja = "[{ts}] の台本行をコピーしました"
+ko = "[{ts}] 스크립트 줄을 복사했습니다"
+
+[official_chapters_header]
+en = "OFFICIAL CHAPTERS"
+zh_cn = "官方章节骨架"
+zh_tw = "官方章節骨架"
+ja = "公式チャプター"
+ko = "공식 챕터 구조"
+
+[toast_chapters_copied]
+en = "Official chapters outline copied"
+zh_cn = "已复制官方章节大纲"
+zh_tw = "已複製官方章節大綱"
+ja = "公式チャプター構成をコピーしました"
+ko = "공식 챕터 개요를 복사했습니다"
+
+[toast_chapter_ts_copied]
+en = "Chapter timestamp copied"
+zh_cn = "已复制章节时间点"
+zh_tw = "已複製章節時間點"
+ja = "チャプター時刻をコピーしました"
+ko = "챕터 타임스탬프를 복사했습니다"
+
+[transcript_extracting]
+en = "Extracting timeline transcript & 00:00 - 00:45 Golden Hook (0 API quota)..."
+zh_cn = "正在零配额提取时间轴逐字稿与 00:00 - 00:45 黄金开场区..."
+zh_tw = "正在零配額擷取時間軸逐字稿與 00:00 - 00:45 黃金開場區..."
+ja = "タイムライン台本と 00:00 - 00:45 冒頭フックを抽出中（API消費 0）..."
+ko = "타임라인 스크립트 및 00:00 - 00:45 오프닝 훅 추출 중 (API 쿼터 0)..."
+
+[transcript_card_title]
+en = "Zero-Quota Timeline Transcript"
+zh_cn = "零配额时间轴字幕与黄金前 45 秒提取"
+zh_tw = "零配額時間軸字幕與黃金前 45 秒擷取"
+ja = "消費枠ゼロのタイムライン台本＆冒頭45秒抽出"
+ko = "무쿼터 타임라인 스크립트 및 초반 45초 추출"
+
+[transcript_card_desc]
+en = "Extracts timedtext captions directly (with yt-dlp fallback), isolates the 00:00 - 00:45 opening retention hook, and caches offline in SQLite."
+zh_cn = "直接提取视频公开时间轴字幕（含本地 yt-dlp 兜底），自动隔离前 45 秒黄金留存钩子并写入 SQLite 离线缓存（0 API 配额消耗）。"
+zh_tw = "直接擷取影片公開時間軸字幕（含本機 yt-dlp 備援），自動隔離前 45 秒黃金留存鉤子並寫入 SQLite 離線快取（0 API 配額消耗）。"
+ja = "公開字幕を直接抽出し（yt-dlp フォールバック対応）、00:00 - 00:45 の冒頭フックを分離して SQLite にオフライン保存します（API消費 0）。"
+ko = "공개 자막을 직접 추출하고(yt-dlp 폴백 지원) 00:00 - 00:45 오프닝 리텐션 훅을 분리해 SQLite에 오프라인 캐시합니다 (API 쿼터 0)."
+
+[btn_extract_transcript]
+en = "Extract Timeline Transcript (0 Quota)"
+zh_cn = "立即提取时间轴逐字稿 (0 配额)"
+zh_tw = "立即擷取時間軸逐字稿 (0 配額)"
+ja = "タイムライン台本を抽出 (0 pt)"
+ko = "타임라인 스크립트 추출 (0 쿼터)"
+
+[transcript_unavailable_title]
+en = "No Public Captions on This Video"
+zh_cn = "该视频暂无公开时间轴字幕"
+zh_tw = "該影片目前尚無公開時間軸字幕"
+ja = "この動画に公開字幕はありません"
+ko = "이 영상에 공개된 자막이 없습니다"
+
+[transcript_unavailable_desc]
+en = "No open or auto-generated caption track was found. Forensic teardown degrades cleanly: switch to the Prompt tab to generate a complete teardown using the Thumbnail, Title, 15-Upload Math, and Hot Comments."
+zh_cn = "未检测到公开字幕轨或自动字幕。系统已平滑降级：你仍可直接前往「AI 指令」标签页，基于封面、标题、近 15 期异常数据与高赞热评生成完整拆解 Prompt。"
+zh_tw = "未偵測到公開字幕軌或自動字幕。系統已平滑降級：你仍可直接前往「AI 指令」分頁，基於封面、標題、近 15 支影片異常數據與高讚熱評產生完整拆解 Prompt。"
+ja = "公開字幕または自動生成字幕が見つかりませんでした。自動的にフォールバックします：「AI指示」タブへ移動し、サムネ・タイトル・直近15本データ・注目コメントから解剖プロンプトを生成できます。"
+ko = "공개 자막이나 자동 생성 자막을 찾지 못했습니다. 깔끔하게 폴백됩니다: 'AI 프롬프트' 탭으로 이동하여 썸네일, 제목, 최근 15개 업로드 데이터, 인기 댓글로 전체 해부 프롬프트를 생성하세요."
+
+[btn_retry_extract]
+en = "Retry Extract"
+zh_cn = "重试提取"
+zh_tw = "重試擷取"
+ja = "再抽出"
+ko = "다시 추출"
+
+[btn_open_prompt_studio]
+en = "Open Prompt Studio"
+zh_cn = "前往 AI 指令生成"
+zh_tw = "前往 AI 指令產生"
+ja = "AI指示タブを開く"
+ko = "AI 프롬프트 열기"
+
+[btn_copy_raw_transcript]
+en = "Copy Raw"
+zh_cn = "复制全文"
+zh_tw = "複製全文"
+ja = "全文コピー"
+ko = "전문 복사"
+
+[toast_raw_transcript_copied]
+en = "Raw timeline transcript copied to clipboard"
+zh_cn = "已将完整带时间戳逐字稿复制到剪贴板"
+zh_tw = "已將完整帶時間戳逐字稿複製到剪貼簿"
+ja = "タイムスタンプ付き全文台本をクリップボードにコピーしました"
+ko = "타임스탬프가 포함된 전체 스크립트를 클립보드에 복사했습니다"
+
+[transcript_timeline_lines_unit]
+en = "timeline lines"
+zh_cn = "行时间轴字幕"
+zh_tw = "行時間軸字幕"
+ja = "行のタイムライン字幕"
+ko = "줄의 타임라인 자막"
+
+[badge_script_cached_zero_quota]
+en = "SQLite Cached · 0 Quota"
+zh_cn = "SQLite 缓存 · 0 配额"
+zh_tw = "SQLite 快取 · 0 配額"
+ja = "SQLite キャッシュ · 0 pt"
+ko = "SQLite 캐시 · 0 쿼터"
+
+[badge_script_extracted_zero_quota]
+en = "Extracted · 0 Quota"
+zh_cn = "已提取落盘 · 0 配额"
+zh_tw = "已擷取落盤 · 0 配額"
+ja = "抽出済 · 0 pt"
+ko = "추출 완료 · 0 쿼터"
+
+[transcript_golden_hook]
+en = "00:00 - 00:45 OPENING HOOK ZONE"
+zh_cn = "00:00 - 00:45 OPENING HOOK ZONE · 黄金开场钩子区"
+zh_tw = "00:00 - 00:45 OPENING HOOK ZONE · 黃金開場鉤子區"
+ja = "00:00 - 00:45 OPENING HOOK ZONE · 冒頭フック領域"
+ko = "00:00 - 00:45 OPENING HOOK ZONE · 골든 오프닝 훅"
+
+[toast_golden_hook_copied]
+en = "00:00 - 00:45 opening hook copied"
+zh_cn = "已复制 00:00 - 00:45 黄金开场钩子逐字稿"
+zh_tw = "已複製 00:00 - 00:45 黃金開場鉤子逐字稿"
+ja = "00:00 - 00:45 冒頭フック台本をコピーしました"
+ko = "00:00 - 00:45 골든 오프닝 훅 스크립트를 복사했습니다"
+
+[golden_hook_no_matches]
+en = "No matching lines in 00:00 - 00:45 window."
+zh_cn = "00:00 - 00:45 区间内无匹配字幕行。"
+zh_tw = "00:00 - 00:45 區間內無符合字幕行。"
+ja = "00:00 - 00:45 区間に一致する行がありません。"
+ko = "00:00 - 00:45 구간에 일치하는 자막 줄이 없습니다."
+
+[transcript_full_body]
+en = "Full Timeline Transcript"
+zh_cn = "完整时间轴逐字稿"
+zh_tw = "完整時間軸逐字稿"
+ja = "フルタイムライン台本"
+ko = "전체 타임라인 스크립트"
+
+[transcript_filter_no_matches]
+en = "No transcript lines match current keyword filter."
+zh_cn = "当前过滤关键词未命中任何字幕行。"
+zh_tw = "目前篩選關鍵字未命中任何字幕行。"
+ja = "現在の絞り込み条件に一致する台本行がありません。"
+ko = "현재 필터 키워드와 일치하는 자막 줄이 없습니다."
+
+[strip_hover_bar_frame]
+en = "Hover bar -> frame"
+zh_cn = "悬停条看画面帧"
+zh_tw = "懸停條看畫面影格"
+ja = "バーでフレーム表示"
+ko = "막대 호버 -> 프레임"
+
+[strip_no_storyboard]
+en = "No storyboard"
+zh_cn = "暂无雪碧图"
+zh_tw = "暫無預覽縮圖"
+ja = "プレビューなし"
+ko = "스토리보드 없음"
+
+[strip_hover_click_hint]
+en = "Hover -> frame · Click -> jump"
+zh_cn = "悬停看帧 · 点击跳字幕"
+zh_tw = "懸停看影格 · 點擊跳字幕"
+ja = "ホバーでフレーム · クリックで台本移動"
+ko = "호버 -> 프레임 · 클릭 -> 자막 이동"
+
+[action_jump]
+en = "Jump"
+zh_cn = "跳转"
+zh_tw = "跳轉"
+ja = "移動"
+ko = "이동"
+
+[badge_fetched_zero_quota]
+en = "Fetched · 0 Quota"
+zh_cn = "已提取落盘 · 0 配额"
+zh_tw = "已擷取落盤 · 0 配額"
+ja = "取得済 · 0 pt"
+ko = "추출 완료 · 0 쿼터"
+
+[badge_offline_fallback]
+en = "Offline Fallback"
+zh_cn = "已离线降级"
+zh_tw = "已離線降級"
+ja = "オフライン代替"
+ko = "오프라인 폴백"
+
+[forensics_loading]
+en = "Loading Most Replayed retention peaks & Storyboard metadata (0 quota)..."
+zh_cn = "正在懒加载 Most Replayed 留存波峰与 Storyboard 规格（0 API 配额）..."
+zh_tw = "正在載入 Most Replayed 留存波峰與 Storyboard 規格（0 API 配額）..."
+ja = "Most Replayed 維持ピークと Storyboard 情報を取得中（API消費 0）..."
+ko = "Most Replayed 리텐션 피크 및 Storyboard 메타데이터 로드 중 (쿼터 0)..."
+
+[forensics_not_loaded_desc]
+en = "On-demand single-video probe for YouTube's Most Replayed heatmap (Top 3 replay peaks bound to script), Storyboard sprite spec, and optional SponsorBlock."
+zh_cn = "单视频按需懒加载 YouTube Most Replayed 真实回看热力曲线（自动绑定 Top 3 波峰原话）、Storyboard 预览规格与可选 SponsorBlock 标注（0 API 配额）。"
+zh_tw = "單支影片按需載入 YouTube Most Replayed 真實重播熱力曲線（自動綁定 Top 3 波峰原話）、Storyboard 預覽規格與可選 SponsorBlock 標註（0 API 配額）。"
+ja = "YouTube の Most Replayed 熱量マップ（上位3ピークを台本に紐付け）、Storyboard 仕様、SponsorBlock を単体動画ごとにオンデマンド取得します（API消費 0）。"
+ko = "YouTube Most Replayed 히트맵(상위 3개 피크 대사 연동), Storyboard 스프라이트 사양, 선택적 SponsorBlock을 온디맨드로 추출합니다 (쿼터 0)."
+
+[btn_fetch_forensics]
+en = "Fetch Retention Peaks & Signals (0 Quota)"
+zh_cn = "按需提取真实留存波峰与信号 (0 配额)"
+zh_tw = "按需擷取真實留存波峰與訊號 (0 配額)"
+ja = "維持ピーク＆シグナルを取得 (0 pt)"
+ko = "리텐션 피크 및 시그널 추출 (0 쿼터)"
+
+[toast_retention_peak_copied]
+en = "Retention peak copied"
+zh_cn = "已复制留存波峰时间窗"
+zh_tw = "已複製留存波峰時間窗"
+ja = "維持ピーク区間をコピーしました"
+ko = "리텐션 피크 구간을 복사했습니다"
+
+[clip_peak_tooltip]
+en = "Clip peak to Swipe Library"
+zh_cn = "剪藏此留存波峰到元件库"
+zh_tw = "剪藏此留存波峰到元件庫"
+ja = "この維持ピークをスワイプ庫に抜粋"
+ko = "이 리텐션 피크를 스와이프 라이브러리에 클립"
+
+[retention_unavailable_title]
+en = "Official Most Replayed curve unavailable on this video"
+zh_cn = "该视频暂未生成官方 Most Replayed 热力曲线"
+zh_tw = "該影片尚未產生官方 Most Replayed 熱力曲線"
+ja = "この動画には公式 Most Replayed 曲線がありません"
+ko = "이 영상에는 공식 Most Replayed 곡선이 아직 없습니다"
+
+[retention_unavailable_desc]
+en = "Gracefully falling back to official chapters & comment timestamp hotspots (common on newer or smaller-volume uploads)."
+zh_cn = "已平滑降级：请参考官方章节与评论区时间戳共鸣热点（新片或播放量较小的视频常见此情况）。"
+zh_tw = "已平滑降級：請參考官方章節與留言區時間戳共鳴熱點（新片或觀看數較少的影片常見此情況）。"
+ja = "公式チャプターとコメントのタイムスタンプ共鳴地点へ自動代替しました（公開直後や小規模再生の動画でよく見られます）。"
+ko = "공식 챕터 및 댓글 타임스탬프 핫스팟으로 자동 대체합니다 (신규 업로드나 조회수가 적은 영상에서 흔함)."
+
+[most_replayed_peaks_header]
+en = "MOST REPLAYED PEAKS"
+zh_cn = "真实留存波峰 (TOP 3)"
+zh_tw = "真實留存波峰 (TOP 3)"
+ja = "リプレイ集中ピーク (TOP 3)"
+ko = "최다 다시보기 피크 (TOP 3)"
+
+[refresh_forensics_tooltip]
+en = "Refresh Most Replayed & Storyboard (0 Quota)"
+zh_cn = "重新拉取留存曲线与预览规格 (0 配额)"
+zh_tw = "重新擷取留存曲線與預覽規格 (0 配額)"
+ja = "維持曲線とプレビュー仕様を再取得 (0 pt)"
+ko = "리텐션 곡선 및 스토리보드 새로고침 (0 쿼터)"
+
+[pacing_format_ref_header]
+en = "PACING & FORMAT REFERENCE"
+zh_cn = "节奏与制作形态参考"
+zh_tw = "節奏與製作形態參考"
+ja = "話速・制作スタイル参考"
+ko = "템포 및 제작 포맷 참고"
+
+[pacing_neutral_badge]
+en = "Neutral · Not a Score"
+zh_cn = "客观参考 · 非打分"
+zh_tw = "客觀參考 · 非評分"
+ja = "客観参考値 · スコア非該当"
+ko = "객관적 참고치 · 점수 아님"
+
+[pacing_hook_label]
+en = "0-45s Hook"
+zh_cn = "前45秒语速"
+zh_tw = "前45秒語速"
+ja = "冒頭45秒話速"
+ko = "초반 45초 속도"
+
+[pacing_body_label]
+en = "0:45+ Body"
+zh_cn = "正片语速"
+zh_tw = "正片語速"
+ja = "本編話速"
+ko = "본편 속도"
+
+[pacing_proof_gap_label]
+en = "Proof / Gap"
+zh_cn = "实证 / 停顿"
+zh_tw = "實證 / 停頓"
+ja = "数値密度 / 間"
+ko = "근거 밀도 / 휴지"
+
+[click_to_hook_check_header]
+en = "00:00 - 00:15 CLICK-TO-HOOK CHECK"
+zh_cn = "前 15 秒标题承诺兑现速览"
+zh_tw = "前 15 秒標題承諾兌現速覽"
+ja = "00:00 - 00:15 タイトル回収チェック"
+ko = "00:00 - 00:15 제목 약속 이행 체크"
+
+[sponsorblock_first_cut_in]
+en = "cut-in"
+zh_cn = "首次切入"
+zh_tw = "首次切入"
+ja = "初回挿入"
+ko = "첫 진입"
+
+[sponsorblock_effective]
+en = "Effective"
+zh_cn = "干货占比"
+zh_tw = "乾貨佔比"
+ja = "本編率"
+ko = "알짜 비중"
+
+# ── Tab 4: Prompt Studio & Source Dossier Strip (`tab_prompt.rs`) ──
+
+[prompt_perspective_label]
+en = "Forensic Teardown Perspective (4 Templates)"
+zh_cn = "专业法医拆解视角模板（4 套双语母版）"
+zh_tw = "專業法醫拆解視角範本（4 套多語母版）"
+ja = "解剖プロンプト視点テンプレート（4種）"
+ko = "정밀 해부 관점 템플릿 (4종)"
+
+[prompt_target_niche_label]
+en = "My Target Adaptation Niche (Optional)"
+zh_cn = "我的目标改编赛道（可选）"
+zh_tw = "我的目標改編賽道（選填）"
+ja = "転用先ターゲットジャンル（任意）"
+ko = "내 타겟 각색 분야 (선택)"
+
+[pill_15_upload_math]
+en = "15-Upload Math"
+zh_cn = "15期基线数据"
+zh_tw = "15支基線數據"
+ja = "直近15本基準"
+ko = "15개 업로드 기준"
+
+[pill_hot_comments]
+en = "Hot Comments"
+zh_cn = "热评"
+zh_tw = "熱評"
+ja = "注目コメント"
+ko = "인기 댓글"
+
+[btn_quick_load_comments]
+en = "+ Load Hot 20 (1 unit)"
+zh_cn = "+ 拉取热评 (1点)"
+zh_tw = "+ 擷取熱評 (1點)"
+ja = "+ 注目20件取得 (1 pt)"
+ko = "+ 인기 댓글 20 (1쿼터)"
+
+[pill_comments_unloaded]
+en = "Comments: Unloaded"
+zh_cn = "热评: 未加载"
+zh_tw = "熱評: 未載入"
+ja = "コメント: 未取得"
+ko = "댓글: 미로드"
+
+[pill_hook_plus_script]
+en = "Hook+Script"
+zh_cn = "钩子+字幕"
+zh_tw = "鉤子+字幕"
+ja = "フック+台本"
+ko = "훅+스크립트"
+
+[pill_no_captions_degraded]
+en = "No Captions (Degraded)"
+zh_cn = "无字幕 (已平滑降级)"
+zh_tw = "無字幕 (已平滑降級)"
+ja = "字幕なし (自動代替)"
+ko = "자막 없음 (폴백 적용)"
+
+[pill_chapters]
+en = "Chapters"
+zh_cn = "官方章节"
+zh_tw = "官方章節"
+ja = "チャプター"
+ko = "공식 챕터"
+
+[pill_comment_signals]
+en = "Comment Signals"
+zh_cn = "评论矿脉"
+zh_tw = "留言礦脈"
+ja = "コメント需要"
+ko = "댓글 시그널"
+
+[pill_retention_peaks]
+en = "Retention Peaks"
+zh_cn = "留存波峰"
+zh_tw = "留存波峰"
+ja = "維持ピーク"
+ko = "리텐션 피크"
+
+[btn_quick_load_retention]
+en = "+ Load Retention (0 Quota)"
+zh_cn = "+ 提取留存波峰 (0配额)"
+zh_tw = "+ 擷取留存波峰 (0配額)"
+ja = "+ 維持ピーク取得 (0 pt)"
+ko = "+ 리텐션 피크 (0쿼터)"
+
+[pill_pacing_ref]
+en = "Pacing Ref"
+zh_cn = "语速参考"
+zh_tw = "語速參考"
+ja = "話速参考"
+ko = "속도 참고"
+
+[transcript_context_label]
+en = "Transcript Context"
+zh_cn = "逐字稿注入长度"
+zh_tw = "逐字稿注入長度"
+ja = "台本コンテキスト量"
+ko = "스크립트 주입 분량"
+
+[action_copy_prompt]
+en = "Copy Forensic Prompt"
+zh_cn = "一键复制完整拆解 Prompt"
+zh_tw = "一鍵複製完整拆解 Prompt"
+ja = "解剖プロンプトをコピー"
+ko = "정밀 해부 프롬프트 복사"
+
+[toast_prompt_copied]
+en = "Forensic prompt copied to clipboard"
+zh_cn = "已将完整拆解 Prompt 复制到剪贴板"
+zh_tw = "已將完整拆解 Prompt 複製到剪貼簿"
+ja = "解剖プロンプトをクリップボードにコピーしました"
+ko = "정밀 해부 프롬프트를 클립보드에 복사했습니다"
+
+[source_dossier_strip_title]
+en = "Source Dossier (Tool-Agnostic)"
+zh_cn = "原始素材档案（工具无关事实包）"
+zh_tw = "原始素材檔案（工具無關事實包）"
+ja = "ソース素材資料（ツール非依存ファクト集）"
+ko = "원본 소재 자료 (도구 중립 팩트 팩)"
+
+[btn_copy_md]
+en = "Copy MD"
+zh_cn = "复制 MD"
+zh_tw = "複製 MD"
+ja = "MDコピー"
+ko = "MD 복사"
+
+[tooltip_dossier_copy_md]
+en = "Copy tool-agnostic Source Dossier (Markdown, 0 quota)"
+zh_cn = "复制工具无关原始素材档案 (Markdown，0 额外配额)"
+zh_tw = "複製工具無關原始素材檔案 (Markdown，0 額外配額)"
+ja = "ツール非依存のソース素材資料をコピー (Markdown、追加枠 0)"
+ko = "도구 중립 원본 소재 자료 복사 (Markdown, 추가 쿼터 0)"
+
+[btn_copy_json]
+en = "Copy JSON"
+zh_cn = "复制 JSON"
+zh_tw = "複製 JSON"
+ja = "JSONコピー"
+ko = "JSON 복사"
+
+[tooltip_dossier_copy_json]
+en = "Copy tool-agnostic Source Dossier (JSON, 0 quota)"
+zh_cn = "复制工具无关原始素材档案 (JSON，0 额外配额)"
+zh_tw = "複製工具無關原始素材檔案 (JSON，0 額外配額)"
+ja = "ツール非依存のソース素材資料をコピー (JSON、追加枠 0)"
+ko = "도구 중립 원본 소재 자료 복사 (JSON, 추가 쿼터 0)"
+
+[btn_export_md]
+en = "Export .md"
+zh_cn = "导出 .md"
+zh_tw = "匯出 .md"
+ja = ".md書き出し"
+ko = ".md 내보내기"
+
+[tooltip_dossier_export_md]
+en = "Export tool-agnostic Source Dossier (.md to Downloads, 0 quota)"
+zh_cn = "导出工具无关原始素材档案 (.md 至下载目录，0 额外配额)"
+zh_tw = "匯出工具無關原始素材檔案 (.md 至下載目錄，0 額外配額)"
+ja = "ツール非依存のソース素材資料をダウンロードへ書き出し (.md、追加枠 0)"
+ko = "도구 중립 원본 소재 자료를 다운로드 폴더로 내보내기 (.md, 추가 쿼터 0)"
+
+[btn_export_json]
+en = "Export .json"
+zh_cn = "导出 .json"
+zh_tw = "匯出 .json"
+ja = ".json書き出し"
+ko = ".json 내보내기"
+
+[tooltip_dossier_export_json]
+en = "Export tool-agnostic Source Dossier (.json to Downloads, 0 quota)"
+zh_cn = "导出工具无关原始素材档案 (.json 至下载目录，0 额外配额)"
+zh_tw = "匯出工具無關原始素材檔案 (.json 至下載目錄，0 額外配額)"
+ja = "ツール非依存のソース素材資料をダウンロードへ書き出し (.json、追加枠 0)"
+ko = "도구 중립 원본 소재 자료를 다운로드 폴더로 내보내기 (.json, 추가 쿼터 0)"
+
+[prompt_preview_header]
+en = "Assembled Markdown Prompt Preview"
+zh_cn = "实时组装 Markdown 拆解指令预览"
+zh_tw = "即時組裝 Markdown 拆解指令預覽"
+ja = "組み立て済み Markdown プロンプトプレビュー"
+ko = "실시간 조립된 Markdown 프롬프트 미리보기"

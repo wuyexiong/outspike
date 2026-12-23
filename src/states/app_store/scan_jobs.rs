@@ -6,7 +6,7 @@ use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
 use outspike_core::{
     CoreError,
-    i18n::{Locale, PRIMARY_MOD},
+    i18n::{Locale, PRIMARY_MOD, tr::radar},
     models::{
         FilterSpec, HotComment, NichePack, QuotaStatus, RadarMode, RecentLookup, ScanParams,
         TranscriptSegment, VideoOutlier,
@@ -93,10 +93,7 @@ impl AppStore {
         self.scan_generation = self.scan_generation.wrapping_add(1);
         let generation = self.scan_generation;
         let locale = self.locale;
-        let progress_msg: SharedString = match locale {
-            Locale::En => format!("Inspecting video {vid} + 15-upload baseline...").into(),
-            Locale::ZhCn => format!("正在直拆视频 {vid} 与频道近 15 期基线...").into(),
-        };
+        let progress_msg: SharedString = radar::job_inspecting_video(locale, &vid).into();
         self.scanning = true;
         self.scan_progress_label = progress_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
@@ -107,12 +104,12 @@ impl AppStore {
         let paths = self.paths.clone();
         let proxy_uri = self.proxy_uri.to_string();
         cx.spawn(async move |this, cx| {
-            let outcome = cx
-                .background_executor()
-                .spawn(async move {
-                    execute_direct_video_job(&paths, &vid, &proxy_uri, force_refresh)
-                })
-                .await;
+            let outcome =
+                cx.background_executor()
+                    .spawn(async move {
+                        execute_direct_video_job(&paths, &vid, &proxy_uri, force_refresh)
+                    })
+                    .await;
 
             let _ = this.update(cx, |store, cx| {
                 if store.scan_generation != generation {
@@ -138,14 +135,9 @@ impl AppStore {
                         let mult = outlier.outlier_multiplier;
                         store.apply_direct_video_result(outlier, cx);
                         cx.emit(StoreEvent::QuotaUpdated(quota));
-                        let msg: SharedString = match store.locale {
-                            Locale::En => {
-                                format!("Direct inspect ready ({mult:.1}x median): {title}").into()
-                            }
-                            Locale::ZhCn => {
-                                format!("已直达拆解（频道中位数 {mult:.1}x）：{title}").into()
-                            }
-                        };
+                        let mult_s = format!("{mult:.1}");
+                        let msg: SharedString =
+                            radar::toast_direct_inspect_ready(store.locale, mult_s, &title).into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Success,
                             message: msg,
@@ -153,16 +145,8 @@ impl AppStore {
                     }
                     Ok(DirectVideoOutcome::MissingApiKey) => {
                         store.has_api_key = false;
-                        let msg: SharedString = match store.locale {
-                            Locale::En => format!(
-                                "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
-                            )
-                            .into(),
-                            Locale::ZhCn => format!(
-                                "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
-                            )
-                            .into(),
-                        };
+                        let msg: SharedString =
+                            radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Warning,
                             message: msg,
@@ -201,10 +185,7 @@ impl AppStore {
         let label = match &channel_ref {
             ChannelLookupRef::Handle(h) | ChannelLookupRef::Id(h) => h.clone(),
         };
-        let progress_msg: SharedString = match locale {
-            Locale::En => format!("Scouting channel {label} recent long-form uploads...").into(),
-            Locale::ZhCn => format!("正在拉取频道 {label} 近期长视频基线...").into(),
-        };
+        let progress_msg: SharedString = radar::job_scouting_channel(locale, &label).into();
         self.scanning = true;
         self.scan_progress_label = progress_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
@@ -246,15 +227,9 @@ impl AppStore {
                         let count = result.outliers.len();
                         store.apply_direct_channel_result(result, cx);
                         cx.emit(StoreEvent::QuotaUpdated(quota));
-                        let msg: SharedString = match store.locale {
-                            Locale::En => {
-                                format!("Loaded {count} long-form uploads from {ch_title}.").into()
-                            }
-                            Locale::ZhCn => {
-                                format!("已拉取 {ch_title} 近期 {count} 期长视频并按倍数排序。")
-                                    .into()
-                            }
-                        };
+                        let msg: SharedString =
+                            radar::toast_channel_uploads_loaded(store.locale, count, &ch_title)
+                                .into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Success,
                             message: msg,
@@ -262,16 +237,8 @@ impl AppStore {
                     }
                     Ok(DirectChannelOutcome::MissingApiKey) => {
                         store.has_api_key = false;
-                        let msg: SharedString = match store.locale {
-                            Locale::En => format!(
-                                "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
-                            )
-                            .into(),
-                            Locale::ZhCn => format!(
-                                "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
-                            )
-                            .into(),
-                        };
+                        let msg: SharedString =
+                            radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Warning,
                             message: msg,
@@ -300,7 +267,7 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) {
         let locale = self.locale;
-        let initial_msg: SharedString = locale.strings().status_scanning.into();
+        let initial_msg = SharedString::new_static(radar::status_scanning(locale));
         self.scanning = true;
         self.scan_progress_label = initial_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
@@ -421,14 +388,10 @@ impl AppStore {
                             },
                         );
                         store.merge_scanned_outliers(&outliers);
-                        if is_custom_blitz
-                            && let Some(ref custom_kw) = store.active_custom_query
-                        {
+                        if is_custom_blitz && let Some(ref custom_kw) = store.active_custom_query {
                             let kw_str = custom_kw.to_string();
-                            let meta = match store.locale {
-                                Locale::En => format!("{} outlier hits", outliers.len()),
-                                Locale::ZhCn => format!("命中 {} 条黑马", outliers.len()),
-                            };
+                            let meta =
+                                radar::lookup_meta_outlier_hits(store.locale, outliers.len());
                             store.record_recent_lookup(
                                 RecentLookup::for_keyword(kw_str, meta, Utc::now().timestamp()),
                                 cx,
@@ -456,16 +419,8 @@ impl AppStore {
                     Ok(ScanOutcome::MissingApiKey) => {
                         store.has_api_key = false;
                         if user_initiated {
-                            let msg: SharedString = match store.locale {
-                                Locale::En => format!(
-                                    "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
-                                )
-                                .into(),
-                                Locale::ZhCn => format!(
-                                    "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
-                                )
-                                .into(),
-                            };
+                            let msg: SharedString =
+                                radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                             cx.emit(StoreEvent::Notify {
                                 kind: NotificationType::Warning,
                                 message: msg,
@@ -488,24 +443,18 @@ impl AppStore {
 
 fn format_stage_progress(stage: ScanStage, locale: Locale) -> SharedString {
     match stage {
-        ScanStage::SearchingSeeds { current, total } => match locale {
-            Locale::En => format!("1/5 Searching seeds ({current}/{total})...").into(),
-            Locale::ZhCn => format!("1/5 检索种子句式 ({current}/{total})...").into(),
-        },
-        ScanStage::AuditingVideos { candidate_count } => match locale {
-            Locale::En => format!("2/5 Auditing {candidate_count} videos...").into(),
-            Locale::ZhCn => format!("2/5 批量核验 {candidate_count} 条候选长片...").into(),
-        },
-        ScanStage::FilteringChannels { channel_count } => match locale {
-            Locale::En => format!("3/5 Filtering {channel_count} channels...").into(),
-            Locale::ZhCn => format!("3/5 筛选 {channel_count} 个低粉频道...").into(),
-        },
+        ScanStage::SearchingSeeds { current, total } => {
+            radar::stage_1_searching_seeds(locale, current, total).into()
+        }
+        ScanStage::AuditingVideos { candidate_count } => {
+            radar::stage_2_auditing_videos(locale, candidate_count).into()
+        }
+        ScanStage::FilteringChannels { channel_count } => {
+            radar::stage_3_filtering_channels(locale, channel_count).into()
+        }
         ScanStage::MiningBaselines {
             small_channel_count,
-        } => match locale {
-            Locale::En => format!("4/5 Mining {small_channel_count} channel medians...").into(),
-            Locale::ZhCn => format!("4/5 穿透 {small_channel_count} 个小号近15期中位数...").into(),
-        },
+        } => radar::stage_4_mining_baselines(locale, small_channel_count).into(),
     }
 }
 
@@ -604,10 +553,7 @@ fn execute_scan_job(
 
     if !outliers.is_empty() {
         if let Ok(mut guard) = progress_slot.lock() {
-            *guard = match locale {
-                Locale::En => format!("5/5 Caching {} HD thumbnails...", outliers.len()).into(),
-                Locale::ZhCn => format!("5/5 并发缓存 {} 张高清封面...", outliers.len()).into(),
-            };
+            *guard = radar::stage_5_caching_thumbs(locale, outliers.len()).into();
         }
         let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut outliers);
     }

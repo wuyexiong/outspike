@@ -25,7 +25,10 @@ use gpui_kit::{
 };
 use outspike_core::{
     creator_lab::{ChannelDnaProfile, ChannelSelfComparison, compare_against_self_channel},
-    i18n::Locale,
+    i18n::{
+        Locale,
+        tr::{creator_lab, watchlist},
+    },
     models::{VideoOutlier, WatchedChannel},
     scoring::{format_compact_views, format_duration},
 };
@@ -136,10 +139,7 @@ impl CreatorLabView {
     }
 
     const fn my_channel_placeholder(locale: Locale) -> &'static str {
-        locale.pick(
-            "Paste your @handle, youtube.com/@handle, or UC... channel ID",
-            "粘贴你的 @handle、频道主页链接或 UC... 频道 ID",
-        )
+        creator_lab::my_channel_placeholder(locale)
     }
 
     fn submit_my_channel_bind(&self, cx: &mut Context<Self>) {
@@ -188,10 +188,7 @@ impl CreatorLabView {
                             .text_size(scaled_f32(14.0, cx))
                             .font_bold()
                             .text_color(pal.text)
-                            .child(locale.pick(
-                                "Building Creator Lab DNA Profile...",
-                                "正在构建作者深度档案 (Creator Lab)...",
-                            )),
+                            .child(creator_lab::loading_headline(locale)),
                     )
                     .child(
                         div()
@@ -199,12 +196,7 @@ impl CreatorLabView {
                             .text_color(pal.text_sec)
                             .text_center()
                             .child(if status.is_empty() {
-                                locale
-                                    .pick(
-                                        "Fetching up to 50 recent uploads and running organic long-form cleaning...",
-                                        "正在拉取近 50 期上传并执行短视频 / 冷启动 / 投流样本清洗...",
-                                    )
-                                    .into()
+                                SharedString::new_static(creator_lab::loading_subtitle(locale))
                             } else {
                                 status
                             }),
@@ -264,19 +256,13 @@ impl CreatorLabView {
                                             .text_size(scaled_f32(15.0, cx))
                                             .font_bold()
                                             .text_color(pal.text)
-                                            .child(locale.pick(
-                                                "Bind My Channel for Creator Benchmarking",
-                                                "绑定「我的频道」开启同行对标模式",
-                                            )),
+                                            .child(creator_lab::onboarding_headline(locale)),
                                     )
                                     .child(
                                         div()
                                             .text_size(scaled_f32(11.8, cx))
                                             .text_color(pal.text_sec)
-                                            .child(locale.pick(
-                                                "3 API quota units · 24h local SQLite cache · 100% private",
-                                                "仅需 3 点配额 · 24h 本地缓存 · 100% 本地隐私存储",
-                                            )),
+                                            .child(creator_lab::onboarding_quota_note(locale)),
                                     ),
                             ),
                     )
@@ -284,10 +270,7 @@ impl CreatorLabView {
                         div()
                             .text_size(scaled_f32(12.2, cx))
                             .text_color(pal.text_sec)
-                            .child(locale.pick(
-                                "Audit your own last 50 uploads to find your true long-form median, which topics beat your baseline, and automatically compare duration, cadence, and breakout rate against any benchmark creator.",
-                                "自动拉取并清洗你自己的近 50 期长视频，核算真实中位数、哪些选题跑赢了自己的基线，并在查看任意标杆同行时自动生成时长、更新节奏与爆款率横向对照。",
-                            )),
+                            .child(creator_lab::onboarding_desc(locale)),
                     )
                     .child(
                         h_flex()
@@ -309,7 +292,7 @@ impl CreatorLabView {
                                     .h(ctrl_h)
                                     .px(px(14.0))
                                     .icon(IconName::UserCheck)
-                                    .label(locale.pick("Bind & Analyze", "绑定并建档"))
+                                    .label(creator_lab::btn_bind_analyze(locale))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.submit_my_channel_bind(cx);
                                     })),
@@ -326,7 +309,6 @@ impl CreatorLabView {
         mono_font: &SharedString,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let s = locale.strings();
         let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let r_pill = pill_radius(5.0, cx);
         let cid_refresh = profile.channel_id.clone();
@@ -370,7 +352,7 @@ impl CreatorLabView {
                                     .h(ctrl_h)
                                     .px(px(10.0))
                                     .icon(IconName::ArrowLeft)
-                                    .label(locale.pick("Back", "返回"))
+                                    .label(creator_lab::btn_back(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.select_discover_nav(
@@ -411,9 +393,9 @@ impl CreatorLabView {
                                     .font_bold()
                                     .text_color(if is_self { pal.accent_fg } else { pal.accent })
                                     .child(if is_self {
-                                        locale.pick("MY CHANNEL", "我的频道")
+                                        creator_lab::badge_my_channel(locale)
                                     } else {
-                                        locale.pick("CREATOR LAB", "作者实验室")
+                                        creator_lab::badge_creator_lab(locale)
                                     }),
                             ),
                     )
@@ -427,7 +409,7 @@ impl CreatorLabView {
                                     .outline()
                                     .h(ctrl_h)
                                     .icon(IconName::RefreshCw)
-                                    .label(locale.pick("Sync 50", "同步近50期"))
+                                    .label(creator_lab::btn_sync_50(locale))
                                     .on_click(move |_, _, cx| {
                                         let cid = cid_refresh.clone();
                                         GlobalStore::get(cx).update(cx, |store, cx| {
@@ -445,9 +427,9 @@ impl CreatorLabView {
                                         IconName::UserPlus
                                     })
                                     .label(if is_watched {
-                                        s.action_watching_channel
+                                        watchlist::action_watching_channel(locale)
                                     } else {
-                                        s.action_watch_channel
+                                        watchlist::action_watch_channel(locale)
                                     })
                                     .on_click(move |_, _, cx| {
                                         let entry = watch_entry.clone();
@@ -462,9 +444,9 @@ impl CreatorLabView {
                                     .h(ctrl_h)
                                     .icon(IconName::Target)
                                     .label(if is_self {
-                                        locale.pick("Unbind Self", "解绑我的频道")
+                                        creator_lab::btn_unbind_self(locale)
                                     } else {
-                                        locale.pick("Set as My Channel", "设为我的频道")
+                                        creator_lab::btn_set_as_my_channel(locale)
                                     })
                                     .on_click(move |_, _, cx| {
                                         let cid = cid_self.clone();
@@ -495,7 +477,7 @@ impl CreatorLabView {
                     .flex_wrap()
                     .gap_2()
                     .child(Self::kpi_chip(
-                        locale.pick("Subscribers", "订阅数"),
+                        creator_lab::kpi_subscribers(locale),
                         format_compact_views(profile.subs),
                         pal.text,
                         pal,
@@ -503,7 +485,7 @@ impl CreatorLabView {
                         cx,
                     ))
                     .child(Self::kpi_chip(
-                        locale.pick("Matured Median", "成熟长片中位数"),
+                        creator_lab::kpi_matured_median(locale),
                         format_compact_views(profile.median_views),
                         pal.accent,
                         pal,
@@ -511,7 +493,7 @@ impl CreatorLabView {
                         cx,
                     ))
                     .child(Self::kpi_chip(
-                        locale.pick("Breakout Rate (>2x)", "爆款率 (>2x 中位数)"),
+                        creator_lab::kpi_breakout_rate(locale),
                         format!("{:.1}%", profile.contrast.breakout_rate_2x_pct),
                         pal.cyan,
                         pal,
@@ -519,7 +501,7 @@ impl CreatorLabView {
                         cx,
                     ))
                     .child(Self::kpi_chip(
-                        locale.pick("Avg Duration", "平均长片时长"),
+                        creator_lab::kpi_avg_duration(locale),
                         format_duration(profile.contrast.avg_duration_sec),
                         pal.text,
                         pal,
@@ -527,16 +509,10 @@ impl CreatorLabView {
                         cx,
                     ))
                     .child(Self::kpi_chip(
-                        locale.pick("Upload Cadence", "中位更新间隔"),
+                        creator_lab::kpi_upload_cadence(locale),
                         if profile.contrast.median_cadence_days > 0.0 {
-                            match locale {
-                                Locale::En => {
-                                    format!("{:.1}d", profile.contrast.median_cadence_days)
-                                }
-                                Locale::ZhCn => {
-                                    format!("{:.1} 天/期", profile.contrast.median_cadence_days)
-                                }
-                            }
+                            let days_s = format!("{:.1}", profile.contrast.median_cadence_days);
+                            creator_lab::kpi_cadence_value(locale, days_s)
                         } else {
                             "-".to_owned()
                         },

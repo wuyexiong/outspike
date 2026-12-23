@@ -2,10 +2,9 @@ use crate::assets::parse_pack_icon;
 use crate::components::DialogErrorBanner;
 use crate::states::GlobalStore;
 use crate::theme::{
-    FORM_CONTROL_HEIGHT, OutspikePalette, control_radius, fixed_height_input,
+    FORM_CONTROL_HEIGHT, LocalizedOption, OutspikePalette, control_radius, fixed_height_input,
     full_width_select_box, pill_radius, scaled_f32, scaled_px,
 };
-use crate::views::radar_grid::FilterOption;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, IndexPath, Selectable as _, Sizable as _, StyledExt as _, Theme, WindowExt as _,
@@ -25,7 +24,7 @@ use gpui_kit::{
     Styled as _, Subscription, TestSupportExt as _, Window, div, px,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{Locale, tr},
     models::{NichePack, ScanQuotaEstimate, UNLIMITED_MAX_SUBS},
     niche_presets::{CURATED_PACK_ICONS, starter_niche_templates},
 };
@@ -34,65 +33,30 @@ use std::collections::HashSet;
 
 const ICON_GRID_COLS: usize = 8;
 
-fn build_pack_lang_options(locale: Locale) -> Vec<FilterOption<SharedString>> {
+fn build_pack_lang_options() -> Vec<LocalizedOption<SharedString>> {
+    use tr::dialogs as d;
     vec![
-        FilterOption {
-            label: locale.pick("English (EN)", "英文 (EN)").into(),
-            value: SharedString::new_static("en"),
-        },
-        FilterOption {
-            label: locale.pick("Chinese (ZH)", "中文 (ZH)").into(),
-            value: SharedString::new_static("zh"),
-        },
-        FilterOption {
-            label: locale.pick("Japanese (JA)", "日文 (JA)").into(),
-            value: SharedString::new_static("ja"),
-        },
-        FilterOption {
-            label: locale.pick("Spanish (ES)", "西语 (ES)").into(),
-            value: SharedString::new_static("es"),
-        },
-        FilterOption {
-            label: locale.pick("Korean (KO)", "韩语 (KO)").into(),
-            value: SharedString::new_static("ko"),
-        },
-        FilterOption {
-            label: locale.pick("Global (Any)", "全球不限语种").into(),
-            value: SharedString::new_static("any"),
-        },
+        LocalizedOption::localized(d::pack_lang_en, SharedString::new_static("en")),
+        LocalizedOption::localized(d::pack_lang_zh, SharedString::new_static("zh")),
+        LocalizedOption::localized(d::pack_lang_ja, SharedString::new_static("ja")),
+        LocalizedOption::localized(d::pack_lang_es, SharedString::new_static("es")),
+        LocalizedOption::localized(d::pack_lang_ko, SharedString::new_static("ko")),
+        LocalizedOption::localized(d::pack_lang_any, SharedString::new_static("any")),
     ]
 }
 
-fn build_pack_max_subs_options(locale: Locale) -> Vec<FilterOption<u64>> {
+fn build_pack_max_subs_options() -> Vec<LocalizedOption<u64>> {
     vec![
-        FilterOption {
-            label: "<= 5,000".into(),
-            value: 5_000,
-        },
-        FilterOption {
-            label: "<= 15,000".into(),
-            value: 15_000,
-        },
-        FilterOption {
-            label: "<= 30,000".into(),
-            value: 30_000,
-        },
-        FilterOption {
-            label: "<= 50,000".into(),
-            value: 50_000,
-        },
-        FilterOption {
-            label: "<= 100,000".into(),
-            value: 100_000,
-        },
-        FilterOption {
-            label: locale.strings().filter_unlimited.into(),
-            value: UNLIMITED_MAX_SUBS,
-        },
+        LocalizedOption::fixed("<= 5,000", 5_000),
+        LocalizedOption::fixed("<= 15,000", 15_000),
+        LocalizedOption::fixed("<= 30,000", 30_000),
+        LocalizedOption::fixed("<= 50,000", 50_000),
+        LocalizedOption::fixed("<= 100,000", 100_000),
+        LocalizedOption::localized(tr::dialogs::pack_subs_unlimited, UNLIMITED_MAX_SUBS),
     ]
 }
 
-fn find_lang_row(options: &[FilterOption<SharedString>], target: &str) -> usize {
+fn find_lang_row(options: &[LocalizedOption<SharedString>], target: &str) -> usize {
     let normalized = target.trim().to_ascii_lowercase();
     options
         .iter()
@@ -100,24 +64,33 @@ fn find_lang_row(options: &[FilterOption<SharedString>], target: &str) -> usize 
         .unwrap_or(0)
 }
 
-fn find_max_subs_row(options: &[FilterOption<u64>], target: u64) -> usize {
+fn find_max_subs_row(options: &[LocalizedOption<u64>], target: u64) -> usize {
     options
         .iter()
         .position(|opt| opt.value == target)
         .unwrap_or(3) // Default: <= 50,000
 }
 
+/// Preserves distinct legacy `(name_en, name_zh)` columns when editing an existing custom pack
+/// whose display name was not altered during the dialog session.
+#[derive(Clone, Debug)]
+struct LegacyDualNameSnapshot {
+    initial_displayed: String,
+    name_en: String,
+    name_zh: String,
+}
+
 pub struct PackEditorFormView {
     locale: Locale,
     editing_existing_id: Option<String>,
+    legacy_names: Option<LegacyDualNameSnapshot>,
     show_starter_templates: bool,
     selected_icon: SharedString,
     disabled_queries_lower: HashSet<String>,
-    name_en_input: Entity<InputState>,
-    name_zh_input: Entity<InputState>,
+    name_input: Entity<InputState>,
     queries_input: Entity<TextareaState>,
-    lang_select: Entity<SelectState<Vec<FilterOption<SharedString>>>>,
-    max_subs_select: Entity<SelectState<Vec<FilterOption<u64>>>>,
+    lang_select: Entity<SelectState<Vec<LocalizedOption<SharedString>>>>,
+    max_subs_select: Entity<SelectState<Vec<LocalizedOption<u64>>>>,
     validation_error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
@@ -130,30 +103,21 @@ impl PackEditorFormView {
     fn new(
         locale: Locale,
         editing_existing_id: Option<String>,
+        legacy_names: Option<LegacyDualNameSnapshot>,
         show_starter_templates: bool,
         initial_icon: SharedString,
         initial_disabled_queries: &[String],
-        name_en_input: Entity<InputState>,
-        name_zh_input: Entity<InputState>,
+        name_input: Entity<InputState>,
         queries_input: Entity<TextareaState>,
-        lang_select: Entity<SelectState<Vec<FilterOption<SharedString>>>>,
-        max_subs_select: Entity<SelectState<Vec<FilterOption<u64>>>>,
+        lang_select: Entity<SelectState<Vec<LocalizedOption<SharedString>>>>,
+        max_subs_select: Entity<SelectState<Vec<LocalizedOption<u64>>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut subscriptions = Vec::with_capacity(5);
+        let mut subscriptions = Vec::with_capacity(4);
 
         subscriptions.push(cx.subscribe_in(
-            &name_en_input,
-            window,
-            |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) && this.validation_error.take().is_some() {
-                    cx.notify();
-                }
-            },
-        ));
-        subscriptions.push(cx.subscribe_in(
-            &name_zh_input,
+            &name_input,
             window,
             |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) && this.validation_error.take().is_some() {
@@ -174,7 +138,7 @@ impl PackEditorFormView {
         subscriptions.push(cx.subscribe_in(
             &lang_select,
             window,
-            |_this, _, event: &SelectEvent<Vec<FilterOption<SharedString>>>, _, cx| {
+            |_this, _, event: &SelectEvent<Vec<LocalizedOption<SharedString>>>, _, cx| {
                 if matches!(event, SelectEvent::Confirm(_)) {
                     cx.notify();
                 }
@@ -183,7 +147,7 @@ impl PackEditorFormView {
         subscriptions.push(cx.subscribe_in(
             &max_subs_select,
             window,
-            |_this, _, event: &SelectEvent<Vec<FilterOption<u64>>>, _, cx| {
+            |_this, _, event: &SelectEvent<Vec<LocalizedOption<u64>>>, _, cx| {
                 if matches!(event, SelectEvent::Confirm(_)) {
                     cx.notify();
                 }
@@ -199,11 +163,11 @@ impl PackEditorFormView {
         Self {
             locale,
             editing_existing_id,
+            legacy_names,
             show_starter_templates,
             selected_icon: initial_icon,
             disabled_queries_lower,
-            name_en_input,
-            name_zh_input,
+            name_input,
             queries_input,
             lang_select,
             max_subs_select,
@@ -254,6 +218,8 @@ impl PackEditorFormView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let localized_title = template.display_name(self.locale).to_owned();
+        self.legacy_names = None;
         self.selected_icon = SharedString::from(template.icon.clone());
         self.disabled_queries_lower = template
             .disabled_queries
@@ -261,11 +227,8 @@ impl PackEditorFormView {
             .map(|q| q.trim().to_ascii_lowercase())
             .filter(|q| !q.is_empty())
             .collect();
-        self.name_en_input.update(cx, |state, cx| {
-            state.set_value(template.name_en.clone(), window, cx);
-        });
-        self.name_zh_input.update(cx, |state, cx| {
-            state.set_value(template.name_zh.clone(), window, cx);
+        self.name_input.update(cx, |state, cx| {
+            state.set_value(localized_title, window, cx);
         });
         self.queries_input.update(cx, |state, cx| {
             state.set_value(template.queries.join("\n"), window, cx);
@@ -283,6 +246,10 @@ impl PackEditorFormView {
 
     pub fn selected_icon_key(&self) -> &str {
         self.selected_icon.as_ref()
+    }
+
+    pub const fn name_state(&self) -> &Entity<InputState> {
+        &self.name_input
     }
 
     pub const fn queries_state(&self) -> &Entity<TextareaState> {
@@ -308,8 +275,14 @@ impl PackEditorFormView {
     }
 
     pub fn build_draft(&self, existing_id: Option<&str>, cx: &App) -> NichePack {
-        let name_en = self.name_en_input.read(cx).value().trim().to_owned();
-        let name_zh = self.name_zh_input.read(cx).value().trim().to_owned();
+        let raw_name = self.name_input.read(cx).value().trim().to_owned();
+        let (name_en, name_zh) = if let Some(ref snap) = self.legacy_names
+            && raw_name == snap.initial_displayed
+        {
+            (snap.name_en.clone(), snap.name_zh.clone())
+        } else {
+            (raw_name.clone(), raw_name)
+        };
         let queries = self.parsed_unique_queries(cx);
         let disabled_queries: Vec<String> = queries
             .iter()
@@ -392,10 +365,7 @@ impl PackEditorFormView {
                             .text_size(fs_hdr)
                             .font_semibold()
                             .text_color(pal.text)
-                            .child(locale.pick(
-                                "Lucide Vector Icon (Zero-Emoji Specification)",
-                                "精选 Lucide 纯矢量图标（严格禁止 Emoji）",
-                            )),
+                            .child(tr::dialogs::pack_icon_header(locale)),
                     )
                     .child(
                         h_flex()
@@ -448,6 +418,7 @@ impl PackEditorFormView {
                     })),
             )
     }
+
     fn render_starter_templates(
         &self,
         pal: &OutspikePalette,
@@ -466,10 +437,7 @@ impl PackEditorFormView {
                     .text_size(fs_hdr)
                     .font_semibold()
                     .text_color(pal.text_sec)
-                    .child(locale.pick(
-                        "Quick-Fill High-SNR Templates (AI / CS / App / Startup / Business)",
-                        "一键套用高信噪比赛道模板（AI / 计算机 / App / 创业 / 商业）",
-                    )),
+                    .child(tr::dialogs::pack_templates_header(locale)),
             )
             .child(
                 h_flex()
@@ -491,6 +459,7 @@ impl PackEditorFormView {
                     })),
             )
     }
+
     fn render_seed_toggles_and_quota_preview(
         &self,
         queries: &[String],
@@ -550,16 +519,11 @@ impl PackEditorFormView {
                                     .text_size(fs_hdr)
                                     .font_semibold()
                                     .text_color(pal.text)
-                                    .child(match locale {
-                                        Locale::En => format!(
-                                            "Active Seeds: {}/{}",
-                                            estimate.enabled_seed_count, estimate.total_seed_count
-                                        ),
-                                        Locale::ZhCn => format!(
-                                            "启用种子词：{}/{}",
-                                            estimate.enabled_seed_count, estimate.total_seed_count
-                                        ),
-                                    }),
+                                    .child(tr::dialogs::pack_active_seeds_count(
+                                        locale,
+                                        estimate.enabled_seed_count,
+                                        estimate.total_seed_count,
+                                    )),
                             )
                             .when(estimate.top45_guardrail_active, |el| {
                                 el.child(
@@ -571,7 +535,7 @@ impl PackEditorFormView {
                                         .text_size(fs_badge)
                                         .font_semibold()
                                         .text_color(pal.cyan)
-                                        .child(locale.pick("Top-45 Guardrail", "Top-45 护栏")),
+                                        .child(tr::dialogs::pack_top45_guardrail_pill(locale)),
                                 )
                             }),
                     )
@@ -584,7 +548,7 @@ impl PackEditorFormView {
                                     Button::new("btn-pack-seeds-enable-all")
                                         .ghost()
                                         .xsmall()
-                                        .label(locale.pick("Enable All", "全部启用"))
+                                        .label(tr::dialogs::pack_enable_all_seeds(locale))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.enable_all_queries(cx);
                                         })),
@@ -618,6 +582,7 @@ impl PackEditorFormView {
                             let is_disabled = self.is_query_disabled(query);
                             let query_for_click = query.clone();
                             let row_id = ElementId::Name(format!("pack-seed-toggle-{idx}").into());
+
                             h_flex()
                                 .id(row_id)
                                 .test_support()
@@ -692,9 +657,9 @@ impl PackEditorFormView {
                                             pal.accent_fg
                                         })
                                         .child(if is_disabled {
-                                            locale.pick("PAUSED", "已暂停")
+                                            tr::dialogs::pack_seed_paused(locale)
                                         } else {
-                                            locale.pick("ON", "启用")
+                                            tr::dialogs::pack_seed_on(locale)
                                         }),
                                 )
                         })),
@@ -711,16 +676,11 @@ impl Render for PackEditorFormView {
         let unique_queries = self.parsed_unique_queries(cx);
         let estimate = self.current_quota_estimate(cx);
 
-        let seeds_label = match locale {
-            Locale::En => format!(
-                "Seed Search Phrases ({}/{} active · click chips below to pause/enable)",
-                estimate.enabled_seed_count, estimate.total_seed_count
-            ),
-            Locale::ZhCn => format!(
-                "种子搜索句式（当前启用 {}/{} 条 · 点击下方词条可单独启停控配额）",
-                estimate.enabled_seed_count, estimate.total_seed_count
-            ),
-        };
+        let seeds_label = tr::dialogs::pack_seeds_field_label(
+            locale,
+            estimate.enabled_seed_count,
+            estimate.total_seed_count,
+        );
 
         let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
         let fs_query = scaled_f32(12.0, cx);
@@ -733,41 +693,24 @@ impl Render for PackEditorFormView {
             })
             .child(self.render_icon_selector(&pal, mono_font.clone(), cx))
             .child(
-                Form::new()
-                    .columns(2)
-                    .child(
-                        Field::new()
-                            .label(locale.pick("English Name", "英文赛道名称"))
-                            .child(
-                                div().w_full().h(ctrl_h).child(fixed_height_input(
-                                    Input::new(&self.name_en_input)
-                                        .id("pack-editor-name-en")
-                                        .cleanable(true),
-                                    ctrl_h,
-                                )),
-                            ),
-                    )
-                    .child(
-                        Field::new()
-                            .label(locale.pick("Chinese Name", "中文赛道名称"))
-                            .child(
-                                div().w_full().h(ctrl_h).child(fixed_height_input(
-                                    Input::new(&self.name_zh_input)
-                                        .id("pack-editor-name-zh")
-                                        .cleanable(true),
-                                    ctrl_h,
-                                )),
-                            ),
-                    ),
+                Form::new().child(
+                    Field::new()
+                        .label(tr::dialogs::pack_name_label(locale))
+                        .child(
+                            div().w_full().h(ctrl_h).child(fixed_height_input(
+                                Input::new(&self.name_input)
+                                    .id("pack-editor-name")
+                                    .cleanable(true),
+                                ctrl_h,
+                            )),
+                        ),
+                ),
             )
             .child(
                 Form::new().child(
                     Field::new()
                         .label(seeds_label)
-                        .description(locale.pick(
-                            "One phrase per line. Toggle individual phrases below to save API quota without deleting them.",
-                            "每行输入一条高意图爆款句式；可在下方单独暂停某条种子词以精细节省配额而不丢失原词。",
-                        ))
+                        .description(tr::dialogs::pack_seeds_field_desc(locale))
                         .child(
                             v_flex()
                                 .w_full()
@@ -797,7 +740,7 @@ impl Render for PackEditorFormView {
                     .columns(2)
                     .child(
                         Field::new()
-                            .label(locale.pick("Default Language", "默认检索语种"))
+                            .label(tr::dialogs::pack_default_lang_label(locale))
                             .child(full_width_select_box(
                                 ctrl_h,
                                 Select::new(&self.lang_select)
@@ -808,7 +751,7 @@ impl Render for PackEditorFormView {
                     )
                     .child(
                         Field::new()
-                            .label(locale.pick("Default Max Subscribers", "默认频道订阅上限"))
+                            .label(tr::dialogs::pack_default_max_subs_label(locale))
                             .child(full_width_select_box(
                                 ctrl_h,
                                 Select::new(&self.max_subs_select)
@@ -849,17 +792,19 @@ pub fn open_pack_editor_dialog_with_handle(
         .filter(|p| !p.is_builtin)
         .map(|p| p.id.clone());
 
-    let (init_en, init_zh, init_icon, init_queries, init_disabled, init_lang, init_max_subs) =
+    let (init_name, legacy_names, init_icon, init_queries, init_disabled, init_lang, init_max_subs) =
         if let Some(pack) = editing_pack {
-            let en = if pack.is_builtin {
-                format!("{} (Custom)", pack.name_en)
+            let base_display = pack.display_name(locale).to_owned();
+            let (displayed, legacy_snap) = if pack.is_builtin {
+                (tr::dialogs::pack_clone_suffix(locale, &base_display), None)
             } else {
-                pack.name_en
-            };
-            let zh = if pack.is_builtin {
-                format!("{}（自定义）", pack.name_zh)
-            } else {
-                pack.name_zh
+                let snap =
+                    (pack.name_en.trim() != pack.name_zh.trim()).then(|| LegacyDualNameSnapshot {
+                        initial_displayed: base_display.clone(),
+                        name_en: pack.name_en.clone(),
+                        name_zh: pack.name_zh.clone(),
+                    });
+                (base_display, snap)
             };
             let icon = if CURATED_PACK_ICONS.contains(&pack.icon.as_str()) {
                 SharedString::from(pack.icon)
@@ -867,8 +812,8 @@ pub fn open_pack_editor_dialog_with_handle(
                 SharedString::new_static("Camera")
             };
             (
-                en,
-                zh,
+                displayed,
+                legacy_snap,
                 icon,
                 pack.queries.join("\n"),
                 pack.disabled_queries,
@@ -878,7 +823,7 @@ pub fn open_pack_editor_dialog_with_handle(
         } else {
             (
                 String::new(),
-                String::new(),
+                None,
                 SharedString::new_static("Camera"),
                 String::new(),
                 Vec::new(),
@@ -888,27 +833,19 @@ pub fn open_pack_editor_dialog_with_handle(
         };
 
     // 1. CRITICAL BC-07 CONTRACT: Pre-create ALL stateful UI entities BEFORE window.open_dialog!
-    let name_en_input = cx.new(|cx| {
+    let name_input = cx.new(|cx| {
         InputState::new(window, cx)
-            .default_value(init_en)
-            .placeholder(locale.pick("e.g. Camera & Filmmaking", "例如：Camera & Filmmaking"))
-    });
-    let name_zh_input = cx.new(|cx| {
-        InputState::new(window, cx)
-            .default_value(init_zh)
-            .placeholder(locale.pick("e.g. 摄影器材与电影感", "例如：摄影器材与电影感"))
+            .default_value(init_name)
+            .placeholder(tr::dialogs::pack_name_placeholder(locale))
     });
     let queries_input = cx.new(|cx| {
         TextareaState::new(window, cx)
             .rows(5)
             .default_value(init_queries)
-            .placeholder(locale.pick(
-                "camera gear i wish i bought sooner\nhonest review after 1 year camera\ncinematography mistakes beginners make",
-                "camera gear i wish i bought sooner\nhonest review after 1 year camera\n摄影新手最容易踩的坑",
-            ))
+            .placeholder(tr::dialogs::pack_queries_placeholder(locale))
     });
 
-    let lang_opts = build_pack_lang_options(locale);
+    let lang_opts = build_pack_lang_options();
     let lang_row = find_lang_row(&lang_opts, &init_lang);
     let lang_select = cx.new(|cx| {
         SelectState::new(
@@ -919,7 +856,7 @@ pub fn open_pack_editor_dialog_with_handle(
         )
     });
 
-    let subs_opts = build_pack_max_subs_options(locale);
+    let subs_opts = build_pack_max_subs_options();
     let subs_row = find_max_subs_row(&subs_opts, init_max_subs);
     let max_subs_select = cx.new(|cx| {
         SelectState::new(
@@ -935,11 +872,11 @@ pub fn open_pack_editor_dialog_with_handle(
         PackEditorFormView::new(
             locale,
             editing_existing_id.clone(),
+            legacy_names,
             show_starter_templates,
             init_icon,
             &init_disabled,
-            name_en_input.clone(),
-            name_zh_input.clone(),
+            name_input.clone(),
             queries_input.clone(),
             lang_select.clone(),
             max_subs_select.clone(),
@@ -954,14 +891,13 @@ pub fn open_pack_editor_dialog_with_handle(
 
     window.open_dialog(cx, move |dialog, window, cx| {
         if initial_focus.replace(false) {
-            name_en_input.focus_handle(cx).focus(window, cx);
+            name_input.focus_handle(cx).focus(window, cx);
         }
 
-        let s = locale.strings();
         let title_str = if editing_existing_id.is_some() {
-            s.action_edit_pack
+            tr::sidebar::action_edit_pack(locale)
         } else {
-            s.action_new_pack
+            tr::sidebar::action_new_pack(locale)
         };
 
         let form_for_save = dialog_form_handle.clone();
@@ -974,11 +910,10 @@ pub fn open_pack_editor_dialog_with_handle(
                 .outline()
                 .h(ctrl_h)
                 .icon(IconName::Trash)
-                .label(s.action_delete_pack)
+                .label(tr::sidebar::action_delete_pack(locale))
                 .on_click(move |_, window, cx| {
-                    let res = GlobalStore::get(cx).update(cx, |store, cx| {
-                        store.delete_custom_niche_pack(&del_id, cx)
-                    });
+                    let res = GlobalStore::get(cx)
+                        .update(cx, |store, cx| store.delete_custom_niche_pack(&del_id, cx));
                     if let Err(err_msg) = res {
                         window.push_notification((NotificationType::Warning, err_msg), cx);
                     } else {
@@ -991,7 +926,7 @@ pub fn open_pack_editor_dialog_with_handle(
                 .ghost()
                 .h(ctrl_h)
                 .icon(IconName::RotateCw)
-                .label(locale.pick("Reset Built-ins", "重置内置包"))
+                .label(tr::dialogs::pack_btn_reset_builtins(locale))
                 .on_click(move |_, _window, cx| {
                     GlobalStore::get(cx).update(cx, |store, cx| {
                         store.reset_builtin_packs(cx);
@@ -1020,7 +955,7 @@ pub fn open_pack_editor_dialog_with_handle(
                                     Button::new("cancel-pack-editor")
                                         .outline()
                                         .h(ctrl_h)
-                                        .label(s.action_cancel)
+                                        .label(tr::common::action_cancel(locale))
                                         .on_click(|_, window, cx| {
                                             window.close_dialog(cx);
                                         }),
@@ -1030,35 +965,29 @@ pub fn open_pack_editor_dialog_with_handle(
                                         .primary()
                                         .h(ctrl_h)
                                         .icon(IconName::Check)
-                                        .label(locale.pick("Save Niche Pack", "保存赛道包"))
+                                        .label(tr::dialogs::pack_btn_save(locale))
                                         .on_click(move |_, window, cx| {
                                             let draft = form_for_save
                                                 .read(cx)
                                                 .build_draft(existing_for_save.as_deref(), cx);
-                                            let save_res = GlobalStore::get(cx).update(
-                                                cx,
-                                                |store, cx| {
+                                            let save_res =
+                                                GlobalStore::get(cx).update(cx, |store, cx| {
                                                     store.save_custom_niche_pack(
                                                         draft,
                                                         existing_for_save.as_deref(),
                                                         cx,
                                                     )
-                                                },
-                                            );
+                                                });
                                             match save_res {
                                                 Ok(saved) => {
                                                     let enabled_cnt = saved.enabled_query_count();
                                                     let total_cnt = saved.queries.len();
-                                                    let toast = match locale {
-                                                        Locale::En => format!(
-                                                            "Saved custom Niche Pack \"{}\" ({enabled_cnt}/{total_cnt} active seed phrases).",
-                                                            saved.name_en,
-                                                        ),
-                                                        Locale::ZhCn => format!(
-                                                            "已保存自定义赛道包「{}」（启用 {enabled_cnt}/{total_cnt} 条种子句式）。",
-                                                            saved.name_zh,
-                                                        ),
-                                                    };
+                                                    let toast = tr::dialogs::pack_toast_saved(
+                                                        locale,
+                                                        saved.display_name(locale),
+                                                        enabled_cnt,
+                                                        total_cnt,
+                                                    );
                                                     window.push_notification(
                                                         (NotificationType::Success, toast),
                                                         cx,

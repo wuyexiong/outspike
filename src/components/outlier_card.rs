@@ -13,7 +13,7 @@ use gpui_kit::{
     Styled as _, StyledImage as _, TestSupportExt as _, Window, div, img, px, relative, rgb, rgba,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{Locale, tr::radar},
     models::{SourceMode, StudyWorkflowStatus, VideoOutlier, WatchedChannel},
     scoring::format_compact_views,
 };
@@ -286,23 +286,14 @@ fn format_age_label(age_hours: f64, locale: Locale) -> SharedString {
     let clamped = age_hours.max(0.0);
     if clamped > 0.0 && clamped < 1.0 {
         let mins = (clamped * 60.0).round().max(1.0) as u32;
-        return match locale {
-            Locale::En => format!("{mins}m ago").into(),
-            Locale::ZhCn => format!("{mins}分钟前").into(),
-        };
+        return radar::age_mins_ago(locale, mins).into();
     }
     if clamped > 0.0 && clamped < 48.0 {
         let hours = clamped.round().max(1.0) as u32;
-        return match locale {
-            Locale::En => format!("{hours}h ago").into(),
-            Locale::ZhCn => format!("{hours}小时前").into(),
-        };
+        return radar::age_hours_ago(locale, hours).into();
     }
     let days = ((clamped / 24.0).round().max(1.0)) as u32;
-    match locale {
-        Locale::En => format!("{days}d ago").into(),
-        Locale::ZhCn => format!("{days}天前").into(),
-    }
+    radar::age_days_ago(locale, days).into()
 }
 
 fn render_metric_cell(
@@ -340,7 +331,7 @@ impl RenderOnce for OutlierCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
-        let strings = self.locale.strings();
+        let locale = self.locale;
         let item = self.item;
         let selected = self.selected;
         let compare_selected = self.compare_selected;
@@ -453,27 +444,27 @@ impl RenderOnce for OutlierCard {
             "{} · {} {}",
             item.channel_title,
             format_compact_views(item.subs),
-            strings.metric_subs
+            radar::metric_subs(locale)
         );
         let age_hours = item.effective_age_hours();
         let vph = item.effective_views_per_hour();
         let vel_mult = item.effective_velocity_multiplier();
         let is_fresh_hot = item.is_fresh_hot_video();
         let show_vph_metric = is_fresh_hot || emphasize_vph;
-        let age_text = format_age_label(age_hours, self.locale);
+        let age_text = format_age_label(age_hours, locale);
 
         let views_str = format_compact_views(item.views);
         let median_str = format_compact_views(item.median_views);
         let (velocity_str, velocity_label, velocity_color) = if show_vph_metric {
             (
                 format!("{}/h", format_compact_views(vph)),
-                strings.metric_views_per_hour,
+                radar::metric_views_per_hour(locale),
                 if is_fresh_hot { pal.hot } else { pal.cyan },
             )
         } else {
             (
                 format!("{}/d", format_compact_views(item.views_per_day)),
-                strings.metric_views_per_day,
+                radar::metric_views_per_day(locale),
                 pal.text,
             )
         };
@@ -723,7 +714,7 @@ impl RenderOnce for OutlierCard {
                                         StudyWorkflowStatus::ToStudy => (
                                             rgba(0x0a0c_10cc).into(),
                                             rgb(0x00ff_ffff).into(),
-                                            self.locale.pick("Note", "笔记"),
+                                            radar::badge_note(locale),
                                         ),
                                     };
                                     el.child(
@@ -848,7 +839,7 @@ impl RenderOnce for OutlierCard {
                             .bg(pal.bg_elevated)
                             .child(render_metric_cell(
                                 views_str,
-                                strings.metric_views,
+                                radar::metric_views(locale),
                                 pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
@@ -857,7 +848,7 @@ impl RenderOnce for OutlierCard {
                             ))
                             .child(render_metric_cell(
                                 median_str,
-                                strings.metric_channel_median,
+                                radar::metric_channel_median(locale),
                                 pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
@@ -968,7 +959,7 @@ impl RenderOnce for ShadowBoxDraftCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = OutspikePalette::current(cx);
         let mono_font = Theme::global(cx).mono_font_family.clone();
-        let strings = self.locale.strings();
+        let locale = self.locale;
         let draft = self.draft;
         let layout = self.layout;
         let image_cache = self.image_cache;
@@ -985,10 +976,7 @@ impl RenderOnce for ShadowBoxDraftCard {
         let pill_r = pill_radius(4.0, cx);
         let placeholder_surface = pal.bg_elevated;
         let placeholder_ink = pal.text_muted;
-        let placeholder_hint: SharedString = self
-            .locale
-            .pick("Pick a local cover image", "请选择本地封面草图")
-            .into();
+        let placeholder_hint: SharedString = radar::shadowbox_pick_cover_hint(locale).into();
 
         let border_col = if draft.blind_mode {
             pal.border
@@ -1077,12 +1065,12 @@ impl RenderOnce for ShadowBoxDraftCard {
             "{} · {} {}",
             draft.channel_title,
             format_compact_views(draft.subs),
-            strings.metric_subs
+            radar::metric_subs(locale)
         );
-        let age_text = format_age_label(fake_age, self.locale);
+        let age_text = format_age_label(fake_age, locale);
         let variant_for_toast = draft.variant_label.clone();
         let pos_for_toast = draft.feed_position_one_based;
-        let locale_for_toast = self.locale;
+        let locale_for_toast = locale;
 
         v_flex()
             .id(card_id)
@@ -1098,16 +1086,12 @@ impl RenderOnce for ShadowBoxDraftCard {
             .cursor_pointer()
             .hover(|s| s.border_color(pal.accent))
             .on_click(move |_, window, cx| {
-                let msg: SharedString = match locale_for_toast {
-                    Locale::En => {
-                        format!("Blind test hit: {variant_for_toast} (Feed slot #{pos_for_toast})")
-                            .into()
-                    }
-                    Locale::ZhCn => {
-                        format!("盲测点中：{variant_for_toast}（信息流第 {pos_for_toast} 位）")
-                            .into()
-                    }
-                };
+                let msg: SharedString = radar::shadowbox_blind_hit_toast(
+                    locale_for_toast,
+                    &variant_for_toast,
+                    pos_for_toast,
+                )
+                .into();
                 window.push_notification((NotificationType::Info, msg), cx);
             })
             .child(
@@ -1163,7 +1147,7 @@ impl RenderOnce for ShadowBoxDraftCard {
                                     .text_size(px((9.5 * layout.pill_scale).clamp(8.0, 10.5)))
                                     .font_bold()
                                     .text_color(pal.spike_badge_fg)
-                                    .child(self.locale.pick("SHADOW BOX", "盲测草稿"))
+                                    .child(radar::shadowbox_badge(locale))
                                     .into_any_element()
                             }),
                     )
@@ -1235,7 +1219,7 @@ impl RenderOnce for ShadowBoxDraftCard {
                             .gap_1p5()
                             .child(render_metric_cell(
                                 fake_views,
-                                strings.metric_views,
+                                radar::metric_views(locale),
                                 pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
@@ -1244,7 +1228,7 @@ impl RenderOnce for ShadowBoxDraftCard {
                             ))
                             .child(render_metric_cell(
                                 fake_median,
-                                strings.metric_channel_median,
+                                radar::metric_channel_median(locale),
                                 pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,
@@ -1253,7 +1237,7 @@ impl RenderOnce for ShadowBoxDraftCard {
                             ))
                             .child(render_metric_cell(
                                 fake_vel,
-                                strings.metric_views_per_day,
+                                radar::metric_views_per_day(locale),
                                 pal.text,
                                 layout.metric_val_size,
                                 layout.metric_lbl_size,

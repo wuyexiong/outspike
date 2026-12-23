@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     creator_lab::{BreakoutInflection, ChannelDnaProfile, MIN_MATURED_AGE_DAYS, SeriesCluster},
-    i18n::Locale,
+    i18n::{Locale, tr::creator_lab},
     models::VideoOutlier,
     scoring::format_compact_views,
 };
@@ -68,10 +68,7 @@ impl CreatorLabView {
                                     .text_size(scaled_f32(10.0, cx))
                                     .font_bold()
                                     .text_color(pal.streak_fg)
-                                    .child(locale.pick(
-                                        "CONTEMPORARY BREAKOUT INFLECTION",
-                                        "当代新锐破圈拐点作",
-                                    )),
+                                    .child(creator_lab::inflection_badge(locale)),
                             )
                             .child(
                                 div()
@@ -94,24 +91,14 @@ impl CreatorLabView {
                             .font_family(mono_font.clone())
                             .text_size(scaled_f32(11.0, cx))
                             .text_color(pal.text_sec)
-                            .child(match locale {
-                                Locale::En => format!(
-                                    "Prior median {} -> Breakout {} ({:.1}x) -> Post baseline {} ({:.2}x lift)",
-                                    format_compact_views(inf.prior_median_views),
-                                    format_compact_views(inf.views),
-                                    inf.spike_vs_prior,
-                                    format_compact_views(inf.post_median_views),
-                                    inf.baseline_lift_ratio
-                                ),
-                                Locale::ZhCn => format!(
-                                    "前期中位数 {} -> 拐点爆发 {} ({:.1}x) -> 后续常态基线抬升至 {} ({:.2}x)",
-                                    format_compact_views(inf.prior_median_views),
-                                    format_compact_views(inf.views),
-                                    inf.spike_vs_prior,
-                                    format_compact_views(inf.post_median_views),
-                                    inf.baseline_lift_ratio
-                                ),
-                            }),
+                            .child(creator_lab::inflection_stats(
+                                locale,
+                                format_compact_views(inf.prior_median_views),
+                                format_compact_views(inf.views),
+                                format!("{:.1}", inf.spike_vs_prior),
+                                format_compact_views(inf.post_median_views),
+                                format!("{:.2}", inf.baseline_lift_ratio),
+                            )),
                     ),
             )
             .when(clickable, |el| {
@@ -127,7 +114,7 @@ impl CreatorLabView {
                         .text_size(scaled_f32(11.0, cx))
                         .font_semibold()
                         .text_color(pal.text)
-                        .child(locale.pick("Inspect ->", "右侧拆解 ->")),
+                        .child(creator_lab::btn_inspect_arrow(locale)),
                 )
             })
     }
@@ -159,10 +146,14 @@ impl CreatorLabView {
                     .text_size(scaled_f32(12.5, cx))
                     .font_bold()
                     .text_color(pal.text)
-                    .child(Icon::new(IconName::Layers).size(px(14.0)).text_color(pal.cyan))
+                    .child(
+                        Icon::new(IconName::Layers)
+                            .size(px(14.0))
+                            .text_color(pal.cyan),
+                    )
                     .child(format!(
                         "{} ({})",
-                        locale.pick("Repeatable Series & Title Formulas", "可复用栏目与标题母版聚类"),
+                        creator_lab::series_title(locale),
                         clusters.len()
                     )),
             )
@@ -170,10 +161,7 @@ impl CreatorLabView {
                 div()
                     .text_size(scaled_f32(11.8, cx))
                     .text_color(pal.text_muted)
-                    .child(locale.pick(
-                        "No repeated series pattern detected across this creator's matured long-form titles.",
-                        "该作者近期成熟长片中尚未检测到重复复用的固定栏目或标题前缀模板。",
-                    ))
+                    .child(creator_lab::series_empty(locale))
                     .into_any_element()
             } else {
                 h_flex()
@@ -237,18 +225,11 @@ impl CreatorLabView {
                                     .font_family(mono_font.clone())
                                     .text_size(scaled_f32(10.5, cx))
                                     .text_color(pal.text_muted)
-                                    .child(match locale {
-                                        Locale::En => format!(
-                                            "{} videos · Median {}",
-                                            cl.video_count,
-                                            format_compact_views(cl.median_views)
-                                        ),
-                                        Locale::ZhCn => format!(
-                                            "{} 期 · 中位播放 {}",
-                                            cl.video_count,
-                                            format_compact_views(cl.median_views)
-                                        ),
-                                    }),
+                                    .child(creator_lab::series_cluster_meta(
+                                        locale,
+                                        cl.video_count,
+                                        format_compact_views(cl.median_views),
+                                    )),
                             )
                             .children(cl.sample_titles.iter().take(2).map(|title| {
                                 div()
@@ -324,15 +305,16 @@ impl CreatorLabView {
                             .text_size(scaled_f32(12.5, cx))
                             .font_bold()
                             .text_color(pal.text)
-                            .child(Icon::new(IconName::Sparkles).size(px(14.0)).text_color(pal.accent))
-                            .child(match locale {
-                                Locale::En => format!(
-                                    "Channel Packaging Wall ({display_cap} of {total_available} Long-Form Covers)"
-                                ),
-                                Locale::ZhCn => format!(
-                                    "同作者封面视觉墙（展示 {display_cap} / {total_available} 期长片封面）"
-                                ),
-                            }),
+                            .child(
+                                Icon::new(IconName::Sparkles)
+                                    .size(px(14.0))
+                                    .text_color(pal.accent),
+                            )
+                            .child(creator_lab::wall_title(
+                                locale,
+                                display_cap,
+                                total_available,
+                            )),
                     )
                     .child(
                         h_flex()
@@ -341,9 +323,15 @@ impl CreatorLabView {
                             .child(
                                 Button::new("wall-sort-mult")
                                     .xsmall()
-                                    .when(self.wall_sort == PackagingWallSort::Multiplier, Button::primary)
-                                    .when(self.wall_sort != PackagingWallSort::Multiplier, Button::outline)
-                                    .label(locale.pick("By Mult", "按倍数"))
+                                    .when(
+                                        self.wall_sort == PackagingWallSort::Multiplier,
+                                        Button::primary,
+                                    )
+                                    .when(
+                                        self.wall_sort != PackagingWallSort::Multiplier,
+                                        Button::outline,
+                                    )
+                                    .label(creator_lab::wall_sort_mult(locale))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.wall_sort = PackagingWallSort::Multiplier;
                                         cx.notify();
@@ -352,9 +340,15 @@ impl CreatorLabView {
                             .child(
                                 Button::new("wall-sort-newest")
                                     .xsmall()
-                                    .when(self.wall_sort == PackagingWallSort::Newest, Button::primary)
-                                    .when(self.wall_sort != PackagingWallSort::Newest, Button::outline)
-                                    .label(locale.pick("Newest", "按时间"))
+                                    .when(
+                                        self.wall_sort == PackagingWallSort::Newest,
+                                        Button::primary,
+                                    )
+                                    .when(
+                                        self.wall_sort != PackagingWallSort::Newest,
+                                        Button::outline,
+                                    )
+                                    .label(creator_lab::wall_sort_newest(locale))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.wall_sort = PackagingWallSort::Newest;
                                         cx.notify();
@@ -363,9 +357,15 @@ impl CreatorLabView {
                             .child(
                                 Button::new("wall-sort-views")
                                     .xsmall()
-                                    .when(self.wall_sort == PackagingWallSort::Views, Button::primary)
-                                    .when(self.wall_sort != PackagingWallSort::Views, Button::outline)
-                                    .label(locale.pick("Most Views", "按播放"))
+                                    .when(
+                                        self.wall_sort == PackagingWallSort::Views,
+                                        Button::primary,
+                                    )
+                                    .when(
+                                        self.wall_sort != PackagingWallSort::Views,
+                                        Button::outline,
+                                    )
+                                    .label(creator_lab::wall_sort_views(locale))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.wall_sort = PackagingWallSort::Views;
                                         cx.notify();
@@ -378,12 +378,9 @@ impl CreatorLabView {
                                         .ghost()
                                         .xsmall()
                                         .label(if show_all {
-                                            locale.pick("Top 20", "收起至 20 期").to_owned()
+                                            creator_lab::wall_collapse_top20(locale).to_owned()
                                         } else {
-                                            match locale {
-                                                Locale::En => format!("Show All {total_available}"),
-                                                Locale::ZhCn => format!("展开全部 {total_available} 期"),
-                                            }
+                                            creator_lab::wall_show_all(locale, total_available)
                                         })
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.wall_show_all = !this.wall_show_all;
@@ -399,10 +396,7 @@ impl CreatorLabView {
                     .text_center()
                     .text_size(scaled_f32(12.0, cx))
                     .text_color(pal.text_muted)
-                    .child(locale.pick(
-                        "No organic long-form uploads (>= 180s) found in the latest 50 uploads.",
-                        "最近 50 期上传中未找到符合条件的长视频（>= 180 秒）。",
-                    ))
+                    .child(creator_lab::wall_empty(locale))
                     .into_any_element()
             } else {
                 v_flex()
@@ -410,100 +404,103 @@ impl CreatorLabView {
                     .gap_2p5()
                     .children((0..row_count).map(|row_ix| {
                         let start = row_ix * cols;
-                        h_flex().w_full().gap_2p5().children((0..cols).map(|col_ix| {
-                            let Some(video) = sorted.get(start + col_ix) else {
-                                return div().flex_1().min_w_0().into_any_element();
-                            };
-                            let is_sel = selected_id == Some(video.video_id.as_str());
-                            let is_cold_start = video.age_days < MIN_MATURED_AGE_DAYS;
-                            let is_inflection = profile.inflection_video_id.as_deref()
-                                == Some(video.video_id.as_str());
-                            let click_video = video.clone();
-                            let tile_id =
-                                ElementId::Name(format!("wall-tile-{}", video.video_id).into());
-                            let top_r: Pixels = if r_ctrl.as_f32() <= 0.01 {
-                                px(0.0)
-                            } else {
-                                (r_ctrl - px(1.0)).max(px(1.0))
-                            };
-                            let placeholder_bg = pal.bg_elevated;
-                            let placeholder_ink = pal.text_muted;
-                            let cache_for_img = wall_cache.clone();
+                        h_flex()
+                            .w_full()
+                            .gap_2p5()
+                            .children((0..cols).map(|col_ix| {
+                                let Some(video) = sorted.get(start + col_ix) else {
+                                    return div().flex_1().min_w_0().into_any_element();
+                                };
+                                let is_sel = selected_id == Some(video.video_id.as_str());
+                                let is_cold_start = video.age_days < MIN_MATURED_AGE_DAYS;
+                                let is_inflection = profile.inflection_video_id.as_deref()
+                                    == Some(video.video_id.as_str());
+                                let click_video = video.clone();
+                                let tile_id =
+                                    ElementId::Name(format!("wall-tile-{}", video.video_id).into());
+                                let top_r: Pixels = if r_ctrl.as_f32() <= 0.01 {
+                                    px(0.0)
+                                } else {
+                                    (r_ctrl - px(1.0)).max(px(1.0))
+                                };
+                                let placeholder_bg = pal.bg_elevated;
+                                let placeholder_ink = pal.text_muted;
+                                let cache_for_img = wall_cache.clone();
 
-                            let cover = match video.local_thumb_path.clone() {
-                                Some(local_path) => img(local_path)
-                                    .image_cache(&cache_for_img)
-                                    .w_full()
-                                    .h(px(108.0))
-                                    .rounded_t(top_r)
-                                    .object_fit(ObjectFit::Cover)
-                                    .with_fallback(move || {
-                                        v_flex()
-                                            .w_full()
-                                            .h(px(108.0))
-                                            .rounded_t(top_r)
-                                            .bg(placeholder_bg)
-                                            .items_center()
-                                            .justify_center()
-                                            .text_color(placeholder_ink)
-                                            .child(Icon::new(IconName::Video).size(px(18.0)))
-                                            .into_any_element()
-                                    })
-                                    .into_any_element(),
-                                None => v_flex()
-                                    .w_full()
-                                    .h(px(108.0))
-                                    .rounded_t(top_r)
-                                    .bg(placeholder_bg)
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(placeholder_ink)
-                                    .child(Icon::new(IconName::Video).size(px(18.0)))
-                                    .into_any_element(),
-                            };
-
-                            v_flex()
-                                .id(tile_id)
-                                .test_support()
-                                .flex_1()
-                                .min_w_0()
-                                .rounded(r_ctrl)
-                                .overflow_hidden()
-                                .bg(pal.bg_card)
-                                .border_1()
-                                .border_color(if is_sel { pal.accent } else { pal.border })
-                                .cursor_pointer()
-                                .hover(|s| s.border_color(pal.accent))
-                                .on_click(move |_, _, cx| {
-                                    Self::select_video_for_inspector(click_video.clone(), cx);
-                                })
-                                .child(
-                                    div()
-                                        .relative()
+                                let cover = match video.local_thumb_path.clone() {
+                                    Some(local_path) => img(local_path)
+                                        .image_cache(&cache_for_img)
                                         .w_full()
                                         .h(px(108.0))
-                                        .overflow_hidden()
-                                        .bg(pal.bg_elevated)
-                                        .child(cover)
-                                        .child(
-                                            h_flex()
-                                                .absolute()
-                                                .top(px(5.0))
-                                                .left(px(5.0))
-                                                .right(px(5.0))
+                                        .rounded_t(top_r)
+                                        .object_fit(ObjectFit::Cover)
+                                        .with_fallback(move || {
+                                            v_flex()
+                                                .w_full()
+                                                .h(px(108.0))
+                                                .rounded_t(top_r)
+                                                .bg(placeholder_bg)
                                                 .items_center()
-                                                .justify_between()
-                                                .gap_1()
-                                                .child(
-                                                    MetricPill::outlier_primary(
-                                                        video.outlier_multiplier,
-                                                        false,
-                                                        locale,
+                                                .justify_center()
+                                                .text_color(placeholder_ink)
+                                                .child(Icon::new(IconName::Video).size(px(18.0)))
+                                                .into_any_element()
+                                        })
+                                        .into_any_element(),
+                                    None => v_flex()
+                                        .w_full()
+                                        .h(px(108.0))
+                                        .rounded_t(top_r)
+                                        .bg(placeholder_bg)
+                                        .items_center()
+                                        .justify_center()
+                                        .text_color(placeholder_ink)
+                                        .child(Icon::new(IconName::Video).size(px(18.0)))
+                                        .into_any_element(),
+                                };
+
+                                v_flex()
+                                    .id(tile_id)
+                                    .test_support()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .rounded(r_ctrl)
+                                    .overflow_hidden()
+                                    .bg(pal.bg_card)
+                                    .border_1()
+                                    .border_color(if is_sel { pal.accent } else { pal.border })
+                                    .cursor_pointer()
+                                    .hover(|s| s.border_color(pal.accent))
+                                    .on_click(move |_, _, cx| {
+                                        Self::select_video_for_inspector(click_video.clone(), cx);
+                                    })
+                                    .child(
+                                        div()
+                                            .relative()
+                                            .w_full()
+                                            .h(px(108.0))
+                                            .overflow_hidden()
+                                            .bg(pal.bg_elevated)
+                                            .child(cover)
+                                            .child(
+                                                h_flex()
+                                                    .absolute()
+                                                    .top(px(5.0))
+                                                    .left(px(5.0))
+                                                    .right(px(5.0))
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .gap_1()
+                                                    .child(
+                                                        MetricPill::outlier_primary(
+                                                            video.outlier_multiplier,
+                                                            false,
+                                                            locale,
+                                                        )
+                                                        .scale(0.84),
                                                     )
-                                                    .scale(0.84),
-                                                )
-                                                .when(is_inflection, |el| {
-                                                    el.child(
+                                                    .when(is_inflection, |el| {
+                                                        el.child(
                                                         div()
                                                             .px(px(5.0))
                                                             .py(px(1.5))
@@ -512,60 +509,70 @@ impl CreatorLabView {
                                                             .text_size(px(9.0))
                                                             .font_bold()
                                                             .text_color(pal.streak_fg)
-                                                            .child(locale.pick("INFLECTION", "拐点")),
+                                                            .child(
+                                                                creator_lab::wall_badge_inflection(
+                                                                    locale,
+                                                                ),
+                                                            ),
                                                     )
-                                                })
-                                                .when(!is_inflection && is_cold_start, |el| {
-                                                    el.child(
-                                                        div()
-                                                            .px(px(5.0))
-                                                            .py(px(1.5))
-                                                            .rounded(pill_radius(4.0, cx))
-                                                            .bg(pal.cyan)
-                                                            .text_size(px(9.0))
-                                                            .font_bold()
-                                                            .text_color(pal.spike_badge_fg)
-                                                            .child("<7d"),
-                                                    )
-                                                }),
-                                        )
-                                        .child(
-                                            div().absolute().bottom(px(5.0)).right(px(5.0)).child(
-                                                MetricPill::duration(video.duration_fmt.clone())
-                                                    .scale(0.82),
+                                                    })
+                                                    .when(!is_inflection && is_cold_start, |el| {
+                                                        el.child(
+                                                            div()
+                                                                .px(px(5.0))
+                                                                .py(px(1.5))
+                                                                .rounded(pill_radius(4.0, cx))
+                                                                .bg(pal.cyan)
+                                                                .text_size(px(9.0))
+                                                                .font_bold()
+                                                                .text_color(pal.spike_badge_fg)
+                                                                .child("<7d"),
+                                                        )
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .absolute()
+                                                    .bottom(px(5.0))
+                                                    .right(px(5.0))
+                                                    .child(
+                                                        MetricPill::duration(
+                                                            video.duration_fmt.clone(),
+                                                        )
+                                                        .scale(0.82),
+                                                    ),
                                             ),
-                                        ),
-                                )
-                                .child(
-                                    v_flex()
-                                        .w_full()
-                                        .p_2()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .text_size(scaled_f32(11.2, cx))
-                                                .font_semibold()
-                                                .line_height(relative(1.3))
-                                                .text_color(pal.text)
-                                                .line_clamp(2)
-                                                .overflow_hidden()
-                                                .text_ellipsis()
-                                                .child(video.title.clone()),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .items_center()
-                                                .justify_between()
-                                                .font_family(mono_font.clone())
-                                                .text_size(scaled_f32(10.0, cx))
-                                                .text_color(pal.text_muted)
-                                                .child(format_compact_views(video.views))
-                                                .child(video.published_at.clone()),
-                                        ),
-                                )
-                                .into_any_element()
-                        }))
+                                    )
+                                    .child(
+                                        v_flex()
+                                            .w_full()
+                                            .p_2()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .text_size(scaled_f32(11.2, cx))
+                                                    .font_semibold()
+                                                    .line_height(relative(1.3))
+                                                    .text_color(pal.text)
+                                                    .line_clamp(2)
+                                                    .overflow_hidden()
+                                                    .text_ellipsis()
+                                                    .child(video.title.clone()),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .w_full()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .font_family(mono_font.clone())
+                                                    .text_size(scaled_f32(10.0, cx))
+                                                    .text_color(pal.text_muted)
+                                                    .child(format_compact_views(video.views))
+                                                    .child(video.published_at.clone()),
+                                            ),
+                                    )
+                                    .into_any_element()
+                            }))
                     }))
                     .into_any_element()
             })

@@ -4,7 +4,7 @@
 //! - Transcript timestamp lookup helpers for cross-referencing audience reactions with spoken lines
 
 use crate::{
-    i18n::Locale,
+    i18n::{Locale, tr::inspector},
     models::{HotComment, TranscriptSegment},
     scoring::format_duration,
 };
@@ -76,9 +76,9 @@ pub enum DemandSignalKind {
 impl DemandSignalKind {
     pub const fn label(self, locale: Locale) -> &'static str {
         match self {
-            Self::FollowUpRequest => locale.pick("Follow-Up Request", "催更/延展选题"),
-            Self::UnansweredQuestion => locale.pick("Viewer Question", "观众追问"),
-            Self::OmissionOrDebate => locale.pick("Gap / Debate", "遗漏/争议点"),
+            Self::FollowUpRequest => inspector::demand_follow_up(locale),
+            Self::UnansweredQuestion => inspector::demand_question(locale),
+            Self::OmissionOrDebate => inspector::demand_omission_debate(locale),
         }
     }
 }

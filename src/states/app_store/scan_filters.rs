@@ -5,7 +5,7 @@ use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
 use imbl::Vector;
 use outspike_core::{
-    i18n::Locale,
+    i18n::{Locale, tr::radar},
     models::{
         FilterSpec, NichePack, RadarMode, RadarViewMode, ScanParams, ScanQuotaEstimate,
         VideoOutlier, VideoStudyNote, estimate_pack_scan_quota,
@@ -38,20 +38,14 @@ pub struct DiscoveryModeContext {
 fn format_cache_age_short(elapsed_secs: i64, locale: Locale) -> String {
     let clamped = elapsed_secs.max(0);
     if clamped < 60 {
-        return locale.pick("just now", "刚刚").to_owned();
+        return radar::age_just_now(locale).to_owned();
     }
     if clamped < 3_600 {
         let mins = clamped / 60;
-        return match locale {
-            Locale::En => format!("{mins}m ago"),
-            Locale::ZhCn => format!("{mins}分钟前"),
-        };
+        return radar::age_mins_ago(locale, mins);
     }
     let hours = clamped / 3_600;
-    match locale {
-        Locale::En => format!("{hours}h ago"),
-        Locale::ZhCn => format!("{hours}小时前"),
-    }
+    radar::age_hours_ago(locale, hours)
 }
 
 impl DiscoveryModeContext {
@@ -70,16 +64,12 @@ impl DiscoveryModeContext {
     /// Concise provenance badge label (`"90d 低粉合并池"` vs `"最新 7d 实扫结果"`).
     pub fn source_badge_label(&self, locale: Locale) -> String {
         match self.pool_source {
-            PoolSourceKind::EmptyNotScanned => locale
-                .pick("Pool Empty (Not Scanned)", "当前池为空（尚未实扫）")
-                .to_owned(),
+            PoolSourceKind::EmptyNotScanned => radar::ctx_pool_empty(locale).to_owned(),
             PoolSourceKind::ExactModeScan { mode, days, .. } => {
                 let w = Self::format_window_tag(days);
-                match (mode, locale) {
-                    (RadarMode::FreshBreakout, Locale::En) => format!("Latest {w} Live Scan"),
-                    (RadarMode::FreshBreakout, Locale::ZhCn) => format!("最新 {w} 实扫结果"),
-                    (RadarMode::Outlier, Locale::En) => format!("{w} Low-Sub Live Scan"),
-                    (RadarMode::Outlier, Locale::ZhCn) => format!("{w} 低粉实扫结果"),
+                match mode {
+                    RadarMode::FreshBreakout => radar::ctx_live_scan_fresh(locale, &w),
+                    RadarMode::Outlier => radar::ctx_live_scan_outlier(locale, &w),
                 }
             }
             PoolSourceKind::MergedOrMismatchedPool {
@@ -90,20 +80,11 @@ impl DiscoveryModeContext {
                 let orig_m = origin_mode.unwrap_or(RadarMode::Outlier);
                 let orig_w = Self::format_window_tag(origin_days.unwrap_or(90));
                 if is_all_packs_union {
-                    match locale {
-                        Locale::En => format!("All-Pack {orig_w} Low-Sub Merged Pool"),
-                        Locale::ZhCn => format!("全赛道 {orig_w} 低粉合并池"),
-                    }
+                    radar::ctx_merged_all_packs(locale, &orig_w)
                 } else if orig_m == RadarMode::Outlier {
-                    match locale {
-                        Locale::En => format!("{orig_w} Low-Sub Merged Pool"),
-                        Locale::ZhCn => format!("{orig_w} 低粉合并池"),
-                    }
+                    radar::ctx_merged_outlier(locale, &orig_w)
                 } else {
-                    match locale {
-                        Locale::En => format!("{orig_w} Fresh Merged Pool"),
-                        Locale::ZhCn => format!("{orig_w} 爆款合并池"),
-                    }
+                    radar::ctx_merged_fresh(locale, &orig_w)
                 }
             }
         }
@@ -111,69 +92,46 @@ impl DiscoveryModeContext {
 
     /// Concise single-line cache freshness and active seed summary.
     pub fn freshness_summary(&self, now_unix: i64, locale: Locale) -> String {
-        let seeds_note = match locale {
-            Locale::En => format!(
-                "{}/{} seeds",
-                self.quota_estimate.enabled_seed_count, self.quota_estimate.total_seed_count
-            ),
-            Locale::ZhCn => format!(
-                "{}/{} 词",
-                self.quota_estimate.enabled_seed_count, self.quota_estimate.total_seed_count
-            ),
-        };
+        let seeds_note = radar::ctx_seeds_ratio(
+            locale,
+            self.quota_estimate.enabled_seed_count,
+            self.quota_estimate.total_seed_count,
+        );
 
         match self.pool_source {
             PoolSourceKind::ExactModeScan {
                 fetched_at_unix, ..
             } => {
                 let age = fetched_at_unix.map_or_else(
-                    || locale.pick("just now", "刚刚").to_owned(),
+                    || radar::age_just_now(locale).to_owned(),
                     |ts| format_cache_age_short(now_unix.saturating_sub(ts), locale),
                 );
-                match locale {
-                    Locale::En => format!("Cache fresh ({age}) · {seeds_note}"),
-                    Locale::ZhCn => format!("缓存新鲜 ({age}) · {seeds_note}"),
-                }
+                radar::ctx_cache_fresh(locale, &age, &seeds_note)
             }
             PoolSourceKind::MergedOrMismatchedPool { .. } => {
                 if let Some(ts) = self.exact_cache_fetched_at {
                     let age = format_cache_age_short(now_unix.saturating_sub(ts), locale);
-                    match locale {
-                        Locale::En => format!("Cached {age} · click to load ({seeds_note})"),
-                        Locale::ZhCn => format!("已有缓存 ({age}) · 点击加载 ({seeds_note})"),
-                    }
+                    radar::ctx_cached_click_load(locale, &age, &seeds_note)
                 } else {
                     let win = Self::format_window_tag(self.scan_params.days);
-                    match locale {
-                        Locale::En => format!(
-                            "Local filter only · not scanned for {} {win} ({seeds_note})",
-                            self.radar_mode.label(locale)
-                        ),
-                        Locale::ZhCn => format!(
-                            "仅本地过滤 · 未按 {} {win} 实扫 ({seeds_note})",
-                            self.radar_mode.label(locale)
-                        ),
-                    }
+                    radar::ctx_local_filter_only(
+                        locale,
+                        self.radar_mode.label(locale),
+                        &win,
+                        &seeds_note,
+                    )
                 }
             }
             PoolSourceKind::EmptyNotScanned => {
                 if let Some(ts) = self.exact_cache_fetched_at {
                     let age = format_cache_age_short(now_unix.saturating_sub(ts), locale);
-                    match locale {
-                        Locale::En => format!("Cache ready ({age}) · {seeds_note}"),
-                        Locale::ZhCn => format!("本地缓存就绪 ({age}) · {seeds_note}"),
-                    }
+                    radar::ctx_cache_ready(locale, &age, &seeds_note)
                 } else {
-                    match locale {
-                        Locale::En => format!(
-                            "{seeds_note} · {}",
-                            self.scan_params.search_order.label(locale)
-                        ),
-                        Locale::ZhCn => format!(
-                            "启用 {seeds_note} · {}",
-                            self.scan_params.search_order.label(locale)
-                        ),
-                    }
+                    radar::ctx_unscanned_seeds_order(
+                        locale,
+                        &seeds_note,
+                        self.scan_params.search_order.label(locale),
+                    )
                 }
             }
         }
@@ -183,31 +141,22 @@ impl DiscoveryModeContext {
     pub fn action_button_label(&self, compact: bool, locale: Locale) -> String {
         if compact {
             if self.is_exact_mode_loaded() {
-                return locale.pick("Rescan", "强制重扫").to_owned();
+                return radar::ctx_btn_rescan_short(locale).to_owned();
             }
             if self.exact_cache_fetched_at.is_some() {
-                return locale.pick("Load Cache", "加载缓存").to_owned();
+                return radar::ctx_btn_load_cache_short(locale).to_owned();
             }
-            return locale.pick("Live Scan", "立即实扫").to_owned();
+            return radar::ctx_btn_live_scan_short(locale).to_owned();
         }
 
         let win = Self::format_window_tag(self.scan_params.days);
         if self.is_exact_mode_loaded() {
-            return match locale {
-                Locale::En => format!("Rescan {win} Live"),
-                Locale::ZhCn => format!("强制重扫 {win}"),
-            };
+            return radar::ctx_btn_rescan_win(locale, &win);
         }
         if self.exact_cache_fetched_at.is_some() {
-            return match locale {
-                Locale::En => format!("Load {win} Cache (0 pts)"),
-                Locale::ZhCn => format!("加载 {win} 缓存 (0点)"),
-            };
+            return radar::ctx_btn_load_cache_win(locale, &win);
         }
-        match locale {
-            Locale::En => format!("Scan {} {win}", self.radar_mode.label(locale)),
-            Locale::ZhCn => "按当前模式/窗口实扫".to_owned(),
-        }
+        radar::ctx_btn_scan_mode_win(locale, self.radar_mode.label(locale), &win)
     }
 }
 
@@ -521,13 +470,7 @@ impl AppStore {
 
         if let Some(pack) = self.active_pack() {
             if effective_pack_for_mode(&pack, self.radar_mode).enabled_query_count() == 0 {
-                let msg: SharedString = self
-                    .locale
-                    .pick(
-                        "All seed phrases in this Niche Pack are paused. Open Edit Niche Pack and enable at least 1 seed phrase to scan.",
-                        "当前赛道包内的种子词已全部暂停，请先在编辑赛道包中启用至少 1 条种子词后再发起扫描。",
-                    )
-                    .into();
+                let msg = SharedString::new_static(radar::toast_all_seeds_paused(self.locale));
                 cx.emit(StoreEvent::Notify {
                     kind: NotificationType::Warning,
                     message: msg,

@@ -20,7 +20,7 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, px,
 };
 use outspike_core::{
-    i18n::{Locale, PRIMARY_MOD},
+    i18n::{Locale, PRIMARY_MOD, tr},
     models::{RecentLookup, RecentLookupKind},
 };
 
@@ -55,25 +55,13 @@ impl RecentLookupsView {
     fn format_relative_time(last_used_unix: i64, locale: Locale) -> String {
         let elapsed = Utc::now().timestamp().saturating_sub(last_used_unix).max(0);
         if elapsed < 60 {
-            locale.pick("Just now", "刚刚").to_owned()
+            tr::workspace::rel_just_now(locale).to_owned()
         } else if elapsed < 3_600 {
-            let mins = elapsed / 60;
-            match locale {
-                Locale::En => format!("{mins}m ago"),
-                Locale::ZhCn => format!("{mins} 分钟前"),
-            }
+            tr::workspace::rel_mins_ago(locale, elapsed / 60)
         } else if elapsed < 86_400 {
-            let hrs = elapsed / 3_600;
-            match locale {
-                Locale::En => format!("{hrs}h ago"),
-                Locale::ZhCn => format!("{hrs} 小时前"),
-            }
+            tr::workspace::rel_hrs_ago(locale, elapsed / 3_600)
         } else {
-            let days = elapsed / 86_400;
-            match locale {
-                Locale::En => format!("{days}d ago"),
-                Locale::ZhCn => format!("{days} 天前"),
-            }
+            tr::workspace::rel_days_ago(locale, elapsed / 86_400)
         }
     }
 
@@ -86,22 +74,11 @@ impl RecentLookupsView {
         if total_count == 0 || window.has_active_dialog(cx) {
             return;
         }
-        let s = locale.strings();
         let hot_color = OutspikePalette::current(cx).hot;
         let dialog_btn_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
 
-        let title_str = locale.pick(
-            "Clear Recent Lookups & Search History?",
-            "确认清空最近直拆与搜索历史？",
-        );
-        let desc_str = match locale {
-            Locale::En => format!(
-                "This will remove all {total_count} recent Cmd+K video, channel, and keyword lookup records. Your Saved Bookmarks, Channel Watchlist, Custom Niche Packs, Study Notes, and 24h cache will remain intact."
-            ),
-            Locale::ZhCn => format!(
-                "将清空全部 {total_count} 条最近直拆视频、频道与搜索历史记录。已收藏样板视频、追踪频道库、自定义赛道包、复盘笔记与 24h 本地缓存均不受影响。"
-            ),
-        };
+        let title_str = tr::workspace::clear_recent_title(locale);
+        let desc_str = tr::workspace::clear_recent_desc(locale, total_count);
 
         window.open_alert_dialog(cx, move |alert, _, _| {
             alert
@@ -122,7 +99,7 @@ impl RecentLookupsView {
                             Button::new("cancel-clear-recent-lookups")
                                 .outline()
                                 .h(dialog_btn_h)
-                                .label(s.action_cancel)
+                                .label(tr::common::action_cancel(locale))
                                 .on_click(|_, window, cx| {
                                     window.close_dialog(cx);
                                 }),
@@ -132,7 +109,7 @@ impl RecentLookupsView {
                                 .danger()
                                 .h(dialog_btn_h)
                                 .icon(IconName::Trash)
-                                .label(locale.pick("Clear History", "确认清空"))
+                                .label(tr::workspace::clear_recent_confirm(locale))
                                 .on_click(|_, window, cx| {
                                     window.close_dialog(cx);
                                     GlobalStore::get(cx).update(cx, |store, cx| {
@@ -183,7 +160,7 @@ impl Render for RecentLookupsView {
             (
                 None,
                 "recent-filter-all",
-                format!("{} ({total})", locale.pick("All", "全部")),
+                format!("{} ({total})", tr::workspace::recent_filter_all(locale)),
             ),
             (
                 Some(RecentLookupKind::Video),
@@ -233,19 +210,13 @@ impl Render for RecentLookupsView {
                                     .font_bold()
                                     .text_color(pal.text)
                                     .child(Icon::new(IconName::Clock).size(px(15.0)).text_color(pal.accent))
-                                    .child(locale.pick(
-                                        "Recent Direct Lookups & Searches",
-                                        "最近直拆与搜索历史",
-                                    )),
+                                    .child(tr::workspace::recent_header_title(locale)),
                             )
                             .child(
                                 div()
                                     .text_size(scaled_f32(11.2, cx))
                                     .text_color(pal.text_muted)
-                                    .child(locale.pick(
-                                        "Last 20 Cmd+K videos, @handle channels, and keyword blitzes · Reopen within 24h cache at 0 quota.",
-                                        "自动保留最近 20 条未收藏的视频链接、@handle 频道与突击关键词 · 24h 缓存内 0 配额一键回看。",
-                                    )),
+                                    .child(tr::workspace::recent_header_subtitle(locale)),
                             ),
                     )
                     .child(
@@ -273,7 +244,7 @@ impl Render for RecentLookupsView {
                                         .h(ctrl_h)
                                         .px(px(10.0))
                                         .icon(IconName::Trash)
-                                        .label(locale.pick("Clear", "清空"))
+                                        .label(tr::workspace::btn_clear_short(locale))
                                         .on_click(cx.listener(move |_this, _, window, cx| {
                                             Self::request_clear_recent_confirmation(
                                                 total, locale, window, cx,
@@ -319,24 +290,14 @@ impl Render for RecentLookupsView {
                                     .text_size(scaled_f32(14.5, cx))
                                     .font_bold()
                                     .text_color(pal.text)
-                                    .child(locale.pick(
-                                        "No Recent Lookups Yet",
-                                        "暂无最近直拆或搜索历史",
-                                    )),
+                                    .child(tr::workspace::recent_empty_title(locale)),
                             )
                             .child(
                                 div()
                                     .text_size(scaled_f32(12.2, cx))
                                     .text_color(pal.text_sec)
                                     .text_center()
-                                    .child(match locale {
-                                        Locale::En => format!(
-                                            "Press {PRIMARY_MOD}+K to paste any YouTube video URL, @handle, or keyword. Your latest 20 lookups stay right here for instant 0-quota recall."
-                                        ),
-                                        Locale::ZhCn => format!(
-                                            "按 {PRIMARY_MOD}+K 粘贴任意 YouTube 视频链接、@handle 频道或搜索关键词，最近 20 条记录都会自动保存在这里方便随时回看。"
-                                        ),
-                                    }),
+                                    .child(tr::workspace::recent_empty_desc(locale, PRIMARY_MOD)),
                             ),
                     )
                     .into_any_element()
@@ -498,10 +459,11 @@ impl Render for RecentLookupsView {
                                                             .h(ctrl_h)
                                                             .px(px(10.0))
                                                             .icon(IconName::Plus)
-                                                            .label(locale.pick(
-                                                                "+ Save as Pack",
-                                                                "+ 存为赛道包",
-                                                            ))
+                                                            .label(
+                                                                tr::workspace::btn_save_as_pack(
+                                                                    locale,
+                                                                ),
+                                                            )
                                                             .on_mouse_down(
                                                                 MouseButton::Left,
                                                                 |_, _, cx| {
@@ -529,7 +491,7 @@ impl Render for RecentLookupsView {
                                                         .outline()
                                                         .h(ctrl_h)
                                                         .px(px(10.0))
-                                                        .label(locale.pick("Reopen", "一键回看"))
+                                                        .label(tr::workspace::btn_reopen(locale))
                                                         .on_mouse_down(
                                                             MouseButton::Left,
                                                             |_, _, cx| {

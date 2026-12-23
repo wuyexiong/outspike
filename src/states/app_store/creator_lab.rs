@@ -3,7 +3,10 @@ use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
 use outspike_core::{
     creator_lab::ChannelDnaProfile,
-    i18n::{Locale, PRIMARY_MOD},
+    i18n::{
+        PRIMARY_MOD,
+        tr::{creator_lab as tr_cl, radar},
+    },
     models::{QuotaStatus, RecentLookup, RecentLookupKind, VideoOutlier, WatchedChannel},
     scoring::format_compact_views,
     youtube_api::{
@@ -168,13 +171,10 @@ impl AppStore {
         }
         self.recent_lookups.clear();
         cx.emit(StoreEvent::RecentLookupsUpdated);
-        let msg = self.locale.pick(
-            "Cleared recent lookup history.",
-            "已清空最近直拆与搜索历史。",
-        );
+        let msg = SharedString::new_static(tr_cl::toast_cleared_recent_lookups(self.locale));
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Info,
-            message: msg.into(),
+            message: msg,
         });
         cx.notify();
 
@@ -220,13 +220,10 @@ impl AppStore {
     pub fn bind_and_open_my_channel(&mut self, raw_input: &str, cx: &mut Context<Self>) {
         let trimmed = raw_input.trim();
         if trimmed.is_empty() {
-            let msg = self.locale.pick(
-                "Enter your YouTube @handle, channel URL, or UC... channel ID.",
-                "请输入你的 YouTube @handle、频道主页链接或 UC... 频道 ID。",
-            );
+            let msg = SharedString::new_static(tr_cl::toast_enter_my_channel(self.locale));
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Warning,
-                message: msg.into(),
+                message: msg,
             });
             return;
         }
@@ -237,13 +234,11 @@ impl AppStore {
             Some(QuickSearchTarget::ChannelId(cid)) => (ChannelLookupRef::Id(cid.clone()), cid),
             _ => {
                 if trimmed.contains(char::is_whitespace) {
-                    let msg = self.locale.pick(
-                        "Invalid YouTube channel handle or URL.",
-                        "无效的 YouTube 频道 @handle 或链接格式。",
-                    );
+                    let msg =
+                        SharedString::new_static(tr_cl::toast_invalid_channel_input(self.locale));
                     cx.emit(StoreEvent::Notify {
                         kind: NotificationType::Warning,
-                        message: msg.into(),
+                        message: msg,
                     });
                     return;
                 }
@@ -275,16 +270,8 @@ impl AppStore {
         self.settings.my_channel_handle.clone_from(&handle);
         self.persist_preferences_async(cx);
 
-        let msg: SharedString = match self.locale {
-            Locale::En => {
-                format!("Bound {} ({handle}) as My Channel.", target.channel_title).into()
-            }
-            Locale::ZhCn => format!(
-                "已将 {} ({handle}) 绑定为「我的频道」对标基线。",
-                target.channel_title
-            )
-            .into(),
-        };
+        let msg: SharedString =
+            tr_cl::toast_bound_my_channel(self.locale, &target.channel_title, &handle).into();
         cx.emit(StoreEvent::CreatorLabUpdated);
         cx.emit(StoreEvent::SettingsUpdated);
         cx.emit(StoreEvent::Notify {
@@ -317,15 +304,12 @@ impl AppStore {
         if matches!(&self.active_nav, NavTarget::CreatorLab(cid) if cid.is_empty()) {
             self.active_creator_channel_id = None;
         }
-        let msg = self.locale.pick(
-            "Unbound My Channel benchmark.",
-            "已解除「我的频道」个人对标绑定。",
-        );
+        let msg = SharedString::new_static(tr_cl::toast_unbound_my_channel(self.locale));
         cx.emit(StoreEvent::CreatorLabUpdated);
         cx.emit(StoreEvent::SettingsUpdated);
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Info,
-            message: msg.into(),
+            message: msg,
         });
         cx.notify();
 
@@ -388,9 +372,9 @@ impl AppStore {
                 let meta = format!(
                     "{} {} · {} {}",
                     format_compact_views(prof.subs),
-                    self.locale.strings().metric_subs,
+                    radar::metric_subs(self.locale),
                     prof.sample_count,
-                    self.locale.pick("long-form", "期长片")
+                    tr_cl::unit_longform(self.locale)
                 );
                 self.record_recent_lookup(
                     RecentLookup::for_channel(
@@ -435,12 +419,7 @@ impl AppStore {
         self.creator_lab_generation = self.creator_lab_generation.wrapping_add(1);
         let generation = self.creator_lab_generation;
         let locale = self.locale;
-        let status_label: SharedString = match locale {
-            Locale::En => format!("Analyzing {target_label} (50-upload Creator Lab DNA)...").into(),
-            Locale::ZhCn => {
-                format!("正在深度建档 {target_label}（拉取近 50 期长片清洗对照）...").into()
-            }
-        };
+        let status_label: SharedString = tr_cl::job_analyzing_dna(locale, &target_label).into();
         self.creator_lab_loading = true;
         self.creator_lab_status = status_label;
         cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
@@ -460,7 +439,13 @@ impl AppStore {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    execute_creator_lab_job(&paths, &channel_ref, is_self, &proxy_uri, force_refresh)
+                    execute_creator_lab_job(
+                        &paths,
+                        &channel_ref,
+                        is_self,
+                        &proxy_uri,
+                        force_refresh,
+                    )
                 })
                 .await;
 
@@ -485,16 +470,9 @@ impl AppStore {
                         let total_wall = profile.recent_uploads.len();
                         store.apply_creator_lab_profile(*profile, true, cx);
                         cx.emit(StoreEvent::QuotaUpdated(quota));
-                        let msg: SharedString = match store.locale {
-                            Locale::En => format!(
-                                "Creator Lab ready for {ch_title}: {sample_cnt} matured long-form ({total_wall} on wall)."
-                            )
-                            .into(),
-                            Locale::ZhCn => format!(
-                                "已生成 {ch_title} 作者档案：{sample_cnt} 期成熟样本（视觉墙 {total_wall} 期）。"
-                            )
-                            .into(),
-                        };
+                        let msg: SharedString =
+                            tr_cl::toast_dna_ready(store.locale, &ch_title, sample_cnt, total_wall)
+                                .into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Success,
                             message: msg,
@@ -502,16 +480,8 @@ impl AppStore {
                     }
                     Ok(CreatorLabJobOutcome::MissingApiKey) => {
                         store.has_api_key = false;
-                        let msg: SharedString = match store.locale {
-                            Locale::En => format!(
-                                "YouTube Data API v3 Key not configured. Open Settings ({PRIMARY_MOD}+,) to save your key."
-                            )
-                            .into(),
-                            Locale::ZhCn => format!(
-                                "尚未配置 YouTube Data API v3 密钥，请按 {PRIMARY_MOD}+, 打开设置填入密钥。"
-                            )
-                            .into(),
-                        };
+                        let msg: SharedString =
+                            radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Warning,
                             message: msg,
@@ -603,9 +573,9 @@ impl AppStore {
         let meta = format!(
             "{} {} · {} {}",
             format_compact_views(profile.subs),
-            self.locale.strings().metric_subs,
+            radar::metric_subs(self.locale),
             profile.sample_count,
-            self.locale.pick("long-form", "期长片")
+            tr_cl::unit_longform(self.locale)
         );
         let history_entry = RecentLookup::for_channel(
             cid.clone(),
@@ -688,9 +658,9 @@ impl AppStore {
             format!(
                 "{} {} · {} {}",
                 format_compact_views(result.subs),
-                self.locale.strings().metric_subs,
+                radar::metric_subs(self.locale),
                 result.outliers.len(),
-                self.locale.pick("uploads", "期长片")
+                radar::unit_uploads(self.locale)
             ),
             Utc::now().timestamp(),
         );

@@ -316,7 +316,9 @@ fn settings_v2_backward_compat_sanitization_and_full_roundtrip() -> TestResult {
     let custom = AppSettings {
         proxy_url: "none".to_owned(),
         my_channel_handle: "@myindiechannel".to_owned(),
-        locale: Locale::ZhCn,
+        locale: Locale::Ja,
+        follow_system_locale: false,
+        previous_locale: Some(Locale::ZhTw),
         theme: ThemePreference::System,
         theme_dark: "Catppuccin Mocha".to_owned(),
         theme_light: "Outspike Amber Ice Light".to_owned(),

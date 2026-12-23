@@ -146,27 +146,40 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
     assert_eq!(resolve_yt_dlp_proxy_arg(""), None);
     assert_eq!(resolve_yt_dlp_proxy_arg("   "), None);
 
-    // 10. Cross-platform modifier & credential vault helpers match target OS
+    // 10. Cross-platform modifier, 5-locale BCP-47 negotiation, built-in packs, & vault helpers
     let expected_mod = if cfg!(target_os = "macos") {
         "Cmd"
     } else {
         "Ctrl"
     };
     assert_eq!(PRIMARY_MOD, expected_mod);
-    assert!(
-        Locale::En
-            .strings()
-            .search_placeholder
-            .contains(&format!("({expected_mod}+K)"))
-    );
-    assert!(
-        Locale::ZhCn
-            .strings()
-            .search_placeholder
-            .contains(&format!("({expected_mod}+K)"))
-    );
-    assert_ne!(os_credential_vault_name(Locale::En), "");
-    assert_ne!(os_credential_vault_name(Locale::ZhCn), "");
+    for loc in Locale::ALL {
+        assert!(
+            outspike_core::i18n::tr::workspace::search_placeholder(loc, PRIMARY_MOD)
+                .contains(&format!("({expected_mod}+K)"))
+        );
+        assert_ne!(os_credential_vault_name(loc), "");
+    }
+
+    assert_eq!(Locale::negotiate_bcp47("en-US"), Some(Locale::En));
+    assert_eq!(Locale::negotiate_bcp47("zh-CN"), Some(Locale::ZhCn));
+    assert_eq!(Locale::negotiate_bcp47("zh-Hans-HK"), Some(Locale::ZhCn));
+    assert_eq!(Locale::negotiate_bcp47("zh_CN.UTF-8"), Some(Locale::ZhCn));
+    assert_eq!(Locale::negotiate_bcp47("zh-TW"), Some(Locale::ZhTw));
+    assert_eq!(Locale::negotiate_bcp47("zh-HK"), Some(Locale::ZhTw));
+    assert_eq!(Locale::negotiate_bcp47("zh-Hant"), Some(Locale::ZhTw));
+    assert_eq!(Locale::negotiate_bcp47("zh_TW.UTF-8"), Some(Locale::ZhTw));
+    assert_eq!(Locale::negotiate_bcp47("ja-JP"), Some(Locale::Ja));
+    assert_eq!(Locale::negotiate_bcp47("ko_KR.UTF-8"), Some(Locale::Ko));
+    assert_eq!(Locale::negotiate_bcp47("fr-FR"), None);
+
+    for pack in outspike_core::niche_presets::builtin_niche_packs() {
+        for loc in Locale::ALL {
+            assert_ne!(pack.display_name(loc), "");
+        }
+        assert_ne!(pack.display_name(Locale::Ja), pack.display_name(Locale::En));
+        assert_ne!(pack.display_name(Locale::Ko), pack.display_name(Locale::En));
+    }
     Ok(())
 }
 

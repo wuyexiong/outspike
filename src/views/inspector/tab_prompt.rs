@@ -21,36 +21,32 @@ use gpui_kit::{
 };
 use outspike_core::{
     forensics::{extract_comment_insights, parse_description_chapters},
-    i18n::Locale,
+    i18n::{Locale, active_ui_locale, tr::inspector},
     models::PromptTemplateKind,
     prompt_builder::{PromptContext, TranscriptBudget, build_forensic_prompt},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct TemplateSelectOption {
-    label: SharedString,
-    value: PromptTemplateKind,
+    kind: PromptTemplateKind,
 }
 
 impl SelectItem for TemplateSelectOption {
     type Value = PromptTemplateKind;
 
     fn title(&self) -> SharedString {
-        self.label.clone()
+        self.kind.title(active_ui_locale()).into()
     }
 
     fn value(&self) -> &Self::Value {
-        &self.value
+        &self.kind
     }
 }
 
-pub(super) fn build_prompt_template_options(locale: Locale) -> Vec<TemplateSelectOption> {
+pub(super) fn build_prompt_template_options() -> Vec<TemplateSelectOption> {
     PromptTemplateKind::ALL
         .into_iter()
-        .map(|kind| TemplateSelectOption {
-            label: kind.title(locale).into(),
-            value: kind,
-        })
+        .map(|kind| TemplateSelectOption { kind })
         .collect()
 }
 
@@ -208,7 +204,6 @@ impl InspectorView {
         let locale = rt.locale;
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
-        let s = locale.strings();
         let comment_cnt = materials.map_or(0, |m| m.comments.len());
         let transcript_cnt = materials.map_or(0, |m| m.transcript.len());
         let comments_ready = matches!(comments_state, CommentsLoadState::Loaded { .. });
@@ -252,10 +247,7 @@ impl InspectorView {
                             .text_size(rt.fs(11.2))
                             .font_bold()
                             .text_color(pal.text_sec)
-                            .child(locale.pick(
-                                "Forensic Teardown Perspective (4 Templates)",
-                                "专业法医拆解视角模板（4 套双语母版）",
-                            )),
+                            .child(inspector::prompt_perspective_label(locale)),
                     )
                     .child(full_width_select_box(
                         rt.sp(FILTER_CONTROL_HEIGHT),
@@ -275,10 +267,7 @@ impl InspectorView {
                             .text_size(rt.fs(11.2))
                             .font_bold()
                             .text_color(pal.text_sec)
-                            .child(locale.pick(
-                                "My Target Adaptation Niche (Optional)",
-                                "我的目标改编赛道（可选）",
-                            )),
+                            .child(inspector::prompt_target_niche_label(locale)),
                     )
                     .child(
                         div()
@@ -320,7 +309,7 @@ impl InspectorView {
                             .text_size(rt.fs(10.0))
                             .text_color(pal.text_sec)
                             .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.status_ok))
-                            .child(locale.pick("15-Upload Math", "15期基线数据")),
+                            .child(inspector::pill_15_upload_math(locale)),
                     )
                     .child(if comments_ready {
                         h_flex()
@@ -338,7 +327,7 @@ impl InspectorView {
                             .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.status_ok))
                             .child(format!(
                                 "{} ({comment_cnt})",
-                                locale.pick("Hot Comments", "热评")
+                                inspector::pill_hot_comments(locale)
                             ))
                             .into_any_element()
                     } else if has_api_key {
@@ -347,7 +336,7 @@ impl InspectorView {
                             .xsmall()
                             .loading(comments_loading)
                             .icon(IconName::MessageSquare)
-                            .label(locale.pick("+ Load Hot 20 (1 unit)", "+ 拉取热评 (1点)"))
+                            .label(inspector::btn_quick_load_comments(locale))
                             .on_click(|_, _, cx| {
                                 GlobalStore::get(cx).update(cx, |store, cx| {
                                     store.fetch_hot_comments_for_selected(false, cx);
@@ -367,7 +356,7 @@ impl InspectorView {
                             .font_family(mono_font.clone())
                             .text_size(rt.fs(10.0))
                             .text_color(pal.text_muted)
-                            .child(locale.pick("Comments: Unloaded", "热评: 未加载"))
+                            .child(inspector::pill_comments_unloaded(locale))
                             .into_any_element()
                     })
                     .child(
@@ -400,12 +389,10 @@ impl InspectorView {
                             .child(if transcript_ready {
                                 format!(
                                     "{} ({transcript_cnt})",
-                                    locale.pick("Hook+Script", "钩子+字幕")
+                                    inspector::pill_hook_plus_script(locale)
                                 )
                             } else {
-                                locale
-                                    .pick("No Captions (Degraded)", "无字幕 (已平滑降级)")
-                                    .to_owned()
+                                inspector::pill_no_captions_degraded(locale).to_owned()
                             }),
                     )
                     .when(chapters_cnt > 0, |el| {
@@ -425,7 +412,7 @@ impl InspectorView {
                                 .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.cyan))
                                 .child(format!(
                                     "{} ({chapters_cnt})",
-                                    locale.pick("Chapters", "官方章节")
+                                    inspector::pill_chapters(locale)
                                 )),
                         )
                     })
@@ -446,7 +433,7 @@ impl InspectorView {
                                 .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.hot))
                                 .child(format!(
                                     "{} ({signal_cnt})",
-                                    locale.pick("Comment Signals", "评论矿脉")
+                                    inspector::pill_comment_signals(locale)
                                 )),
                         )
                     })
@@ -469,7 +456,7 @@ impl InspectorView {
                                 .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.hot))
                                 .child(format!(
                                     "{} ({retention_peak_cnt})",
-                                    locale.pick("Retention Peaks", "留存波峰")
+                                    inspector::pill_retention_peaks(locale)
                                 )),
                         )
                     })
@@ -482,10 +469,7 @@ impl InspectorView {
                                     .xsmall()
                                     .loading(forensics_loading)
                                     .icon(IconName::Flame)
-                                    .label(locale.pick(
-                                        "+ Load Retention (0 Quota)",
-                                        "+ 提取留存波峰 (0配额)",
-                                    ))
+                                    .label(inspector::btn_quick_load_retention(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.fetch_forensics_for_selected(false, cx);
@@ -509,7 +493,7 @@ impl InspectorView {
                                 .text_size(rt.fs(10.0))
                                 .text_color(pal.text_sec)
                                 .child(div().size(px(5.5)).rounded(px(99.0)).bg(pal.cyan))
-                                .child(locale.pick("Pacing Ref", "语速参考")),
+                                .child(inspector::pill_pacing_ref(locale)),
                         )
                     })
                     .when(has_sponsor, |el| {
@@ -544,7 +528,7 @@ impl InspectorView {
                             .text_size(rt.fs(11.0))
                             .font_semibold()
                             .text_color(pal.text_sec)
-                            .child(locale.pick("Transcript Context", "逐字稿注入长度")),
+                            .child(inspector::transcript_context_label(locale)),
                     )
                     .child(
                         h_flex()
@@ -588,15 +572,11 @@ impl InspectorView {
                     .w_full()
                     .h(rt.sp(PRIMARY_CTA_HEIGHT))
                     .icon(IconName::Copy)
-                    .label(s.action_copy_prompt)
+                    .label(inspector::action_copy_prompt(locale))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let prompt_markdown = this.build_current_forensic_prompt(cx);
-                        let toast_msg = cx
-                            .global::<GlobalStore>()
-                            .read(cx)
-                            .locale
-                            .strings()
-                            .toast_prompt_copied;
+                        let active_loc = cx.global::<GlobalStore>().read(cx).locale;
+                        let toast_msg = inspector::toast_prompt_copied(active_loc);
                         cx.write_to_clipboard(ClipboardItem::new_string(prompt_markdown));
                         window.push_notification((NotificationType::Success, toast_msg), cx);
                     })),
@@ -627,10 +607,7 @@ impl InspectorView {
                                     .font_bold()
                                     .text_color(pal.text_sec)
                                     .child(Icon::new(IconName::Database).size(px(11.5)))
-                                    .child(locale.pick(
-                                        "Source Dossier (Tool-Agnostic)",
-                                        "原始素材档案（工具无关事实包）",
-                                    )),
+                                    .child(inspector::source_dossier_strip_title(locale)),
                             )
                             .child(
                                 div()
@@ -651,11 +628,8 @@ impl InspectorView {
                                     .outline()
                                     .xsmall()
                                     .icon(IconName::Copy)
-                                    .label(locale.pick("Copy MD", "复制 MD"))
-                                    .tooltip(locale.pick(
-                                        "Copy tool-agnostic Source Dossier (Markdown, 0 quota)",
-                                        "复制工具无关原始素材档案 (Markdown，0 额外配额)",
-                                    ))
+                                    .label(inspector::btn_copy_md(locale))
+                                    .tooltip(inspector::tooltip_dossier_copy_md(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.copy_selected_source_dossier(false, cx);
@@ -667,11 +641,8 @@ impl InspectorView {
                                     .outline()
                                     .xsmall()
                                     .icon(IconName::Code)
-                                    .label(locale.pick("Copy JSON", "复制 JSON"))
-                                    .tooltip(locale.pick(
-                                        "Copy tool-agnostic Source Dossier (JSON, 0 quota)",
-                                        "复制工具无关原始素材档案 (JSON，0 额外配额)",
-                                    ))
+                                    .label(inspector::btn_copy_json(locale))
+                                    .tooltip(inspector::tooltip_dossier_copy_json(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.copy_selected_source_dossier(true, cx);
@@ -683,11 +654,8 @@ impl InspectorView {
                                     .outline()
                                     .xsmall()
                                     .icon(IconName::Download)
-                                    .label(locale.pick("Export .md", "导出 .md"))
-                                    .tooltip(locale.pick(
-                                        "Export tool-agnostic Source Dossier (.md to Downloads, 0 quota)",
-                                        "导出工具无关原始素材档案 (.md 至下载目录，0 额外配额)",
-                                    ))
+                                    .label(inspector::btn_export_md(locale))
+                                    .tooltip(inspector::tooltip_dossier_export_md(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.export_selected_source_dossier(false, cx);
@@ -699,11 +667,8 @@ impl InspectorView {
                                     .outline()
                                     .xsmall()
                                     .icon(IconName::FileText)
-                                    .label(locale.pick("Export .json", "导出 .json"))
-                                    .tooltip(locale.pick(
-                                        "Export tool-agnostic Source Dossier (.json to Downloads, 0 quota)",
-                                        "导出工具无关原始素材档案 (.json 至下载目录，0 额外配额)",
-                                    ))
+                                    .label(inspector::btn_export_json(locale))
+                                    .tooltip(inspector::tooltip_dossier_export_json(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.export_selected_source_dossier(true, cx);
@@ -737,10 +702,7 @@ impl InspectorView {
                                     .text_size(rt.fs(11.2))
                                     .font_bold()
                                     .text_color(pal.text_sec)
-                                    .child(locale.pick(
-                                        "Assembled Markdown Prompt Preview",
-                                        "实时组装 Markdown 拆解指令预览",
-                                    )),
+                                    .child(inspector::prompt_preview_header(locale)),
                             )
                             .child(
                                 div()

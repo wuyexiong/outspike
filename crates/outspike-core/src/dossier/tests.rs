@@ -275,18 +275,20 @@ Docs: https://cursor.com/?utm_source=yt
     assert_eq!(src.audience_questions_and_debates.len(), 2);
 
     let md_en = render_source_dossier_markdown(&dossier, Locale::En);
-    let md_zh = render_source_dossier_markdown(&dossier, Locale::ZhCn);
     assert!(md_en.contains("outspike.source_dossier.v1"));
     assert!(md_en.contains("6.7K/h"));
     assert!(md_en.contains("https://github.com/outspike/demo-agent"));
     assert!(md_en.contains("Architecture Deep Dive"));
     assert!(md_en.contains("Total monthly server bill dropped from $1,200 to $19."));
     assert!(md_en.contains("You forgot to mention backup snapshots"));
-    assert!(!contains_forbidden_emoji(&md_en));
-    assert!(!contains_forbidden_emoji(&md_zh));
     // Tool-agnostic check: zero downstream prompt directives or narrative template lock-in
     assert!(!md_en.contains("Required Deliverables"));
     assert!(!md_en.contains("Act 1"));
+    for loc in Locale::ALL {
+        let md_loc = render_source_dossier_markdown(&dossier, loc);
+        assert!(md_loc.contains("outspike.source_dossier.v1"));
+        assert!(!contains_forbidden_emoji(&md_loc));
+    }
 
     let json_str = serialize_source_dossier_json(&dossier)
         .unwrap_or_else(|e| panic!("dossier json serialize failed: {e}"));
@@ -385,7 +387,12 @@ fn multi_source_dossier_merges_shared_links_pain_points_and_rejects_out_of_bound
     assert!(md.contains("Links Cited Across Multiple Sources"));
     assert!(md.contains("Source one transcript."));
     assert!(md.contains("Source two transcript."));
-    assert!(!contains_forbidden_emoji(&md));
+    for loc in Locale::ALL {
+        let md_loc = render_source_dossier_markdown(&multi, loc);
+        assert!(md_loc.contains("vidM0000001"));
+        assert!(md_loc.contains("vidM0000002"));
+        assert!(!contains_forbidden_emoji(&md_loc));
+    }
 
     // 6 distinct videos -> rejected cleanly
     let six: Vec<SourceDossierInput> = (1..=6)
@@ -476,7 +483,7 @@ fn heading_above_url_unchaptered_transcript_and_discovery_reports_render_zero_em
         videos: vec![bare],
         generated_at_unix: 1_766_400_000,
     };
-    for loc in [Locale::En, Locale::ZhCn] {
+    for loc in Locale::ALL {
         let wl_md = render_watchlist_hot_markdown(&wl_report, loc);
         let sc_md = render_scan_discovery_markdown(&scan_report, loc);
         assert!(wl_md.contains("vidUNCH0001"));

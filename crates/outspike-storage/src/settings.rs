@@ -143,6 +143,10 @@ pub struct AppSettings {
     pub proxy_url: String,
     pub my_channel_handle: String,
     pub locale: Locale,
+    #[serde(default)]
+    pub follow_system_locale: bool,
+    #[serde(default)]
+    pub previous_locale: Option<Locale>,
     pub theme: ThemePreference,
     pub theme_dark: String,
     pub theme_light: String,
@@ -158,6 +162,8 @@ impl Default for AppSettings {
             proxy_url: DEFAULT_LOCAL_PROXY.to_owned(),
             my_channel_handle: String::new(),
             locale: Locale::En,
+            follow_system_locale: false,
+            previous_locale: None,
             theme: ThemePreference::Dark,
             theme_dark: DEFAULT_DARK_THEME_NAME.to_owned(),
             theme_light: DEFAULT_LIGHT_THEME_NAME.to_owned(),
@@ -191,6 +197,9 @@ impl AppSettings {
             self.theme_light = trimmed_light.to_owned();
         }
         self.ui_radius = self.ui_radius.map(|r| r.min(MAX_UI_RADIUS_PX));
+        if self.previous_locale == Some(self.locale) {
+            self.previous_locale = None;
+        }
         self
     }
 }

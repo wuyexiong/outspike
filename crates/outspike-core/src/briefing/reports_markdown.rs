@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     CoreResult,
-    i18n::Locale,
+    i18n::{Locale, tr},
     models::VideoOutlier,
     scoring::{format_compact_views, format_duration, round2},
 };
@@ -20,49 +20,39 @@ pub fn serialize_comparison_brief_json(brief: &TopicComparisonBrief) -> CoreResu
 }
 
 /// Renders a [`TopicComparisonBrief`] into a structured, zero-emoji Markdown briefing report.
+#[must_use]
 pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Locale) -> String {
     let mut out = String::with_capacity(6_144);
 
-    let _ = writeln!(
-        out,
-        "# {}",
-        locale.pick(
-            "Outspike Multi-Video Topic Comparison Brief",
-            "Outspike 多片横向对比选题简报"
-        )
-    );
+    let _ = writeln!(out, "# {}", tr::briefing::cmp_md_title(locale));
     let _ = writeln!(
         out,
         "\n> {}: `{}` | {}: {} | {}: {} | {}: {}x | {}: {} -- {}\n",
-        locale.pick("Platform", "平台"),
+        tr::briefing::lbl_platform(locale),
         brief.platform,
-        locale.pick("Videos Compared", "对比样本数"),
+        tr::briefing::cmp_lbl_videos_compared(locale),
         brief.video_count,
-        locale.pick("Median Views", "中位播放"),
+        tr::briefing::lbl_median_views(locale),
         format_compact_views(brief.summary.median_views),
-        locale.pick("Median Multiplier", "中位异常倍数"),
+        tr::briefing::cmp_lbl_median_mult(locale),
         brief.summary.median_multiplier,
-        locale.pick("Duration Band", "片长区间"),
+        tr::briefing::cmp_lbl_duration_band(locale),
         format_duration(brief.summary.min_duration_sec),
         format_duration(brief.summary.max_duration_sec)
     );
 
     // 1. Side-by-side matrix
-    let _ = writeln!(
-        out,
-        "## {}",
-        locale.pick("1. Side-by-Side Outlier Scorecard", "1. 横向硬指标对照表")
-    );
+    let _ = writeln!(out, "## {}", tr::briefing::cmp_sec1_scorecard(locale));
     let _ = writeln!(
         out,
         "| # | {} | {} | {} | {} | {} | {} | {} |",
-        locale.pick("Title", "标题"),
-        locale.pick("Channel (Subs)", "频道 (订阅)"),
-        locale.pick("Views", "播放"),
-        locale.pick("Mult", "倍数"),
-        locale.pick("V/Sub", "播粉比"),
-        locale.pick("Len", "时长"),
-        locale.pick("Cached Signals", "已缓存信号")
+        tr::briefing::col_title(locale),
+        tr::briefing::col_channel_subs(locale),
+        tr::briefing::col_views(locale),
+        tr::briefing::col_mult(locale),
+        tr::briefing::col_v_sub(locale),
+        tr::briefing::col_len(locale),
+        tr::briefing::cmp_col_cached_signals(locale)
     );
     let _ = writeln!(
         out,
@@ -106,49 +96,42 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
 
     // 2. Shared packaging & structural patterns
     let pkg = &brief.shared_packaging_patterns;
-    let _ = writeln!(
-        out,
-        "\n## {}",
-        locale.pick(
-            "2. Shared Packaging & Structural Patterns",
-            "2. 共性包装与结构规律"
-        )
-    );
+    let _ = writeln!(out, "\n## {}", tr::briefing::cmp_sec2_packaging(locale));
     let _ = writeln!(
         out,
         "- {}: {}--{} {} ({}: {:.1})",
-        locale.pick("Title Length", "标题字数"),
+        tr::briefing::cmp_lbl_title_length(locale),
         pkg.title_char_min,
         pkg.title_char_max,
-        locale.pick("chars", "字符"),
-        locale.pick("avg", "均值"),
+        tr::briefing::cmp_unit_chars(locale),
+        tr::briefing::cmp_lbl_avg_lower(locale),
         pkg.avg_title_chars
     );
     let _ = writeln!(
         out,
         "- {}: {}/{} {} | {}/{} {} | {}/{} {} | {}/{} {} | {}/{} {}",
-        locale.pick("Title Framing", "标题手法分布"),
+        tr::briefing::cmp_lbl_title_framing(locale),
         pkg.with_numbers_count,
         brief.video_count,
-        locale.pick("Numbers", "含数字"),
+        tr::briefing::cmp_lbl_numbers(locale),
         pkg.with_questions_count,
         brief.video_count,
-        locale.pick("Questions", "含问号"),
+        tr::briefing::cmp_lbl_questions(locale),
         pkg.with_negative_warnings_count,
         brief.video_count,
-        locale.pick("Negative/Warning", "否定警示"),
+        tr::briefing::cmp_lbl_neg_warning(locale),
         pkg.with_brackets_count,
         brief.video_count,
-        locale.pick("Brackets", "含括号"),
+        tr::briefing::cmp_lbl_brackets(locale),
         pkg.chapter_structured_count,
         brief.video_count,
-        locale.pick("Official Chapters", "含官方章节")
+        tr::briefing::cmp_lbl_has_chapters(locale)
     );
     if !pkg.shared_keywords.is_empty() {
         let _ = writeln!(
             out,
             "- {}: {}",
-            locale.pick("Overlapping Topic Keywords", "跨标题高频共现词"),
+            tr::briefing::cmp_lbl_shared_keywords(locale),
             pkg.shared_keywords.join(", ")
         );
     }
@@ -161,20 +144,13 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
         let _ = writeln!(
             out,
             "- {}: {}",
-            locale.pick("Shared Production Format Hints", "共性制作形态提示"),
+            tr::briefing::cmp_lbl_shared_prod_hints(locale),
             labels.join(" | ")
         );
     }
 
     // 3. Per-video hooks, chapters & retention peaks
-    let _ = writeln!(
-        out,
-        "\n## {}",
-        locale.pick(
-            "3. Per-Video Opening Hooks, Chapters & Retention Peaks",
-            "3. 分片开场钩子、官方章节与留存波峰对照"
-        )
-    );
+    let _ = writeln!(out, "\n## {}", tr::briefing::cmp_sec3_per_video(locale));
     for v in &brief.videos {
         let _ = writeln!(
             out,
@@ -184,9 +160,9 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
         let _ = writeln!(
             out,
             "- {}: {} | {}: {}",
-            locale.pick("Thumbnail", "高清封面"),
+            tr::briefing::cmp_lbl_thumbnail(locale),
             v.thumbnail_url,
-            locale.pick("Channel", "频道"),
+            tr::briefing::lbl_channel(locale),
             v.channel_handle
         );
         if let Some(ref note) = v.study_note
@@ -195,7 +171,7 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
             let _ = writeln!(
                 out,
                 "- {}: [{}] {}",
-                locale.pick("Creator Note", "拉片笔记"),
+                tr::briefing::cmp_lbl_creator_note(locale),
                 note.workflow_status.label(locale),
                 note.takeaway_note.trim()
             );
@@ -204,15 +180,15 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
             let _ = writeln!(
                 out,
                 "- {}: {}",
-                locale.pick("00:00-00:45 Golden Hook", "前 45 秒黄金钩子"),
+                tr::briefing::cmp_lbl_golden_hook(locale),
                 hook
             );
         } else {
             let _ = writeln!(
                 out,
                 "- {}: {}",
-                locale.pick("00:00-00:45 Golden Hook", "前 45 秒黄金钩子"),
-                locale.pick("(not cached locally yet)", "（本地尚未缓存逐字稿）")
+                tr::briefing::cmp_lbl_golden_hook(locale),
+                tr::briefing::cmp_hook_not_cached(locale)
             );
         }
         if !v.chapters.is_empty() {
@@ -224,16 +200,12 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
             let _ = writeln!(
                 out,
                 "- {}: {}",
-                locale.pick("Chapters", "官方章节"),
+                tr::briefing::cmp_lbl_chapters_short(locale),
                 outline.join(" -> ")
             );
         }
         if !v.retention_peaks.is_empty() {
-            let _ = writeln!(
-                out,
-                "- {}:",
-                locale.pick("Most Replayed Peaks", "Most Replayed 留存波峰")
-            );
+            let _ = writeln!(out, "- {}:", tr::briefing::cmp_lbl_most_replayed(locale));
             for pk in v.retention_peaks.iter().take(3) {
                 let spoken = pk
                     .transcript_excerpt
@@ -253,23 +225,9 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
     }
 
     // 4. Cross-video audience unmet demands
-    let _ = writeln!(
-        out,
-        "\n## {}",
-        locale.pick(
-            "4. Cross-Video Unmet Audience Demands & Pain Points",
-            "4. 跨片评论区聚合：观众共同未满足痛点与催更矿脉"
-        )
-    );
+    let _ = writeln!(out, "\n## {}", tr::briefing::cmp_sec4_demands(locale));
     if brief.shared_unmet_demands.is_empty() {
-        let _ = writeln!(
-            out,
-            "{}",
-            locale.pick(
-                "(No cached audience comments available across the selected videos yet.)",
-                "（所选视频本地尚无已缓存高赞热评；可在拆解台拉取热评后再次零配额生成。）"
-            )
-        );
+        let _ = writeln!(out, "{}", tr::briefing::cmp_empty_demands(locale));
     } else {
         for d in &brief.shared_unmet_demands {
             let _ = writeln!(
@@ -286,14 +244,7 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
     }
 
     if !brief.cross_video_hotspots.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n## {}",
-            locale.pick(
-                "5. Cross-Video High-Resonance Moments",
-                "5. 跨片高共鸣/高回看瞬间"
-            )
-        );
+        let _ = writeln!(out, "\n## {}", tr::briefing::cmp_sec5_hotspots(locale));
         for hs in &brief.cross_video_hotspots {
             let ex = hs.excerpt.as_deref().map_or_else(String::new, |s| {
                 format!(" -- \"{}\"", collapse_and_truncate(s, 180))
@@ -308,14 +259,7 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
 
     // 6. Differentiation checklist
     if !brief.differentiation_angles.is_empty() {
-        let _ = writeln!(
-            out,
-            "\n## {}",
-            locale.pick(
-                "6. Evidence-Backed Differentiation Notes",
-                "6. 基于实证的差异化定题切入建议"
-            )
-        );
+        let _ = writeln!(out, "\n## {}", tr::briefing::cmp_sec6_diff_notes(locale));
         for line in &brief.differentiation_angles {
             let _ = writeln!(out, "- {line}");
         }
@@ -324,7 +268,8 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
     out
 }
 
-/// Builds a ready-to-paste bilingual AI Differentiation & Next-Video Synthesis Prompt from a [`TopicComparisonBrief`].
+/// Builds a ready-to-paste 5-locale AI Differentiation & Next-Video Synthesis Prompt from a [`TopicComparisonBrief`].
+#[must_use]
 pub fn build_comparison_ai_prompt(
     brief: &TopicComparisonBrief,
     target_niche: Option<&str>,
@@ -334,50 +279,16 @@ pub fn build_comparison_ai_prompt(
     let niche = target_niche
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            locale.pick(
-                "my creator channel / next episode topic",
-                "我的频道 / 下一期准备开拍的选题方向",
-            )
-        });
+        .unwrap_or_else(|| tr::briefing::cmp_default_target_niche(locale));
 
-    match locale {
-        Locale::En => format!(
-            "# Role: YouTube Multi-Outlier Topic Strategist & Packaging Architect\n\
-             You are analyzing **{count} proven YouTube outliers** side-by-side to eliminate single-video survivor bias and synthesize a superior, differentiated next episode for **{niche}**.\n\n\
-             {md_brief}\n\
-             ## Required Differentiation Deliverables\n\
-             1. **Validated Core Demand (Zero Survivor Bias)**: What underlying curiosity, pain point, or desire consistently pulled views across all {count} videos, independent of individual creator luck?\n\
-             2. **Packaging White Space (Title x 180px Thumbnail)**: Identify what every incumbent repeated in titles/thumbnails and design **3 differentiated [180px Visual Concept + Anti-Parrot Title]** options that stand out in the same feed.\n\
-             3. **Exploit Unmet Comment Gaps**: Turn the cross-video audience questions, follow-up requests, and omissions above into the #1 unfair value advantage of my episode.\n\
-             4. **Winning Act-by-Act StoryBlueprint (No Stiff Script Templates)**: Outline a 5-act psychological intent blueprint (00:00-00:45 click-confirmation hook through final payoff), specifying what proof asset each act needs and how to beat the incumbents' retention peaks.\n",
-            count = brief.video_count,
-        ),
-        Locale::ZhCn => format!(
-            "# 角色设定：YouTube 多片横向定题与差异化包装总策划\n\
-             请基于下方 **{count} 条已验证低粉爆款** 的横向对照证据包，剔除单片幸存者偏差，面向【**{niche}**】输出一套稳赢现有竞品的下一期差异化选题与结构方案。\n\n\
-             {md_brief}\n\
-             ## 必须输出的四项差异化定题交付物\n\
-             1. **剥离幸存者偏差后的真需求共识**：这 {count} 条爆款共同验证了观众哪一个核心刚需/好奇缺口，剔除掉单一作者的偶然红利？\n\
-             2. **信息流包装空白区（封面 x 标题反同质化）**：指出这 {count} 条竞品在标题句式与封面套路上的趋同点，给出 **3 组差异化【180px 手机端极简封面锚点 + 不复读互补标题】** 方案。\n\
-             3. **评论区未满足痛点绝杀**：从上方跨视频聚合的观众追问、催更与遗漏争议中，提炼 2--3 个现有爆款都没讲透的增量价值点，作为我这一期的核心卖点。\n\
-             4. **分幕心理意图蓝图（拒绝死板话术模板）**：输出一份 5 幕叙事意图蓝图（覆盖前 15 秒兑现、前 45 秒留存开环、中段实证升级、高潮波峰与结尾收束），明确每幕的心理抓手与所需实证画面素材。\n",
-            count = brief.video_count,
-        ),
-    }
+    tr::briefing::cmp_ai_prompt(locale, brief.video_count, niche, &md_brief)
 }
 
 /// Renders an [`AtomSearchReport`] as clean Markdown.
+#[must_use]
 pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) -> String {
     let mut out = String::with_capacity(2_048);
-    let _ = writeln!(
-        out,
-        "# {}",
-        locale.pick(
-            "Outspike Local Atoms & Study Notes Search",
-            "Outspike 本地爆款元件与复盘笔记检索"
-        )
-    );
+    let _ = writeln!(out, "# {}", tr::briefing::atom_md_title(locale));
 
     let mut filter_parts = BTreeMap::new();
     if let Some(ref k) = report.filters.kind {
@@ -393,7 +304,7 @@ pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) ->
         filter_parts.insert("query", q.clone());
     }
     let filter_desc = if filter_parts.is_empty() {
-        locale.pick("all local records", "全部本地记录").to_owned()
+        tr::briefing::atom_filter_all_records(locale).to_owned()
     } else {
         filter_parts
             .into_iter()
@@ -405,9 +316,9 @@ pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) ->
     let _ = writeln!(
         out,
         "\n> {}: {} | {}: {}\n",
-        locale.pick("Filters", "检索条件"),
+        tr::briefing::atom_lbl_filters(locale),
         filter_desc,
-        locale.pick("Total Matches", "命中条数"),
+        tr::briefing::atom_lbl_total_matches(locale),
         report.total_matches
     );
 
@@ -415,7 +326,7 @@ pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) ->
         let _ = writeln!(
             out,
             "## {} ({})",
-            locale.pick("Atomic Swipe Library", "原子级爆款元件"),
+            tr::briefing::atom_sec_swipe_library(locale),
             report.atoms.len()
         );
         for atom in &report.atoms {
@@ -441,7 +352,7 @@ pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) ->
                 let _ = writeln!(
                     out,
                     "  - {}: {}",
-                    locale.pick("Note", "备注"),
+                    tr::briefing::atom_lbl_note(locale),
                     atom.takeaway_note.trim()
                 );
             }
@@ -452,7 +363,7 @@ pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) ->
         let _ = writeln!(
             out,
             "\n## {} ({})",
-            locale.pick("Video Study Notes", "单视频复盘笔记"),
+            tr::briefing::atom_sec_study_notes(locale),
             report.study_notes.len()
         );
         for note in &report.study_notes {
@@ -481,7 +392,7 @@ pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) ->
                 let _ = writeln!(
                     out,
                     "  - {}: {}",
-                    locale.pick("Takeaway", "复盘要点"),
+                    tr::briefing::atom_lbl_takeaway(locale),
                     note.takeaway_note.trim()
                 );
             }
@@ -489,14 +400,7 @@ pub fn render_atom_search_markdown(report: &AtomSearchReport, locale: Locale) ->
     }
 
     if report.total_matches == 0 {
-        let _ = writeln!(
-            out,
-            "{}",
-            locale.pick(
-                "(No matching atoms or study notes found in local SQLite.)",
-                "（本地 SQLite 中未检索到匹配的元件或复盘笔记。）"
-            )
-        );
+        let _ = writeln!(out, "{}", tr::briefing::atom_empty_results(locale));
     }
 
     out
@@ -512,33 +416,30 @@ fn format_cli_age_compact(v: &VideoOutlier) -> String {
 }
 
 /// Renders a [`WatchlistHotReport`] as clean, zero-emoji Markdown.
+#[must_use]
 pub fn render_watchlist_hot_markdown(report: &WatchlistHotReport, locale: Locale) -> String {
     let mut out = String::with_capacity(4_096);
-    let _ = writeln!(
-        out,
-        "# {}",
-        locale.pick("Outspike Watchlist Hot Feed", "Outspike 分组频道热点雷达")
-    );
+    let _ = writeln!(out, "# {}", tr::briefing::wl_md_title(locale));
     let group_label = report
         .group
         .as_deref()
-        .unwrap_or_else(|| locale.pick("All Groups", "全部分组"));
+        .unwrap_or_else(|| tr::briefing::wl_all_groups(locale));
     let _ = writeln!(
         out,
         "\n> {}: `{}` | {}: `{}d` | {}: {} | {}: {} | {}: {} | {}: {} | {}: {}\n",
-        locale.pick("Source", "数据来源"),
+        tr::briefing::wl_lbl_data_source(locale),
         report.data_source,
-        locale.pick("Window", "窗口"),
+        tr::briefing::lbl_window(locale),
         report.days,
-        locale.pick("Group", "分组"),
+        tr::briefing::wl_lbl_group(locale),
         group_label,
-        locale.pick("Duration", "时长"),
+        tr::briefing::lbl_duration(locale),
         report.duration_mode.label(locale),
-        locale.pick("Sort", "排序"),
+        tr::briefing::wl_lbl_sort(locale),
         report.sort_by.label(locale),
-        locale.pick("Channels", "频道数"),
+        tr::briefing::wl_lbl_channels(locale),
         report.tracked_channel_count,
-        locale.pick("Videos", "视频数"),
+        tr::briefing::wl_lbl_videos(locale),
         report.video_count
     );
 
@@ -546,38 +447,28 @@ pub fn render_watchlist_hot_markdown(report: &WatchlistHotReport, locale: Locale
         let _ = writeln!(
             out,
             "- {}: {} ({})\n",
-            locale.pick(
-                "Skipped RSS Channels (429/Timeout)",
-                "跳过 RSS 频道 (429/超时)"
-            ),
+            tr::briefing::wl_lbl_skipped_rss(locale),
             report.rss_failed_channels.len(),
             report.rss_failed_channels.join(", ")
         );
     }
 
     if report.videos.is_empty() {
-        let _ = writeln!(
-            out,
-            "{}",
-            locale.pick(
-                "(No videos matched the selected Watchlist group, window, and duration filter.)",
-                "（当前分组、时间窗与时长条件下暂无匹配视频。）"
-            )
-        );
+        let _ = writeln!(out, "{}", tr::briefing::wl_empty_results(locale));
         return out;
     }
 
     let _ = writeln!(
         out,
         "| # | {} | {} | {} | {} | {} | {} | {} | {} |",
-        locale.pick("Title", "标题"),
-        locale.pick("Channel (Subs)", "频道 (订阅)"),
-        locale.pick("Views", "播放"),
-        locale.pick("VPH", "小时流速"),
-        locale.pick("Daily", "日均"),
-        locale.pick("Mult", "倍数"),
-        locale.pick("Len", "时长"),
-        locale.pick("Age", "发布")
+        tr::briefing::col_title(locale),
+        tr::briefing::col_channel_subs(locale),
+        tr::briefing::col_views(locale),
+        tr::briefing::lbl_vph(locale),
+        tr::briefing::col_daily(locale),
+        tr::briefing::col_mult(locale),
+        tr::briefing::col_len(locale),
+        tr::briefing::col_age(locale)
     );
     let _ = writeln!(
         out,
@@ -606,67 +497,61 @@ pub fn render_watchlist_hot_markdown(report: &WatchlistHotReport, locale: Locale
 }
 
 /// Renders a [`ScanDiscoveryReport`] as clean, zero-emoji Markdown.
+#[must_use]
 pub fn render_scan_discovery_markdown(report: &ScanDiscoveryReport, locale: Locale) -> String {
     let mut out = String::with_capacity(4_096);
     let _ = writeln!(
         out,
         "# {}: {}",
-        locale.pick("Outspike Discovery Scan", "Outspike 赛道扫描发现报告"),
+        tr::briefing::scan_md_title(locale),
         report.pack_name
     );
     let dur_scope = if report.include_long {
-        locale.pick("4m+ (incl. >20m)", "4分+ (含>20分深度长片)")
+        tr::briefing::scan_dur_4m_plus(locale)
     } else {
-        locale.pick("4-20m", "4-20分")
+        tr::briefing::scan_dur_4_20m(locale)
     };
     let _ = writeln!(
         out,
         "\n> {}: `{}` (`{}`) | {}: {} | {}: `{}d` | {}: `{}` | {}: {} | {}: {} | {}: `{}` | {}: {} | {}: {}\n",
-        locale.pick("Target", "目标"),
+        tr::briefing::scan_lbl_target(locale),
         report.pack_id,
         report.target_kind,
-        locale.pick("Mode", "模式"),
+        tr::briefing::scan_lbl_mode(locale),
         report.mode.label(locale),
-        locale.pick("Window", "窗口"),
+        tr::briefing::lbl_window(locale),
         report.days,
-        locale.pick("Order", "检索排序"),
+        tr::briefing::scan_lbl_order(locale),
         report.search_order.as_api_param(),
-        locale.pick("Duration", "检索时长"),
+        tr::briefing::scan_lbl_duration(locale),
         dur_scope,
-        locale.pick("Sort", "本地排序"),
+        tr::briefing::scan_lbl_local_sort(locale),
         report.sort_by.label(locale),
-        locale.pick("Source", "来源"),
+        tr::briefing::scan_lbl_source(locale),
         report.data_source,
-        locale.pick("Quota Spent", "消耗配额"),
+        tr::briefing::scan_lbl_quota_spent(locale),
         report.quota_units_spent,
-        locale.pick("Videos", "命中数"),
+        tr::briefing::scan_lbl_hit_count(locale),
         report.video_count
     );
 
     if report.videos.is_empty() {
-        let _ = writeln!(
-            out,
-            "{}",
-            locale.pick(
-                "(No videos matched the selected scan mode and time window.)",
-                "（当前模式与时间窗口下暂无命中视频。）"
-            )
-        );
+        let _ = writeln!(out, "{}", tr::briefing::scan_empty_results(locale));
         return out;
     }
 
     let _ = writeln!(
         out,
         "| # | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
-        locale.pick("Title", "标题"),
-        locale.pick("Channel (Subs)", "频道 (订阅)"),
-        locale.pick("Views", "播放"),
-        locale.pick("VPH", "小时流速"),
-        locale.pick("Vel Mult", "流速倍数"),
-        locale.pick("Mult", "均值倍数"),
-        locale.pick("V/Sub", "播粉比"),
-        locale.pick("Len", "时长"),
-        locale.pick("Age", "发布")
+        tr::briefing::col_title(locale),
+        tr::briefing::col_channel_subs(locale),
+        tr::briefing::col_views(locale),
+        tr::briefing::lbl_vph(locale),
+        tr::briefing::scan_col_vel_mult(locale),
+        tr::briefing::scan_col_mult_median(locale),
+        tr::briefing::col_v_sub(locale),
+        tr::briefing::col_len(locale),
+        tr::briefing::col_age(locale)
     );
     let _ = writeln!(
         out,

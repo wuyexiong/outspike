@@ -1,0 +1,1133 @@
+# Center Radar Grid, Filter Bar, Compact Table, Feed Shadow-Boxing, Compare Bar, and Scan Jobs.
+
+[badge_streak]
+en = "STREAK"
+zh_cn = "连爆号"
+zh_tw = "連爆號"
+ja = "連続ヒット"
+ko = "연속 흥행"
+
+[badge_mined]
+en = "MINED"
+zh_cn = "顺藤摸瓜"
+zh_tw = "順藤摸瓜"
+ja = "芋づる発掘"
+ko = "연쇄 발굴"
+
+[badge_note]
+en = "Note"
+zh_cn = "笔记"
+zh_tw = "筆記"
+ja = "メモ"
+ko = "메모"
+
+[metric_views]
+en = "Views"
+zh_cn = "该片总播放"
+zh_tw = "該片總觀看"
+ja = "再生回数"
+ko = "조회수"
+
+[metric_channel_median]
+en = "Median"
+zh_cn = "平时长片中位数"
+zh_tw = "平時長片中位數"
+ja = "通常中央値"
+ko = "평소 중앙값"
+
+[metric_views_per_day]
+en = "Velocity"
+zh_cn = "日均增速"
+zh_tw = "日均增速"
+ja = "日次速度"
+ko = "일일 속도"
+
+[metric_views_per_hour]
+en = "VPH"
+zh_cn = "小时增速"
+zh_tw = "小時增速"
+ja = "時間速度"
+ko = "시간 속도"
+
+[metric_subs]
+en = "subs"
+zh_cn = "订"
+zh_tw = "訂"
+ja = "登録"
+ko = "구독"
+
+[metric_views_to_subs]
+en = "Sub"
+zh_cn = "播粉比"
+zh_tw = "觀訂比"
+ja = "対登録"
+ko = "구독비"
+
+[age_just_now]
+en = "just now"
+zh_cn = "刚刚"
+zh_tw = "剛剛"
+ja = "たった今"
+ko = "방금 전"
+
+[age_mins_ago]
+en = "{mins}m ago"
+zh_cn = "{mins}分钟前"
+zh_tw = "{mins}分鐘前"
+ja = "{mins}分前"
+ko = "{mins}분 전"
+
+[age_hours_ago]
+en = "{hours}h ago"
+zh_cn = "{hours}小时前"
+zh_tw = "{hours}小時前"
+ja = "{hours}時間前"
+ko = "{hours}시간 전"
+
+[age_days_ago]
+en = "{days}d ago"
+zh_cn = "{days}天前"
+zh_tw = "{days}天前"
+ja = "{days}日前"
+ko = "{days}일 전"
+
+# Filter Bar & Options (`views/radar_grid/filter_bar.rs`)
+
+[filter_all]
+en = "All"
+zh_cn = "全部"
+zh_tw = "全部"
+ja = "すべて"
+ko = "전체"
+
+[filter_unlimited]
+en = "Any"
+zh_cn = "不限"
+zh_tw = "不限"
+ja = "制限なし"
+ko = "제한 없음"
+
+[filter_lang_any]
+en = "Any"
+zh_cn = "全语种"
+zh_tw = "全語種"
+ja = "全言語"
+ko = "모든 언어"
+
+[filter_max_subs]
+en = "Subs"
+zh_cn = "订阅上限"
+zh_tw = "訂閱上限"
+ja = "登録上限"
+ko = "구독 상한"
+
+[filter_min_multiplier]
+en = "Mult"
+zh_cn = "均值倍数"
+zh_tw = "均值倍數"
+ja = "異常倍率"
+ko = "평균 배수"
+
+[filter_time_window]
+en = "Window"
+zh_cn = "发布窗口"
+zh_tw = "發布期間"
+ja = "公開期間"
+ko = "업로드 기간"
+
+[filter_per_channel_cap]
+en = "Max/Ch"
+zh_cn = "同号限流"
+zh_tw = "同頻道上限"
+ja = "CH上限"
+ko = "채널당 상한"
+
+[filter_language]
+en = "Lang"
+zh_cn = "目标语种"
+zh_tw = "目標語種"
+ja = "対象言語"
+ko = "대상 언어"
+
+[filter_style]
+en = "Style"
+zh_cn = "内容形态"
+zh_tw = "內容形態"
+ja = "動画形式"
+ko = "콘텐츠 형태"
+
+[filter_include_long]
+en = ">20m"
+zh_cn = "含>20分"
+zh_tw = "含>20分"
+ja = ">20分含む"
+ko = ">20분 포함"
+
+[filter_include_long_tooltip]
+en = "Include >20min deep long-form videos when scanning YouTube (queries both 4-20m and >20m)"
+zh_cn = "扫描时额外包含 >20 分钟深度长片（同时检索 4-20 分钟与 >20 分钟长视频）"
+zh_tw = "掃描時額外包含 >20 分鐘深度長片（同時檢索 4-20 分鐘與 >20 分鐘長影片）"
+ja = "スキャン時に 20 分超の長尺解説動画も含めます（4〜20分と20分超の両方を検索）"
+ko = "스캔 시 20분 초과 심층 장편 영상을 함께 포함합니다 (4~20분 및 20분 초과 동시 검색)"
+
+[filter_sort_by]
+en = "Sort"
+zh_cn = "排序方式"
+zh_tw = "排序方式"
+ja = "並び順"
+ko = "정렬 기준"
+
+[win_24h]
+en = "24h"
+zh_cn = "24小时"
+zh_tw = "24小時"
+ja = "24時間"
+ko = "24시간"
+
+[win_5d]
+en = "5d"
+zh_cn = "5天"
+zh_tw = "5天"
+ja = "5日"
+ko = "5일"
+
+[win_7d]
+en = "7d"
+zh_cn = "7天"
+zh_tw = "7天"
+ja = "7日"
+ko = "7일"
+
+[win_14d]
+en = "14d"
+zh_cn = "14天"
+zh_tw = "14天"
+ja = "14日"
+ko = "14일"
+
+[win_30d]
+en = "30d"
+zh_cn = "30天"
+zh_tw = "30天"
+ja = "30日"
+ko = "30일"
+
+[win_90d]
+en = "90d"
+zh_cn = "90天"
+zh_tw = "90天"
+ja = "90日"
+ko = "90일"
+
+[win_180d]
+en = "180d"
+zh_cn = "180天"
+zh_tw = "180天"
+ja = "180日"
+ko = "180일"
+
+[win_365d]
+en = "365d"
+zh_cn = "365天"
+zh_tw = "365天"
+ja = "365日"
+ko = "365일"
+
+[per_channel_max_1]
+en = "Max 1"
+zh_cn = "最多 1 条"
+zh_tw = "最多 1 支"
+ja = "最大 1 本"
+ko = "최대 1개"
+
+[per_channel_max_2]
+en = "Max 2"
+zh_cn = "最多 2 条"
+zh_tw = "最多 2 支"
+ja = "最大 2 本"
+ko = "최대 2개"
+
+[view_grid_tooltip]
+en = "Cover Wall Grid (16:9 thumbnails)"
+zh_cn = "封面墙网格（16:9 比例大图）"
+zh_tw = "封面牆網格（16:9 比例大圖）"
+ja = "サムネ壁グリッド（16:9 サムネイル）"
+ko = "썸네일 월 그리드 (16:9 큰 썸네일)"
+
+[view_table_tooltip]
+en = "Compact Leaderboard Table (15-20 rows/screen)"
+zh_cn = "紧凑热榜视图（120Hz 同屏速扫 15-20 条）"
+zh_tw = "緊湊熱榜檢視（120Hz 同畫面速覽 15-20 支）"
+ja = "高密度ランキング表（1画面に15〜20件表示）"
+ko = "컴팩트 리더보드 테이블 (한 화면에 15~20행)"
+
+[btn_test_my_draft]
+en = "Test My Draft"
+zh_cn = "盲测草稿"
+zh_tw = "盲測草稿"
+ja = "下書き盲検"
+ko = "초안 블라인드"
+
+[btn_test_my_draft_tooltip]
+en = "180px Feed Shadow-Boxing: mix your local cover draft & title into real outliers"
+zh_cn = "180px 信息流封面 x 标题盲测沙盒：将本地草图混排进真实爆款网格"
+zh_tw = "180px 動態牆封面 x 標題盲測沙盒：將本機草圖混排進真實爆款網格"
+ja = "180px フィード盲検：ローカルのサムネ案とタイトルを実在ヒット動画に混ぜて比較"
+ko = "180px 피드 블라인드 테스트: 로컬 썸네일 초안과 제목을 실제 아웃라이어 목록에 혼합"
+
+[export_json_menu]
+en = "Export JSON (.json)"
+zh_cn = "导出 JSON (.json)"
+zh_tw = "匯出 JSON (.json)"
+ja = "JSON 書き出し (.json)"
+ko = "JSON 내보내기 (.json)"
+
+[export_csv_menu]
+en = "Export CSV (.csv)"
+zh_cn = "导出 CSV (.csv)"
+zh_tw = "匯出 CSV (.csv)"
+ja = "CSV 書き出し (.csv)"
+ko = "CSV 내보내기 (.csv)"
+
+# Compact Table (`views/radar_grid/compact_table.rs`)
+
+[table_age_mins]
+en = "{mins}m"
+zh_cn = "{mins}分"
+zh_tw = "{mins}分"
+ja = "{mins}分"
+ko = "{mins}분"
+
+[table_th_act]
+en = "ACT"
+zh_cn = "操作"
+zh_tw = "操作"
+ja = "操作"
+ko = "작업"
+
+[table_th_cover]
+en = "COVER"
+zh_cn = "封面"
+zh_tw = "封面"
+ja = "サムネ"
+ko = "썸네일"
+
+[table_th_title_channel]
+en = "TITLE / CHANNEL"
+zh_cn = "标题 / 频道"
+zh_tw = "標題 / 頻道"
+ja = "タイトル / CH"
+ko = "제목 / 채널"
+
+[table_th_vel_mult]
+en = "VEL x"
+zh_cn = "流速倍"
+zh_tw = "流速倍"
+ja = "初速x"
+ko = "속도x"
+
+[table_th_ch_mult]
+en = "CH x"
+zh_cn = "频道倍"
+zh_tw = "頻道倍"
+ja = "CHx"
+ko = "채널x"
+
+[table_th_views]
+en = "VIEWS"
+zh_cn = "总播放"
+zh_tw = "總觀看"
+ja = "再生数"
+ko = "조회수"
+
+[table_th_subs]
+en = "SUBS"
+zh_cn = "订阅"
+zh_tw = "訂閱"
+ja = "登録者"
+ko = "구독자"
+
+[table_th_age]
+en = "AGE(H)"
+zh_cn = "发布h"
+zh_tw = "發布h"
+ja = "経過h"
+ko = "경과h"
+
+# 180px Feed Shadow-Boxing (`outlier_card.rs` & `shadowbox_bar.rs`)
+
+[shadowbox_pick_cover_hint]
+en = "Pick a local cover image"
+zh_cn = "请选择本地封面草图"
+zh_tw = "請選擇本機封面草圖"
+ja = "ローカルのサムネ画像を選択"
+ko = "로컬 썸네일 초안 선택"
+
+[shadowbox_blind_hit_toast]
+en = "Blind test hit: {variant} (Feed slot #{pos})"
+zh_cn = "盲测点中：{variant}（信息流第 {pos} 位）"
+zh_tw = "盲測點中：{variant}（動態牆第 {pos} 位）"
+ja = "盲検ヒット：{variant}（フィード #{pos} 枠）"
+ko = "블라인드 적중: {variant} (피드 #{pos}번 슬롯)"
+
+[shadowbox_badge]
+en = "SHADOW BOX"
+zh_cn = "盲测草稿"
+zh_tw = "盲測草稿"
+ja = "盲検案"
+ko = "블라인드 초안"
+
+[shadowbox_title_a_placeholder]
+en = "Candidate Title A (e.g., I Tested 7 AI Workflows So You Don't Have To)"
+zh_cn = "候选标题 A（例如：我实测了 7 套 AI 工作流，结果完全出乎意料）"
+zh_tw = "候選標題 A（例如：我實測了 7 套 AI 工作流，結果完全出乎意料）"
+ja = "候補タイトル A（例：AIワークフロー7選を徹底検証した結果）"
+ko = "후보 제목 A (예: AI 워크플로우 7가지를 직접 검증해 봤습니다)"
+
+[shadowbox_title_b_placeholder]
+en = "Optional Title B for A/B blind test in the same feed..."
+zh_cn = "可选候选标题 B（同屏混排做 A/B 盲测对比）..."
+zh_tw = "可選候選標題 B（同畫面混排做 A/B 盲測對比）..."
+ja = "任意の候補タイトル B（同一フィード内で A/B 盲検比較）..."
+ko = "선택 후보 제목 B (동일 피드에서 A/B 블라인드 비교)..."
+
+[shadowbox_your_channel]
+en = "Your Channel"
+zh_cn = "你的频道"
+zh_tw = "你的頻道"
+ja = "自分のチャンネル"
+ko = "내 채널"
+
+[shadowbox_default_title_a]
+en = "Your Next Outlier Title (Type in Draft A above)"
+zh_cn = "你的下一期爆款候选标题（在上方输入草稿 A）"
+zh_tw = "你的下一支爆款候選標題（在上方輸入草稿 A）"
+ja = "次回ヒット候補タイトル（上の案 A に入力）"
+ko = "다음 아웃라이어 후보 제목 (위 초안 A에 입력)"
+
+[shadowbox_draft_a]
+en = "DRAFT A"
+zh_cn = "草稿 A"
+zh_tw = "草稿 A"
+ja = "案 A"
+ko = "초안 A"
+
+[shadowbox_draft_b]
+en = "DRAFT B"
+zh_cn = "草稿 B"
+zh_tw = "草稿 B"
+ja = "案 B"
+ko = "초안 B"
+
+[shadowbox_file_prompt]
+en = "Select Local Cover Draft (PNG / JPG / WebP)"
+zh_cn = "选择本地封面草图（PNG / JPG / WebP）"
+zh_tw = "選擇本機封面草圖（PNG / JPG / WebP）"
+ja = "ローカルのサムネ案を選択（PNG / JPG / WebP）"
+ko = "로컬 썸네일 초안 선택 (PNG / JPG / WebP)"
+
+[shadowbox_invalid_image_toast]
+en = "Please pick a PNG, JPG, or WebP image file."
+zh_cn = "请选择 PNG、JPG 或 WebP 格式的本地封面图片。"
+zh_tw = "請選擇 PNG、JPG 或 WebP 格式的本機封面圖片。"
+ja = "PNG、JPG、または WebP 形式の画像ファイルを選択してください。"
+ko = "PNG, JPG 또는 WebP 형식의 이미지 파일을 선택하세요."
+
+[shadowbox_header]
+en = "Feed Shadow-Boxing"
+zh_cn = "信息流草稿盲测"
+zh_tw = "動態牆草稿盲測"
+ja = "フィード盲検テスト"
+ko = "피드 블라인드 테스트"
+
+[shadowbox_pick_cover_btn]
+en = "Pick Cover (PNG/JPG)"
+zh_cn = "选择本地封面图"
+zh_tw = "選擇本機封面圖"
+ja = "サムネ画像を選択"
+ko = "썸네일 이미지 선택"
+
+[shadowbox_clear_cover_tooltip]
+en = "Clear cover image"
+zh_cn = "清除封面草图"
+zh_tw = "清除封面草圖"
+ja = "サムネ画像をクリア"
+ko = "썸네일 이미지 지우기"
+
+[shadowbox_empty_pack_tip]
+en = "Tip: scout a pack to surround your draft with real outliers."
+zh_cn = "提示：先扫描任一赛道，即可把草稿混排进真实爆款堆中盲测。"
+zh_tw = "提示：先掃描任一賽道，即可將草稿混排進真實爆款堆中盲測。"
+ja = "ヒント：パックをスキャンすると実在ヒット動画の中に下書きを混在できます。"
+ko = "팁: 니치 팩을 먼저 스캔하면 실제 아웃라이어 사이에 초안을 섞어 비교할 수 있습니다."
+
+[shadowbox_btn_shuffle]
+en = "Shuffle"
+zh_cn = "洗牌换位"
+zh_tw = "洗牌換位"
+ja = "位置シャッフル"
+ko = "위치 섞기"
+
+[shadowbox_btn_180px]
+en = "180px Feed"
+zh_cn = "180px 小图"
+zh_tw = "180px 小圖"
+ja = "180px 表示"
+ko = "180px 피드"
+
+[shadowbox_btn_blind_on]
+en = "Blind Mask: ON"
+zh_cn = "盲测伪装: 开"
+zh_tw = "盲測偽裝: 開"
+ja = "盲検マスク: ON"
+ko = "블라인드 마스크: 켜짐"
+
+[shadowbox_btn_blind_off]
+en = "Blind Mask"
+zh_cn = "盲测伪装"
+zh_tw = "盲測偽裝"
+ja = "盲検マスク"
+ko = "블라인드 마스크"
+
+[shadowbox_btn_light]
+en = "Light"
+zh_cn = "切浅色"
+zh_tw = "切淺色"
+ja = "ライト"
+ko = "라이트"
+
+[shadowbox_btn_dark]
+en = "Dark"
+zh_cn = "切深色"
+zh_tw = "切深色"
+ja = "ダーク"
+ko = "다크"
+
+[shadowbox_close_tooltip]
+en = "Close Shadow-Boxing"
+zh_cn = "关闭盲测沙盒"
+zh_tw = "關閉盲測沙盒"
+ja = "盲検テストを閉じる"
+ko = "블라인드 테스트 닫기"
+
+# Multi-Video Compare Bar & Source Dossier (`compare_bar.rs` & `compare_export.rs`)
+
+[compare_dossier_title]
+en = "Cross-Source Dossier (Tool-Agnostic Facts)"
+zh_cn = "跨源原始素材档案（工具无关事实包）"
+zh_tw = "跨來源原始素材檔案（工具無關事實包）"
+ja = "横断ソース資料（ツール非依存ファクト集）"
+ko = "교차 소스 도시에 (도구 독립 팩트 패키지)"
+
+[btn_copy_dossier_md]
+en = "Copy Dossier .md"
+zh_cn = "复制素材档案 MD"
+zh_tw = "複製素材檔案 MD"
+ja = "資料 MD コピー"
+ko = "도시에 MD 복사"
+
+[btn_copy_dossier_json]
+en = "Copy Dossier .json"
+zh_cn = "复制素材档案 JSON"
+zh_tw = "複製素材檔案 JSON"
+ja = "資料 JSON コピー"
+ko = "도시에 JSON 복사"
+
+[btn_export_dossier_md]
+en = "Export Dossier .md"
+zh_cn = "导出素材档案 .md"
+zh_tw = "匯出素材檔案 .md"
+ja = "資料 .md 書き出し"
+ko = "도시에 .md 내보내기"
+
+[btn_export_dossier_json]
+en = "Export Dossier .json"
+zh_cn = "导出素材档案 .json"
+zh_tw = "匯出素材檔案 .json"
+ja = "資料 .json 書き出し"
+ko = "도시에 .json 내보내기"
+
+[compare_status_ready]
+en = "Topic Compare Ready · 0 extra quota (reuses local SQLite cache)"
+zh_cn = "横向对比就绪 · 0 额外配额（复用本地 SQLite 缓存字幕/热评/留存波峰）"
+zh_tw = "橫向對比就緒 · 0 額外配額（重用本機 SQLite 快取字幕/熱評/留存波峰）"
+ja = "横断比較準備完了 · 追加消費 0 pt（ローカル SQLite キャッシュを再利用）"
+ko = "주제 비교 준비됨 · 추가 쿼터 0 (로컬 SQLite 캐시 재사용)"
+
+[compare_status_need_more]
+en = "Select 1 more video (2--5) to unlock Topic Compare Brief & AI Differentiation Prompt"
+zh_cn = "再勾选 1 条同主题视频（2--5 条）即可生成横向对比简报与 AI 差异化定题指令"
+zh_tw = "再勾選 1 支同主題影片（2--5 支）即可產生橫向對比簡報與 AI 差異化定題指令"
+ja = "あと 1 本（計 2〜5 本）選択すると横断比較ブリーフと AI 差別化プロンプトを生成できます"
+ko = "영상 1개를 더 선택(2~5개)하면 주제 비교 브리프 및 AI 차별화 프롬프트가 활성화됩니다"
+
+[btn_copy_ai_topic_prompt]
+en = "Copy AI Topic Prompt"
+zh_cn = "复制 AI 差异化定题"
+zh_tw = "複製 AI 差異化定題"
+ja = "AI 差別化プロンプト"
+ko = "AI 차별화 프롬프트 복사"
+
+[btn_copy_brief_md]
+en = "Copy Brief (.md)"
+zh_cn = "复制对比简报"
+zh_tw = "複製對比簡報"
+ja = "比較ブリーフをコピー"
+ko = "비교 브리프 복사 (.md)"
+
+[btn_export_md]
+en = "Export .md"
+zh_cn = "导出 .md"
+zh_tw = "匯出 .md"
+ja = ".md 書き出し"
+ko = ".md 내보내기"
+
+[btn_export_json]
+en = "Export .json"
+zh_cn = "导出 .json"
+zh_tw = "匯出 .json"
+ja = ".json 書き出し"
+ko = ".json 내보내기"
+
+[btn_add_to_watchlist_count]
+en = "Add to Watchlist ({count})"
+zh_cn = "加入观察分组 ({count})"
+zh_tw = "加入觀察分組 ({count})"
+ja = "ウォッチ追加 ({count})"
+ko = "워치리스트 추가 ({count})"
+
+[btn_add_to_watchlist_tooltip]
+en = "Batch-add selected videos' channels into an existing or new Watchlist group (auto-deduplicated)"
+zh_cn = "将已勾选视频所属频道自动去重并批量归入已有或新建观察分组"
+zh_tw = "將已勾選影片所屬頻道自動去重並批次歸入現有或新增觀察分組"
+ja = "選択した動画のチャンネルを重複除外してウォッチリストのグループへ一括追加"
+ko = "선택한 영상의 채널을 자동 중복 제거하여 기존 또는 새 워치리스트 그룹에 일괄 추가"
+
+[btn_clear]
+en = "Clear"
+zh_cn = "清空"
+zh_tw = "清空"
+ja = "クリア"
+ko = "비우기"
+
+[toast_no_visible_outliers_to_export]
+en = "No visible outliers to export under current filters."
+zh_cn = "当前筛选列表为空，暂无可导出的爆款数据。"
+zh_tw = "目前篩選清單為空，暫無可匯出的爆款資料。"
+ja = "現在のフィルタ条件で書き出し可能な動画がありません。"
+ko = "현재 필터 조건에서 내보낼 아웃라이어 영상이 없습니다."
+
+[toast_compare_max_limit]
+en = "Topic Compare supports up to {max} videos. Uncheck one before adding another."
+zh_cn = "多片横向对比最多同时勾选 {max} 条视频，请先取消一条后再添加。"
+zh_tw = "多片橫向對比最多同時勾選 {max} 支影片，請先取消一支後再新增。"
+ja = "横断比較は最大 {max} 本までです。1 本解除してから追加してください。"
+ko = "주제 비교는 최대 {max}개 영상까지 지원합니다. 하나를 해제한 뒤 추가하세요."
+
+[toast_select_video_copy_dossier]
+en = "Select a video first to copy its Source Dossier."
+zh_cn = "请先选择一条视频再复制原始素材档案。"
+zh_tw = "請先選擇一支影片再複製原始素材檔案。"
+ja = "ソース資料をコピーするには先に動画を選択してください。"
+ko = "소스 도시에를 복사하려면 먼저 영상을 선택하세요."
+
+[toast_select_video_export_dossier]
+en = "Select a video first to export its Source Dossier."
+zh_cn = "请先选择一条视频再导出原始素材档案。"
+zh_tw = "請先選擇一支影片再匯出原始素材檔案。"
+ja = "ソース資料を書き出すには先に動画を選択してください。"
+ko = "소스 도시에를 내보내려면 먼저 영상을 선택하세요."
+
+[toast_copied_single_dossier]
+en = "Copied Source Dossier ({fmt}) to clipboard (0 quota)"
+zh_cn = "已复制原始素材档案 ({fmt}) 到剪贴板（0 额外配额）"
+zh_tw = "已複製原始素材檔案 ({fmt}) 到剪貼簿（0 額外配額）"
+ja = "ソース資料 ({fmt}) をクリップボードにコピーしました（消費 0 pt）"
+ko = "소스 도시에({fmt})를 클립보드에 복사했습니다 (추가 쿼터 0)"
+
+[toast_copied_multi_dossier]
+en = "Copied {count}-video Cross-Source Dossier ({fmt}) to clipboard (0 quota)"
+zh_cn = "已复制 {count} 条视频跨源原始素材档案 ({fmt}) 到剪贴板（0 额外配额）"
+zh_tw = "已複製 {count} 支影片跨來源原始素材檔案 ({fmt}) 到剪貼簿（0 額外配額）"
+ja = "{count} 本の横断ソース資料 ({fmt}) をクリップボードにコピーしました（消費 0 pt）"
+ko = "{count}개 영상 교차 소스 도시에({fmt})를 클립보드에 복사했습니다 (추가 쿼터 0)"
+
+[toast_select_compare_range]
+en = "Select {min}--{max} videos on the grid first to build a Topic Compare Brief."
+zh_cn = "请先在中栏卡片勾选 {min}--{max} 条视频再生成横向对比简报。"
+zh_tw = "請先在中欄卡片勾選 {min}--{max} 支影片再產生橫向對比簡報。"
+ja = "横断比較ブリーフを作成するには {min}〜{max} 本の動画を選択してください。"
+ko = "주제 비교 브리프를 생성하려면 먼저 그리드에서 {min}~{max}개 영상을 선택하세요."
+
+[toast_copied_compare_ai_prompt]
+en = "Copied AI Differentiation Topic Prompt for {count} videos (0 quota)"
+zh_cn = "已复制 {count} 条视频的 AI 差异化定题指令（0 额外配额）"
+zh_tw = "已複製 {count} 支影片的 AI 差異化定題指令（0 額外配額）"
+ja = "{count} 本の AI 差別化企画プロンプトをコピーしました（消費 0 pt）"
+ko = "{count}개 영상의 AI 차별화 기획 프롬프트를 복사했습니다 (추가 쿼터 0)"
+
+[toast_copied_compare_brief_md]
+en = "Copied Markdown Topic Compare Brief for {count} videos (0 quota)"
+zh_cn = "已复制 {count} 条视频的横向对比简报 Markdown（0 额外配额）"
+zh_tw = "已複製 {count} 支影片的橫向對比簡報 Markdown（0 額外配額）"
+ja = "{count} 本の横断比較ブリーフ Markdown をコピーしました（消費 0 pt）"
+ko = "{count}개 영상의 주제 비교 브리프 Markdown을 복사했습니다 (추가 쿼터 0)"
+
+# Context Banners & Empty States (`banners_empty.rs`)
+
+[direct_video_banner]
+en = "Direct Video Inspect: \"{title}\" (15-upload baseline ready · Discovery caps bypassed)"
+zh_cn = "链接直达拆解: \"{title}\" (已核算近15期基线 · 豁免赛道筛选上限)"
+zh_tw = "連結直達拆解: \"{title}\" (已核算近15期基線 · 豁免賽道篩選上限)"
+ja = "動画直接解剖: \"{title}\" (直近15本基準算出済 · 検索上限バイパス)"
+ko = "링크 직접 해부: \"{title}\" (최근 15편 기준선 산출 완료 · 필터 상한 우회)"
+
+[direct_channel_prefix]
+en = "Channel Scout"
+zh_cn = "频道直达扫描"
+zh_tw = "頻道直達掃描"
+ja = "チャンネル直接分析"
+ko = "채널 직접 스캔"
+
+[unit_uploads]
+en = "uploads"
+zh_cn = "期长片"
+zh_tw = "支長片"
+ja = "本の長尺"
+ko = "편 장편"
+
+[btn_creator_lab]
+en = "Creator Lab"
+zh_cn = "作者实验室"
+zh_tw = "頻道實驗室"
+ja = "チャンネル研究室"
+ko = "크리에이터 랩"
+
+[btn_back_to_all_cached]
+en = "Back to All Cached"
+zh_cn = "返回全部缓存"
+zh_tw = "返回全部快取"
+ja = "全キャッシュへ戻る"
+ko = "전체 캐시로 돌아가기"
+
+[custom_blitz_banner]
+en = "Universal Keyword Blitz: \"{kw}\" (Domain anchor unlocked · Organic & Shorts guards active)"
+zh_cn = "全领域突击检索: \"{kw}\" (已解锁全品类 · 投流假爆款与短视频守卫开启)"
+zh_tw = "全領域突擊檢索: \"{kw}\" (已解鎖全品類 · 投流假爆款與短片守衛開啟)"
+ja = "全ジャンル横断検索: \"{kw}\" (領域制限解除 · 広告スパイク＆Shorts除外有効)"
+ko = "전 분야 키워드 급습: \"{kw}\" (분야 제한 해제 · 광고성 스파이크 및 Shorts 가드 활성)"
+
+[btn_save_as_pack]
+en = "+ Save as Pack"
+zh_cn = "+ 存为赛道包"
+zh_tw = "+ 存為賽道包"
+ja = "+ パックとして保存"
+ko = "+ 니치 팩으로 저장"
+
+[saved_pipeline_header]
+en = "STUDY PIPELINE STATUS"
+zh_cn = "选题复盘推进状态"
+zh_tw = "選題複盤推進狀態"
+ja = "企画研究ステータス"
+ko = "기획 분석 진행 상태"
+
+[status_scanning]
+en = "Scanning YouTube outliers..."
+zh_cn = "正在穿透扫描 YouTube 低粉黑马爆款..."
+zh_tw = "正在穿透掃描 YouTube 低粉黑馬爆款..."
+ja = "YouTube 異常値ヒット動画をスキャン中..."
+ko = "YouTube 저구독 아웃라이어 스캔 중..."
+
+[empty_scouting_headline]
+en = "Scouting YouTube Outliers..."
+zh_cn = "正在穿透检索 YouTube 黑马爆款..."
+zh_tw = "正在穿透檢索 YouTube 黑馬爆款..."
+ja = "YouTube 異常値ヒットを探索中..."
+ko = "YouTube 아웃라이어 탐색 중..."
+
+[empty_saved_status_headline]
+en = "No Saved Videos in This Workflow Status"
+zh_cn = "当前选题推进状态下暂无收藏视频"
+zh_tw = "目前選題推進狀態下暫無收藏影片"
+ja = "このステータスの保存済み動画はありません"
+ko = "이 진행 상태에 저장된 영상이 없습니다"
+
+[empty_saved_status_sub]
+en = "Switch back to All Saved or update any video's study status in the right Teardown Inspector."
+zh_cn = "可切回「全部」查看全部收藏，或在右侧拆解工作台切换任意视频的复盘推进状态。"
+zh_tw = "可切回「全部」查看全部收藏，或在右側拆解工作台切換任意影片的複盤推進狀態。"
+ja = "「すべて」に戻すか、右側の解剖インスペクタで動画の研究ステータスを変更してください。"
+ko = "'전체'로 돌아가거나 우측 해부 인스펙터에서 영상의 분석 진행 상태를 변경하세요."
+
+[empty_saved_headline]
+en = "No Saved Bookmarks Yet"
+zh_cn = "暂无已收藏的样板视频"
+zh_tw = "暫無已收藏的樣板影片"
+ja = "保存済み動画はまだありません"
+ko = "아직 저장된 북마크 영상이 없습니다"
+
+[empty_saved_sub]
+en = "Click the bookmark icon on any outlier card to build your forensic swipe file."
+zh_cn = "点击任意爆款卡片左下角书签按钮，即可沉淀你的高点击选题样板库。"
+zh_tw = "點擊任意爆款卡片左下角書籤按鈕，即可累積你的高點閱選題樣板庫。"
+ja = "動画カード左下のブックマークを押して、高CTR企画のリファレンス庫を構築しましょう。"
+ko = "아웃라이어 카드 좌측 하단의 북마크 아이콘을 클릭해 나만의 레퍼런스 보드와 스와이프 파일을 구축하세요."
+
+[empty_wl_window_headline]
+en = "No Uploads in This Recency Window Yet"
+zh_cn = "该时间窗口下暂无关注作者新片缓存"
+zh_tw = "此時間範圍內暫無追蹤頻道的新片快取"
+ja = "この期間内の新着キャッシュ動画はありません"
+ko = "이 기간 내 추적 채널의 신규 업로드 캐시가 없습니다"
+
+[empty_wl_window_sub]
+en = "Click Refresh Watchlist to pull fresh uploads from tracked creators, or click any creator chip above to open their Creator Lab."
+zh_cn = "点击上方「刷新关注作者」主动拉取最新长片周报，或直接点击任一关注作者进入其 Creator Lab 专属频道页。"
+zh_tw = "點擊上方「RSS 今日快掃」或「深度強刷」拉取最新影片，或點擊任一頻道標籤開啟 Creator Lab。"
+ja = "上の「RSS高速スキャン」または「深層更新」で最新動画を取得するか、チャンネルチップから研究室を開けます。"
+ko = "상단의 'RSS 빠른 스캔' 또는 '심층 새로고침'으로 최신 영상을 가져오거나 채널 칩을 클릭해 크리에이터 랩을 여세요."
+
+[empty_wl_headline]
+en = "No Tracked Channels Yet"
+zh_cn = "暂无追踪中的黑马频道"
+zh_tw = "暫無追蹤中的黑馬頻道"
+ja = "追跡中のチャンネルはまだありません"
+ko = "아직 추적 중인 채널이 없습니다"
+
+[empty_wl_sub]
+en = "Select an outlier card and click +Watch in the right inspector, or paste any @handle in Cmd+K to study and watch creators."
+zh_cn = "选中任意异常爆款点击 +关注号，或在顶部 Cmd+K 直接粘贴 @handle 进入作者实验室后一键关注。"
+zh_tw = "選取任意異常爆款點擊 +追蹤，或在頂部搜尋欄貼上 @handle 進入頻道實驗室後一鍵追蹤。"
+ja = "動画カードの追加ボタンか右インスペクタの +ウォッチ、または検索欄に @handle を貼り付けて追跡できます。"
+ko = "아웃라이어 카드나 우측 인스펙터에서 +워치리스트를 누르거나 상단 검색창에 @handle을 붙여넣어 채널을 추적하세요."
+
+[empty_api_key_headline]
+en = "Configure YouTube Data API v3 Key to Start Scouting"
+zh_cn = "配置免费 YouTube Data API v3 密钥即可开始挖掘"
+zh_tw = "設定免費 YouTube Data API v3 金鑰即可開始挖掘"
+ja = "無料の YouTube Data API v3 キーを設定して発掘を開始"
+ko = "무료 YouTube Data API v3 키를 설정하고 발굴을 시작하세요"
+
+[empty_api_key_sub]
+en = "Paste your free BYOK API Key in Settings ({mod_key}+,) (encrypted in {vault_name}), verify proxy, and click Scout Active Pack."
+zh_cn = "按 {mod_key}+, 打开系统设置填入免费申请的 YouTube API 密钥（加密存入{vault_name}），点击下方按钮按需扫描当前赛道。"
+zh_tw = "按 {mod_key}+, 開啟系統設定填入免費申請的 YouTube API 金鑰（加密存入{vault_name}），點擊下方按鈕按需掃描目前賽道。"
+ja = "設定 ({mod_key}+,) で無料 API キーを保存（{vault_name} に暗号化保管）し、下のボタンでパックをスキャンします。"
+ko = "설정({mod_key}+,)에서 무료 API 키를 입력({vault_name}에 암호화 저장)한 뒤 아래 버튼으로 현재 팩을 스캔하세요."
+
+[empty_pack_headline]
+en = "\"{pack_title}\" Has Not Been Scanned Yet"
+zh_cn = "「{pack_title}」尚未扫描"
+zh_tw = "「{pack_title}」尚未掃描"
+ja = "「{pack_title}」はまだスキャンされていません"
+ko = "\"{pack_title}\" 팩이 아직 스캔되지 않았습니다"
+
+[empty_pack_sub]
+en = "Selecting an empty Niche Pack never spends API quota automatically. Ready with {seed_cnt}/{total_seed_cnt} active seed hooks (default <= {subs_cap} subs) — click Scout below when you want to scan."
+zh_cn = "切换至空赛道包不会自动消耗 API 配额。当前赛道启用 {seed_cnt}/{total_seed_cnt} 条高意图种子句式（默认订阅上限 <= {subs_cap}），点击下方按钮即可按需发起扫描。"
+zh_tw = "切換至空賽道包不會自動消耗 API 配額。目前賽道啟用 {seed_cnt}/{total_seed_cnt} 條高意圖種子句式（預設訂閱上限 <= {subs_cap}），點擊下方按鈕即可按需發起掃描。"
+ja = "空のパックを選択しても API クォータは自動消費されません。有効シード {seed_cnt}/{total_seed_cnt} 件（既定登録上限 <= {subs_cap}）で準備完了です。下のボタンでスキャンを開始できます。"
+ko = "빈 니치 팩을 선택해도 API 쿼터가 자동 소모되지 않습니다. 활성 시드 {seed_cnt}/{total_seed_cnt}개(기본 구독 상한 <= {subs_cap}) 준비 완료 — 아래 버튼을 눌러 스캔을 시작하세요."
+
+[empty_ready_headline]
+en = "Ready to Hunt Low-Sub Outliers"
+zh_cn = "就绪：一键启动低粉异常爆款扫描"
+zh_tw = "就緒：一鍵啟動低粉異常爆款掃描"
+ja = "準備完了：小規模チャンネルの異常値ヒットを発掘"
+ko = "준비 완료: 저구독 아웃라이어 스캔 시작"
+
+[empty_ready_sub]
+en = "Pick any Niche Pack in the left sidebar and click Scout Active Pack, or press {mod_key}+K to scout an ad-hoc topic."
+zh_cn = "在左侧选择任一精选赛道包并点击「一键扫描当前赛道」，或按 {mod_key}+K 输入任意灵感关键词突击扫描。"
+zh_tw = "在左側選擇任一精選賽道包並點擊「一鍵掃描目前賽道」，或按 {mod_key}+K 輸入任意靈感關鍵字突擊掃描。"
+ja = "左サイドバーでジャンルパックを選んでスキャンするか、{mod_key}+K で任意のキーワードを即座に検索できます。"
+ko = "좌측 사이드바에서 니치 팩을 선택해 스캔하거나, {mod_key}+K를 눌러 원하는 키워드를 즉시 탐색하세요."
+
+[empty_filter_headline]
+en = "No Outliers Match Current Filters"
+zh_cn = "当前筛选阈值下暂无命中结果"
+zh_tw = "目前篩選門檻下暫無符合結果"
+ja = "現在のフィルタ条件に一致する動画がありません"
+ko = "현재 필터 조건에 맞는 아웃라이어가 없습니다"
+
+[empty_no_outliers]
+en = "No outliers match current filters. Try relaxing thresholds."
+zh_cn = "当前筛选条件下暂无结果，请尝试放宽筛选阈值。"
+zh_tw = "目前篩選條件下暫無結果，請嘗試放寬篩選門檻。"
+ja = "条件に一致する結果がありません。フィルタの閾値を緩めてみてください。"
+ko = "현재 필터와 일치하는 결과가 없습니다. 기준치를 완화해 보세요."
+
+[btn_show_all_saved]
+en = "Show All Saved"
+zh_cn = "查看全部收藏"
+zh_tw = "查看全部收藏"
+ja = "すべての保存済を表示"
+ko = "저장된 영상 전체 보기"
+
+[btn_batch_import_channels]
+en = "Batch Import Channels (TXT / JSON)"
+zh_cn = "批量导入频道清单（TXT / JSON）"
+zh_tw = "批次匯入頻道清單（TXT / JSON）"
+ja = "チャンネル一括読込 (TXT / JSON)"
+ko = "채널 일괄 가져오기 (TXT / JSON)"
+
+[btn_rss_fast_scan_short]
+en = "RSS Fast Scan"
+zh_cn = "RSS 今日快扫"
+zh_tw = "RSS 今日快掃"
+ja = "RSS 高速スキャン"
+ko = "RSS 빠른 스캔"
+
+[btn_show_all_tracked]
+en = "Show All Tracked"
+zh_cn = "查看全部缓存"
+zh_tw = "查看全部快取"
+ja = "全キャッシュを表示"
+ko = "전체 캐시 보기"
+
+[btn_open_settings]
+en = "Open Settings"
+zh_cn = "打开设置"
+zh_tw = "開啟設定"
+ja = "設定を開く"
+ko = "설정 열기"
+
+[btn_scout_active_pack]
+en = "Scout Active Pack"
+zh_cn = "一键扫描当前赛道"
+zh_tw = "一鍵掃描目前賽道"
+ja = "選択中パックをスキャン"
+ko = "현재 팩 즉시 스캔"
+
+[btn_reset_filters]
+en = "Reset Filters"
+zh_cn = "重置筛选条件"
+zh_tw = "重設篩選條件"
+ja = "フィルタをリセット"
+ko = "필터 초기화"
+
+# Discovery Mode Context Bar, Scan Pipeline & Forensics Cache (`scan_filters.rs`, `scan_jobs.rs`, `forensics.rs`)
+
+[ctx_pool_empty]
+en = "Pool Empty (Not Scanned)"
+zh_cn = "当前池为空（尚未实扫）"
+zh_tw = "目前池為空（尚未實掃）"
+ja = "プール空（未スキャン）"
+ko = "풀 비어 있음 (미스캔)"
+
+[ctx_live_scan_fresh]
+en = "Latest {win} Live Scan"
+zh_cn = "最新 {win} 实扫结果"
+zh_tw = "最新 {win} 實掃結果"
+ja = "直近 {win} 実スキャン結果"
+ko = "최근 {win} 실시간 스캔"
+
+[ctx_live_scan_outlier]
+en = "{win} Low-Sub Live Scan"
+zh_cn = "{win} 低粉实扫结果"
+zh_tw = "{win} 低粉實掃結果"
+ja = "{win} 小規模CH実スキャン"
+ko = "{win} 저구독 실시간 스캔"
+
+[ctx_merged_all_packs]
+en = "All-Pack {win} Low-Sub Merged Pool"
+zh_cn = "全赛道 {win} 低粉合并池"
+zh_tw = "全賽道 {win} 低粉合併池"
+ja = "全パック {win} 小規模統合プール"
+ko = "전체 팩 {win} 저구독 통합 풀"
+
+[ctx_merged_outlier]
+en = "{win} Low-Sub Merged Pool"
+zh_cn = "{win} 低粉合并池"
+zh_tw = "{win} 低粉合併池"
+ja = "{win} 小規模統合プール"
+ko = "{win} 저구독 통합 풀"
+
+[ctx_merged_fresh]
+en = "{win} Fresh Merged Pool"
+zh_cn = "{win} 爆款合并池"
+zh_tw = "{win} 爆款合併池"
+ja = "{win} 急上昇統合プール"
+ko = "{win} 급상승 통합 풀"
+
+[ctx_seeds_ratio]
+en = "{enabled}/{total} seeds"
+zh_cn = "{enabled}/{total} 词"
+zh_tw = "{enabled}/{total} 詞"
+ja = "{enabled}/{total} 語"
+ko = "{enabled}/{total} 시드"
+
+[ctx_cache_fresh]
+en = "Cache fresh ({age}) · {seeds}"
+zh_cn = "缓存新鲜 ({age}) · {seeds}"
+zh_tw = "快取新鮮 ({age}) · {seeds}"
+ja = "キャッシュ最新 ({age}) · {seeds}"
+ko = "최신 캐시 ({age}) · {seeds}"
+
+[ctx_cached_click_load]
+en = "Cached {age} · click to load ({seeds})"
+zh_cn = "已有缓存 ({age}) · 点击加载 ({seeds})"
+zh_tw = "已有快取 ({age}) · 點擊載入 ({seeds})"
+ja = "キャッシュ有 ({age}) · クリックで読込 ({seeds})"
+ko = "캐시됨 ({age}) · 클릭하여 불러오기 ({seeds})"
+
+[ctx_local_filter_only]
+en = "Local filter only · not scanned for {mode} {win} ({seeds})"
+zh_cn = "仅本地过滤 · 未按 {mode} {win} 实扫 ({seeds})"
+zh_tw = "僅本機篩選 · 未按 {mode} {win} 實掃 ({seeds})"
+ja = "ローカル絞込のみ · {mode} {win} 未スキャン ({seeds})"
+ko = "로컬 필터 전용 · {mode} {win} 미스캔 ({seeds})"
+
+[ctx_cache_ready]
+en = "Cache ready ({age}) · {seeds}"
+zh_cn = "本地缓存就绪 ({age}) · {seeds}"
+zh_tw = "本機快取就緒 ({age}) · {seeds}"
+ja = "キャッシュ準備完了 ({age}) · {seeds}"
+ko = "로컬 캐시 준비됨 ({age}) · {seeds}"
+
+[ctx_unscanned_seeds_order]
+en = "{seeds} · {order}"
+zh_cn = "启用 {seeds} · {order}"
+zh_tw = "啟用 {seeds} · {order}"
+ja = "有効 {seeds} · {order}"
+ko = "활성 {seeds} · {order}"
+
+[ctx_btn_rescan_short]
+en = "Rescan"
+zh_cn = "强制重扫"
+zh_tw = "強制重掃"
+ja = "再スキャン"
+ko = "재스캔"
+
+[ctx_btn_load_cache_short]
+en = "Load Cache"
+zh_cn = "加载缓存"
+zh_tw = "載入快取"
+ja = "キャッシュ読込"
+ko = "캐시 로드"
+
+[ctx_btn_live_scan_short]
+en = "Live Scan"
+zh_cn = "立即实扫"
+zh_tw = "立即實掃"
+ja = "実スキャン"
+ko = "실시간 스캔"
+
+[ctx_btn_rescan_win]
+en = "Rescan {win} Live"
+zh_cn = "强制重扫 {win}"
+zh_tw = "強制重掃 {win}"
+ja = "{win} 再スキャン"
+ko = "{win} 강제 재스캔"
+
+[ctx_btn_load_cache_win]
+en = "Load {win} Cache (0 pts)"
+zh_cn = "加载 {win} 缓存 (0点)"
+zh_tw = "載入 {win} 快取 (0點)"
+ja = "{win} キャッシュ読込 (0pt)"
+ko = "{win} 캐시 로드 (0유닛)"
+
+[ctx_btn_scan_mode_win]
+en = "Scan {mode} {win}"
+zh_cn = "按 {mode} {win} 实扫"
+zh_tw = "按 {mode} {win} 實掃"
+ja = "{mode} {win} スキャン"
+ko = "{mode} {win} 스캔"
+
+[toast_all_seeds_paused]
+en = "All seed phrases in this Niche Pack are paused. Open Edit Niche Pack and enable at least 1 seed phrase to scan."
+zh_cn = "当前赛道包内的种子词已全部暂停，请先在编辑赛道包中启用至少 1 条种子词后再发起扫描。"
+zh_tw = "目前賽道包內的種子詞已全部暫停，請先在編輯賽道包中啟用至少 1 條種子詞後再發起掃描。"
+ja = "このジャンルパックのシード語句はすべて一時停止中です。パック編集から少なくとも 1 件を有効にしてください。"
+ko = "이 니치 팩의 모든 시드 문구가 일시중지 상태입니다. 니치 팩 편집에서 최소 1개 이상의 시드를 활성화하세요."
+
+[job_inspecting_video]
+en = "Inspecting video {vid} + 15-upload baseline..."
+zh_cn = "正在直拆视频 {vid} 与频道近 15 期基线..."
+zh_tw = "正在直拆影片 {vid} 與頻道近 15 期基線..."
+ja = "動画 {vid} と直近15本のチャンネル基準を解析中..."
+ko = "영상 {vid} 및 채널 최근 15편 기준선 분석 중..."
+
+[toast_direct_inspect_ready]
+en = "Direct inspect ready ({mult}x median): {title}"
+zh_cn = "已直达拆解（频道中位数 {mult}x）：{title}"
+zh_tw = "已直達拆解（頻道中位數 {mult}x）：{title}"
+ja = "直接解剖完了（中央値 {mult}x）：{title}"
+ko = "직접 해부 완료 (채널 중앙값 {mult}x): {title}"
+
+[toast_missing_api_key]
+en = "YouTube Data API v3 Key not configured. Open Settings ({mod_key}+,) to save your key."
+zh_cn = "尚未配置 YouTube Data API v3 密钥，请按 {mod_key}+, 打开设置填入密钥。"
+zh_tw = "尚未設定 YouTube Data API v3 金鑰，請按 {mod_key}+, 開啟設定填入金鑰。"
+ja = "YouTube Data API v3 キーが未設定です。設定 ({mod_key}+,) からキーを保存してください。"
+ko = "YouTube Data API v3 키가 설정되지 않았습니다. 설정({mod_key}+,)을 열어 키를 저장하세요."
+
+[job_scouting_channel]
+en = "Scouting channel {label} recent long-form uploads..."
+zh_cn = "正在拉取频道 {label} 近期长视频基线..."
+zh_tw = "正在拉取頻道 {label} 近期長影片基線..."
+ja = "チャンネル {label} の直近長尺動画を取得中..."
+ko = "채널 {label}의 최근 장편 업로드 기준선 수집 중..."
+
+[toast_channel_uploads_loaded]
+en = "Loaded {count} long-form uploads from {channel}."
+zh_cn = "已拉取 {channel} 近期 {count} 期长视频并按倍数排序。"
+zh_tw = "已拉取 {channel} 近期 {count} 支長影片並按倍數排序。"
+ja = "{channel} の直近長尺動画 {count} 本を取得しました。"
+ko = "{channel}의 최근 장편 영상 {count}편을 불러왔습니다."
+
+[lookup_meta_outlier_hits]
+en = "{count} outlier hits"
+zh_cn = "命中 {count} 条黑马"
+zh_tw = "命中 {count} 支黑馬"
+ja = "異常値ヒット {count} 件"
+ko = "아웃라이어 {count}건 적중"
+
+[stage_1_searching_seeds]
+en = "1/5 Searching seeds ({current}/{total})..."
+zh_cn = "1/5 检索种子句式 ({current}/{total})..."
+zh_tw = "1/5 檢索種子句式 ({current}/{total})..."
+ja = "1/5 シード語句を検索中 ({current}/{total})..."
+ko = "1/5 시드 문구 검색 중 ({current}/{total})..."
+
+[stage_2_auditing_videos]
+en = "2/5 Auditing {count} videos..."
+zh_cn = "2/5 批量核验 {count} 条候选长片..."
+zh_tw = "2/5 批次核驗 {count} 支候選長片..."
+ja = "2/5 候補動画 {count} 本を検証中..."
+ko = "2/5 후보 장편 {count}개 일괄 검증 중..."
+
+[stage_3_filtering_channels]
+en = "3/5 Filtering {count} channels..."
+zh_cn = "3/5 筛选 {count} 个低粉频道..."
+zh_tw = "3/5 篩選 {count} 個低粉頻道..."
+ja = "3/5 小規模チャンネル {count} 件を抽出中..."
+ko = "3/5 저구독 채널 {count}개 필터링 중..."
+
+[stage_4_mining_baselines]
+en = "4/5 Mining {count} channel medians..."
+zh_cn = "4/5 穿透 {count} 个小号近15期中位数..."
+zh_tw = "4/5 穿透 {count} 個小號近15期中位數..."
+ja = "4/5 {count} チャンネルの直近15本中央値を算出中..."
+ko = "4/5 소규모 채널 {count}개의 최근 15편 중앙값 산출 중..."
+
+[stage_5_caching_thumbs]
+en = "5/5 Caching {count} HD thumbnails..."
+zh_cn = "5/5 并发缓存 {count} 张高清封面..."
+zh_tw = "5/5 並行快取 {count} 張高畫質封面..."
+ja = "5/5 高画質サムネイル {count} 枚をキャッシュ中..."
+ko = "5/5 HD 썸네일 {count}장 병렬 캐싱 중..."
+
+[no_public_captions_cached]
+en = "No public captions (SQLite cached · click Retry Extract to re-check)"
+zh_cn = "该视频无公开字幕（已离线缓存 · 如需复查可点「重试提取」）"
+zh_tw = "該影片無公開字幕（已離線快取 · 如需複查可點「重試擷取」）"
+ja = "公開字幕なし（キャッシュ済 · 再確認は「再抽出」をクリック）"
+ko = "공개 자막 없음 (SQLite 캐시됨 · 재확인은 '다시 추출' 클릭)"
+
+[no_public_captions_prev_fetch]
+en = "No public captions found during previous fetch · Click Retry Extract to re-check"
+zh_cn = "上次抓取未检测到公开字幕 · 如需复查可点击「重试提取」"
+zh_tw = "上次抓取未偵測到公開字幕 · 如需複查可點擊「重試擷取」"
+ja = "前回取得時に公開字幕が見つかりませんでした · 再確認は「再抽出」をクリック"
+ko = "이전 수집에서 공개 자막이 감지되지 않았습니다 · 재확인은 '다시 추출' 클릭"

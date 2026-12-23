@@ -790,25 +790,34 @@ fn step52_curated_watchlist_seeds_batch_group_assign_and_channel_health_badges_w
             "clean organic long-form creator must not render false health warning badges"
         );
 
-        // Hot-switch EN <-> ZhCn and verify badges render cleanly in both locales
-        window.click("btn-toggle-locale", cx);
-        window.render_frame(cx);
-        assert!(
-            window
-                .find("watch-health-UC_S52_HEALTH_DORMANT_01-dormant")
-                .visible()
-        );
-        assert!(
-            window
-                .find("watch-health-UC_S52_HEALTH_SHORTS__02-shorts_heavy")
-                .visible()
-        );
-        assert!(
-            window
-                .find("watch-health-UC_S52_HEALTH_LOWORG__03-low_organic")
-                .visible()
-        );
-        window.click("btn-toggle-locale", cx);
+        // Hot-switch across all 5 locales and verify badges render cleanly in every locale
+        for loc in [
+            outspike::core::i18n::Locale::ZhCn,
+            outspike::core::i18n::Locale::ZhTw,
+            outspike::core::i18n::Locale::Ja,
+            outspike::core::i18n::Locale::Ko,
+        ] {
+            GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(loc, cx));
+            window.render_frame(cx);
+            assert!(
+                window
+                    .find("watch-health-UC_S52_HEALTH_DORMANT_01-dormant")
+                    .visible()
+            );
+            assert!(
+                window
+                    .find("watch-health-UC_S52_HEALTH_SHORTS__02-shorts_heavy")
+                    .visible()
+            );
+            assert!(
+                window
+                    .find("watch-health-UC_S52_HEALTH_LOWORG__03-low_organic")
+                    .visible()
+            );
+        }
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_locale(outspike::core::i18n::Locale::En, cx);
+        });
         window.render_frame(cx);
     });
     assert!(res.is_ok());

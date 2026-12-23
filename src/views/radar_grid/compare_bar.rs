@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use outspike_core::{
     briefing::{MAX_COMPARE_VIDEOS, MIN_COMPARE_VIDEOS},
-    i18n::Locale,
+    i18n::{Locale, tr::radar},
     models::VideoOutlier,
 };
 use std::sync::Arc;
@@ -46,10 +46,7 @@ fn render_compare_dossier_row(
                 .font_semibold()
                 .text_color(pal.text_sec)
                 .child(Icon::new(IconName::Database).size(px(11.5)))
-                .child(locale.pick(
-                    "Cross-Source Dossier (Tool-Agnostic Facts)",
-                    "跨源原始素材档案（工具无关事实包）",
-                )),
+                .child(radar::compare_dossier_title(locale)),
         )
         .child(
             h_flex()
@@ -62,7 +59,7 @@ fn render_compare_dossier_row(
                         .xsmall()
                         .disabled(!ready)
                         .icon(IconName::Copy)
-                        .label(locale.pick("Copy Dossier .md", "复制素材档案 MD"))
+                        .label(radar::btn_copy_dossier_md(locale))
                         .on_click(|_, _, cx| {
                             GlobalStore::get(cx).update(cx, |store, cx| {
                                 store.copy_compare_source_dossier(false, cx);
@@ -75,7 +72,7 @@ fn render_compare_dossier_row(
                         .xsmall()
                         .disabled(!ready)
                         .icon(IconName::Code)
-                        .label(locale.pick("Copy Dossier .json", "复制素材档案 JSON"))
+                        .label(radar::btn_copy_dossier_json(locale))
                         .on_click(|_, _, cx| {
                             GlobalStore::get(cx).update(cx, |store, cx| {
                                 store.copy_compare_source_dossier(true, cx);
@@ -88,7 +85,7 @@ fn render_compare_dossier_row(
                         .xsmall()
                         .disabled(!ready)
                         .icon(IconName::Download)
-                        .label(locale.pick("Export Dossier .md", "导出素材档案 .md"))
+                        .label(radar::btn_export_dossier_md(locale))
                         .on_click(|_, _, cx| {
                             GlobalStore::get(cx).update(cx, |store, cx| {
                                 store.export_compare_source_dossier(false, cx);
@@ -101,7 +98,7 @@ fn render_compare_dossier_row(
                         .xsmall()
                         .disabled(!ready)
                         .icon(IconName::FileText)
-                        .label(locale.pick("Export Dossier .json", "导出素材档案 .json"))
+                        .label(radar::btn_export_dossier_json(locale))
                         .on_click(|_, _, cx| {
                             GlobalStore::get(cx).update(cx, |store, cx| {
                                 store.export_compare_source_dossier(true, cx);
@@ -182,15 +179,9 @@ impl RadarGridView {
         let fs_chip = scaled_f32(10.8, cx);
 
         let status_copy = if ready {
-            locale.pick(
-                "Topic Compare Ready · 0 extra quota (reuses local SQLite cache)",
-                "横向对比就绪 · 0 额外配额（复用本地 SQLite 缓存字幕/热评/留存波峰）",
-            )
+            radar::compare_status_ready(locale)
         } else {
-            locale.pick(
-                "Select 1 more video (2--5) to unlock Topic Compare Brief & AI Differentiation Prompt",
-                "再勾选 1 条同主题视频（2--5 条）即可生成横向对比简报与 AI 差异化定题指令",
-            )
+            radar::compare_status_need_more(locale)
         };
 
         v_flex()
@@ -250,9 +241,7 @@ impl RadarGridView {
                                     .when(!ready, Button::outline)
                                     .disabled(!ready)
                                     .icon(IconName::Sparkles)
-                                    .label(
-                                        locale.pick("Copy AI Topic Prompt", "复制 AI 差异化定题"),
-                                    )
+                                    .label(radar::btn_copy_ai_topic_prompt(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.copy_compare_ai_prompt(None, cx);
@@ -265,7 +254,7 @@ impl RadarGridView {
                                     .xsmall()
                                     .disabled(!ready)
                                     .icon(IconName::Copy)
-                                    .label(locale.pick("Copy Brief (.md)", "复制对比简报"))
+                                    .label(radar::btn_copy_brief_md(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.copy_compare_brief_markdown(cx);
@@ -278,7 +267,7 @@ impl RadarGridView {
                                     .xsmall()
                                     .disabled(!ready)
                                     .icon(IconName::FileText)
-                                    .label(locale.pick("Export .md", "导出 .md"))
+                                    .label(radar::btn_export_md(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.export_compare_brief(false, cx);
@@ -291,7 +280,7 @@ impl RadarGridView {
                                     .xsmall()
                                     .disabled(!ready)
                                     .icon(IconName::Code)
-                                    .label(locale.pick("Export .json", "导出 .json"))
+                                    .label(radar::btn_export_json(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.export_compare_brief(true, cx);
@@ -304,18 +293,8 @@ impl RadarGridView {
                                     .xsmall()
                                     .disabled(unique_ch_cnt == 0)
                                     .icon(IconName::UserPlus)
-                                    .label(match locale {
-                                        Locale::En => {
-                                            format!("Add to Watchlist ({unique_ch_cnt})")
-                                        }
-                                        Locale::ZhCn => {
-                                            format!("加入观察分组 ({unique_ch_cnt})")
-                                        }
-                                    })
-                                    .tooltip(locale.pick(
-                                        "Batch-add selected videos' channels into an existing or new Watchlist group (auto-deduplicated)",
-                                        "将已勾选视频所属频道自动去重并批量归入已有或新建观察分组",
-                                    ))
+                                    .label(radar::btn_add_to_watchlist_count(locale, unique_ch_cnt))
+                                    .tooltip(radar::btn_add_to_watchlist_tooltip(locale))
                                     .on_click(move |_, window, cx| {
                                         if !window.has_active_dialog(cx) {
                                             open_watchlist_batch_assign_dialog(
@@ -332,7 +311,7 @@ impl RadarGridView {
                                     .ghost()
                                     .xsmall()
                                     .icon(IconName::Trash)
-                                    .label(locale.pick("Clear", "清空"))
+                                    .label(radar::btn_clear(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.clear_compare_selection(cx);

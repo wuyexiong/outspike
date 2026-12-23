@@ -1,5 +1,6 @@
+use crate::actions::ToggleLocale;
 use crate::dialogs::open_settings_dialog;
-use crate::states::{GlobalStore, NavTarget, StoreEvent};
+use crate::states::{AppStore, GlobalStore, NavTarget, StoreEvent};
 use crate::theme::{
     INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH, STATUSBAR_HEIGHT,
     TITLEBAR_HEIGHT, TOPBAR_CONTROL_HEIGHT, control_radius, fixed_height_input,
@@ -17,6 +18,7 @@ use gpui_kit::component::{
     h_flex,
     input::{Input, InputEvent, InputState},
     kbd::Kbd,
+    menu::{DropdownMenu as _, PopupMenuItem},
     notification::{Notification, NotificationType},
     resizable::{h_resizable, resizable_panel},
     spinner::Spinner,
@@ -29,7 +31,7 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, px,
 };
 use outspike_core::{
-    i18n::{Locale, PRIMARY_MOD},
+    i18n::{Locale, PRIMARY_MOD, os_file_manager_name, tr},
     youtube_api::{QuickSearchTarget, parse_quick_search_target},
 };
 
@@ -60,7 +62,10 @@ impl WorkspaceView {
 
         let quick_search = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(initial_locale.strings().search_placeholder)
+                .placeholder(tr::workspace::search_placeholder(
+                    initial_locale,
+                    PRIMARY_MOD,
+                ))
                 .clean_on_escape()
         });
 
@@ -117,7 +122,11 @@ impl WorkspaceView {
             |this, _store, event: &StoreEvent, window, cx| match event {
                 StoreEvent::LocaleChanged(locale) => {
                     this.quick_search.update(cx, |state, cx| {
-                        state.set_placeholder(locale.strings().search_placeholder, window, cx);
+                        state.set_placeholder(
+                            tr::workspace::search_placeholder(*locale, PRIMARY_MOD),
+                            window,
+                            cx,
+                        );
                     });
                     cx.notify();
                 }
@@ -136,32 +145,14 @@ impl WorkspaceView {
                 } => {
                     let locale = cx.global::<GlobalStore>().read(cx).locale;
                     let reveal_target = path.clone();
-                    let toast_msg: SharedString = match locale {
-                        Locale::En => format!(
-                            "Exported {} outliers ({}) to {} (Click to reveal)",
-                            count,
-                            format.label(),
-                            path.display()
-                        )
-                        .into(),
-                        Locale::ZhCn => {
-                            let file_manager = if cfg!(target_os = "macos") {
-                                "访达"
-                            } else if cfg!(target_os = "windows") {
-                                "资源管理器"
-                            } else {
-                                "文件管理器"
-                            };
-                            format!(
-                                "已导出 {} 条黑马结果 ({}) 至 {}（点击在{}中定位）",
-                                count,
-                                format.label(),
-                                path.display(),
-                                file_manager,
-                            )
-                            .into()
-                        }
-                    };
+                    let toast_msg: SharedString = tr::workspace::toast_outliers_exported(
+                        locale,
+                        count,
+                        format.label(),
+                        path.display(),
+                        os_file_manager_name(locale),
+                    )
+                    .into();
                     let note = Notification::new()
                         .with_type(NotificationType::Success)
                         .message(toast_msg)
@@ -177,27 +168,14 @@ impl WorkspaceView {
                 } => {
                     let locale = cx.global::<GlobalStore>().read(cx).locale;
                     let reveal_target = path.clone();
-                    let toast_msg: SharedString = match locale {
-                        Locale::En => format!(
-                            "Exported {video_count}-video Topic Compare Brief ({format_label}) to {} (Click to reveal)",
-                            path.display()
-                        )
-                        .into(),
-                        Locale::ZhCn => {
-                            let file_manager = if cfg!(target_os = "macos") {
-                                "访达"
-                            } else if cfg!(target_os = "windows") {
-                                "资源管理器"
-                            } else {
-                                "文件管理器"
-                            };
-                            format!(
-                                "已导出 {video_count} 条视频横向对比简报 ({format_label}) 至 {}（点击在{file_manager}中定位）",
-                                path.display()
-                            )
-                            .into()
-                        }
-                    };
+                    let toast_msg: SharedString = tr::workspace::toast_compare_exported(
+                        locale,
+                        video_count,
+                        format_label,
+                        path.display(),
+                        os_file_manager_name(locale),
+                    )
+                    .into();
                     let note = Notification::new()
                         .with_type(NotificationType::Success)
                         .message(toast_msg)
@@ -213,39 +191,24 @@ impl WorkspaceView {
                 } => {
                     let locale = cx.global::<GlobalStore>().read(cx).locale;
                     let reveal_target = path.clone();
-                    let toast_msg: SharedString = match (video_count == &1, locale) {
-                        (true, Locale::En) => format!(
-                            "Exported Source Dossier ({format_label}) to {} (Click to reveal)",
-                            path.display()
+                    let fm = os_file_manager_name(locale);
+                    let toast_msg: SharedString = if *video_count == 1 {
+                        tr::workspace::toast_dossier_single_exported(
+                            locale,
+                            format_label,
+                            path.display(),
+                            fm,
                         )
-                        .into(),
-                        (false, Locale::En) => format!(
-                            "Exported {video_count}-video Cross-Source Dossier ({format_label}) to {} (Click to reveal)",
-                            path.display()
+                        .into()
+                    } else {
+                        tr::workspace::toast_dossier_multi_exported(
+                            locale,
+                            video_count,
+                            format_label,
+                            path.display(),
+                            fm,
                         )
-                        .into(),
-                        (is_single, Locale::ZhCn) => {
-                            let file_manager = if cfg!(target_os = "macos") {
-                                "访达"
-                            } else if cfg!(target_os = "windows") {
-                                "资源管理器"
-                            } else {
-                                "文件管理器"
-                            };
-                            if is_single {
-                                format!(
-                                    "已导出原始素材档案 ({format_label}) 至 {}（点击在{file_manager}中定位）",
-                                    path.display()
-                                )
-                                .into()
-                            } else {
-                                format!(
-                                    "已导出 {video_count} 条视频跨源原始素材档案 ({format_label}) 至 {}（点击在{file_manager}中定位）",
-                                    path.display()
-                                )
-                                .into()
-                            }
-                        }
+                        .into()
                     };
                     let note = Notification::new()
                         .with_type(NotificationType::Success)
@@ -262,27 +225,14 @@ impl WorkspaceView {
                 } => {
                     let locale = cx.global::<GlobalStore>().read(cx).locale;
                     let reveal_target = path.clone();
-                    let toast_msg: SharedString = match locale {
-                        Locale::En => format!(
-                            "Exported {count} Swipe Library atoms ({format_label}) to {} (Click to reveal)",
-                            path.display()
-                        )
-                        .into(),
-                        Locale::ZhCn => {
-                            let file_manager = if cfg!(target_os = "macos") {
-                                "访达"
-                            } else if cfg!(target_os = "windows") {
-                                "资源管理器"
-                            } else {
-                                "文件管理器"
-                            };
-                            format!(
-                                "已导出 {count} 条原子爆款元件 ({format_label}) 至 {}（点击在{file_manager}中定位）",
-                                path.display()
-                            )
-                            .into()
-                        }
-                    };
+                    let toast_msg: SharedString = tr::workspace::toast_swipes_exported(
+                        locale,
+                        count,
+                        format_label,
+                        path.display(),
+                        os_file_manager_name(locale),
+                    )
+                    .into();
                     let note = Notification::new()
                         .with_type(NotificationType::Success)
                         .message(toast_msg)
@@ -396,19 +346,20 @@ impl WorkspaceView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let mono_font = Theme::global(cx).mono_font_family.clone();
-        let (quota, proxy_uri, is_dark) = {
+        let (quota, proxy_uri, is_dark, follow_system_locale, alt_locale) = {
             let store = cx.global::<GlobalStore>().read(cx);
             (
                 store.quota.clone(),
                 store.proxy_uri.clone(),
                 store.theme_mode.is_dark(),
+                store.settings.follow_system_locale,
+                store.alternate_locale(),
             )
         };
 
-        let s = locale.strings();
         let quota_text = format!(
             "{} {} / {}",
-            s.quota_prefix,
+            tr::workspace::quota_prefix(locale),
             format_with_commas(quota.used_units),
             format_with_commas(quota.daily_limit)
         );
@@ -473,7 +424,7 @@ impl WorkspaceView {
                                     .text_size(scaled_f32(13.0, cx))
                                     .font_bold()
                                     .text_color(pal.text)
-                                    .child(s.app_name),
+                                    .child(tr::common::app_name(locale)),
                             )
                             .child(
                                 div()
@@ -495,9 +446,9 @@ impl WorkspaceView {
                                         .size(ctrl_h)
                                         .selected(self.show_sidebar)
                                         .icon(IconName::PanelLeft)
-                                        .tooltip(format!(
-                                            "{} ({PRIMARY_MOD}+B)",
-                                            locale.pick("Toggle Sidebar", "显示/隐藏左侧栏")
+                                        .tooltip(tr::workspace::tooltip_toggle_sidebar(
+                                            locale,
+                                            PRIMARY_MOD,
                                         ))
                                         .on_mouse_down(MouseButton::Left, |_, window, _| {
                                             window.prevent_default();
@@ -612,19 +563,69 @@ impl WorkspaceView {
                                 Button::new("btn-toggle-locale")
                                     .outline()
                                     .h(ctrl_h)
-                                    .px(px(10.0))
-                                    .label(locale.badge_label())
-                                    .tooltip(format!(
-                                        "{} ({PRIMARY_MOD}+L)",
-                                        locale.pick("Switch Language", "切换中英文")
+                                    .px(px(9.0))
+                                    .icon(IconName::Languages)
+                                    .label(locale.short_badge())
+                                    .tooltip(tr::workspace::tooltip_switch_language(
+                                        locale,
+                                        alt_locale.native_name(),
+                                        PRIMARY_MOD,
                                     ))
                                     .on_mouse_down(MouseButton::Left, |_, window, _| {
                                         window.prevent_default();
                                     })
-                                    .on_click(|_, _, cx| {
-                                        GlobalStore::get(cx)
-                                            .update(cx, crate::states::AppStore::toggle_locale);
-                                    }),
+                                    .dropdown_menu_with_anchor(
+                                        gpui_kit::Anchor::TopRight,
+                                        move |mut menu, _window, _cx| {
+                                            let sys_loc = crate::detect_system_locale();
+                                            menu = menu
+                                                .item(
+                                                    PopupMenuItem::new(
+                                                        tr::common::follow_system_resolved(
+                                                            locale,
+                                                            sys_loc.native_name(),
+                                                        ),
+                                                    )
+                                                    .checked(follow_system_locale)
+                                                    .on_click(|_, _, cx| {
+                                                        GlobalStore::get(cx).update(
+                                                            cx,
+                                                            AppStore::set_follow_system_locale,
+                                                        );
+                                                    }),
+                                                )
+                                                .separator();
+                                            for candidate in Locale::ALL {
+                                                let is_active =
+                                                    !follow_system_locale && candidate == locale;
+                                                menu = menu.item(
+                                                    PopupMenuItem::new(candidate.native_name())
+                                                        .checked(is_active)
+                                                        .on_click(move |_, _, cx| {
+                                                            GlobalStore::get(cx).update(
+                                                                cx,
+                                                                |store, cx| {
+                                                                    store.set_locale(candidate, cx);
+                                                                },
+                                                            );
+                                                        }),
+                                                );
+                                            }
+                                            menu.separator().item(
+                                                PopupMenuItem::new(
+                                                    tr::workspace::menu_quick_toggle_pair(
+                                                        locale,
+                                                        alt_locale.native_name(),
+                                                    ),
+                                                )
+                                                .action(Box::new(ToggleLocale))
+                                                .on_click(|_, _, cx| {
+                                                    GlobalStore::get(cx)
+                                                        .update(cx, AppStore::toggle_locale);
+                                                }),
+                                            )
+                                        },
+                                    ),
                             )
                             .child(
                                 Button::new("btn-toggle-theme")
@@ -635,12 +636,9 @@ impl WorkspaceView {
                                     } else {
                                         IconName::Sun
                                     })
-                                    .tooltip(format!(
-                                        "{} ({PRIMARY_MOD}+Shift+L)",
-                                        locale.pick(
-                                            "Toggle Dark / Light Theme",
-                                            "切换深色 / 浅色主题",
-                                        )
+                                    .tooltip(tr::workspace::tooltip_toggle_theme(
+                                        locale,
+                                        PRIMARY_MOD,
                                     ))
                                     .on_mouse_down(MouseButton::Left, |_, window, _| {
                                         window.prevent_default();
@@ -655,9 +653,9 @@ impl WorkspaceView {
                                     .outline()
                                     .size(ctrl_h)
                                     .icon(IconName::Settings)
-                                    .tooltip(format!(
-                                        "{} ({PRIMARY_MOD}+,)",
-                                        locale.pick("Preferences", "系统偏好设置")
+                                    .tooltip(tr::workspace::tooltip_preferences(
+                                        locale,
+                                        PRIMARY_MOD,
                                     ))
                                     .on_mouse_down(MouseButton::Left, |_, window, _| {
                                         window.prevent_default();
@@ -674,12 +672,9 @@ impl WorkspaceView {
                                     .size(ctrl_h)
                                     .selected(self.show_inspector)
                                     .icon(IconName::PanelRight)
-                                    .tooltip(format!(
-                                        "{} ({PRIMARY_MOD}+I)",
-                                        locale.pick(
-                                            "Toggle Teardown Inspector",
-                                            "显示/隐藏右侧拆解工作台"
-                                        )
+                                    .tooltip(tr::workspace::tooltip_toggle_inspector(
+                                        locale,
+                                        PRIMARY_MOD,
                                     ))
                                     .on_mouse_down(MouseButton::Left, |_, window, _| {
                                         window.prevent_default();
@@ -695,7 +690,6 @@ impl WorkspaceView {
     fn render_statusbar(locale: Locale, pal: &OutspikePalette, cx: &App) -> impl IntoElement {
         let mono_font = Theme::global(cx).mono_font_family.clone();
         let store = cx.global::<GlobalStore>().read(cx);
-        let s = locale.strings();
 
         let visible_cnt = store.visible_outliers.len();
         let channel_cnt = store.visible_channel_count;
@@ -706,40 +700,17 @@ impl WorkspaceView {
 
         let left_status: SharedString = if scanning {
             if progress.is_empty() {
-                s.status_scanning.into()
+                tr::workspace::status_scanning(locale).into()
             } else {
                 progress
             }
+        } else if from_cache {
+            tr::workspace::status_ready_summary_cached(locale, visible_cnt, channel_cnt).into()
         } else {
-            let cache_suffix = if from_cache {
-                format!(" ({})", s.status_cache_hit_24h)
-            } else {
-                String::new()
-            };
-            match locale {
-                Locale::En => format!(
-                    "{} · Showing {visible_cnt} outliers across {channel_cnt} channels{cache_suffix}",
-                    s.status_ready
-                )
-                .into(),
-                Locale::ZhCn => format!(
-                    "{} · 当前展示 {visible_cnt} 条黑马爆款，覆盖 {channel_cnt} 个低粉频道{cache_suffix}",
-                    s.status_ready
-                )
-                .into(),
-            }
+            tr::workspace::status_ready_summary(locale, visible_cnt, channel_cnt).into()
         };
 
-        let right_status = match locale {
-            Locale::En => format!(
-                "Paid-Ad Guard (<0.15% like/view) ON · Shorts Filter (<180s) ON · {} {reset_label}",
-                s.quota_resets_in
-            ),
-            Locale::ZhCn => format!(
-                "买量假爆款守卫 (<0.15% 赞播比) 开启 · Shorts 剔除 (<180s) 开启 · {} {reset_label}",
-                s.quota_resets_in
-            ),
-        };
+        let right_status = tr::workspace::status_guards_and_reset(locale, reset_label);
 
         h_flex()
             .id("outspike-statusbar")

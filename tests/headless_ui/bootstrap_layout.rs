@@ -4,7 +4,7 @@ use crate::{
 use gpui_kit::component::{Theme, WindowExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, ImageSource, Resource, TestAppContext, px};
-use outspike::core::i18n::{Locale, PRIMARY_MOD};
+use outspike::core::i18n::{Locale, PRIMARY_MOD, tr};
 use outspike::core::niche_presets::PACK_INDIE_SAAS;
 use outspike::image_cache::{INSPECTOR_THUMB_MAX_BYTES, INSPECTOR_THUMB_MAX_ENTRIES};
 use outspike::states::{AppStore, GlobalStore};
@@ -38,16 +38,17 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         assert_eq!(PRIMARY_MOD, expected_mod);
         assert_eq!(
             window.find("topbar-quick-search").placeholder(),
-            Some(Locale::En.strings().search_placeholder)
+            Some(tr::workspace::search_placeholder(Locale::En, PRIMARY_MOD).as_str())
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
             Some("Scout Active Pack")
         );
         assert_eq!(window.find("btn-export-outliers").label(), Some("Export"));
+        assert_eq!(window.find("btn-toggle-locale").label(), Some("EN"));
 
-        // 2. Click topbar EN / 中文 toggle button (flushes StoreEvent::LocaleChanged on update boundary)
-        window.click("btn-toggle-locale", cx);
+        // 2. Quick-toggle (Cmd+L / ToggleLocale) switches En -> ZhCn (default MRU pair)
+        GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
     });
     assert!(initial_check.is_ok());
 
@@ -55,9 +56,10 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         window.render_frame(cx);
         assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::ZhCn);
         assert_eq!(&*gpui_kit::component::locale(), "zh-CN");
+        assert_eq!(window.find("btn-toggle-locale").label(), Some("简"));
         assert_eq!(
             window.find("topbar-quick-search").placeholder(),
-            Some(Locale::ZhCn.strings().search_placeholder)
+            Some(tr::workspace::search_placeholder(Locale::ZhCn, PRIMARY_MOD).as_str())
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
@@ -86,8 +88,51 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         assert_eq!(zh_subs_b.origin.y, zh_mult_b.origin.y);
         assert!(zh_mult_b.origin.x > zh_subs_b.right());
 
-        // 3. Switch back to English
+        // 3. Hot-switch across Traditional Chinese, Japanese, and Korean, verifying MRU two-locale toggle (Ja <-> Ko)
+        for &(target_loc, expected_badge, expected_gpui) in &[
+            (Locale::ZhTw, "繁", "zh-TW"),
+            (Locale::Ja, "JA", "ja"),
+            (Locale::Ko, "KO", "en"),
+        ] {
+            GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(target_loc, cx));
+            window.render_frame(cx);
+            assert_eq!(cx.global::<GlobalStore>().read(cx).locale, target_loc);
+            assert_eq!(&*gpui_kit::component::locale(), expected_gpui);
+            assert_eq!(
+                window.find("btn-toggle-locale").label(),
+                Some(expected_badge)
+            );
+            for fid in [
+                "filter-select-max-subs",
+                "filter-select-min-mult",
+                "filter-select-lang",
+                "filter-select-window",
+                "filter-select-per-channel",
+                "filter-select-style",
+                "filter-select-sort",
+                "btn-export-outliers",
+            ] {
+                let fb = window.find(fid).bounds();
+                assert_eq!(fb.size.height, FILTER_CONTROL_HEIGHT);
+                assert!(
+                    fb.bottom() <= px(132.0),
+                    "{target_loc:?} filter control `{fid}` overflowed top filter bar: {fb:?}"
+                );
+            }
+        }
+
+        // MRU toggle right after Ja -> Ko swaps back to Ja, and toggling again swaps back to Ko
+        GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::Ja);
+        GlobalStore::get(cx).update(cx, AppStore::toggle_locale);
+        window.render_frame(cx);
+        assert_eq!(cx.global::<GlobalStore>().read(cx).locale, Locale::Ko);
+
+        // 4. Switch back to English (and click #btn-toggle-locale dropdown trigger cleanly without panic)
         window.click("btn-toggle-locale", cx);
+        window.render_frame(cx);
+        GlobalStore::get(cx).update(cx, |store, cx| store.set_locale(Locale::En, cx));
     });
     assert!(zh_check.is_ok());
 
@@ -97,7 +142,7 @@ fn three_pane_workspace_mounts_and_hot_switches_bilingual_copy(cx: &mut TestAppC
         assert_eq!(&*gpui_kit::component::locale(), "en");
         assert_eq!(
             window.find("topbar-quick-search").placeholder(),
-            Some(Locale::En.strings().search_placeholder)
+            Some(tr::workspace::search_placeholder(Locale::En, PRIMARY_MOD).as_str())
         );
         assert_eq!(
             window.find("btn-scout-active-pack").label(),
@@ -168,7 +213,7 @@ fn cold_start_empty_settings_button_and_global_shortcuts_open_dialogs(cx: &mut T
         window.click("btn-sidebar-new-pack", cx);
         window.render_frame(cx);
         assert!(window.has_active_dialog(cx));
-        assert!(window.find("pack-editor-name-en").visible());
+        assert!(window.find("pack-editor-name").visible());
         window.close_dialog(cx);
         window.render_frame(cx);
         assert!(!window.has_active_dialog(cx));
@@ -181,7 +226,7 @@ fn cold_start_empty_settings_button_and_global_shortcuts_open_dialogs(cx: &mut T
     let after_cmd_n = cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         assert!(window.has_active_dialog(cx));
-        assert!(window.find("pack-editor-name-en").visible());
+        assert!(window.find("pack-editor-name").visible());
         window.close_dialog(cx);
         window.render_frame(cx);
         assert!(!window.has_active_dialog(cx));

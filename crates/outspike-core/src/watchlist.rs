@@ -7,7 +7,7 @@
 use crate::{
     CoreError, CoreResult,
     creator_lab::{ChannelDnaProfile, MIN_LONGFORM_DURATION_SEC},
-    i18n::Locale,
+    i18n::{Locale, tr::watchlist as tr_wl},
     models::{VideoOutlier, WatchedChannel},
     niche_presets::contains_forbidden_emoji,
     scoring::round2,
@@ -75,9 +75,19 @@ pub struct CuratedSeedGroup {
 
 impl CuratedSeedGroup {
     pub const fn subtitle(&self, locale: Locale) -> &'static str {
-        match locale {
-            Locale::En => self.subtitle_en,
-            Locale::ZhCn => self.subtitle_zh,
+        match self.id.as_bytes() {
+            b"ai_agents" => tr_wl::seed_sub_ai_agents(locale),
+            b"cs_systems" => tr_wl::seed_sub_cs_systems(locale),
+            b"indie_app_saas" => tr_wl::seed_sub_indie_app_saas(locale),
+            b"startups_founders" => tr_wl::seed_sub_startups_founders(locale),
+            b"business_tech_forensics" => tr_wl::seed_sub_business_tech_forensics(locale),
+            _ => {
+                if locale.is_chinese() {
+                    self.subtitle_zh
+                } else {
+                    self.subtitle_en
+                }
+            }
         }
     }
 }
@@ -324,10 +334,7 @@ impl ChannelHealthSignal {
         match self {
             Self::Dormant {
                 days_since_last_upload,
-            } => match locale {
-                Locale::En => format!("Dormant {days_since_last_upload}d"),
-                Locale::ZhCn => format!("停更 {days_since_last_upload}天"),
-            },
+            } => tr_wl::health_badge_dormant(locale, days_since_last_upload),
             Self::ShortsHeavy {
                 shorts_count,
                 total_sampled,
@@ -336,9 +343,7 @@ impl ChannelHealthSignal {
                 let pct = ((*shorts_count as f64 * 100.0) / denom).round() as u32;
                 format!("Shorts {pct}%")
             }
-            Self::LowOrganicEngagement { .. } => {
-                locale.pick("Low Organic", "低有机互动").to_owned()
-            }
+            Self::LowOrganicEngagement { .. } => tr_wl::health_badge_low_organic(locale).to_owned(),
         }
     }
 
@@ -347,37 +352,19 @@ impl ChannelHealthSignal {
         match self {
             Self::Dormant {
                 days_since_last_upload,
-            } => match locale {
-                Locale::En => format!(
-                    "Inactive ~{days_since_last_upload}d (>90d since latest locally cached upload)"
-                ),
-                Locale::ZhCn => format!(
-                    "长期停更：距本地缓存最新一期视频约 {days_since_last_upload} 天（>90 天未更）"
-                ),
-            },
+            } => tr_wl::health_tip_dormant(locale, days_since_last_upload),
             Self::ShortsHeavy {
                 shorts_count,
                 total_sampled,
-            } => match locale {
-                Locale::En => format!(
-                    "High Shorts ratio: {shorts_count}/{total_sampled} sampled uploads are <3m Shorts (dilutes long-form baseline)"
-                ),
-                Locale::ZhCn => format!(
-                    "高占比 Shorts：本地抽样 {shorts_count}/{total_sampled} 条为 <3分钟短视频（易稀释长片基线）"
-                ),
-            },
+            } => tr_wl::health_tip_shorts_heavy(locale, shorts_count, total_sampled),
             Self::LowOrganicEngagement {
                 flagged_count,
                 measured_count,
                 median_like_rate_pct,
-            } => match locale {
-                Locale::En => format!(
-                    "Low organic engagement / ad-spike risk: {flagged_count}/{measured_count} measured uploads show thin like/view ratio (median {median_like_rate_pct:.2}%)"
-                ),
-                Locale::ZhCn => format!(
-                    "疑似低有机互动或投流高发：{flagged_count}/{measured_count} 条公开点赞样本赞播比偏低（中位 {median_like_rate_pct:.2}%）"
-                ),
-            },
+            } => {
+                let rate = format!("{median_like_rate_pct:.2}");
+                tr_wl::health_tip_low_organic(locale, flagged_count, measured_count, rate)
+            }
         }
     }
 }

@@ -22,6 +22,7 @@ use gpui_kit::{
     px, relative,
 };
 use outspike_core::{
+    i18n::tr::inspector,
     models::{StudyWorkflowStatus, SwipeAtomKind, VideoOutlier},
     scoring::format_compact_views,
 };
@@ -42,7 +43,6 @@ impl InspectorView {
         let locale = rt.locale;
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
-        let s = locale.strings();
         let is_180 = self.feed_180px_mode;
         let local_path: Option<PathBuf> = video.local_thumb_path.clone();
 
@@ -139,7 +139,7 @@ impl InspectorView {
                 "{} · {} {}",
                 video.channel_title,
                 format_compact_views(video.subs),
-                s.metric_subs,
+                inspector::metric_subs(locale),
             )
         } else {
             format!(
@@ -147,7 +147,7 @@ impl InspectorView {
                 video.channel_title,
                 video.channel_handle,
                 format_compact_views(video.subs),
-                s.metric_subs,
+                inspector::metric_subs(locale),
             )
         };
         let video_for_save = Arc::clone(video);
@@ -183,9 +183,7 @@ impl InspectorView {
                                 })
                                 .size(px(12.5)),
                             )
-                            .child(
-                                locale.pick("Thumbnail Legibility Audit", "封面手机端可读性检验"),
-                            )
+                            .child(inspector::legibility_audit_title(locale))
                             .when(is_180, |el| {
                                 el.child(
                                     div()
@@ -225,7 +223,7 @@ impl InspectorView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.set_thumb_180px_mode(false, cx);
                                     }))
-                                    .child(s.thumb_full_hd),
+                                    .child(inspector::thumb_full_hd(locale)),
                             )
                             .child(
                                 div()
@@ -244,7 +242,7 @@ impl InspectorView {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.set_thumb_180px_mode(true, cx);
                                     }))
-                                    .child(s.thumb_180px_feed),
+                                    .child(inspector::thumb_180px_feed(locale)),
                             ),
                     ),
             )
@@ -323,7 +321,7 @@ impl InspectorView {
                             .h(scaled_px(FILTER_CONTROL_HEIGHT, cx))
                             .flex_1()
                             .icon(IconName::Play)
-                            .label(s.action_open_youtube)
+                            .label(inspector::action_open_youtube(locale))
                             .on_click(move |_, _, cx| {
                                 cx.open_url(&yt_url);
                             }),
@@ -339,9 +337,9 @@ impl InspectorView {
                                 IconName::Bookmark
                             })
                             .label(if video.is_bookmarked {
-                                s.action_saved_video
+                                inspector::action_saved_video(locale)
                             } else {
-                                s.action_save_video
+                                inspector::action_save_video(locale)
                             })
                             .on_click(move |_, _, cx| {
                                 let target = Arc::clone(&video_for_save);
@@ -360,9 +358,9 @@ impl InspectorView {
                                 IconName::UserPlus
                             })
                             .label(if is_watched {
-                                s.action_watching_channel
+                                inspector::action_watching_channel(locale)
                             } else {
-                                s.action_watch_channel
+                                inspector::action_watch_channel(locale)
                             })
                             .on_click(move |_, _, cx| {
                                 let target = Arc::clone(&video_for_watch);
@@ -378,11 +376,8 @@ impl InspectorView {
                             .h(scaled_px(FILTER_CONTROL_HEIGHT, cx))
                             .px(px(8.0))
                             .icon(IconName::ChartColumn)
-                            .tooltip(locale.pick(
-                                "Open Creator Lab (50-upload DNA & Packaging Wall)",
-                                "打开作者实验室（近50期对照与封面视觉墙）",
-                            ))
-                            .label(locale.pick("Lab", "作者档案"))
+                            .tooltip(inspector::creator_lab_tooltip(locale))
+                            .label(inspector::creator_lab_btn(locale))
                             .on_click(move |_, _, cx| {
                                 let cid = creator_cid.clone();
                                 GlobalStore::get(cx).update(cx, |store, cx| {
@@ -416,7 +411,7 @@ impl InspectorView {
                                     .font_bold()
                                     .text_color(pal.text_sec)
                                     .child(Icon::new(IconName::Pencil).size(px(11.0)))
-                                    .child(locale.pick("Study Note", "复盘笔记")),
+                                    .child(inspector::study_note_label(locale)),
                             )
                             .child(h_flex().items_center().gap_1().children(
                                 StudyWorkflowStatus::ALL.into_iter().map(|st| {
@@ -490,7 +485,7 @@ impl InspectorView {
                                     .outline()
                                     .size(rt.sp(FILTER_CONTROL_HEIGHT))
                                     .icon(IconName::Check)
-                                    .tooltip(locale.pick("Save study note", "保存复盘笔记"))
+                                    .tooltip(inspector::save_study_note_tooltip(locale))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.commit_study_note(None, true, cx);
                                         if this.study_note_input.focus_handle(cx).is_focused(window)
@@ -505,11 +500,8 @@ impl InspectorView {
                                     .h(rt.sp(FILTER_CONTROL_HEIGHT))
                                     .px(px(8.0))
                                     .icon(IconName::Scissors)
-                                    .label(locale.pick("Clip", "剪藏"))
-                                    .tooltip(locale.pick(
-                                        "Clip hook, title formula, thumbnail frame, or peak into Atomic Swipe Library",
-                                        "一键剪藏开头钩子、标题母版、封面骨架或留存波峰到爆款元件库",
-                                    ))
+                                    .label(inspector::action_clip(locale))
+                                    .tooltip(inspector::clip_menu_tooltip(locale))
                                     .dropdown_menu_with_anchor(
                                         gpui_kit::Anchor::TopRight,
                                         move |menu, _window, _cx| {

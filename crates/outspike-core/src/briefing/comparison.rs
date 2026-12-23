@@ -11,7 +11,7 @@ use crate::{
         CommentInsights, DemandSignalKind, extract_comment_insights, find_transcript_excerpt_at,
         parse_description_chapters,
     },
-    i18n::Locale,
+    i18n::{Locale, tr},
     models::{HotComment, PLATFORM_YOUTUBE, TranscriptSegment},
     retention::{
         ProductionHintKind, bind_retention_peaks, compute_pacing_telemetry,
@@ -515,44 +515,26 @@ fn derive_differentiation_angles(
 ) -> Vec<String> {
     let mut angles = Vec::new();
 
-    let dur_line = match locale {
-        Locale::En => format!(
-            "Runtime sweet spot across these {total} outliers is {} to {} (avg {}); target a tighter proof-dense cut unless your added audience gap justifies extra length.",
-            format_duration(pkg.duration_sec_min),
-            format_duration(pkg.duration_sec_max),
-            format_duration(pkg.avg_duration_sec),
-        ),
-        Locale::ZhCn => format!(
-            "这 {total} 条同主题爆款的时长集中在 {} -- {}（均值 {}）；若无新增硬核实证，建议控制在均值附近避免中段注水。",
-            format_duration(pkg.duration_sec_min),
-            format_duration(pkg.duration_sec_max),
-            format_duration(pkg.avg_duration_sec),
-        ),
-    };
-    angles.push(dur_line);
+    angles.push(tr::briefing::cmp_angle_runtime(
+        locale,
+        total,
+        format_duration(pkg.duration_sec_min),
+        format_duration(pkg.duration_sec_max),
+        format_duration(pkg.avg_duration_sec),
+    ));
 
     if pkg.with_numbers_count * 2 >= total {
-        angles.push(match locale {
-            Locale::En => format!(
-                "{}/{total} titles anchor on concrete numbers; keep numeric specificity in the title while reserving the 180px thumbnail for one stark visual contrast.",
-                pkg.with_numbers_count
-            ),
-            Locale::ZhCn => format!(
-                "{}/{total} 条标题使用了具体数字锚点；建议在标题保留量化反差，封面保持 0--4 字极简视觉主体避免图文复读。",
-                pkg.with_numbers_count
-            ),
-        });
+        angles.push(tr::briefing::cmp_angle_numbers(
+            locale,
+            pkg.with_numbers_count,
+            total,
+        ));
     } else if pkg.with_negative_warnings_count * 2 >= total {
-        angles.push(match locale {
-            Locale::En => format!(
-                "{}/{total} titles use negative/warning framing; test a counter-angle showing a concrete repeatable system or surprising upside.",
-                pkg.with_negative_warnings_count
-            ),
-            Locale::ZhCn => format!(
-                "{}/{total} 条标题采用否定警示框架；可尝试差异化切入「已验证的正向解法/实测避坑对照」避开同质化。",
-                pkg.with_negative_warnings_count
-            ),
-        });
+        angles.push(tr::briefing::cmp_angle_negative(
+            locale,
+            pkg.with_negative_warnings_count,
+            total,
+        ));
     }
 
     let follow_ups = demands
@@ -569,36 +551,23 @@ fn derive_differentiation_angles(
         .count();
 
     if !demands.is_empty() {
-        angles.push(match locale {
-            Locale::En => format!(
-                "Mined {} cross-video audience gaps ({follow_ups} follow-up requests, {questions} unanswered questions, {omissions} omissions/debates) -- answer the top 2--3 directly inside your first 45 seconds.",
-                demands.len()
-            ),
-            Locale::ZhCn => format!(
-                "跨视频评论区共挖出 {} 条观众未满足痛点（{} 条催更延展、{} 条高频追问、{} 条遗漏争议）-- 直接把前 2--3 个痛点做成你下一期的主承诺与差异化爽点。",
-                demands.len(),
-                follow_ups,
-                questions,
-                omissions
-            ),
-        });
+        angles.push(tr::briefing::cmp_angle_demands(
+            locale,
+            demands.len(),
+            follow_ups,
+            questions,
+            omissions,
+        ));
     }
 
     if summary.videos_with_transcript < total || summary.videos_with_comments < total {
-        angles.push(match locale {
-            Locale::En => format!(
-                "Local cache coverage: {}/{total} transcripts, {}/{total} comment sets, {}/{total} Most Replayed curves (0 extra quota spent). Load missing items in the Inspector or run `outspike-cli inspect <id>` to enrich.",
-                summary.videos_with_transcript,
-                summary.videos_with_comments,
-                summary.videos_with_heatmap
-            ),
-            Locale::ZhCn => format!(
-                "当前本地缓存覆盖：{}/{total} 份逐字稿、{}/{total} 份高赞热评、{}/{total} 条 Most Replayed 留存曲线（本次 0 额外配额）。可在拆解台或运行 `outspike-cli inspect <id>` 补全缺失样本。",
-                summary.videos_with_transcript,
-                summary.videos_with_comments,
-                summary.videos_with_heatmap
-            ),
-        });
+        angles.push(tr::briefing::cmp_angle_cache_coverage(
+            locale,
+            summary.videos_with_transcript,
+            total,
+            summary.videos_with_comments,
+            summary.videos_with_heatmap,
+        ));
     }
 
     angles

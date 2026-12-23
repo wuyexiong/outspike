@@ -12,7 +12,7 @@ use outspike_core::{
         build_source_dossier, render_source_dossier_markdown, serialize_source_dossier_json,
     },
     export::{ExportFormat, build_export_filename, build_scoped_export_filename},
-    i18n::Locale,
+    i18n::{Locale, tr::radar},
     models::{TeardownMaterials, VideoOutlier, VideoStudyNote},
     retention::VideoForensicsExt,
 };
@@ -32,13 +32,11 @@ impl AppStore {
     /// as clean UTF-8 `JSON` or `CSV` on `background_executor` and pops a Toast containing the destination path.
     pub fn export_visible_outliers(&mut self, format: ExportFormat, cx: &mut Context<Self>) {
         if self.visible_outliers.is_empty() {
-            let msg = self.locale.pick(
-                "No visible outliers to export under current filters.",
-                "当前筛选列表为空，暂无可导出的爆款数据。",
-            );
+            let msg =
+                SharedString::new_static(radar::toast_no_visible_outliers_to_export(self.locale));
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Warning,
-                message: msg.into(),
+                message: msg,
             });
             return;
         }
@@ -215,14 +213,7 @@ impl AppStore {
             return false;
         }
         if self.compare_selected_ids.len() >= MAX_COMPARE_VIDEOS {
-            let msg = match self.locale {
-                Locale::En => format!(
-                    "Topic Compare supports up to {MAX_COMPARE_VIDEOS} videos. Uncheck one before adding another."
-                ),
-                Locale::ZhCn => format!(
-                    "多片横向对比最多同时勾选 {MAX_COMPARE_VIDEOS} 条视频，请先取消一条后再添加。"
-                ),
-            };
+            let msg = radar::toast_compare_max_limit(self.locale, MAX_COMPARE_VIDEOS);
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Warning,
                 message: msg.into(),
@@ -344,13 +335,10 @@ impl AppStore {
     /// video in the Right Forensic Inspector at 0 API quota.
     pub fn copy_selected_source_dossier(&mut self, as_json: bool, cx: &mut Context<Self>) {
         let Some(video) = self.selected_video.clone() else {
-            let msg = self.locale.pick(
-                "Select a video first to copy its Source Dossier.",
-                "请先选择一条视频再复制原始素材档案。",
-            );
+            let msg = SharedString::new_static(radar::toast_select_video_copy_dossier(self.locale));
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Warning,
-                message: msg.into(),
+                message: msg,
             });
             return;
         };
@@ -361,13 +349,11 @@ impl AppStore {
     /// video in the Right Forensic Inspector to Downloads at 0 API quota.
     pub fn export_selected_source_dossier(&mut self, as_json: bool, cx: &mut Context<Self>) {
         let Some(video) = self.selected_video.clone() else {
-            let msg = self.locale.pick(
-                "Select a video first to export its Source Dossier.",
-                "请先选择一条视频再导出原始素材档案。",
-            );
+            let msg =
+                SharedString::new_static(radar::toast_select_video_export_dossier(self.locale));
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Warning,
-                message: msg.into(),
+                message: msg,
             });
             return;
         };
@@ -439,21 +425,10 @@ impl AppStore {
                 Ok(text) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     let fmt = if as_json { "JSON" } else { "Markdown" };
-                    let msg: SharedString = match (count == 1, store.locale) {
-                        (true, Locale::En) => {
-                            format!("Copied Source Dossier ({fmt}) to clipboard (0 quota)").into()
-                        }
-                        (true, Locale::ZhCn) => {
-                            format!("已复制原始素材档案 ({fmt}) 到剪贴板（0 额外配额）").into()
-                        }
-                        (false, Locale::En) => format!(
-                            "Copied {count}-video Cross-Source Dossier ({fmt}) to clipboard (0 quota)"
-                        )
-                        .into(),
-                        (false, Locale::ZhCn) => format!(
-                            "已复制 {count} 条视频跨源原始素材档案 ({fmt}) 到剪贴板（0 额外配额）"
-                        )
-                        .into(),
+                    let msg: SharedString = if count == 1 {
+                        radar::toast_copied_single_dossier(store.locale, fmt).into()
+                    } else {
+                        radar::toast_copied_multi_dossier(store.locale, count, fmt).into()
                     };
                     cx.emit(StoreEvent::Notify {
                         kind: NotificationType::Success,
@@ -603,14 +578,11 @@ impl AppStore {
     fn prepare_compare_snapshot(&self, cx: &mut Context<Self>) -> Option<Vec<Arc<VideoOutlier>>> {
         let videos = self.compare_selected_videos();
         if videos.len() < MIN_COMPARE_VIDEOS || videos.len() > MAX_COMPARE_VIDEOS {
-            let msg = match self.locale {
-                Locale::En => format!(
-                    "Select {MIN_COMPARE_VIDEOS}--{MAX_COMPARE_VIDEOS} videos on the grid first to build a Topic Compare Brief."
-                ),
-                Locale::ZhCn => format!(
-                    "请先在中栏卡片勾选 {MIN_COMPARE_VIDEOS}--{MAX_COMPARE_VIDEOS} 条视频再生成横向对比简报。"
-                ),
-            };
+            let msg = radar::toast_select_compare_range(
+                self.locale,
+                MIN_COMPARE_VIDEOS,
+                MAX_COMPARE_VIDEOS,
+            );
             cx.emit(StoreEvent::Notify {
                 kind: NotificationType::Warning,
                 message: msg.into(),
@@ -670,23 +642,10 @@ impl AppStore {
             let _ = this.update(cx, |store, cx| match result {
                 Ok(text) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    let msg: SharedString = match (as_ai_prompt, store.locale) {
-                        (true, Locale::En) => format!(
-                            "Copied AI Differentiation Topic Prompt for {count} videos (0 quota)"
-                        )
-                        .into(),
-                        (true, Locale::ZhCn) => {
-                            format!("已复制 {count} 条视频的 AI 差异化定题指令（0 额外配额）")
-                                .into()
-                        }
-                        (false, Locale::En) => format!(
-                            "Copied Markdown Topic Compare Brief for {count} videos (0 quota)"
-                        )
-                        .into(),
-                        (false, Locale::ZhCn) => {
-                            format!("已复制 {count} 条视频的横向对比简报 Markdown（0 额外配额）")
-                                .into()
-                        }
+                    let msg: SharedString = if as_ai_prompt {
+                        radar::toast_copied_compare_ai_prompt(store.locale, count).into()
+                    } else {
+                        radar::toast_copied_compare_brief_md(store.locale, count).into()
                     };
                     cx.emit(StoreEvent::Notify {
                         kind: NotificationType::Success,

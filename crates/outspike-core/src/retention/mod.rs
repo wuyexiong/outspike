@@ -15,7 +15,7 @@ use crate::{
         CommentInsights, VideoChapter, extract_comment_insights, parse_description_chapters,
         parse_timestamp_token,
     },
-    i18n::Locale,
+    i18n::{Locale, tr::inspector},
     models::{ContentStyle, HotComment, TranscriptSegment, VideoOutlier},
     scoring::round2,
 };
@@ -51,7 +51,7 @@ impl PaceUnit {
     pub const fn short_label(self, locale: Locale) -> &'static str {
         match self {
             Self::WordsPerMin => "WPM",
-            Self::CjkCharsPerMin => locale.pick("CJK/min", "字/分"),
+            Self::CjkCharsPerMin => inspector::pace_unit_cjk_per_min(locale),
         }
     }
 }
@@ -89,14 +89,12 @@ pub enum ProductionHintKind {
 impl ProductionHintKind {
     pub const fn label(self, locale: Locale) -> &'static str {
         match self {
-            Self::ScreenCaptureOrDemo => locale.pick("Screen Demo / Workflow", "录屏演示 / 实操流"),
-            Self::CaseStudyOrDataDeck => {
-                locale.pick("Case Study / Data Deck", "商业拆解 / 数据图解")
-            }
-            Self::TalkingHeadOrEssay => locale.pick("Narrative / Essay", "口播叙事 / 深度评述"),
-            Self::FieldOrHandsOnTest => locale.pick("Hands-On / Field Test", "实测验证 / 现场挑战"),
-            Self::ChapterStructured => locale.pick("Chapter-Structured", "官方章节分段"),
-            Self::ToolStackDisclosed => locale.pick("Tools / Links Listed", "附带工具/参考清单"),
+            Self::ScreenCaptureOrDemo => inspector::prod_hint_screen_demo(locale),
+            Self::CaseStudyOrDataDeck => inspector::prod_hint_case_study(locale),
+            Self::TalkingHeadOrEssay => inspector::prod_hint_talking_head(locale),
+            Self::FieldOrHandsOnTest => inspector::prod_hint_hands_on(locale),
+            Self::ChapterStructured => inspector::prod_hint_chapters(locale),
+            Self::ToolStackDisclosed => inspector::prod_hint_tools(locale),
         }
     }
 }

@@ -1,5 +1,6 @@
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction};
+use outspike_core::i18n::{Locale, tr};
 
 gpui_kit::actions!(
     outspike,
@@ -57,7 +58,8 @@ pub fn register_keybindings(cx: &mut App) {
     ]);
 }
 
-pub fn build_app_menus() -> Vec<Menu> {
+pub fn build_app_menus(locale: Locale) -> Vec<Menu> {
+    use tr::workspace as w;
     let menu = |name: &'static str, items: Vec<MenuItem>| Menu {
         name: name.into(),
         items,
@@ -68,58 +70,58 @@ pub fn build_app_menus() -> Vec<Menu> {
         menu(
             "Outspike",
             vec![
-                MenuItem::action("About Outspike", AboutOutspike),
+                MenuItem::action(w::menu_about(locale), AboutOutspike),
                 MenuItem::separator(),
-                MenuItem::action("Settings...", OpenSettings),
+                MenuItem::action(w::menu_settings(locale), OpenSettings),
                 MenuItem::separator(),
-                MenuItem::action("Hide Outspike", Hide),
-                MenuItem::action("Hide Others", HideOthers),
-                MenuItem::action("Show All", ShowAll),
+                MenuItem::action(w::menu_hide(locale), Hide),
+                MenuItem::action(w::menu_hide_others(locale), HideOthers),
+                MenuItem::action(w::menu_show_all(locale), ShowAll),
                 MenuItem::separator(),
-                MenuItem::action("Quit Outspike", Quit),
+                MenuItem::action(w::menu_quit(locale), Quit),
             ],
         ),
         menu(
-            "File",
+            w::menu_file(locale),
             vec![
-                MenuItem::action("New Niche Pack...", NewNichePack),
-                MenuItem::action("Quick Scout Keyword", QuickSearch),
-                MenuItem::action("Refresh Radar", RefreshRadar),
+                MenuItem::action(w::menu_new_pack(locale), NewNichePack),
+                MenuItem::action(w::menu_quick_search(locale), QuickSearch),
+                MenuItem::action(w::menu_refresh_radar(locale), RefreshRadar),
                 MenuItem::separator(),
-                MenuItem::action("Export Filtered Results as JSON", ExportJson),
-                MenuItem::action("Export Filtered Results as CSV", ExportCsv),
+                MenuItem::action(w::menu_export_json(locale), ExportJson),
+                MenuItem::action(w::menu_export_csv(locale), ExportCsv),
                 MenuItem::separator(),
-                MenuItem::action("Close Window", CloseWindow),
+                MenuItem::action(w::menu_close_window(locale), CloseWindow),
             ],
         ),
         // CRITICAL: macOS Edit menu MUST route OsAction::Paste / Copy / Cut / SelectAll
         // so Cmd+V inside SettingsDialog pastes the user's YouTube Data API v3 Key natively.
         menu(
-            "Edit",
+            w::menu_edit(locale),
             vec![
-                MenuItem::os_action("Undo", Undo, OsAction::Undo),
-                MenuItem::os_action("Redo", Redo, OsAction::Redo),
+                MenuItem::os_action(w::menu_undo(locale), Undo, OsAction::Undo),
+                MenuItem::os_action(w::menu_redo(locale), Redo, OsAction::Redo),
                 MenuItem::separator(),
-                MenuItem::os_action("Cut", Cut, OsAction::Cut),
-                MenuItem::os_action("Copy", Copy, OsAction::Copy),
-                MenuItem::os_action("Paste", Paste, OsAction::Paste),
+                MenuItem::os_action(w::menu_cut(locale), Cut, OsAction::Cut),
+                MenuItem::os_action(w::menu_copy(locale), Copy, OsAction::Copy),
+                MenuItem::os_action(w::menu_paste(locale), Paste, OsAction::Paste),
                 MenuItem::separator(),
-                MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+                MenuItem::os_action(w::menu_select_all(locale), SelectAll, OsAction::SelectAll),
             ],
         ),
         menu(
-            "View",
+            w::menu_view(locale),
             vec![
-                MenuItem::action("Toggle Sidebar", ToggleSidebar),
-                MenuItem::action("Toggle Teardown Inspector", ToggleInspector),
+                MenuItem::action(w::menu_toggle_sidebar(locale), ToggleSidebar),
+                MenuItem::action(w::menu_toggle_inspector(locale), ToggleInspector),
                 MenuItem::separator(),
-                MenuItem::action("Switch Language (EN / 中文)", ToggleLocale),
-                MenuItem::action("Toggle Light / Dark Theme", ToggleTheme),
+                MenuItem::action(w::menu_switch_language(locale), ToggleLocale),
+                MenuItem::action(w::menu_toggle_theme(locale), ToggleTheme),
             ],
         ),
         menu(
-            "Help",
-            vec![MenuItem::action("Open Logs Folder", OpenLogsFolder)],
+            w::menu_help(locale),
+            vec![MenuItem::action(w::menu_open_logs(locale), OpenLogsFolder)],
         ),
     ]
 }

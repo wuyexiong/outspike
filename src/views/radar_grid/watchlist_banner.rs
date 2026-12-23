@@ -16,7 +16,10 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div, px,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{
+        Locale,
+        tr::{radar, watchlist},
+    },
     models::{SortBy, WatchedChannel, WatchlistDurationMode},
     scoring::format_compact_views,
     watchlist::{ChannelHealthReport, ChannelHealthSignal},
@@ -94,37 +97,33 @@ impl RadarGridView {
             .to_owned();
 
         let window_opts: [(Option<u32>, &'static str, &'static str); 5] = [
-            (
-                Some(1),
-                "wl-win-1d",
-                locale.pick("Today (24h)", "今日(24h)"),
-            ),
-            (Some(5), "wl-win-5d", locale.pick("5d", "5日")),
-            (Some(7), "wl-win-7d", locale.pick("7d", "7日")),
-            (Some(30), "wl-win-30d", locale.pick("30d", "30日")),
-            (None, "wl-win-all", locale.pick("All", "全部")),
+            (Some(1), "wl-win-1d", watchlist::win_today_24h(locale)),
+            (Some(5), "wl-win-5d", watchlist::win_5d(locale)),
+            (Some(7), "wl-win-7d", watchlist::win_7d(locale)),
+            (Some(30), "wl-win-30d", watchlist::win_30d(locale)),
+            (None, "wl-win-all", radar::filter_all(locale)),
         ];
 
         let sort_opts: [(SortBy, &'static str, &'static str); 4] = [
             (
                 SortBy::ViewsPerHour,
                 "wl-sort-vph",
-                locale.pick("VPH Surge", "VPH 小时飙升"),
+                watchlist::sort_vph_surge(locale),
             ),
             (
                 SortBy::ViewsPerDay,
                 "wl-sort-velocity",
-                locale.pick("Daily Velocity", "日均流速"),
+                watchlist::sort_daily_velocity(locale),
             ),
             (
                 SortBy::OutlierMultiplier,
                 "wl-sort-mult",
-                locale.pick("Multiplier", "频道倍数"),
+                watchlist::sort_multiplier(locale),
             ),
             (
                 SortBy::TotalViews,
                 "wl-sort-views",
-                locale.pick("Total Views", "总播放量"),
+                watchlist::sort_total_views(locale),
             ),
         ];
 
@@ -165,21 +164,12 @@ impl RadarGridView {
                             .text_color(pal.text_sec)
                             .child(Icon::new(IconName::Eye).size(px(13.0)))
                             .child(if visible_watched.len() == watched_all.len() {
-                                format!(
-                                    "{} ({}) · {}",
-                                    locale.pick("TRACKED BENCHMARK CHANNELS", "分组垂直频道热点雷达"),
-                                    watched_all.len(),
-                                    locale.pick(
-                                        "Click any creator for Creator Lab",
-                                        "点击任意作者进入 Creator Lab"
-                                    )
-                                )
+                                watchlist::banner_header_all(locale, watched_all.len())
                             } else {
-                                format!(
-                                    "{} ({}/{})",
-                                    locale.pick("TRACKED BENCHMARK CHANNELS", "分组垂直频道热点雷达"),
+                                watchlist::banner_header_filtered(
+                                    locale,
                                     visible_watched.len(),
-                                    watched_all.len()
+                                    watched_all.len(),
                                 )
                             }),
                     )
@@ -193,7 +183,7 @@ impl RadarGridView {
                                     .outline()
                                     .xsmall()
                                     .icon(IconName::Tag)
-                                    .label(locale.pick("Edit Groups", "编辑分组"))
+                                    .label(watchlist::btn_edit_groups(locale))
                                     .on_click(|_, window, cx| {
                                         if !window.has_active_dialog(cx) {
                                             open_watchlist_group_dialog(None, window, cx);
@@ -205,7 +195,7 @@ impl RadarGridView {
                                     .outline()
                                     .xsmall()
                                     .icon(IconName::FolderOpen)
-                                    .label(locale.pick("Import / Export", "批量导入"))
+                                    .label(watchlist::btn_import_export(locale))
                                     .on_click(move |_, window, cx| {
                                         if !window.has_active_dialog(cx) {
                                             open_watchlist_import_dialog(
@@ -223,14 +213,8 @@ impl RadarGridView {
                                     .icon(IconName::Zap)
                                     .loading(rss_refreshing)
                                     .disabled(any_syncing && !rss_refreshing)
-                                    .label(locale.pick(
-                                        "RSS Fast Scan (Low Quota)",
-                                        "RSS 今日快扫（极省配额）",
-                                    ))
-                                    .tooltip(locale.pick(
-                                        "Probes official YouTube channel RSS feeds at 0 quota, then batch-fetches live views & VPH via videos.list (1 unit / 50 videos).",
-                                        "0 配额探测 YouTube 官方频道 RSS 最新视频，再批量查询实时播放量与 VPH（50 条仅 1 点配额）。",
-                                    ))
+                                    .label(watchlist::btn_rss_fast_scan(locale))
+                                    .tooltip(watchlist::btn_rss_fast_scan_tooltip(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.fast_scan_watchlist_rss_now(cx);
@@ -244,11 +228,8 @@ impl RadarGridView {
                                     .icon(IconName::RefreshCw)
                                     .loading(refreshing)
                                     .disabled(any_syncing && !refreshing)
-                                    .label(locale.pick("Deep Refresh", "深度强刷"))
-                                    .tooltip(locale.pick(
-                                        "Pulls up to 50 uploads per channel via playlistItems.list (1 unit/ch) and refreshes live subscriber & median baselines.",
-                                        "绕过 24h 缓存，单频道深度拉取最新 50 期视频（仍仅 1 点/频道）并刷新订阅与中位数基线。",
-                                    ))
+                                    .label(watchlist::btn_deep_refresh(locale))
+                                    .tooltip(watchlist::btn_deep_refresh_tooltip(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
                                             store.refresh_watchlist_now(true, cx);
@@ -271,18 +252,14 @@ impl RadarGridView {
                             .text_size(fs_label)
                             .font_semibold()
                             .text_color(pal.text_muted)
-                            .child(locale.pick("Group:", "分组：")),
+                            .child(watchlist::label_group_colon(locale)),
                     )
                     .child(
                         Button::new("wl-group-all")
                             .xsmall()
                             .when(group_filter.is_none(), Button::primary)
                             .when(group_filter.is_some(), Button::outline)
-                            .label(format!(
-                                "{} ({})",
-                                locale.pick("All Groups", "全部频道"),
-                                watched_all.len()
-                            ))
+                            .label(watchlist::group_all_count(locale, watched_all.len()))
                             .on_click(|_, _, cx| {
                                 GlobalStore::get(cx).update(cx, |store, cx| {
                                     store.set_watchlist_group_filter(None, cx);
@@ -311,10 +288,7 @@ impl RadarGridView {
                                 .xsmall()
                                 .when(active, Button::primary)
                                 .when(!active, Button::outline)
-                                .label(format!(
-                                    "{} ({ungrouped_count})",
-                                    locale.pick("Ungrouped", "未分组")
-                                ))
+                                .label(watchlist::group_ungrouped_count(locale, ungrouped_count))
                                 .on_click(|_, _, cx| {
                                     GlobalStore::get(cx).update(cx, |store, cx| {
                                         store.set_watchlist_group_filter(Some(String::new()), cx);
@@ -341,7 +315,7 @@ impl RadarGridView {
                                     .font_semibold()
                                     .text_color(pal.text_muted)
                                     .mr_0p5()
-                                    .child(locale.pick("Window:", "窗口：")),
+                                    .child(watchlist::label_window_colon(locale)),
                             )
                             .children(window_opts.into_iter().map(|(win_opt, btn_id, label)| {
                                 let active = window_days == win_opt;
@@ -368,7 +342,7 @@ impl RadarGridView {
                                     .font_semibold()
                                     .text_color(pal.text_muted)
                                     .mr_0p5()
-                                    .child(locale.pick("Sort:", "排序：")),
+                                    .child(watchlist::label_sort_colon(locale)),
                             )
                             .children(sort_opts.into_iter().map(|(sort_opt, btn_id, label)| {
                                 let active = sort_by == sort_opt;
@@ -395,7 +369,7 @@ impl RadarGridView {
                                     .font_semibold()
                                     .text_color(pal.text_muted)
                                     .mr_0p5()
-                                    .child(locale.pick("Length:", "时长：")),
+                                    .child(watchlist::label_length_colon(locale)),
                             )
                             .children(duration_opts.into_iter().map(|(dur_opt, btn_id)| {
                                 let active = duration_mode == dur_opt;
@@ -555,7 +529,7 @@ impl RadarGridView {
                                                     .text_size(scaled_f32(9.8, cx))
                                                     .font_semibold()
                                                     .text_color(pal.accent)
-                                                    .child(locale.pick("Lab ->", "档案 ->")),
+                                                    .child(watchlist::chip_lab_arrow(locale)),
                                             ),
                                     )
                                     .child(
@@ -563,8 +537,8 @@ impl RadarGridView {
                                             format!(
                                                 "{} {} · {} {}",
                                                 format_compact_views(ch.subs),
-                                                locale.strings().metric_subs,
-                                                locale.strings().metric_channel_median,
+                                                radar::metric_subs(locale),
+                                                radar::metric_channel_median(locale),
                                                 format_compact_views(ch.median_views)
                                             ),
                                         ),
@@ -578,7 +552,7 @@ impl RadarGridView {
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::Tag)
-                                .tooltip(locale.pick("Edit channel group", "编辑频道分组"))
+                                .tooltip(watchlist::tooltip_edit_channel_group(locale))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                     cx.stop_propagation();
                                 })

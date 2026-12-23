@@ -6,7 +6,7 @@ use gpui_kit::{
     App, Hsla, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window, px,
     rgb, rgba,
 };
-use outspike_core::i18n::Locale;
+use outspike_core::i18n::{Locale, tr::radar};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PillTone {
@@ -47,7 +47,7 @@ impl MetricPill {
     pub fn outlier_primary(multiplier: f64, is_streak: bool, locale: Locale) -> Self {
         if is_streak && multiplier < 10.0 {
             Self {
-                label: SharedString::new_static(locale.strings().badge_streak),
+                label: SharedString::new_static(radar::badge_streak(locale)),
                 icon: Some(IconName::Flame),
                 tone: PillTone::StreakWinner,
                 scale: 1.0,
@@ -75,7 +75,7 @@ impl MetricPill {
     }
 
     pub fn views_to_subs(views_to_subs: f64, locale: Locale) -> Self {
-        let suffix = locale.strings().metric_views_to_subs;
+        let suffix = radar::metric_views_to_subs(locale);
         let num = if views_to_subs >= 100.0 {
             format!("{views_to_subs:.0}x")
         } else {
@@ -100,7 +100,7 @@ impl MetricPill {
 
     pub fn mined(locale: Locale) -> Self {
         Self {
-            label: SharedString::new_static(locale.strings().badge_mined),
+            label: SharedString::new_static(radar::badge_mined(locale)),
             icon: None,
             tone: PillTone::Mined,
             scale: 1.0,

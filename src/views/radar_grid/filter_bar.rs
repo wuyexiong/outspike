@@ -11,7 +11,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     menu::{DropdownMenu as _, PopupMenuItem},
-    select::{Select, SelectItem},
+    select::Select,
     tooltip::Tooltip,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -21,80 +21,34 @@ use gpui_kit::{
 };
 use outspike_core::{
     export::ExportFormat,
-    i18n::Locale,
+    i18n::{
+        Locale,
+        tr::{common, radar},
+    },
     models::{ContentStyle, FilterSpec, RadarMode, RadarViewMode, SortBy, UNLIMITED_MAX_SUBS},
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FilterOption<V: Clone + PartialEq + 'static> {
-    pub label: SharedString,
-    pub value: V,
-}
+pub type FilterOption<V> = crate::theme::LocalizedOption<V>;
 
-impl<V: Clone + PartialEq + 'static> SelectItem for FilterOption<V> {
-    type Value = V;
-
-    fn title(&self) -> SharedString {
-        self.label.clone()
-    }
-
-    fn value(&self) -> &Self::Value {
-        &self.value
-    }
-}
-
-pub(super) fn build_max_subs_options(locale: Locale) -> Vec<FilterOption<u64>> {
+pub(super) fn build_max_subs_options() -> Vec<FilterOption<u64>> {
     vec![
-        FilterOption {
-            label: "<= 5K".into(),
-            value: 5_000,
-        },
-        FilterOption {
-            label: "<= 15K".into(),
-            value: 15_000,
-        },
-        FilterOption {
-            label: "<= 30K".into(),
-            value: 30_000,
-        },
-        FilterOption {
-            label: "<= 50K".into(),
-            value: 50_000,
-        },
-        FilterOption {
-            label: "<= 100K".into(),
-            value: 100_000,
-        },
-        FilterOption {
-            label: locale.strings().filter_unlimited.into(),
-            value: UNLIMITED_MAX_SUBS,
-        },
+        FilterOption::fixed("<= 5K", 5_000),
+        FilterOption::fixed("<= 15K", 15_000),
+        FilterOption::fixed("<= 30K", 30_000),
+        FilterOption::fixed("<= 50K", 50_000),
+        FilterOption::fixed("<= 100K", 100_000),
+        FilterOption::localized(radar::filter_unlimited, UNLIMITED_MAX_SUBS),
     ]
 }
 
 /// Uses tenths (`0` -> Unlimited, `15` -> `1.5x`, `35` -> `3.5x`, `100` -> `10.0x`, `500` -> `50.0x`) for exact `Eq` value matching.
-pub(super) fn build_min_mult_options(locale: Locale) -> Vec<FilterOption<u32>> {
+pub(super) fn build_min_mult_options() -> Vec<FilterOption<u32>> {
     vec![
-        FilterOption {
-            label: locale.strings().filter_unlimited.into(),
-            value: 0,
-        },
-        FilterOption {
-            label: ">= 1.5x".into(),
-            value: 15,
-        },
-        FilterOption {
-            label: ">= 3.5x".into(),
-            value: 35,
-        },
-        FilterOption {
-            label: ">= 10x".into(),
-            value: 100,
-        },
-        FilterOption {
-            label: ">= 50x".into(),
-            value: 500,
-        },
+        FilterOption::localized(radar::filter_unlimited, 0),
+        FilterOption::fixed(">= 1.5x", 15),
+        FilterOption::fixed(">= 3.5x", 35),
+        FilterOption::fixed(">= 10x", 100),
+        FilterOption::fixed(">= 50x", 500),
     ]
 }
 
@@ -112,115 +66,58 @@ pub(super) fn min_mult_tenths_from_f64(mult: f64) -> u32 {
     }
 }
 
-pub(super) fn build_lang_options(locale: Locale) -> Vec<FilterOption<SharedString>> {
+pub(super) fn build_lang_options() -> Vec<FilterOption<SharedString>> {
     vec![
-        FilterOption {
-            label: "EN".into(),
-            value: SharedString::new_static("en"),
-        },
-        FilterOption {
-            label: "ZH".into(),
-            value: SharedString::new_static("zh"),
-        },
-        FilterOption {
-            label: "JA".into(),
-            value: SharedString::new_static("ja"),
-        },
-        FilterOption {
-            label: "ES".into(),
-            value: SharedString::new_static("es"),
-        },
-        FilterOption {
-            label: "KO".into(),
-            value: SharedString::new_static("ko"),
-        },
-        FilterOption {
-            label: locale.pick("Any", "全语种").into(),
-            value: SharedString::new_static("any"),
-        },
+        FilterOption::fixed("EN", SharedString::new_static("en")),
+        FilterOption::fixed("ZH", SharedString::new_static("zh")),
+        FilterOption::fixed("JA", SharedString::new_static("ja")),
+        FilterOption::fixed("ES", SharedString::new_static("es")),
+        FilterOption::fixed("KO", SharedString::new_static("ko")),
+        FilterOption::localized(radar::filter_lang_any, SharedString::new_static("any")),
     ]
 }
 
-pub(super) fn build_window_options(locale: Locale) -> Vec<FilterOption<u32>> {
+pub(super) fn build_window_options() -> Vec<FilterOption<u32>> {
     vec![
-        FilterOption {
-            label: locale.pick("24h", "24小时").into(),
-            value: 1,
-        },
-        FilterOption {
-            label: locale.pick("5d", "5天").into(),
-            value: 5,
-        },
-        FilterOption {
-            label: locale.pick("7d", "7天").into(),
-            value: 7,
-        },
-        FilterOption {
-            label: locale.pick("14d", "14天").into(),
-            value: 14,
-        },
-        FilterOption {
-            label: locale.pick("30d", "30天").into(),
-            value: 30,
-        },
-        FilterOption {
-            label: locale.pick("90d", "90天").into(),
-            value: 90,
-        },
-        FilterOption {
-            label: locale.pick("180d", "180天").into(),
-            value: 180,
-        },
-        FilterOption {
-            label: locale.pick("365d", "365天").into(),
-            value: 365,
-        },
+        FilterOption::localized(radar::win_24h, 1),
+        FilterOption::localized(radar::win_5d, 5),
+        FilterOption::localized(radar::win_7d, 7),
+        FilterOption::localized(radar::win_14d, 14),
+        FilterOption::localized(radar::win_30d, 30),
+        FilterOption::localized(radar::win_90d, 90),
+        FilterOption::localized(radar::win_180d, 180),
+        FilterOption::localized(radar::win_365d, 365),
     ]
 }
 
-pub(super) fn build_per_channel_options(locale: Locale) -> Vec<FilterOption<usize>> {
+pub(super) fn build_per_channel_options() -> Vec<FilterOption<usize>> {
     vec![
-        FilterOption {
-            label: locale.pick("Max 1", "最多 1 条").into(),
-            value: 1,
-        },
-        FilterOption {
-            label: locale.pick("Max 2", "最多 2 条").into(),
-            value: 2,
-        },
-        FilterOption {
-            label: locale.strings().filter_all.into(),
-            value: 0,
-        },
+        FilterOption::localized(radar::per_channel_max_1, 1),
+        FilterOption::localized(radar::per_channel_max_2, 2),
+        FilterOption::localized(radar::filter_all, 0),
     ]
 }
 
-pub(super) fn build_style_options(locale: Locale) -> Vec<FilterOption<Option<ContentStyle>>> {
-    let s = locale.strings();
+pub(super) fn build_style_options() -> Vec<FilterOption<Option<ContentStyle>>> {
     vec![
-        FilterOption {
-            label: s.filter_all.into(),
-            value: None,
-        },
-        FilterOption {
-            label: s.style_teardown.into(),
-            value: Some(ContentStyle::Teardown),
-        },
-        FilterOption {
-            label: s.style_vlog.into(),
-            value: Some(ContentStyle::Vlog),
-        },
+        FilterOption::localized(radar::filter_all, None),
+        FilterOption::localized(common::style_teardown, Some(ContentStyle::Teardown)),
+        FilterOption::localized(common::style_vlog, Some(ContentStyle::Vlog)),
     ]
 }
 
-pub(super) fn build_sort_options(locale: Locale) -> Vec<FilterOption<SortBy>> {
-    SortBy::ALL
-        .into_iter()
-        .map(|sort| FilterOption {
-            label: sort.label(locale).into(),
-            value: sort,
-        })
-        .collect()
+pub(super) fn build_sort_options() -> Vec<FilterOption<SortBy>> {
+    vec![
+        FilterOption::localized(common::sort_teardown_priority, SortBy::TeardownPriority),
+        FilterOption::localized(common::sort_outlier_multiplier, SortBy::OutlierMultiplier),
+        FilterOption::localized(common::sort_velocity_multiplier, SortBy::VelocityMultiplier),
+        FilterOption::localized(common::sort_views_per_hour, SortBy::ViewsPerHour),
+        FilterOption::localized(common::sort_views_to_subs, SortBy::ViewsToSubs),
+        FilterOption::localized(common::sort_total_views, SortBy::TotalViews),
+        FilterOption::localized(common::sort_views_per_day, SortBy::ViewsPerDay),
+        FilterOption::localized(common::sort_newest, SortBy::Newest),
+        FilterOption::localized(common::sort_lowest_subs, SortBy::LowestSubs),
+    ]
 }
 
 impl RadarGridView {
@@ -243,7 +140,6 @@ impl RadarGridView {
         pal: &OutspikePalette,
         cx: &App,
     ) -> impl IntoElement {
-        let s = locale.strings();
         let r_ctrl = control_radius(cx);
         let r_inner = pill_radius(4.0, cx);
         let fs_mode = scaled_f32(11.2, cx);
@@ -287,7 +183,7 @@ impl RadarGridView {
                         });
                     })
                     .child(Icon::new(IconName::Crosshair).size(icon_sz))
-                    .child(s.mode_outlier),
+                    .child(common::radar_mode_outlier(locale)),
             )
             .child(
                 h_flex()
@@ -315,7 +211,7 @@ impl RadarGridView {
                         });
                     })
                     .child(Icon::new(IconName::Flame).size(icon_sz))
-                    .child(s.mode_fresh_breakout),
+                    .child(common::radar_mode_fresh_breakout(locale)),
             )
     }
 
@@ -331,18 +227,8 @@ impl RadarGridView {
         let icon_sz = scaled_f32(12.5, cx);
         let is_grid = radar_view_mode == RadarViewMode::Grid;
         let is_table = radar_view_mode == RadarViewMode::CompactTable;
-        let grid_tip: SharedString = locale
-            .pick(
-                "Cover Wall Grid (16:9 thumbnails)",
-                "封面墙网格（16:9 比例大图）",
-            )
-            .into();
-        let table_tip: SharedString = locale
-            .pick(
-                "Compact Leaderboard Table (15-20 rows/screen)",
-                "紧凑热榜视图（120Hz 同屏速扫 15-20 条）",
-            )
-            .into();
+        let grid_tip: SharedString = radar::view_grid_tooltip(locale).into();
+        let table_tip: SharedString = radar::view_table_tooltip(locale).into();
 
         h_flex()
             .id("radar-view-switcher")
@@ -418,20 +304,10 @@ impl RadarGridView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let (radar_mode, radar_view_mode) = modes;
-        let s = locale.strings();
         let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let sw = |w: f32| scaled_px(px(w), cx);
-        let (subs_w, mult_w, lang_w, win_w, cap_w, style_w, sort_w) = match locale {
-            Locale::En => (
-                sw(108.0),
-                sw(108.0),
-                sw(90.0),
-                sw(102.0),
-                sw(106.0),
-                sw(132.0),
-                sw(152.0),
-            ),
-            Locale::ZhCn => (
+        let (subs_w, mult_w, lang_w, win_w, cap_w, style_w, sort_w) = if locale.is_cjk() {
+            (
                 sw(112.0),
                 sw(112.0),
                 sw(100.0),
@@ -439,7 +315,17 @@ impl RadarGridView {
                 sw(112.0),
                 sw(138.0),
                 sw(158.0),
-            ),
+            )
+        } else {
+            (
+                sw(108.0),
+                sw(108.0),
+                sw(90.0),
+                sw(102.0),
+                sw(106.0),
+                sw(132.0),
+                sw(152.0),
+            )
         };
 
         h_flex()
@@ -465,7 +351,7 @@ impl RadarGridView {
                     .w_full()
                     .h(ctrl_h)
                     .menu_width(sw(144.0))
-                    .title_prefix(format!("{}: ", s.filter_max_subs)),
+                    .title_prefix(format!("{}: ", radar::filter_max_subs(locale))),
             ))
             .child(fixed_select_box(
                 mult_w,
@@ -475,7 +361,7 @@ impl RadarGridView {
                     .w_full()
                     .h(ctrl_h)
                     .menu_width(sw(144.0))
-                    .title_prefix(format!("{}: ", s.filter_min_multiplier)),
+                    .title_prefix(format!("{}: ", radar::filter_min_multiplier(locale))),
             ))
             .child(fixed_select_box(
                 lang_w,
@@ -485,7 +371,7 @@ impl RadarGridView {
                     .w_full()
                     .h(ctrl_h)
                     .menu_width(sw(132.0))
-                    .title_prefix(format!("{}: ", s.filter_language)),
+                    .title_prefix(format!("{}: ", radar::filter_language(locale))),
             ))
             .child(fixed_select_box(
                 win_w,
@@ -495,7 +381,7 @@ impl RadarGridView {
                     .w_full()
                     .h(ctrl_h)
                     .menu_width(sw(136.0))
-                    .title_prefix(format!("{}: ", s.filter_time_window)),
+                    .title_prefix(format!("{}: ", radar::filter_time_window(locale))),
             ))
             .child(fixed_select_box(
                 cap_w,
@@ -505,7 +391,7 @@ impl RadarGridView {
                     .w_full()
                     .h(ctrl_h)
                     .menu_width(sw(152.0))
-                    .title_prefix(format!("{}: ", s.filter_per_channel_cap)),
+                    .title_prefix(format!("{}: ", radar::filter_per_channel_cap(locale))),
             ))
             .child(fixed_select_box(
                 style_w,
@@ -515,7 +401,7 @@ impl RadarGridView {
                     .w_full()
                     .h(ctrl_h)
                     .menu_width(sw(176.0))
-                    .title_prefix(format!("{}: ", s.filter_style)),
+                    .title_prefix(format!("{}: ", radar::filter_style(locale))),
             ))
             .child(
                 Button::new("btn-filter-include-long")
@@ -524,11 +410,8 @@ impl RadarGridView {
                     .when(include_long, Button::primary)
                     .when(!include_long, Button::outline)
                     .icon(IconName::Clock)
-                    .label(s.filter_include_long)
-                    .tooltip(locale.pick(
-                        "Include >20min deep long-form videos when scanning YouTube (queries both 4-20m and >20m)",
-                        "扫描时额外包含 >20 分钟深度长片（同时检索 4-20 分钟与 >20 分钟长视频）",
-                    ))
+                    .label(radar::filter_include_long(locale))
+                    .tooltip(radar::filter_include_long_tooltip(locale))
                     .on_click(|_, _, cx| {
                         GlobalStore::get(cx).update(cx, |store, cx| {
                             store.set_include_long(!store.filters.include_long, cx);
@@ -548,7 +431,7 @@ impl RadarGridView {
                                 .h(ctrl_h)
                                 .px(px(8.0))
                                 .icon(IconName::RotateCw)
-                                .label(locale.pick("Reset", "重置"))
+                                .label(common::action_reset(locale))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.reset_all_filters(window, cx);
                                 })),
@@ -562,7 +445,7 @@ impl RadarGridView {
                             .w_full()
                             .h(ctrl_h)
                             .menu_width(sw(210.0))
-                            .title_prefix(format!("{}: ", s.filter_sort_by)),
+                            .title_prefix(format!("{}: ", radar::filter_sort_by(locale))),
                     ))
                     .child(Self::render_view_mode_switcher(
                         radar_view_mode,
@@ -578,11 +461,8 @@ impl RadarGridView {
                             .when(self.shadowbox_open, Button::primary)
                             .when(!self.shadowbox_open, Button::outline)
                             .icon(IconName::Image)
-                            .label(locale.pick("Test My Draft", "盲测草稿"))
-                            .tooltip(locale.pick(
-                                "180px Feed Shadow-Boxing: mix your local cover draft & title into real outliers",
-                                "180px 信息流封面 x 标题盲测沙盒：将本地草图混排进真实爆款网格",
-                            ))
+                            .label(radar::btn_test_my_draft(locale))
+                            .tooltip(radar::btn_test_my_draft_tooltip(locale))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.set_shadowbox_open(!this.shadowbox_open, cx);
                             })),
@@ -593,43 +473,35 @@ impl RadarGridView {
                             .h(ctrl_h)
                             .px(px(8.5))
                             .icon(IconName::Download)
-                            .label(locale.pick("Export", "导出"))
+                            .label(common::action_export(locale))
                             .dropdown_menu_with_anchor(
                                 gpui_kit::Anchor::TopRight,
                                 move |menu, _window, _cx| {
                                     menu.item(
-                                        PopupMenuItem::new(
-                                            locale.pick("Export JSON (.json)", "导出 JSON (.json)"),
-                                        )
-                                        .icon(IconName::Code)
-                                        .action(Box::new(ExportJson))
-                                        .on_click(
-                                            |_, _, cx| {
+                                        PopupMenuItem::new(radar::export_json_menu(locale))
+                                            .icon(IconName::Code)
+                                            .action(Box::new(ExportJson))
+                                            .on_click(|_, _, cx| {
                                                 GlobalStore::get(cx).update(cx, |store, cx| {
                                                     store.export_visible_outliers(
                                                         ExportFormat::Json,
                                                         cx,
                                                     );
                                                 });
-                                            },
-                                        ),
+                                            }),
                                     )
                                     .item(
-                                        PopupMenuItem::new(
-                                            locale.pick("Export CSV (.csv)", "导出 CSV (.csv)"),
-                                        )
-                                        .icon(IconName::FileText)
-                                        .action(Box::new(ExportCsv))
-                                        .on_click(
-                                            |_, _, cx| {
+                                        PopupMenuItem::new(radar::export_csv_menu(locale))
+                                            .icon(IconName::FileText)
+                                            .action(Box::new(ExportCsv))
+                                            .on_click(|_, _, cx| {
                                                 GlobalStore::get(cx).update(cx, |store, cx| {
                                                     store.export_visible_outliers(
                                                         ExportFormat::Csv,
                                                         cx,
                                                     );
                                                 });
-                                            },
-                                        ),
+                                            }),
                                     )
                                 },
                             ),

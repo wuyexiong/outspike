@@ -57,8 +57,8 @@ impl SearchOrder {
 
     pub const fn label(self, locale: Locale) -> &'static str {
         match self {
-            Self::Relevance => locale.pick("Relevance", "相关性 (保低粉)"),
-            Self::ViewCount => locale.pick("View Count", "播放量直排"),
+            Self::Relevance => crate::i18n::tr::common::search_order_relevance(locale),
+            Self::ViewCount => crate::i18n::tr::common::search_order_view_count(locale),
         }
     }
 }
@@ -86,8 +86,8 @@ impl RadarViewMode {
 
     pub const fn label(self, locale: Locale) -> &'static str {
         match self {
-            Self::Grid => locale.pick("Grid", "封面墙"),
-            Self::CompactTable => locale.pick("Table", "紧凑热榜"),
+            Self::Grid => crate::i18n::tr::common::view_mode_grid(locale),
+            Self::CompactTable => crate::i18n::tr::common::view_mode_table(locale),
         }
     }
 }
@@ -114,10 +114,9 @@ impl RadarMode {
     }
 
     pub const fn label(self, locale: Locale) -> &'static str {
-        let s = locale.strings();
         match self {
-            Self::Outlier => s.mode_outlier,
-            Self::FreshBreakout => s.mode_fresh_breakout,
+            Self::Outlier => crate::i18n::tr::common::radar_mode_outlier(locale),
+            Self::FreshBreakout => crate::i18n::tr::common::radar_mode_fresh_breakout(locale),
         }
     }
 
@@ -161,10 +160,9 @@ impl ContentStyle {
     }
 
     pub const fn label(self, locale: Locale) -> &'static str {
-        let s = locale.strings();
         match self {
-            Self::Teardown => s.style_teardown,
-            Self::Vlog => s.style_vlog,
+            Self::Teardown => crate::i18n::tr::common::style_teardown(locale),
+            Self::Vlog => crate::i18n::tr::common::style_vlog(locale),
         }
     }
 }
@@ -548,9 +546,28 @@ pub struct NichePack {
 
 impl NichePack {
     pub fn display_name(&self, locale: Locale) -> &str {
-        match locale {
-            Locale::En => &self.name_en,
-            Locale::ZhCn => &self.name_zh,
+        if self.is_builtin
+            && let Some(builtin_title) = builtin_or_template_pack_title(&self.id, locale)
+        {
+            return builtin_title;
+        }
+        if self.id.starts_with("tpl_")
+            && let Some(tpl_title) = builtin_or_template_pack_title(&self.id, locale)
+        {
+            return tpl_title;
+        }
+        let en = self.name_en.trim();
+        let zh = self.name_zh.trim();
+        if en.is_empty() {
+            return &self.name_zh;
+        }
+        if zh.is_empty() || en == zh {
+            return &self.name_en;
+        }
+        if locale.is_chinese() {
+            &self.name_zh
+        } else {
+            &self.name_en
         }
     }
 
@@ -663,18 +680,40 @@ impl SortBy {
     ];
 
     pub const fn label(self, locale: Locale) -> &'static str {
-        let s = locale.strings();
+        use crate::i18n::tr::common;
         match self {
-            Self::TeardownPriority => s.sort_teardown_priority,
-            Self::OutlierMultiplier => s.sort_outlier_multiplier,
-            Self::VelocityMultiplier => s.sort_velocity_multiplier,
-            Self::ViewsPerHour => s.sort_views_per_hour,
-            Self::ViewsToSubs => s.sort_views_to_subs,
-            Self::TotalViews => s.sort_total_views,
-            Self::ViewsPerDay => s.sort_views_per_day,
-            Self::Newest => s.sort_newest,
-            Self::LowestSubs => s.sort_lowest_subs,
+            Self::TeardownPriority => common::sort_teardown_priority(locale),
+            Self::OutlierMultiplier => common::sort_outlier_multiplier(locale),
+            Self::VelocityMultiplier => common::sort_velocity_multiplier(locale),
+            Self::ViewsPerHour => common::sort_views_per_hour(locale),
+            Self::ViewsToSubs => common::sort_views_to_subs(locale),
+            Self::TotalViews => common::sort_total_views(locale),
+            Self::ViewsPerDay => common::sort_views_per_day(locale),
+            Self::Newest => common::sort_newest(locale),
+            Self::LowestSubs => common::sort_lowest_subs(locale),
         }
+    }
+}
+
+/// Resolves 5-locale compiled titles for Outspike's 9 built-in Niche Packs and 5 starter templates.
+pub fn builtin_or_template_pack_title(pack_id: &str, locale: Locale) -> Option<&'static str> {
+    use crate::i18n::tr::sidebar;
+    match pack_id {
+        "indie_saas" => Some(sidebar::pack_indie_saas(locale)),
+        "tech_ai" => Some(sidebar::pack_tech_ai(locale)),
+        "biz_finance" => Some(sidebar::pack_biz_finance(locale)),
+        "english_lang" => Some(sidebar::pack_english_lang(locale)),
+        "travel_vlog" => Some(sidebar::pack_travel_vlog(locale)),
+        "cycling_gear" => Some(sidebar::pack_cycling_gear(locale)),
+        "pets_animals" => Some(sidebar::pack_pets_animals(locale)),
+        "gaming_dev" => Some(sidebar::pack_gaming_dev(locale)),
+        "productivity" => Some(sidebar::pack_productivity(locale)),
+        "tpl_ai_agents_radar" => Some(sidebar::tpl_ai_agents_radar(locale)),
+        "tpl_cs_systems_eng" => Some(sidebar::tpl_cs_systems_eng(locale)),
+        "tpl_mobile_indie_apps" => Some(sidebar::tpl_mobile_indie_apps(locale)),
+        "tpl_startup_founders" => Some(sidebar::tpl_startup_founders(locale)),
+        "tpl_business_strategy" => Some(sidebar::tpl_business_strategy(locale)),
+        _ => None,
     }
 }
 

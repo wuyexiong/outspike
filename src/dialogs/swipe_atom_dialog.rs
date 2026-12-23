@@ -21,7 +21,10 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
 };
 use outspike_core::{
-    i18n::Locale,
+    i18n::{
+        Locale,
+        tr::{common, swipe_notes},
+    },
     models::{SwipeAtom, SwipeAtomKind},
     scoring::format_duration,
 };
@@ -219,7 +222,7 @@ impl Render for SwipeAtomEditorFormView {
                             .text_size(scaled_f32(11.5, cx))
                             .font_semibold()
                             .text_color(pal.text_sec)
-                            .child(locale.pick("Atom Type", "元件类型")),
+                            .child(swipe_notes::field_atom_type(locale)),
                     )
                     .child(h_flex().w_full().flex_wrap().gap_1p5().children(
                         kind_buttons.into_iter().map(|(kind, btn_id)| {
@@ -241,7 +244,7 @@ impl Render for SwipeAtomEditorFormView {
                     .gap_2p5()
                     .child(
                         Field::new()
-                            .label(locale.pick("Headline / Formula Template", "标题 / 填空母版"))
+                            .label(swipe_notes::field_headline_template(locale))
                             .required(true)
                             .child(fixed_height_input(
                                 Input::new(&self.title_input)
@@ -252,15 +255,12 @@ impl Render for SwipeAtomEditorFormView {
                     )
                     .child(
                         Field::new()
-                            .label(
-                                locale
-                                    .pick("Excerpt / Structure Body", "原话摘录 / 视觉与结构正文"),
-                            )
+                            .label(swipe_notes::field_excerpt_body(locale))
                             .child(Textarea::new(&self.body_input).w_full().h(px(108.0))),
                     )
                     .child(
                         Field::new()
-                            .label(locale.pick("Personal Takeaway Note", "为什么好用（复盘要点）"))
+                            .label(swipe_notes::field_takeaway_note(locale))
                             .child(fixed_height_input(
                                 Input::new(&self.note_input)
                                     .id("swipe-dlg-note")
@@ -269,17 +269,14 @@ impl Render for SwipeAtomEditorFormView {
                             )),
                     )
                     .child(
-                        Field::new()
-                            .label(locale.pick(
-                                "Tags (comma-separated, e.g. contrast, saas, proof)",
-                                "标签（逗号分隔，例如：反常识, 商业拆解, 数据冲击）",
-                            ))
-                            .child(fixed_height_input(
+                        Field::new().label(swipe_notes::field_tags(locale)).child(
+                            fixed_height_input(
                                 Input::new(&self.tags_input)
                                     .id("swipe-dlg-tags")
                                     .cleanable(true),
                                 ctrl_h,
-                            )),
+                            ),
+                        ),
                     ),
             )
             .when_some(self.validation_error.clone(), |el, err_msg| {
@@ -304,33 +301,24 @@ pub fn open_swipe_atom_dialog(
     let title_input = cx.new(|cx| {
         InputState::new(window, cx)
             .default_value(initial_title)
-            .placeholder(locale.pick(
-                "e.g. I Tested [N] Tools in [N] Days -- Here's the Brutal Truth",
-                "例如：我用 [N] 天实测了 [工具]，结果完全出乎意料",
-            ))
+            .placeholder(swipe_notes::placeholder_title(locale))
             .clean_on_escape()
     });
     let body_input = cx.new(|cx| {
         TextareaState::new(window, cx)
             .default_value(initial_body)
-            .placeholder(locale.pick(
-                "Spoken opening lines, thumbnail composition rules, or retention peak breakdown...",
-                "粘贴开场原话、封面构图拆解、或高留存时间窗手法...",
-            ))
+            .placeholder(swipe_notes::placeholder_body(locale))
     });
     let note_input = cx.new(|cx| {
         InputState::new(window, cx)
             .default_value(initial_note)
-            .placeholder(locale.pick(
-                "Why it worked & how to adapt it to my next video...",
-                "它为什么奏效、下期我打算怎么借壳改编...",
-            ))
+            .placeholder(swipe_notes::placeholder_note(locale))
             .clean_on_escape()
     });
     let tags_input = cx.new(|cx| {
         InputState::new(window, cx)
             .default_value(initial_tags)
-            .placeholder(locale.pick("hook, data-proof, contrast", "开头钩子, 数据实证, 反常识"))
+            .placeholder(swipe_notes::placeholder_tags(locale))
             .clean_on_escape()
     });
 
@@ -350,11 +338,10 @@ pub fn open_swipe_atom_dialog(
     let focus_done = Cell::new(false);
     let form_for_body = form_view.clone();
     let form_for_save = form_view.clone();
-    let s = locale.strings();
     let title_str = if is_edit {
-        locale.pick("Edit Swipe Atom", "编辑爆款元件")
+        swipe_notes::dialog_title_edit(locale)
     } else {
-        locale.pick("Clip to Atomic Swipe Library", "剪藏到原子级爆款元件库")
+        swipe_notes::dialog_title_clip(locale)
     };
 
     window.open_dialog(cx, move |dialog, window, cx| {
@@ -376,7 +363,7 @@ pub fn open_swipe_atom_dialog(
                         Button::new("swipe-dlg-cancel")
                             .outline()
                             .h(ctrl_h)
-                            .label(s.action_cancel)
+                            .label(common::action_cancel(locale))
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
                             }),
@@ -386,7 +373,7 @@ pub fn open_swipe_atom_dialog(
                             .primary()
                             .h(ctrl_h)
                             .icon(IconName::Check)
-                            .label(locale.pick("Save Atom", "保存元件"))
+                            .label(swipe_notes::btn_save_atom(locale))
                             .on_click(move |_, window, cx| {
                                 let built = save_form.read(cx).build_atom(cx);
                                 let res = GlobalStore::get(cx)

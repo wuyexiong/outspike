@@ -2,11 +2,14 @@ mod appearance_page;
 mod general_page;
 mod workbench;
 
-pub use workbench::open_settings_dialog;
+pub use workbench::{open_settings_dialog, open_settings_dialog_with_handle};
 
-use crate::theme::ThemeCardEntry;
-use gpui_kit::{Entity, ScrollHandle, SharedString, Subscription, component::input::InputState};
-use outspike_core::i18n::Locale;
+use crate::theme::{LocalizedOption, ThemeCardEntry};
+use gpui_kit::{
+    Entity, ScrollHandle, SharedString, Subscription,
+    component::{input::InputState, select::SelectState},
+};
+use outspike_core::i18n::{Locale, tr};
 use outspike_storage::{paths::AppPaths, settings::AppSettings};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -35,39 +38,60 @@ pub(super) enum PingUiState {
     Unreachable { detail: SharedString },
 }
 
+pub(super) fn build_settings_locale_options() -> Vec<LocalizedOption<Option<Locale>>> {
+    let mut opts = Vec::with_capacity(1 + Locale::ALL.len());
+    opts.push(LocalizedOption::dynamic(
+        |loc| {
+            let sys = crate::detect_system_locale();
+            tr::common::follow_system_resolved(loc, sys.native_name()).into()
+        },
+        None,
+    ));
+    for candidate in Locale::ALL {
+        opts.push(LocalizedOption::fixed(
+            candidate.native_name(),
+            Some(candidate),
+        ));
+    }
+    opts
+}
+
+pub(super) fn find_settings_locale_row(
+    options: &[LocalizedOption<Option<Locale>>],
+    settings: &AppSettings,
+) -> usize {
+    let target = if settings.follow_system_locale {
+        None
+    } else {
+        Some(settings.locale)
+    };
+    options
+        .iter()
+        .position(|opt| opt.value == target)
+        .unwrap_or(0)
+}
+
 pub(super) fn api_key_placeholder(locale: Locale, env_key_active: bool) -> &'static str {
     if env_key_active {
-        locale.pick(
-            "Provided via OUTSPIKE_YOUTUBE_API_KEY (in-memory only)",
-            "当前由环境变量 OUTSPIKE_YOUTUBE_API_KEY 注入（不落盘）",
-        )
+        tr::dialogs::settings_api_key_placeholder_env(locale)
     } else {
-        locale.pick(
-            "Paste YouTube Data API v3 Key (AIzaSy...)",
-            "粘贴 YouTube Data API v3 密钥 (AIzaSy...)",
-        )
+        tr::dialogs::settings_api_key_placeholder_input(locale)
     }
 }
 
 pub(super) fn proxy_placeholder(locale: Locale) -> &'static str {
-    locale.pick(
-        "Empty = System proxy | http://127.0.0.1:7897 | 'none' = direct",
-        "留空 = 自动系统代理 | http://127.0.0.1:7897 | none = 强制直连",
-    )
+    tr::dialogs::settings_proxy_placeholder(locale)
 }
 
 pub(super) fn my_channel_placeholder(locale: Locale) -> &'static str {
-    locale.pick(
-        "@yourhandle or UC... channel ID (optional, for Creator Lab benchmarking)",
-        "@yourhandle 或 UC... 频道 ID（可选，用于 Creator Lab 个人频道对标）",
-    )
+    tr::dialogs::settings_my_channel_placeholder(locale)
 }
 
 pub(super) fn theme_search_placeholder(locale: Locale) -> &'static str {
-    locale.pick("Search themes...", "搜索主题名称...")
+    tr::dialogs::settings_theme_search_placeholder(locale)
 }
 
-pub(super) struct SettingsFormView {
+pub struct SettingsFormView {
     pub(super) paths: AppPaths,
     pub(super) locale: Locale,
     pub(super) active_section: SettingsSection,
@@ -79,6 +103,7 @@ pub(super) struct SettingsFormView {
     pub(super) proxy_input: Entity<InputState>,
     pub(super) my_channel_input: Entity<InputState>,
     pub(super) theme_search_input: Entity<InputState>,
+    pub(super) locale_select: Entity<SelectState<Vec<LocalizedOption<Option<Locale>>>>>,
     pub(super) content_scroll_handle: ScrollHandle,
     pub(super) had_stored_key: bool,
     pub(super) env_key_active: bool,
