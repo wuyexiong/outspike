@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+### Added
+
+- **Intent-First Primary Navigation, Dual-Mode Radar & Dual-Seed Niche Packs**:
+  - Reorganized the left navigation around creator workflows (`Viral Outliers`, `Hot Trends`, `Channel Watchlist`, `Creator Lab`, `Saved Bookmarks`, `Swipe Library`, and `Recent Lookups`) with isolated result pools, a unified top scope bar, pre-scan API quota estimation, and 1-click Cover Grid / Compact Leaderboard Table switching.
+  - Added **Hot Trends** short-window breakout discovery (`24h`, `5d`, `7d`, `14d`, `30d`) powered by dual-engine `order=viewCount` search, hourly `VPH` velocity, daily view velocity, `velocity_multiplier`, and a Top-45 channel quota guardrail alongside long-horizon `3.5x--500x` **Viral Outliers** scouting.
+  - Upgraded the Niche Pack Editor with dual-track seeds (`Keyword Seeds` + `Benchmark Channel Seeds`) and individual per-seed enable/disable toggles, plus direct YouTube URL, 11-character video ID, and `@handle` / channel URL routing inside `Cmd+K` / `Ctrl+K`.
+- **Split Master-Detail Channel Watchlist Workbench, 80 Curated Seeds & 0-Quota RSS / Batch Pruning**:
+  - Rebuilt **Channel Watchlist** into a 120Hz split master-detail workbench with standardized `30px` group capsules (Lucide icons + monospace counts), `28px` segmented filter controls (`Today 24h / 5d / 7d / 30d / All`, duration, sort, and persistent roster collapse), an independent `v_virtual_list` left channel roster (`search` + 5 sort modes), and a `width_sensor`-driven right video feed with single-click creator stream focus.
+  - Bundled an audited 80-channel curated seed catalog across creator verticals with TXT/JSON import/export, batch group assignment, and 0-quota YouTube Atom RSS fast scanning.
+  - Added event-driven 0-quota channel health diagnostics (`All`, `Active`, `Dormant >90d`, and `Low SNR` for Shorts-heavy or paid-ad-skewed feeds) and checklist batch pruning (`>90d`, `>180d`, `+Low SNR`) backed by atomic SQLite `SAVEPOINT` removal with automatic empty-group fallback.
+- **Full-Width Focused Video Detail Studio & Retention / Storyboard Forensics**:
+  - Replaced the narrow right-hand inspector drawer with a full-width Focused Video Detail Studio (`1080px` centered hero + 4 wide tabs, `Cmd+I` / `Esc` / `1--4` tab hotkeys / `J` & `K` batch stepping) that preserves 100% of originating scroll and filter state on return.
+  - Added clickable 15-upload chronological baseline bars, cleaned & deduplicated video description reference link extraction, official YouTube chapter parsing, and audience comment signal mining (questions, pain points, debates).
+  - Added lazy `Most Replayed` 100-point retention curve extraction, a 40-bin `Storyboard` hover film study strip, `SponsorBlock` segment markers, pacing telemetry, and act-by-act `StoryBlueprint` synthesis with `?t=` timestamp deep links.
+- **Creator Lab, 180px Feed Shadow-Boxing, Topic Comparison & Atomic Swipe Library**:
+  - **Creator Lab**: 50-upload channel audit featuring a 15-upload packaging wall, top-outlier vs channel-median DNA contrast, and optional side-by-side **My Channel** benchmarking.
+  - **180px Feed Shadow-Boxing**: Interactive blind-test sandbox that injects local draft thumbnails and titles at true `180px` mobile feed scale amidst real niche outliers.
+  - **Multi-Video Topic Comparison & Tool-Agnostic `SourceDossier` (`outspike.source_dossier.v1`)**: Select `2--5` videos for zero-quota horizontal comparison briefs or export objective single/multi-video `SourceDossier` bundles (hard metrics, cleaned description links, chapters, chapter-segmented transcripts, `Most Replayed` Top 3 quotes, and viewer debates) in Markdown or JSON.
+  - **Video Study Notes & Atomic Swipe Library**: Per-video study notes and workflow status tags (`Inbox`, `Studying`, `Adaptable`, `Archived`) automatically injected into AI prompts, plus structured clipping of reusable `Hooks`, `Title Frames`, `Cover Compositions`, and `Transitions` with tag filtering and one-way Markdown/JSON export.
+- **Zero-GPUI Headless CLI (`outspike-cli`) & 5-Locale Compile-Time Typed i18n**:
+  - Shipped `outspike-cli` sharing the desktop SQLite WAL database, `settings.json` proxy config, and encrypted API key vault (`scan`, `watchlist hot`, `inspect`, `channel`, `compare`, `blueprint`, `dossier`, `atoms search`) with clean `stdout` JSON/Markdown output for scripts and automated pipelines.
+  - Expanded compile-time typed TOML localization to 5 languages (`English`, `简体中文`, `繁體中文`, `日本語`, `한국어`) across the desktop UI, 4 AI Prompt Studio templates, Markdown briefings, and CLI (`--lang`), with `Cmd+L` / `Ctrl+L` instant zero-reload toggling between your two most recent languages.
+
+### Fixed
+
+- **Video Detail & Caption Cache Hygiene**: Cached per-video forensic inspection state across rapid video switches and recorded known captionless videos so navigating back never triggers redundant network probes.
+- **Serialized Watchlist SQLite Persistence & Bounded Group Picker**: Routed all background `watched_channels` writes (channel adds, seed imports, Creator Lab profile syncs, and batch pruning) through a single causal FIFO drainer queue to eliminate multi-threaded write races, and added bounded vertical scrolling to the Group Editor channel picker for `80+` channel rosters.
+- **Saved Bookmarks & Curated Seed Catalog Accuracy**: Bypassed discovery subscriber/multiplier caps when filtering `Saved Bookmarks`, included saved study notes in keyword search, and replaced 404, squatted, or dormant handles in the curated Watchlist seed catalog.
+
 ## [0.1.2] - 2026-12-21
 
 ### Fixed
@@ -60,7 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OS Credential Vault & Local-First Isolation**: Stores the BYOK YouTube Data API v3 key exclusively inside `macOS Keychain`, `Windows Credential Manager`, or `Linux Secret Service` (with `0600` file fallback under `OUTSPIKE_CONFIG_DIR` / `OUTSPIKE_DISABLE_KEYCHAIN=1`), never persisting keys to `settings.json`, SQLite, exports, or logs.
 - **Three-Tier Pure-Rust Networking (`ureq 3` + `rustls`)**: Supports explicit HTTP/SOCKS5 proxies, automatic OS manual system proxy fallback (`scutil --proxy` / WinINET registry / environment variables), and explicit `none` direct mode with zero vendor telemetry.
 
-[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/wuyexiong/outspike/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/wuyexiong/outspike/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/wuyexiong/outspike/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/wuyexiong/outspike/releases/tag/v0.1.0

@@ -28,7 +28,7 @@ members = [
 default-members = ["."]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 # gpui-pre-macros =0.3.16 uses str::trim_prefix (stabilized in Rust 1.100.0)
 rust-version = "1.100.0"
@@ -37,8 +37,8 @@ repository = "https://github.com/wuyexiong/outspike"
 authors = ["Outspike Contributors"]
 
 [workspace.dependencies]
-outspike-core = { path = "crates/outspike-core", version = "0.1.2" }
-outspike-storage = { path = "crates/outspike-storage", version = "0.1.2" }
+outspike-core = { path = "crates/outspike-core", version = "0.2.0" }
+outspike-storage = { path = "crates/outspike-storage", version = "0.2.0" }
 
 # UI Kernel & Components: single facade dependency pinning official gpui =0.3.0.
 # Disable `web-threads` default feature since Outspike targets native desktop only.
