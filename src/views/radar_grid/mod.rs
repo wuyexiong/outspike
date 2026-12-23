@@ -1,0 +1,844 @@
+mod banners_empty;
+mod compact_table;
+mod compare_bar;
+mod filter_bar;
+mod shadowbox_bar;
+mod watchlist_banner;
+
+pub use self::compact_table::TableLayoutMetrics;
+pub use self::filter_bar::FilterOption;
+pub use self::shadowbox_bar::compute_shadowbox_insert_indices;
+
+use self::compact_table::CompactTableRenderProps;
+use self::filter_bar::{
+    build_lang_options, build_max_subs_options, build_min_mult_options, build_per_channel_options,
+    build_sort_options, build_style_options, build_window_options, min_mult_tenths_from_f64,
+};
+use self::shadowbox_bar::{GridSlot, GridSlotRenderCtx, mix_shadowbox_slots};
+use self::watchlist_banner::{WatchlistBannerProps, build_watched_lookup_sets};
+use crate::components::CardLayoutMetrics;
+use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
+use crate::states::{DirectInspectBanner, GlobalStore, NavTarget, StoreEvent};
+use crate::theme::{
+    INSPECTOR_DEFAULT_WIDTH, OutspikePalette, SIDEBAR_DEFAULT_WIDTH, card_radius, ui_scale_factor,
+};
+use gpui_kit::component::{
+    IndexPath, VirtualListScrollHandle,
+    input::{InputEvent, InputState},
+    select::{SelectEvent, SelectState},
+    v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Render, SharedString, Size, Styled as _, Subscription, TestSupportExt as _, Window,
+    point, px, size,
+};
+use outspike_core::{
+    i18n::Locale,
+    models::{
+        ContentStyle, FilterSpec, RadarMode, RadarViewMode, SortBy, StudyWorkflowStatus,
+        VideoOutlier,
+    },
+};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+
+const MIN_CARD_WIDTH: f32 = 252.0;
+pub(super) const SHADOWBOX_180PX_CARD_WIDTH: f32 = 180.0;
+pub(super) const GRID_GAP: Pixels = px(14.0);
+const GRID_PAD_X: f32 = 32.0;
+
+pub struct RadarGridView {
+    scroll_handle: VirtualListScrollHandle,
+    thumb_cache: Entity<BoundedImageCache>,
+    measured_viewport_width: Option<Pixels>,
+    cached_shape: (usize, usize, i32, i32, i32, bool),
+    cached_card_layout: CardLayoutMetrics,
+    row_sizes: Rc<Vec<Size<Pixels>>>,
+    cached_table_shape: (usize, i32, i32),
+    cached_table_layout: TableLayoutMetrics,
+    table_row_sizes: Rc<Vec<Size<Pixels>>>,
+    max_subs_select: Entity<SelectState<Vec<FilterOption<u64>>>>,
+    min_mult_select: Entity<SelectState<Vec<FilterOption<u32>>>>,
+    lang_select: Entity<SelectState<Vec<FilterOption<SharedString>>>>,
+    window_select: Entity<SelectState<Vec<FilterOption<u32>>>>,
+    per_channel_select: Entity<SelectState<Vec<FilterOption<usize>>>>,
+    style_select: Entity<SelectState<Vec<FilterOption<Option<ContentStyle>>>>>,
+    sort_select: Entity<SelectState<Vec<FilterOption<SortBy>>>>,
+    // Step 3.1: 180px Feed Shadow-Boxing (Cover x Title Blind-Test Sandbox)
+    shadowbox_open: bool,
+    shadowbox_180px_mode: bool,
+    shadowbox_blind_mode: bool,
+    shadowbox_shuffle_seed: u64,
+    shadowbox_image_path: Option<PathBuf>,
+    shadowbox_title_a: Entity<InputState>,
+    shadowbox_title_b: Entity<InputState>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl RadarGridView {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let store_entity = cx.global::<GlobalStore>().entity();
+        let initial_locale = store_entity.read(cx).locale;
+        let thumb_cache = BoundedImageCache::new(BoundedImageCacheConfig::grid_thumbnails(), cx);
+
+        let max_subs_select = cx.new(|cx| {
+            SelectState::new(
+                build_max_subs_options(initial_locale),
+                Some(IndexPath::default().row(3)), // Default: <= 50K
+                window,
+                cx,
+            )
+        });
+        let min_mult_select = cx.new(|cx| {
+            SelectState::new(
+                build_min_mult_options(initial_locale),
+                Some(IndexPath::default().row(2)), // Default: >= 3.5x
+                window,
+                cx,
+            )
+        });
+        let lang_select = cx.new(|cx| {
+            SelectState::new(
+                build_lang_options(initial_locale),
+                Some(IndexPath::default().row(0)), // Default: EN
+                window,
+                cx,
+            )
+        });
+        let window_select = cx.new(|cx| {
+            SelectState::new(
+                build_window_options(initial_locale),
+                Some(IndexPath::default().row(6)), // Default: 180d
+                window,
+                cx,
+            )
+        });
+        let per_channel_select = cx.new(|cx| {
+            SelectState::new(
+                build_per_channel_options(initial_locale),
+                Some(IndexPath::default().row(1)), // Default: Max 2
+                window,
+                cx,
+            )
+        });
+        let style_select = cx.new(|cx| {
+            SelectState::new(
+                build_style_options(initial_locale),
+                Some(IndexPath::default().row(0)), // Default: All
+                window,
+                cx,
+            )
+        });
+        let sort_select = cx.new(|cx| {
+            SelectState::new(
+                build_sort_options(initial_locale),
+                Some(IndexPath::default().row(0)), // Default: TeardownPriority
+                window,
+                cx,
+            )
+        });
+
+        let shadowbox_title_a = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(Self::shadowbox_title_a_placeholder(initial_locale))
+                .clean_on_escape()
+        });
+        let shadowbox_title_b = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(Self::shadowbox_title_b_placeholder(initial_locale))
+                .clean_on_escape()
+        });
+
+        let mut subscriptions = Vec::with_capacity(10);
+
+        subscriptions.push(cx.subscribe_in(
+            &store_entity,
+            window,
+            |this, _store, event: &StoreEvent, window, cx| match event {
+                StoreEvent::LocaleChanged(locale) => {
+                    this.refresh_localized_selects(*locale, window, cx);
+                    this.shadowbox_title_a.update(cx, |s, cx| {
+                        s.set_placeholder(Self::shadowbox_title_a_placeholder(*locale), window, cx);
+                    });
+                    this.shadowbox_title_b.update(cx, |s, cx| {
+                        s.set_placeholder(Self::shadowbox_title_b_placeholder(*locale), window, cx);
+                    });
+                    cx.notify();
+                }
+                StoreEvent::FiltersSynced => {
+                    let (filters, lang) = {
+                        let s = cx.global::<GlobalStore>().read(cx);
+                        (s.filters.clone(), s.search_lang.clone())
+                    };
+                    this.sync_selects_from_filter_spec(&filters, &lang, window, cx);
+                    cx.notify();
+                }
+                StoreEvent::NavChanged(_) | StoreEvent::ViewModeChanged(_) => {
+                    this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+                    cx.notify();
+                }
+                StoreEvent::CachesCleared => {
+                    this.thumb_cache
+                        .update(cx, |cache, cx| cache.clear(window, cx));
+                    cx.notify();
+                }
+                StoreEvent::OutliersUpdated
+                | StoreEvent::PacksUpdated
+                | StoreEvent::QuotaUpdated(_)
+                | StoreEvent::VideoSelected(_)
+                | StoreEvent::CompareSelectionChanged
+                | StoreEvent::ThemeChanged(_)
+                | StoreEvent::ScanStateChanged { .. } => {
+                    cx.notify();
+                }
+                _ => {}
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &max_subs_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<u64>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(max_subs)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.max_subs = *max_subs);
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &min_mult_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<u32>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(tenths)) = ev {
+                    let mult = f64::from(*tenths) / 10.0;
+                    Self::mutate_filter_spec(cx, |spec| {
+                        spec.min_multiplier = mult;
+                        spec.min_views_to_subs = if mult <= 0.0 {
+                            0.0
+                        } else if (mult - 3.5).abs() < 0.05 {
+                            3.0
+                        } else {
+                            mult
+                        };
+                    });
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &lang_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<SharedString>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(lang)) = ev {
+                    GlobalStore::get(cx)
+                        .update(cx, |store, cx| store.set_search_language(lang.clone(), cx));
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &window_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<u32>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(days)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.max_age_days = *days);
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &per_channel_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<usize>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(cap)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.max_per_channel = *cap);
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &style_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<Option<ContentStyle>>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(style)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.style = *style);
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &sort_select,
+            window,
+            |_this, _, ev: &SelectEvent<Vec<FilterOption<SortBy>>>, _, cx| {
+                if let SelectEvent::Confirm(Some(sort_by)) = ev {
+                    Self::mutate_filter_spec(cx, |spec| spec.sort_by = *sort_by);
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &shadowbox_title_a,
+            window,
+            |_this, _state, ev: &InputEvent, _window, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        ));
+
+        subscriptions.push(cx.subscribe_in(
+            &shadowbox_title_b,
+            window,
+            |_this, _state, ev: &InputEvent, _window, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        ));
+
+        Self {
+            scroll_handle: VirtualListScrollHandle::new(),
+            thumb_cache,
+            measured_viewport_width: None,
+            cached_shape: (0, 1, 0, 100, 10, false),
+            cached_card_layout: CardLayoutMetrics::default(),
+            row_sizes: Rc::new(Vec::new()),
+            cached_table_shape: (0, 0, 100),
+            cached_table_layout: TableLayoutMetrics::for_viewport_width(px(780.0), 1.0),
+            table_row_sizes: Rc::new(Vec::new()),
+            max_subs_select,
+            min_mult_select,
+            lang_select,
+            window_select,
+            per_channel_select,
+            style_select,
+            sort_select,
+            shadowbox_open: false,
+            shadowbox_180px_mode: false,
+            shadowbox_blind_mode: false,
+            shadowbox_shuffle_seed: 1,
+            shadowbox_image_path: None,
+            shadowbox_title_a,
+            shadowbox_title_b,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub const fn active_column_count(&self) -> usize {
+        self.cached_shape.1
+    }
+
+    pub const fn active_card_layout(&self) -> CardLayoutMetrics {
+        self.cached_card_layout
+    }
+
+    pub const fn thumb_cache(&self) -> &Entity<BoundedImageCache> {
+        &self.thumb_cache
+    }
+
+    pub(super) fn mutate_filter_spec(cx: &mut Context<Self>, edit: impl FnOnce(&mut FilterSpec)) {
+        let mut next = cx.global::<GlobalStore>().read(cx).filters.clone();
+        edit(&mut next);
+        GlobalStore::get(cx).update(cx, |store, cx| store.update_filters(next, cx));
+    }
+
+    fn sync_selects_from_filter_spec(
+        &mut self,
+        spec: &FilterSpec,
+        lang: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mult_tenths = min_mult_tenths_from_f64(spec.min_multiplier);
+        self.max_subs_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.max_subs, window, cx);
+        });
+        self.min_mult_select.update(cx, |s, cx| {
+            s.set_selected_value(&mult_tenths, window, cx);
+        });
+        self.lang_select.update(cx, |s, cx| {
+            s.set_selected_value(lang, window, cx);
+        });
+        self.window_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.max_age_days, window, cx);
+        });
+        self.per_channel_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.max_per_channel, window, cx);
+        });
+        self.style_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.style, window, cx);
+        });
+        self.sort_select.update(cx, |s, cx| {
+            s.set_selected_value(&spec.sort_by, window, cx);
+        });
+    }
+
+    pub(super) fn reset_all_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (defaults, lang) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            (
+                store.radar_mode.default_filter_spec(),
+                store.search_lang.clone(),
+            )
+        };
+        self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+        self.sync_selects_from_filter_spec(&defaults, &lang, window, cx);
+        GlobalStore::get(cx).update(cx, crate::states::AppStore::reset_all_filters);
+    }
+
+    fn refresh_localized_selects(
+        &mut self,
+        locale: Locale,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.max_subs_select.update(cx, |s, cx| {
+            let cur = s.selected_value().copied();
+            s.set_items(build_max_subs_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
+        self.min_mult_select.update(cx, |s, cx| {
+            let cur = s.selected_value().copied();
+            s.set_items(build_min_mult_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
+        self.lang_select.update(cx, |s, cx| {
+            let cur = s.selected_value().cloned();
+            s.set_items(build_lang_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
+        self.window_select.update(cx, |s, cx| {
+            let cur = s.selected_value().copied();
+            s.set_items(build_window_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
+        self.per_channel_select.update(cx, |s, cx| {
+            let cur = s.selected_value().copied();
+            s.set_items(build_per_channel_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
+        self.style_select.update(cx, |s, cx| {
+            let cur = s.selected_value().copied();
+            s.set_items(build_style_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
+        self.sort_select.update(cx, |s, cx| {
+            let cur = s.selected_value().copied();
+            s.set_items(build_sort_options(locale), window, cx);
+            if let Some(val) = cur {
+                s.set_selected_value(&val, window, cx);
+            }
+        });
+    }
+
+    fn sync_row_geometry(
+        &mut self,
+        total_items: usize,
+        fallback_width: Pixels,
+        ui_scale: f32,
+        active_card_radius: Pixels,
+        compact_180px: bool,
+    ) -> (usize, CardLayoutMetrics) {
+        let scroll_w = self.scroll_handle.bounds().size.width;
+        let viewport_w = self
+            .measured_viewport_width
+            .filter(|w| *w > px(64.0))
+            .unwrap_or(if scroll_w > px(64.0) {
+                scroll_w
+            } else {
+                fallback_width
+            });
+        let (cols, card_layout) = if compact_180px {
+            let usable = (viewport_w.as_f32() - GRID_PAD_X).max(SHADOWBOX_180PX_CARD_WIDTH);
+            let c = ((usable + GRID_GAP.as_f32())
+                / (SHADOWBOX_180PX_CARD_WIDTH + GRID_GAP.as_f32()))
+            .floor()
+            .max(1.0) as usize;
+            (
+                c,
+                CardLayoutMetrics::compact_180px(ui_scale, active_card_radius),
+            )
+        } else {
+            let usable = (viewport_w.as_f32() - GRID_PAD_X).max(MIN_CARD_WIDTH);
+            let c = ((usable + GRID_GAP.as_f32()) / (MIN_CARD_WIDTH + GRID_GAP.as_f32()))
+                .floor()
+                .max(1.0) as usize;
+            let total_gaps = GRID_GAP.as_f32() * (c.saturating_sub(1) as f32);
+            let card_w = (usable - total_gaps) / (c as f32);
+            (
+                c,
+                CardLayoutMetrics::from_card_width_and_scale(card_w, ui_scale, active_card_radius),
+            )
+        };
+        let rows = total_items.div_ceil(cols);
+        let width_bucket = viewport_w.as_f32().round() as i32;
+        let scale_bucket = (ui_scale * 100.0).round() as i32;
+        let radius_bucket = active_card_radius.as_f32().round() as i32;
+
+        if self.cached_shape
+            != (
+                rows,
+                cols,
+                width_bucket,
+                scale_bucket,
+                radius_bucket,
+                compact_180px,
+            )
+        {
+            self.cached_shape = (
+                rows,
+                cols,
+                width_bucket,
+                scale_bucket,
+                radius_bucket,
+                compact_180px,
+            );
+            self.cached_card_layout = card_layout;
+            self.row_sizes = Rc::new(vec![size(viewport_w, card_layout.row_height); rows]);
+        }
+        (cols, self.cached_card_layout)
+    }
+}
+
+impl Render for RadarGridView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pal = OutspikePalette::current(cx);
+        let (
+            locale,
+            radar_mode,
+            radar_view_mode,
+            scanning,
+            discovery_context,
+            include_long,
+            active_sort_by,
+            outliers,
+            selected_id,
+            active_nav,
+            watched_channels,
+            watched_id_set,
+            watched_handle_set,
+            watchlist_health_map,
+            watchlist_group_filter,
+            watchlist_named_groups,
+            watchlist_ungrouped_count,
+            watchlist_window_days,
+            watchlist_sort,
+            watchlist_duration_mode,
+            watchlist_refreshing,
+            watchlist_rss_refreshing,
+            active_custom_query,
+            active_direct_banner,
+            direct_channel_watched,
+            has_filter_overrides,
+            saved_status_filter,
+            saved_status_counts,
+            study_badges,
+            compare_selected_videos,
+            compare_selected_set,
+            sidebar_w,
+            inspector_w,
+        ) = {
+            let store = cx.global::<GlobalStore>().read(cx);
+            let sb_w = if store.settings.window.left_sidebar_collapsed {
+                px(0.0)
+            } else {
+                SIDEBAR_DEFAULT_WIDTH
+            };
+            let insp_w = if store.settings.window.right_inspector_open {
+                INSPECTOR_DEFAULT_WIDTH
+            } else {
+                px(0.0)
+            };
+            let direct_watched = match &store.active_direct_banner {
+                Some(DirectInspectBanner::Channel { channel_id, .. }) => {
+                    store.is_channel_watched(channel_id.as_ref())
+                }
+                _ => false,
+            };
+            let badges: HashMap<String, (StudyWorkflowStatus, bool)> = store
+                .study_notes
+                .iter()
+                .map(|(vid, note)| {
+                    (
+                        vid.clone(),
+                        (note.workflow_status, !note.takeaway_note.trim().is_empty()),
+                    )
+                })
+                .collect();
+            let cmp_videos = store.compare_selected_videos();
+            let cmp_set: HashSet<String> = store.compare_selected_ids.iter().cloned().collect();
+            let (wl_named_groups, wl_ungrouped_cnt) = store.watchlist_groups_summary();
+            let (wl_id_set, wl_handle_set) = build_watched_lookup_sets(&store.watched_channels);
+            let wl_health_map = if matches!(store.active_nav, NavTarget::ChannelWatchlist)
+                && !store.watched_channels.is_empty()
+            {
+                store.watchlist_channel_health_map()
+            } else {
+                HashMap::new()
+            };
+            (
+                store.locale,
+                store.radar_mode,
+                store.radar_view_mode,
+                store.scanning,
+                store.active_discovery_context(),
+                store.filters.include_long,
+                store.filters.sort_by,
+                store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
+                store
+                    .selected_video
+                    .as_ref()
+                    .map(|v| SharedString::from(v.video_id.clone())),
+                store.active_nav.clone(),
+                store.watched_channels.clone(),
+                wl_id_set,
+                wl_handle_set,
+                wl_health_map,
+                store.watchlist_group_filter.clone(),
+                wl_named_groups,
+                wl_ungrouped_cnt,
+                store.watchlist_window_days,
+                store.watchlist_sort,
+                store.watchlist_duration_mode,
+                store.watchlist_refreshing,
+                store.watchlist_rss_refreshing,
+                store.active_custom_query.clone(),
+                store.active_direct_banner.clone(),
+                direct_watched,
+                Self::has_non_default_filters(store.radar_mode, &store.filters),
+                store.saved_status_filter,
+                store.saved_status_counts(),
+                Arc::new(badges),
+                cmp_videos,
+                Arc::new(cmp_set),
+                sb_w,
+                insp_w,
+            )
+        };
+        let emphasize_vph = match active_nav {
+            NavTarget::ChannelWatchlist => {
+                matches!(
+                    watchlist_sort,
+                    SortBy::ViewsPerHour | SortBy::VelocityMultiplier
+                ) || watchlist_window_days == Some(1)
+            }
+            _ => {
+                radar_mode == RadarMode::FreshBreakout
+                    || matches!(
+                        active_sort_by,
+                        SortBy::ViewsPerHour | SortBy::VelocityMultiplier
+                    )
+            }
+        };
+
+        let show_watchlist_banner =
+            matches!(active_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
+        let show_saved_banner =
+            matches!(active_nav, NavTarget::SavedBookmarks) && saved_status_counts.0 > 0;
+        let is_dark = cx.global::<GlobalStore>().read(cx).theme_mode.is_dark();
+
+        let shadowbox_drafts = self.build_shadowbox_drafts(locale, cx);
+        let compact_180px = self.shadowbox_open && self.shadowbox_180px_mode;
+        let real_outliers_vec: Vec<Arc<VideoOutlier>> = outliers.iter().cloned().collect();
+        let grid_slots: Arc<Vec<GridSlot>> = Arc::new(mix_shadowbox_slots(
+            &real_outliers_vec,
+            &shadowbox_drafts,
+            self.shadowbox_shuffle_seed,
+        ));
+        let real_count = real_outliers_vec.len();
+
+        let fallback_w = (window.viewport_size().width - sidebar_w - inspector_w).max(px(320.0));
+        let scale_factor = ui_scale_factor(cx);
+        let (cols, card_layout) = self.sync_row_geometry(
+            grid_slots.len(),
+            fallback_w,
+            scale_factor,
+            card_radius(cx),
+            compact_180px,
+        );
+        let (effective_viewport_w, table_layout) =
+            self.sync_table_geometry(real_count, fallback_w, scale_factor);
+        let is_table_view = radar_view_mode == RadarViewMode::CompactTable && !self.shadowbox_open;
+
+        // Live zero-height layout width sensor: detects window resizes, splitter drags, and panel toggles
+        // immediately during prepaint so 2/3/4/5-column breakpoints and 16:9 card heights never lag behind.
+        let entity_for_measure = cx.entity();
+        let prev_width_bucket = self
+            .measured_viewport_width
+            .map_or(0, |w| w.as_f32().round() as i32);
+        let width_sensor = gpui_kit::canvas(
+            move |bounds, window, _cx| {
+                let next_w = bounds.size.width;
+                let next_bucket = next_w.as_f32().round() as i32;
+                if next_w > px(64.0) && next_bucket != prev_width_bucket {
+                    let entity_next = entity_for_measure.clone();
+                    window.on_next_frame(move |_window, cx| {
+                        entity_next.update(cx, |this, cx| {
+                            let cur_bucket = this
+                                .measured_viewport_width
+                                .map_or(0, |w| w.as_f32().round() as i32);
+                            if cur_bucket != next_bucket {
+                                this.measured_viewport_width = Some(next_w);
+                                cx.notify();
+                            }
+                        });
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .w_full()
+        .h(px(0.0));
+
+        v_flex()
+            .id("center-radar-pane")
+            .test_support()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .size_full()
+            .bg(pal.bg_app)
+            .child(width_sensor)
+            .child(self.render_filter_bar(
+                (radar_mode, radar_view_mode),
+                include_long,
+                locale,
+                has_filter_overrides,
+                &pal,
+                cx,
+            ))
+            .when_some(discovery_context.as_ref(), |el, ctx_info| {
+                el.child(Self::render_mode_context_bar(
+                    ctx_info,
+                    scanning,
+                    effective_viewport_w,
+                    locale,
+                    &pal,
+                    cx,
+                ))
+            })
+            .when(self.shadowbox_open, |el| {
+                el.child(self.render_shadowbox_bar(real_count, is_dark, locale, &pal, cx))
+            })
+            .when(!compare_selected_videos.is_empty(), |el| {
+                el.child(Self::render_compare_action_bar(
+                    &compare_selected_videos,
+                    locale,
+                    &pal,
+                    cx,
+                ))
+            })
+            .when_some(active_direct_banner.as_ref(), |el, banner| {
+                el.child(Self::render_direct_inspect_banner(
+                    banner,
+                    direct_channel_watched,
+                    locale,
+                    &pal,
+                    cx,
+                ))
+            })
+            .when_some(active_custom_query.as_deref(), |el, kw| {
+                el.child(Self::render_custom_blitz_banner(kw, locale, &pal, cx))
+            })
+            .when(show_watchlist_banner, |el| {
+                let props = WatchlistBannerProps {
+                    watched_all: &watched_channels,
+                    health_by_channel: &watchlist_health_map,
+                    group_filter: watchlist_group_filter.as_deref(),
+                    named_groups: &watchlist_named_groups,
+                    ungrouped_count: watchlist_ungrouped_count,
+                    window_days: watchlist_window_days,
+                    sort_by: watchlist_sort,
+                    duration_mode: watchlist_duration_mode,
+                    refreshing: watchlist_refreshing,
+                    rss_refreshing: watchlist_rss_refreshing,
+                };
+                el.child(Self::render_watchlist_banner(&props, locale, &pal, cx))
+            })
+            .when(show_saved_banner, |el| {
+                el.child(Self::render_saved_workflow_banner(
+                    saved_status_filter,
+                    saved_status_counts,
+                    locale,
+                    &pal,
+                    cx,
+                ))
+            })
+            .child(
+                if (is_table_view && real_count == 0) || (!is_table_view && grid_slots.is_empty()) {
+                    Self::render_empty_state(&pal, cx).into_any_element()
+                } else if is_table_view {
+                    let table_props = CompactTableRenderProps {
+                        rows: Arc::new(real_outliers_vec),
+                        selected_id,
+                        compare_selected_set,
+                        study_badges,
+                        table_layout,
+                        active_sort_by,
+                        locale,
+                    };
+                    self.render_compact_table_view(table_props, &pal, cx)
+                } else {
+                    let slot_ctx = GridSlotRenderCtx {
+                        selected_id,
+                        compare_selected_set,
+                        watched_id_set,
+                        watched_handle_set,
+                        study_badges,
+                        thumb_cache: self.thumb_cache.clone(),
+                        card_layout,
+                        locale,
+                        emphasize_vph,
+                        compact_180px,
+                    };
+                    self.render_virtual_grid_canvas(grid_slots, cols, slot_ctx, cx)
+                },
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_shadowbox_insert_indices;
+
+    #[test]
+    fn shadowbox_insert_indices_are_distinct_bounded_and_shuffle_cleanly() {
+        assert_eq!(compute_shadowbox_insert_indices(8, 0, 1).len(), 0);
+
+        let one = compute_shadowbox_insert_indices(8, 1, 1);
+        assert_eq!(one.len(), 1);
+        assert!(one[0] < 9);
+
+        let two = compute_shadowbox_insert_indices(10, 2, 1);
+        assert_eq!(two.len(), 2);
+        assert!(two[0] < two[1]);
+        assert!(two[1] < 12);
+
+        // Changing seed produces distinct positions across repeated shuffles
+        let mut seen = std::collections::HashSet::new();
+        for seed in 1..=16 {
+            seen.insert(compute_shadowbox_insert_indices(10, 2, seed));
+        }
+        assert!(
+            seen.len() >= 4,
+            "shuffling seeds must diversify blind-test positions (got {})",
+            seen.len()
+        );
+    }
+}

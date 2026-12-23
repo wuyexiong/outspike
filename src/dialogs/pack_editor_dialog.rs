@@ -1,7 +1,8 @@
 use crate::assets::parse_pack_icon;
+use crate::components::DialogErrorBanner;
 use crate::states::GlobalStore;
 use crate::theme::{
-    FORM_CONTROL_HEIGHT, OutspikePalette, card_radius, control_radius, fixed_height_input,
+    FORM_CONTROL_HEIGHT, OutspikePalette, control_radius, fixed_height_input,
     full_width_select_box, pill_radius, scaled_f32, scaled_px,
 };
 use crate::views::radar_grid::FilterOption;
@@ -722,9 +723,7 @@ impl Render for PackEditorFormView {
         };
 
         let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
-        let r_card = card_radius(cx);
         let fs_query = scaled_f32(12.0, cx);
-        let fs_err = scaled_f32(11.8, cx);
 
         v_flex()
             .w_full()
@@ -820,22 +819,7 @@ impl Render for PackEditorFormView {
                     ),
             )
             .when_some(self.validation_error.clone(), |el, err_msg| {
-                el.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_2()
-                        .rounded(r_card)
-                        .bg(pal.bg_elevated)
-                        .border_1()
-                        .border_color(pal.hot)
-                        .text_size(fs_err)
-                        .text_color(pal.hot)
-                        .child(Icon::new(IconName::TriangleAlert).size(px(14.0)))
-                        .child(div().flex_1().child(err_msg)),
-                )
+                el.child(DialogErrorBanner::new(err_msg))
             })
     }
 }

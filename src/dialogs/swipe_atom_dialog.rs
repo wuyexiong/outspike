@@ -1,7 +1,8 @@
+use crate::components::DialogErrorBanner;
 use crate::states::GlobalStore;
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, FORM_CONTROL_HEIGHT, OutspikePalette, control_radius,
-    fixed_height_input, pill_radius, scaled_f32, scaled_px,
+    fixed_height_input, scaled_f32, scaled_px,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -154,7 +155,6 @@ impl Render for SwipeAtomEditorFormView {
         let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
         let kind_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let r_ctrl = control_radius(cx);
-        let r_pill = pill_radius(4.0, cx);
 
         let context_meta = self.base_atom.source_video_id.as_ref().map(|vid| {
             let mut parts = vec![format!("video:{vid}")];
@@ -283,22 +283,7 @@ impl Render for SwipeAtomEditorFormView {
                     ),
             )
             .when_some(self.validation_error.clone(), |el, err_msg| {
-                el.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_1p5()
-                        .px(px(10.0))
-                        .py(px(6.0))
-                        .rounded(r_pill)
-                        .bg(pal.bg_elevated)
-                        .border_1()
-                        .border_color(pal.hot)
-                        .text_size(scaled_f32(11.4, cx))
-                        .text_color(pal.hot)
-                        .child(Icon::new(IconName::TriangleAlert).size(px(13.0)))
-                        .child(err_msg),
-                )
+                el.child(DialogErrorBanner::new(err_msg))
             })
     }
 }
