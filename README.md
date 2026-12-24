@@ -258,10 +258,10 @@ cargo run -p outspike-cli -- atoms search --status adaptable --tag solo-founder 
 </div>
 
 <p align="center">
-  <img src="docs/assets/screenshots/theme-gallery.webp" width="860" alt="Outspike v0.2.0 live 2x2 multi-theme workbench gallery showing Outspike Amber Ice Dark, Flexoki Light, Gruvbox Dark, and Tokyo Night" />
+  <img src="docs/assets/screenshots/theme-gallery.webp" width="860" alt="Outspike v0.2.0 live 2x2 multi-theme workbench gallery showing Outspike Cobalt Dark, Outspike Cobalt Light, Outspike Indigo Dark, and Tokyo Night" />
 </p>
 <p align="center">
-  <sub>Live 2x2 workbench gallery: <b>Outspike Amber Ice Dark</b> &middot; <b>Flexoki Light</b> &middot; <b>Gruvbox Dark</b> &middot; <b>Tokyo Night</b></sub>
+  <sub>Live 2x2 workbench gallery: <b>Outspike Cobalt Dark</b> &middot; <b>Outspike Cobalt Light</b> &middot; <b>Outspike Indigo Dark</b> &middot; <b>Tokyo Night</b></sub>
 </p>
 
 <details>
