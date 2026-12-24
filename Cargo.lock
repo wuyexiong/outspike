@@ -5599,7 +5599,7 @@ dependencies = [
 
 [[package]]
 name = "outspike"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5625,7 +5625,7 @@ dependencies = [
 
 [[package]]
 name = "outspike-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "outspike-core",
@@ -5637,7 +5637,7 @@ dependencies = [
 
 [[package]]
 name = "outspike-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -5652,7 +5652,7 @@ dependencies = [
 
 [[package]]
 name = "outspike-storage"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "atomic-write-file",
  "aws-lc-rs",

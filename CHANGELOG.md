@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
+### Added
+
+- **Persistent Single-Video Hide & Restore Across All Views**: Right-click any video card or compact leaderboard row across `Outlier Scout`, `Fresh Breakouts`, `Watchlist`, `Saved Bookmarks`, or `Creator Lab` to hide unwanted videos persistently in SQLite (`hidden_videos`), with one-click filtered or batch restoration when viewing hidden items.
+- **Expanded Starter Niche Pack Templates (`5 -> 8` Verticals)**: Added three 5-locale one-click starter templates in the Dual-Track Pack Builder (`Cmd+N` / `Ctrl+N`): `Camera, Gear & Filmmaking`, `Science & Video Essays`, and `Fitness & 30-Day Experiments`.
+
+### Changed
+
+- **Empirically Benchmarked Dual-Track Seeds Across All 9 Built-in Niche Packs**: Upgraded factory `Outlier Scout` (`order=relevance`) and `Fresh Breakouts` (`order=viewCount`) seed queries across all 9 built-in creator verticals using live 4-stage YouTube Data API v3 benchmark data (eliminating zero-hit B2B/stopword queries, adding high-signal entity `OR` clusters, covering moto-camping and ultralight outdoor gear in `cycling_gear`, and adding sleeper-train/cinematic travel hooks in `travel_vlog`), automatically upgrading unmodified built-in packs on launch while preserving user-customized packs.
+
+### Fixed
+
+- **Domain Anchor Precision & Off-Topic Guardrails**: Split dedicated `TECH_AI_ANCHORS` and `BIZ_FINANCE_ANCHORS` vocabularies (rescuing non-`$` retail, corporate collapse, stock-market, sleeper-train, character-design, backpacking, ecosystem-tank, and analog-notebook outliers), removed dollar-amount anchor bypass on `tech_ai`, blocked `CIBIL` loan-app spam in English-mode filters, and unified `DEFAULT_PINNED_BUILTIN_PACKS` as a single source of truth.
+- **Graceful `HTTP 404 playlistNotFound` Fallback in `playlistItems.list`**: Degrade missing or unmaterialized channel `UU...` uploads playlists to a cached empty upload list instead of aborting batch 4-stage Niche Pack scans, Watchlist deep refreshes, or direct channel lookups.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added
@@ -91,7 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OS Credential Vault & Local-First Isolation**: Stores the BYOK YouTube Data API v3 key exclusively inside `macOS Keychain`, `Windows Credential Manager`, or `Linux Secret Service` (with `0600` file fallback under `OUTSPIKE_CONFIG_DIR` / `OUTSPIKE_DISABLE_KEYCHAIN=1`), never persisting keys to `settings.json`, SQLite, exports, or logs.
 - **Three-Tier Pure-Rust Networking (`ureq 3` + `rustls`)**: Supports explicit HTTP/SOCKS5 proxies, automatic OS manual system proxy fallback (`scutil --proxy` / WinINET registry / environment variables), and explicit `none` direct mode with zero vendor telemetry.
 
-[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/wuyexiong/outspike/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/wuyexiong/outspike/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/wuyexiong/outspike/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/wuyexiong/outspike/compare/v0.1.0...v0.1.1
