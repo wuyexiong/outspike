@@ -49,9 +49,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.png" />
-    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike v0.2.0 native 120Hz desktop workbench showing 7-item intent sidebar, pinned niche scope bar, 4-column outlier cover grid, and multi-video topic compare & SourceDossier action bar" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.webp" />
+    <img src="docs/assets/screenshots/workbench-dark.webp" width="860" alt="Outspike v0.2.0 native 120Hz desktop workbench showing 7-item intent sidebar, pinned niche scope bar, 4-column outlier cover grid, and multi-video topic compare & SourceDossier action bar" />
   </picture>
 </p>
 
@@ -95,7 +95,7 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
 ### 1. Dual-Engine Breakout Discovery (`Outlier Scout` + `Fresh Breakouts`)
 
 <p align="center">
-  <img src="docs/assets/screenshots/fresh-leaderboard.png" width="860" alt="Outspike Fresh Breakouts workbench showing 24h to 14d short-window pills, pre-scan quota estimator, and 120Hz Compact Leaderboard Table sorted by hourly VPH velocity" />
+  <img src="docs/assets/screenshots/fresh-leaderboard.webp" width="860" alt="Outspike Fresh Breakouts workbench showing 24h to 14d short-window pills, pre-scan quota estimator, and 120Hz Compact Leaderboard Table sorted by hourly VPH velocity" />
 </p>
 
 - **Two Physically Isolated Discovery Pools**:
@@ -107,7 +107,7 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
 <table>
   <tr>
     <td width="52%">
-      <img src="docs/assets/screenshots/card-pack-builder.png" width="440" alt="Outspike Dual-Track Niche Pack Builder showing side-by-side Outlier Scout hook seeds and Fresh Breakouts topic anchors with per-seed switches and live quota preview" />
+      <img src="docs/assets/screenshots/card-pack-builder.webp" width="440" alt="Outspike Dual-Track Niche Pack Builder showing side-by-side Outlier Scout hook seeds and Fresh Breakouts topic anchors with per-seed switches and live quota preview" />
     </td>
     <td width="48%">
       <b>9 Built-in Verticals &amp; Dual-Track Pack Builder (<code>Cmd+N</code>)</b>
@@ -144,7 +144,7 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
 ### 2. Split Master-Detail Channel Watchlist & Creator Lab
 
 <p align="center">
-  <img src="docs/assets/screenshots/watchlist-split-roster.png" width="860" alt="Outspike Split Master-Detail Channel Watchlist workbench showing 30px group capsules, 28px filter track, left 120Hz virtualized channel roster with dormant health diagnostics, and right creator video feed" />
+  <img src="docs/assets/screenshots/watchlist-split-roster.webp" width="860" alt="Outspike Split Master-Detail Channel Watchlist workbench showing 30px group capsules, 28px filter track, left 120Hz virtualized channel roster with dormant health diagnostics, and right creator video feed" />
 </p>
 
 - **Master-Detail Split Watchlist Workbench**: Built to manage 200--500+ benchmark channels cleanly -- featuring a `30px` horizontal group capsule rail, a `28px` segmented filter rail (`Today 24h / 5d / 7d / 30d / All`, duration policy, and sort), a collapsible 120Hz left channel roster (search + 5 sort modes), and an adaptive right video feed. Click any channel row once to focus the right feed exclusively on that creator.
@@ -152,7 +152,7 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
 - **Evidence-Backed SNR Health & Batch Dormant Pruning**: Diagnoses `Dormant (>90d)`, `Shorts-Heavy (>=60%)`, and `Low Organic` channels at `0` quota from local cache (zero black-box 0..100 scores) and lets you batch-prune `>90d / >180d / +Low SNR` channels in one atomic transaction.
 
 <p align="center">
-  <img src="docs/assets/screenshots/creator-lab-dna.png" width="860" alt="Outspike Creator Lab channel DNA workbench comparing Top 20% vs Bottom 20% uploads, repeatable series formulas, and side-by-side My Channel benchmark" />
+  <img src="docs/assets/screenshots/creator-lab-dna.webp" width="860" alt="Outspike Creator Lab channel DNA workbench comparing Top 20% vs Bottom 20% uploads, repeatable series formulas, and side-by-side My Channel benchmark" />
 </p>
 
 - **Creator Lab (50-Upload DNA Audit & `My Channel` Benchmark)**: Click `Lab` on any Watchlist row or paste `@handle` into `Cmd+K` (`3` quota units) to audit a creator's last 50 uploads -- contrasting `Top 20% vs Bottom 20%` duration sweet spots, upload cadence, and title patterns, clustering repeatable series formulas, inspecting their 20-cover Packaging Wall, and benchmarking side by side against **My Channel**.
@@ -162,7 +162,7 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
 ### 3. Full-Width Focused Video Detail Studio & `180px` Blind Testing
 
 <p align="center">
-  <img src="docs/assets/screenshots/detail-studio-math.png" width="860" alt="Outspike Full-Width Focused Video Detail Studio showing 2-column Hero Stage, 180px mobile feed legibility toggle, study notes with custom tags, and clickable 15-upload baseline bar chart" />
+  <img src="docs/assets/screenshots/detail-studio-math.webp" width="860" alt="Outspike Full-Width Focused Video Detail Studio showing 2-column Hero Stage, 180px mobile feed legibility toggle, study notes with custom tags, and clickable 15-upload baseline bar chart" />
 </p>
 
 - **Distraction-Free `1080px` Detail Studio & Lossless Return**: Clicking any video opens a centered full-width teardown workspace (`Cmd+I`). Press `Esc` or `Cmd+[` (`Ctrl+[`) to return to your list with **100% of scroll position, active filters, and compare selections preserved**, or step through the batch with `J` / `K` and `1--4` tab hotkeys.
@@ -170,7 +170,7 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
 - **`180px` Feed Shadow-Boxing Sandbox**: Back on any discovery grid, click **Test My Draft** to inject your own local PNG/JPG/WebP cover draft and 1--2 candidate titles directly among real niche outliers -- complete with 1-click shuffle, `180px` mobile scale, blind-mask mode, and Dark/Light theme flip.
 
 <p align="center">
-  <img src="docs/assets/screenshots/detail-studio-blueprint.png" width="860" alt="Outspike Video Detail Studio Retention and Script tab showing 40-bin Most Replayed curve, Top 3 peak quote cards with ?t= deep links, speaking-pace telemetry, and StoryBlueprint transcript integration" />
+  <img src="docs/assets/screenshots/detail-studio-blueprint.webp" width="860" alt="Outspike Video Detail Studio Retention and Script tab showing 40-bin Most Replayed curve, Top 3 peak quote cards with ?t= deep links, speaking-pace telemetry, and StoryBlueprint transcript integration" />
 </p>
 
 - **`Most Replayed` Curve, Storyboard Strip & `StoryBlueprint`**: Inspect the 40-bin `Most Replayed` heatmap scrubber aligned with chapters and comment hotspots, lazy Storyboard frame previews, Top 3 retention peak quote cards, neutral speaking-pace telemetry (`WPM`), and a multi-act **StoryBlueprint** paired with the highlighted `00:00 - 00:45` Golden Opening Hook transcript, exact-second `?t=MM:SS` YouTube jumps, and per-line `+ Clip`.
@@ -181,7 +181,7 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
 ### 4. Atomic Swipe Library, Multi-Video Compare & Source Dossier
 
 <p align="center">
-  <img src="docs/assets/screenshots/swipe-library.png" width="860" alt="Outspike Atomic Swipe Library showing reusable Opening Hooks, Title Formulas, Thumbnail Frames with cached cover previews, and Retention Peak Clips filtered by tags" />
+  <img src="docs/assets/screenshots/swipe-library.webp" width="860" alt="Outspike Atomic Swipe Library showing reusable Opening Hooks, Title Formulas, Thumbnail Frames with cached cover previews, and Retention Peak Clips filtered by tags" />
 </p>
 
 - **Atomic Swipe Library**: Clip reusable **Opening Hooks**, **Title Formulas**, **Thumbnail Frames** (with local cover thumbnails), and **Retention Peak Clips** while tearing down videos; filter instantly by category, `#tag`, or keyword, jump back to source videos at `0` quota, and export clean `.md` / `.json`.
@@ -223,10 +223,10 @@ cargo run -p outspike-cli -- atoms search --status adaptable --tag solo-founder 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/assets/screenshots/card-appearance-studio.png" width="430" alt="Outspike Preferences Appearance and Icon workbench showing Light, Dark, and Follow System previews, 4 dynamic macOS app icons, corner radius, and interface scale" />
+      <img src="docs/assets/screenshots/card-appearance-studio.webp" width="430" alt="Outspike Preferences Appearance and Icon workbench showing Light, Dark, and Follow System previews, 4 dynamic macOS app icons, corner radius, and interface scale" />
     </td>
     <td width="50%">
-      <img src="docs/assets/screenshots/card-theme-picker.png" width="430" alt="Outspike 48-theme searchable 4-column color theme swatch grid in Preferences" />
+      <img src="docs/assets/screenshots/card-theme-picker.webp" width="430" alt="Outspike 48-theme searchable 4-column color theme swatch grid in Preferences" />
     </td>
   </tr>
 </table>
@@ -258,7 +258,7 @@ cargo run -p outspike-cli -- atoms search --status adaptable --tag solo-founder 
 </div>
 
 <p align="center">
-  <img src="docs/assets/screenshots/theme-gallery.png" width="860" alt="Outspike v0.2.0 live 2x2 multi-theme workbench gallery showing Outspike Amber Ice Dark, Flexoki Light, Gruvbox Dark, and Tokyo Night" />
+  <img src="docs/assets/screenshots/theme-gallery.webp" width="860" alt="Outspike v0.2.0 live 2x2 multi-theme workbench gallery showing Outspike Amber Ice Dark, Flexoki Light, Gruvbox Dark, and Tokyo Night" />
 </p>
 <p align="center">
   <sub>Live 2x2 workbench gallery: <b>Outspike Amber Ice Dark</b> &middot; <b>Flexoki Light</b> &middot; <b>Gruvbox Dark</b> &middot; <b>Tokyo Night</b></sub>

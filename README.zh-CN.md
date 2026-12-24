@@ -49,9 +49,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.png" />
-    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike v0.2.0 原生 120Hz 桌面工作台：左侧 7 项意图主导航、顶部置顶赛道胶囊栏、4 列黑马爆款封面墙与多片对比及 SourceDossier 行动条" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.webp" />
+    <img src="docs/assets/screenshots/workbench-dark.webp" width="860" alt="Outspike v0.2.0 原生 120Hz 桌面工作台：左侧 7 项意图主导航、顶部置顶赛道胶囊栏、4 列黑马爆款封面墙与多片对比及 SourceDossier 行动条" />
   </picture>
 </p>
 
@@ -95,7 +95,7 @@
 ### 1. 双擎爆款发现雷达（「低粉爆款」+「最新热门」）
 
 <p align="center">
-  <img src="docs/assets/screenshots/fresh-leaderboard.png" width="860" alt="Outspike 最新热门工作台：展示 24h 至 14d 短窗胶囊栏、扫描前配额透明预估与按小时 VPH 增速排序的 120Hz 紧凑热榜列表" />
+  <img src="docs/assets/screenshots/fresh-leaderboard.webp" width="860" alt="Outspike 最新热门工作台：展示 24h 至 14d 短窗胶囊栏、扫描前配额透明预估与按小时 VPH 增速排序的 120Hz 紧凑热榜列表" />
 </p>
 
 - **双池物理隔离，按创作意图直达**：
@@ -107,7 +107,7 @@
 <table>
   <tr>
     <td width="52%">
-      <img src="docs/assets/screenshots/card-pack-builder.png" width="440" alt="Outspike 双轨赛道包可视化编辑器：左右并排配置低粉钩子句式与热门主题种子词，支持单条开关与双模式实时配额预估" />
+      <img src="docs/assets/screenshots/card-pack-builder.webp" width="440" alt="Outspike 双轨赛道包可视化编辑器：左右并排配置低粉钩子句式与热门主题种子词，支持单条开关与双模式实时配额预估" />
     </td>
     <td width="48%">
       <b>9 大内置赛道 &amp; 双轨种子词编辑器（<code>Cmd+N</code>）</b>
@@ -144,7 +144,7 @@
 ### 2. 双栏主从关注频道工作台 & Creator Lab 作者基因拆解
 
 <p align="center">
-  <img src="docs/assets/screenshots/watchlist-split-roster.png" width="860" alt="Outspike 关注频道双栏主从名录工作台：30px 分组胶囊轨、28px 筛选分段轨、左侧 120Hz 虚拟滚动频道名录与停更健康诊断、右侧作者新片视频流" />
+  <img src="docs/assets/screenshots/watchlist-split-roster.webp" width="860" alt="Outspike 关注频道双栏主从名录工作台：30px 分组胶囊轨、28px 筛选分段轨、左侧 120Hz 虚拟滚动频道名录与停更健康诊断、右侧作者新片视频流" />
 </p>
 
 - **双栏主从名录工作台**：专为追踪 200--500+ 对标频道打造——顶栏采用标准化 `30px` 横向分组胶囊轨 + `28px` 时间窗/时长/排序分段轨；下方左栏为可折叠持久化的 120Hz 虚拟滚动频道名录（支持即时搜索与 5 种排序），右栏为自适应视频流。**单击左栏任意频道即可在右栏单独聚焦该作者的新片流**。
@@ -152,7 +152,7 @@
 - **`0` 配额停更健康诊断与原子批量清理**：基于本地缓存客观识别 `停更 (>90天)`、`Shorts 占比 >=60%` 与 `低有机互动` 频道（拒绝 0--100 黑盒打分），支持一键勾选 `>90天 / >180天 / +低信噪` 批量剔除，长期省下深度刷新配额。
 
 <p align="center">
-  <img src="docs/assets/screenshots/creator-lab-dna.png" width="860" alt="Outspike Creator Lab 作者实验室：展示近 50 期长片 Top 20% vs Bottom 20% 控制变量对照、固定栏目聚类与我的频道对标" />
+  <img src="docs/assets/screenshots/creator-lab-dna.webp" width="860" alt="Outspike Creator Lab 作者实验室：展示近 50 期长片 Top 20% vs Bottom 20% 控制变量对照、固定栏目聚类与我的频道对标" />
 </p>
 
 - **Creator Lab 作者实验室（50 期基因拆解 &「我的频道」对标）**：点击任意频道行的 `Lab` 按钮或在 `Cmd+K` 粘贴 `@handle`（仅耗 `3 点` 配额），穿透该作者近 50 期长片——量化对比 `Top 20% vs Bottom 20%` 甜点时长、更新间隔与标题特征，聚类高倍常青栏目公式，浏览近 20 期封面视觉墙，并与绑定的**「我的频道」**同屏对照差距。
@@ -162,7 +162,7 @@
 ### 3. 全宽沉浸式视频详情台 & `180px` 封面盲测沙盒
 
 <p align="center">
-  <img src="docs/assets/screenshots/detail-studio-math.png" width="860" alt="Outspike 全宽独立视频详情台：双栏 Hero 验真舞台、180px 手机封面微缩验字开关、带自定义标签的复盘笔记与可点击近 15 期播放量基线柱状图" />
+  <img src="docs/assets/screenshots/detail-studio-math.webp" width="860" alt="Outspike 全宽独立视频详情台：双栏 Hero 验真舞台、180px 手机封面微缩验字开关、带自定义标签的复盘笔记与可点击近 15 期播放量基线柱状图" />
 </p>
 
 - **`1080px` 全宽沉浸式精拆台与无损秒回**：点击任意视频即进入无干扰全宽四标签工作台（`Cmd+I`）；按 `Esc` 或 `Cmd+[`（`Ctrl+[`）秒回原列表且 **100% 保留滚动位置、筛选条件与勾选对比状态**，支持 `J` / `K` 切换上下条与数字键 `1--4` 瞬切标签页。
@@ -170,7 +170,7 @@
 - **`180px` 信息流封面 × 标题盲测沙盒（Feed Shadow-Boxing）**：在发现网格筛选栏点击**「盲测草稿」**，载入本地 PNG/JPG/WebP 封面草图与 1--2 个候选标题，一键随机洗牌混排进同赛道真实爆款网格，支持 `180px` 小图缩放、「盲测伪装」隐藏草稿标记及一键明暗主题对照。
 
 <p align="center">
-  <img src="docs/assets/screenshots/detail-studio-blueprint.png" width="860" alt="Outspike 视频详情台留存与逐字稿标签页：40 槽 Most Replayed 留存曲线、Top 3 波峰原话卡片与 ?t= 秒级跳转、语速参考面板与 StoryBlueprint 分幕蓝图" />
+  <img src="docs/assets/screenshots/detail-studio-blueprint.webp" width="860" alt="Outspike 视频详情台留存与逐字稿标签页：40 槽 Most Replayed 留存曲线、Top 3 波峰原话卡片与 ?t= 秒级跳转、语速参考面板与 StoryBlueprint 分幕蓝图" />
 </p>
 
 - **`Most Replayed` 留存曲线、Storyboard 帧预览与 `StoryBlueprint` 分幕蓝图**：通过 40 槽交互式 `Most Replayed` 留存热力条定位完播波峰，联动本地懒裁切 Storyboard 画面帧、Top 3 波峰原话卡片、中立语速/论据密度参考（`WPM`），以及左栏 **`StoryBlueprint` 多幕心理意图蓝图** + 右栏高亮隔离的 `00:00 - 00:45` 黄金开场钩子逐字稿，全链路支持 `?t=MM:SS` 秒级跳原片与单句 `+ 剪藏`。
@@ -181,7 +181,7 @@
 ### 4. 原子爆款元件库、多片横评 & 跨源原始素材档案
 
 <p align="center">
-  <img src="docs/assets/screenshots/swipe-library.png" width="860" alt="Outspike 原子级爆款元件库：按开场钩子、标题母版、带缩略图的封面视觉骨架与高留存波峰片段分类沉淀并支持标签检索与导出" />
+  <img src="docs/assets/screenshots/swipe-library.webp" width="860" alt="Outspike 原子级爆款元件库：按开场钩子、标题母版、带缩略图的封面视觉骨架与高留存波峰片段分类沉淀并支持标签检索与导出" />
 </p>
 
 - **原子级爆款元件库（Atomic Swipe Library）**：拆片过程中随时把**黄金开场钩子**、**标题填空母版**、**封面视觉骨架**（附本地封面缩略图）与**高留存波峰片段**剪藏入库；支持按分类、`#标签` 或关键词秒搜，一键 `0` 配额跳回原片，并单向导出干净的 `.md` / `.json`。
@@ -223,10 +223,10 @@ cargo run -p outspike-cli -- atoms search --status adaptable --tag solo-founder 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/assets/screenshots/card-appearance-studio.png" width="430" alt="Outspike 双页偏好设置外观与图标工作台，展示浅色深色跟随系统微缩预览、4 款 macOS 3D 应用图标、圆角档位与界面缩放" />
+      <img src="docs/assets/screenshots/card-appearance-studio.webp" width="430" alt="Outspike 双页偏好设置外观与图标工作台，展示浅色深色跟随系统微缩预览、4 款 macOS 3D 应用图标、圆角档位与界面缩放" />
     </td>
     <td width="50%">
-      <img src="docs/assets/screenshots/card-theme-picker.png" width="430" alt="Outspike 偏好设置中支持实时搜索与分类筛选的 48 款内置主题 4 列色卡网格" />
+      <img src="docs/assets/screenshots/card-theme-picker.webp" width="430" alt="Outspike 偏好设置中支持实时搜索与分类筛选的 48 款内置主题 4 列色卡网格" />
     </td>
   </tr>
 </table>
@@ -258,7 +258,7 @@ cargo run -p outspike-cli -- atoms search --status adaptable --tag solo-founder 
 </div>
 
 <p align="center">
-  <img src="docs/assets/screenshots/theme-gallery.png" width="860" alt="Outspike v0.2.0 多主题实机工作台 2x2 展示：Outspike Amber Ice Dark、Flexoki Light、Gruvbox Dark 与 Tokyo Night" />
+  <img src="docs/assets/screenshots/theme-gallery.webp" width="860" alt="Outspike v0.2.0 多主题实机工作台 2x2 展示：Outspike Amber Ice Dark、Flexoki Light、Gruvbox Dark 与 Tokyo Night" />
 </p>
 <p align="center">
   <sub>2x2 多主题实机工作台：<b>Outspike Amber Ice Dark</b> &middot; <b>Flexoki Light</b> &middot; <b>Gruvbox Dark</b> &middot; <b>Tokyo Night</b></sub>
