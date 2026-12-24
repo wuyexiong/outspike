@@ -5,7 +5,9 @@ use crate::states::GlobalStore;
 use crate::theme::{OutspikePalette, control_radius, pill_radius};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, StyledExt as _, Theme, WindowExt as _, h_flex, tooltip::Tooltip, v_flex,
+    Icon, StyledExt as _, Theme, WindowExt as _, h_flex,
+    menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -159,9 +161,48 @@ pub(crate) fn render_metric_cell(
         )
 }
 
+/// Populates the unified right-click context menu for any video card, compact table row,
+/// or Creator Lab packaging wall tile (`Open on YouTube` + `Hide/Restore this video`).
+pub fn populate_video_context_menu(
+    menu: PopupMenu,
+    video_id: String,
+    title: String,
+    video_url: String,
+    is_hidden: bool,
+    locale: Locale,
+) -> PopupMenu {
+    menu.item(
+        PopupMenuItem::new(radar::ctx_open_youtube(locale))
+            .icon(IconName::ExternalLink)
+            .on_click(move |_, _, cx| {
+                cx.open_url(&video_url);
+            }),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new(if is_hidden {
+            radar::ctx_unhide_video(locale)
+        } else {
+            radar::ctx_hide_video(locale)
+        })
+        .icon(if is_hidden {
+            IconName::RotateCw
+        } else {
+            IconName::EyeOff
+        })
+        .on_click(move |_, _, cx| {
+            let vid = video_id.clone();
+            let title_arg = title.clone();
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.toggle_hide_video(&vid, Some(&title_arg), cx);
+            });
+        }),
+    )
+}
+
 #[expect(
     clippy::too_many_arguments,
-    reason = "Compact thumbnail overlay action button helper avoids duplicating mouse/click/style boilerplate across 4 card buttons."
+    reason = "Compact thumbnail overlay action button helper avoids duplicating mouse/click/style boilerplate across card buttons."
 )]
 fn thumb_overlay_btn(
     id: ElementId,
@@ -172,8 +213,6 @@ fn thumb_overlay_btn(
     bg: Hsla,
     fg: Hsla,
     border: Option<Hsla>,
-    hover_bg: Option<Hsla>,
-    tooltip_text: Option<SharedString>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     div()
@@ -184,10 +223,6 @@ fn thumb_overlay_btn(
         .bg(bg)
         .text_color(fg)
         .when_some(border, |el, col| el.border_1().border_color(col))
-        .when_some(hover_bg, |el, col| el.hover(move |s| s.bg(col)))
-        .when_some(tooltip_text, |el, tip| {
-            el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |ev, window, cx| {
             cx.stop_propagation();
@@ -215,7 +250,6 @@ impl RenderOnce for OutlierCard {
         let compare_id = ElementId::Name(format!("outlier-cmp-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
         let watchlist_id = ElementId::Name(format!("outlier-wl-{}", item.video_id).into());
-        let hide_id = ElementId::Name(format!("outlier-hide-{}", item.video_id).into());
         let channel_link_id = ElementId::Name(format!("outlier-channel-{}", item.video_id).into());
         let vph_pill_id = ElementId::Name(format!("outlier-vph-pill-{}", item.video_id).into());
         let velocity_cell_id =
@@ -306,13 +340,9 @@ impl RenderOnce for OutlierCard {
 
         let is_bookmarked = item.is_bookmarked;
         let vid_for_compare = item.video_id.clone();
-        let vid_for_hide = item.video_id.clone();
-        let title_for_hide = item.title.clone();
-        let hide_tip: SharedString = if is_hidden {
-            radar::tooltip_unhide_video(locale).into()
-        } else {
-            radar::tooltip_hide_video(locale).into()
-        };
+        let vid_for_ctx = item.video_id.clone();
+        let title_for_ctx = item.title.clone();
+        let url_for_ctx = item.url.clone();
         let item_for_bookmark = Arc::clone(&item);
         let item_for_watchlist = Arc::clone(&item);
         let item_for_select = Arc::clone(&item);
@@ -379,6 +409,16 @@ impl RenderOnce for OutlierCard {
             .on_click(move |_, _window, cx| {
                 let chosen = Arc::clone(&item_for_select);
                 GlobalStore::get(cx).update(cx, |store, cx| store.open_video_detail(chosen, cx));
+            })
+            .context_menu(move |menu, _window, _cx| {
+                populate_video_context_menu(
+                    menu,
+                    vid_for_ctx.clone(),
+                    title_for_ctx.clone(),
+                    url_for_ctx.clone(),
+                    is_hidden,
+                    locale,
+                )
             })
             .child(
                 // Top Section: Proportional 16:9 Full-Bleed Thumbnail Stage (100% card width, zero right gap)
@@ -466,7 +506,7 @@ impl RenderOnce for OutlierCard {
                             ),
                     )
                     .child(
-                        // Bottom-left: Compare, Bookmark, Watchlist, Hide/Restore + optional Study Workflow badge
+                        // Bottom-left: Compare checkbox (2..5 topic brief) + Quick Bookmark + Watchlist + optional Study Workflow badge
                         h_flex()
                             .absolute()
                             .bottom(inset)
@@ -498,8 +538,6 @@ impl RenderOnce for OutlierCard {
                                 } else {
                                     rgba(0xffff_ff44).into()
                                 }),
-                                None,
-                                None,
                                 move |_, _, cx| {
                                     let vid = vid_for_compare.clone();
                                     GlobalStore::get(cx).update(cx, |store, cx| {
@@ -527,8 +565,6 @@ impl RenderOnce for OutlierCard {
                                 } else {
                                     rgb(0x00ff_ffff).into()
                                 },
-                                None,
-                                None,
                                 None,
                                 move |_, _, cx| {
                                     let target = Arc::clone(&item_for_bookmark);
@@ -558,8 +594,6 @@ impl RenderOnce for OutlierCard {
                                     rgb(0x00ff_ffff).into()
                                 },
                                 None,
-                                None,
-                                None,
                                 move |_, window, cx| {
                                     if window.has_active_dialog(cx) {
                                         return;
@@ -574,37 +608,6 @@ impl RenderOnce for OutlierCard {
                                         added_at_unix: chrono::Utc::now().timestamp(),
                                     };
                                     open_watchlist_batch_assign_dialog(&[ch], 1, window, cx);
-                                },
-                            ))
-                            .child(thumb_overlay_btn(
-                                hide_id,
-                                if is_hidden {
-                                    IconName::RotateCw
-                                } else {
-                                    IconName::EyeOff
-                                },
-                                layout.bookmark_pad,
-                                bookmark_radius,
-                                layout.bookmark_icon_size,
-                                if is_hidden {
-                                    pal.accent
-                                } else {
-                                    rgba(0x0a0c_10cc).into()
-                                },
-                                if is_hidden {
-                                    pal.accent_fg
-                                } else {
-                                    rgb(0x00ff_ffff).into()
-                                },
-                                None,
-                                (!is_hidden).then_some(pal.hot),
-                                Some(hide_tip),
-                                move |_, _, cx| {
-                                    let vid = vid_for_hide.clone();
-                                    let title = title_for_hide.clone();
-                                    GlobalStore::get(cx).update(cx, |store, cx| {
-                                        store.toggle_hide_video(&vid, Some(&title), cx);
-                                    });
                                 },
                             ))
                             .when_some(

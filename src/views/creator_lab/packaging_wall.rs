@@ -1,5 +1,5 @@
 use super::{CreatorLabView, PackagingWallSort};
-use crate::components::MetricPill;
+use crate::components::{MetricPill, populate_video_context_menu};
 use crate::states::GlobalStore;
 use crate::theme::{OutspikePalette, card_radius, control_radius, pill_radius, scaled_f32};
 use gpui_kit::assets::IconName;
@@ -7,14 +7,14 @@ use gpui_kit::component::{
     Icon, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
     h_flex,
-    tooltip::Tooltip,
+    menu::ContextMenuExt as _,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, TestSupportExt as _, div, img, px, relative, rgb, rgba,
+    App, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    TestSupportExt as _, div, img, px, relative,
 };
 use outspike_core::{
     creator_lab::{BreakoutInflection, ChannelDnaProfile, MIN_MATURED_AGE_DAYS, SeriesCluster},
@@ -546,15 +546,9 @@ impl CreatorLabView {
                                 let click_ctx_ids = std::sync::Arc::clone(&row_ctx_ids);
                                 let tile_id =
                                     ElementId::Name(format!("wall-tile-{}", video.video_id).into());
-                                let hide_btn_id =
-                                    ElementId::Name(format!("wall-hide-{}", video.video_id).into());
-                                let vid_for_hide = video.video_id.clone();
-                                let title_for_hide = video.title.clone();
-                                let hide_tip: SharedString = if viewing_hidden {
-                                    radar::tooltip_unhide_video(locale).into()
-                                } else {
-                                    radar::tooltip_hide_video(locale).into()
-                                };
+                                let vid_for_ctx = video.video_id.clone();
+                                let title_for_ctx = video.title.clone();
+                                let url_for_ctx = video.url.clone();
                                 let top_r: Pixels = if r_ctrl.as_f32() <= 0.01 {
                                     px(0.0)
                                 } else {
@@ -614,6 +608,16 @@ impl CreatorLabView {
                                             Some((*click_ctx_ids).clone()),
                                             cx,
                                         );
+                                    })
+                                    .context_menu(move |menu, _window, _cx| {
+                                        populate_video_context_menu(
+                                            menu,
+                                            vid_for_ctx.clone(),
+                                            title_for_ctx.clone(),
+                                            url_for_ctx.clone(),
+                                            viewing_hidden,
+                                            locale,
+                                        )
                                     })
                                     .child(
                                         div()
@@ -689,59 +693,6 @@ impl CreatorLabView {
                                                                     .child("<7d"),
                                                             )
                                                         },
-                                                    ),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id(hide_btn_id)
-                                                    .test_support()
-                                                    .absolute()
-                                                    .bottom(px(5.0))
-                                                    .left(px(5.0))
-                                                    .p(px(3.5))
-                                                    .rounded(pill_radius(4.0, cx))
-                                                    .bg(if viewing_hidden {
-                                                        pal.accent
-                                                    } else {
-                                                        rgba(0x0a0c_10cc).into()
-                                                    })
-                                                    .text_color(if viewing_hidden {
-                                                        pal.accent_fg
-                                                    } else {
-                                                        rgb(0x00ff_ffff).into()
-                                                    })
-                                                    .when(!viewing_hidden, |el| {
-                                                        el.hover(|s| s.bg(pal.hot))
-                                                    })
-                                                    .tooltip(move |window, cx| {
-                                                        Tooltip::new(hide_tip.clone())
-                                                            .build(window, cx)
-                                                    })
-                                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                                        cx.stop_propagation();
-                                                    })
-                                                    .on_click(move |_, _, cx| {
-                                                        cx.stop_propagation();
-                                                        let vid = vid_for_hide.clone();
-                                                        let title = title_for_hide.clone();
-                                                        GlobalStore::get(cx).update(
-                                                            cx,
-                                                            |store, cx| {
-                                                                store.toggle_hide_video(
-                                                                    &vid,
-                                                                    Some(&title),
-                                                                    cx,
-                                                                );
-                                                            },
-                                                        );
-                                                    })
-                                                    .child(
-                                                        Icon::new(if viewing_hidden {
-                                                            IconName::RotateCw
-                                                        } else {
-                                                            IconName::EyeOff
-                                                        })
-                                                        .size(px(11.0)),
                                                     ),
                                             )
                                             .child(

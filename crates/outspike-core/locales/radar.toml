@@ -1346,12 +1346,33 @@ zh_tw = "返回正常檢視"
 ja = "通常表示に戻る"
 ko = "일반 보기로 돌아가기"
 
+[ctx_open_youtube]
+en = "Open on YouTube"
+zh_cn = "在 YouTube 打开"
+zh_tw = "在 YouTube 開啟"
+ja = "YouTube で開く"
+ko = "YouTube에서 열기"
+
+[ctx_hide_video]
+en = "Hide this video"
+zh_cn = "隐藏此视频"
+zh_tw = "隱藏此影片"
+ja = "この動画を非表示"
+ko = "이 동영상 숨기기"
+
+[ctx_unhide_video]
+en = "Restore this video"
+zh_cn = "恢复显示此视频"
+zh_tw = "恢復顯示此影片"
+ja = "この動画を復元"
+ko = "이 동영상 복원"
+
 [hidden_banner_notice]
-en = "Viewing {count} hidden videos in this view. Click the restore button on any card to bring it back."
-zh_cn = "正在查看当前视图中 {count} 个已隐藏视频，点击任意卡片上的恢复按钮即可重新显示。"
-zh_tw = "正在檢視目前檢視中 {count} 部已隱藏影片，點擊任意卡片上的恢復按鈕即可重新顯示。"
-ja = "このビューで非表示の {count} 件を表示中。各カードの復元ボタンで元に戻せます。"
-ko = "현재 보기에서 숨겨진 동영상 {count}개를 표시 중입니다. 카드의 복원 버튼으로 되돌릴 수 있습니다."
+en = "Viewing {count} hidden videos in this view. Right-click any card to restore it, or click Restore All."
+zh_cn = "正在查看当前视图中 {count} 个已隐藏视频，右键任意卡片可恢复显示，或点击右侧全部恢复。"
+zh_tw = "正在檢視目前檢視中 {count} 部已隱藏影片，右鍵任意卡片可恢復顯示，或點擊右側全部恢復。"
+ja = "このビューで非表示の {count} 件を表示中。カードを右クリックで復元、または右側のボタンで一括復元できます。"
+ko = "현재 보기에서 숨겨진 동영상 {count}개를 표시 중입니다. 카드를 우클릭해 복원하거나 오른쪽 버튼으로 모두 복원할 수 있습니다."
 
 [empty_all_hidden_headline]
 en = "All videos in this view are hidden"

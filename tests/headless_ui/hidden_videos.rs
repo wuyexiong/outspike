@@ -1,6 +1,6 @@
 use crate::{GLOBAL_LOCALE_LOCK, make_fixture_outlier, mount_isolated_workspace, scroll_into_view};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
 use outspike::core::{
     creator_lab::{ChannelDnaInput, analyze_channel_dna},
     models::{RadarViewMode, WatchedChannel},
@@ -14,16 +14,52 @@ use outspike::storage::{
 };
 use std::sync::Arc;
 
+/// Menu item index 2 inside the unified video context menu:
+/// `0 = Open on YouTube`, `1 = Separator`, `2 = Hide / Restore this video`.
+const CTX_MENU_TOGGLE_HIDE_IX: usize = 2;
+
+/// Right-clicks `target_id`, flushes `ContextMenu`'s `window.defer`, asserts `"popup-menu"`
+/// is visible, and clicks the Hide/Restore menu item.
+fn right_click_and_toggle_hide(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    target_id: &'static str,
+) {
+    let open_res = cx.update_window(window, |_, window, cx| {
+        window.right_click(target_id, cx);
+    });
+    assert!(open_res.is_ok(), "right_click on {target_id} failed");
+    cx.run_until_parked();
+
+    let click_res = cx.update_window(window, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.find("popup-menu").visible(),
+            "context menu did not open on right_click({target_id})"
+        );
+        window
+            .within("popup-menu")
+            .click(ElementId::from(CTX_MENU_TOGGLE_HIDE_IX), cx);
+        window.render_frame(cx);
+    });
+    assert!(
+        click_res.is_ok(),
+        "clicking Hide/Restore in popup-menu for {target_id} failed"
+    );
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 #[expect(
     clippy::too_many_lines,
-    reason = "End-to-end hidden-video integration suite covers Outlier Grid, Compact Table, Watchlist single-channel focus, Creator Lab Packaging Wall, Video Detail Studio, Settings reset, and SQLite persistence."
+    reason = "End-to-end hidden-video context-menu integration suite covers Outlier Grid, Compact Table, Watchlist single-channel focus, Creator Lab Packaging Wall, Video Detail Studio, Settings reset, and SQLite persistence."
 )]
 fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppContext) {
     let _locale_guard = GLOBAL_LOCALE_LOCK
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (_tmp, paths, window, workspace) = mount_isolated_workspace(cx);
+    let win_handle: AnyWindowHandle = window.into();
     let db_path = paths.sqlite_db_path();
 
     let alpha_first = make_fixture_outlier(
@@ -54,8 +90,8 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
         11.8,
     );
 
-    // 1. Outlier Scout Grid: hide card stops propagation, updates counts, removes from compare, toggles hidden view & restores
-    let step_grid_and_table = cx.update_window(window.into(), |_, window, cx| {
+    // 1. Outlier Scout Grid: zero 4th thumbnail icon, right-click context menu hides & restores cleanly
+    let seed_step = cx.update_window(win_handle, |_, window, cx| {
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.seed_test_outliers(
                 &[
@@ -70,13 +106,19 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
         window.render_frame(cx);
 
         assert!(window.find("outlier-card-vid_hide_a1").visible());
-        assert!(window.find("outlier-hide-vid_hide_a1").visible());
+        assert!(
+            window.find_all("outlier-hide-vid_hide_a1").is_empty(),
+            "card thumbnail must NOT render a 4th hide icon to prevent misclicks"
+        );
         assert!(window.find_all("btn-toggle-hidden-videos").is_empty());
+    });
+    assert!(seed_step.is_ok());
 
-        // Click Hide on vid_hide_a1 -> must NOT open Video Detail, must remove from visible & compare
-        window.click("outlier-hide-vid_hide_a1", cx);
+    // Right-click card -> click "Hide this video"
+    right_click_and_toggle_hide(cx, win_handle, "outlier-card-vid_hide_a1");
+
+    let verify_grid_hide = cx.update_window(win_handle, |_, window, cx| {
         window.render_frame(cx);
-
         assert!(!workspace.read(cx).is_inspector_open());
         assert!(window.find_all("outlier-card-vid_hide_a1").is_empty());
         assert!(window.find("outlier-card-vid_hide_a2").visible());
@@ -89,27 +131,39 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
             assert_eq!(store.compare_selected_ids.len(), 0);
         }
 
-        // Toggle Hidden view -> banner & hidden card appear -> clicking restore button brings it back & exits hidden view
+        // Toggle Hidden view -> banner & hidden card appear
         window.click("btn-toggle-hidden-videos", cx);
         window.render_frame(cx);
         assert!(window.find("hidden-videos-banner").visible());
         assert!(window.find("outlier-card-vid_hide_a1").visible());
         assert!(window.find_all("outlier-card-vid_hide_a2").is_empty());
+    });
+    assert!(verify_grid_hide.is_ok());
 
-        window.click("outlier-hide-vid_hide_a1", cx);
+    // Right-click hidden card -> Restore brings it back & automatically exits hidden view
+    right_click_and_toggle_hide(cx, win_handle, "outlier-card-vid_hide_a1");
+
+    let switch_to_table = cx.update_window(win_handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find_all("hidden-videos-banner").is_empty());
         assert!(window.find("outlier-card-vid_hide_a1").visible());
         assert!(window.find("outlier-card-vid_hide_a2").visible());
         assert!(!cx.global::<GlobalStore>().read(cx).show_hidden_videos);
 
-        // Switch to Compact Table -> hide via table-hide-* -> toggle hidden -> restore via banner Restore All
+        // Switch to Compact Table -> no 3rd row icon
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.set_radar_view_mode(RadarViewMode::CompactTable, cx);
         });
         window.render_frame(cx);
-        assert!(window.find("table-hide-vid_hide_b1").visible());
-        window.click("table-hide-vid_hide_b1", cx);
+        assert!(window.find("table-row-vid_hide_b1").visible());
+        assert!(window.find_all("table-hide-vid_hide_b1").is_empty());
+    });
+    assert!(switch_to_table.is_ok());
+
+    // Right-click Compact Table row -> Hide
+    right_click_and_toggle_hide(cx, win_handle, "table-row-vid_hide_b1");
+
+    let verify_table_and_open_wl = cx.update_window(win_handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(!workspace.read(cx).is_inspector_open());
         assert!(window.find_all("table-row-vid_hide_b1").is_empty());
@@ -122,16 +176,9 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
         assert!(window.find("table-row-vid_hide_b1").visible());
         assert!(window.find("table-row-vid_hide_a1").visible());
 
-        // Restore Grid view for next steps
+        // 2. Watchlist focused single channel
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.set_radar_view_mode(RadarViewMode::Grid, cx);
-        });
-    });
-    assert!(step_grid_and_table.is_ok());
-
-    // 2. Watchlist focused single channel: hide all videos -> empty-all-hidden CTA + stays hidden across rescan merge
-    let step_watchlist = cx.update_window(window.into(), |_, window, cx| {
-        GlobalStore::get(cx).update(cx, |store, cx| {
             store.toggle_watch_channel_entry(
                 WatchedChannel {
                     channel_id: "UC_CH_BETA".to_owned(),
@@ -149,9 +196,13 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
         });
         window.render_frame(cx);
         assert!(window.find("outlier-card-vid_hide_b1").visible());
+    });
+    assert!(verify_table_and_open_wl.is_ok());
 
-        // Hide the only video in focused channel -> shows dedicated empty-all-hidden CTA
-        window.click("outlier-hide-vid_hide_b1", cx);
+    // Right-click hide the only video in focused Watchlist channel
+    right_click_and_toggle_hide(cx, win_handle, "outlier-card-vid_hide_b1");
+
+    let verify_wl_and_open_lab = cx.update_window(win_handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find_all("outlier-card-vid_hide_b1").is_empty());
         assert!(window.find("empty-show-hidden").visible());
@@ -173,11 +224,8 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
         window.click("empty-restore-all-hidden", cx);
         window.render_frame(cx);
         assert!(window.find("outlier-card-vid_hide_b1").visible());
-    });
-    assert!(step_watchlist.is_ok());
 
-    // 3. Creator Lab Packaging Wall: hide tile without opening Video Detail, toggle hidden wall, restore
-    let step_creator_lab = cx.update_window(window.into(), |_, window, cx| {
+        // 3. Creator Lab Packaging Wall
         let profile = analyze_channel_dna(
             ChannelDnaInput {
                 channel_id: "UC_CH_ALPHA".to_owned(),
@@ -197,11 +245,16 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
         });
         window.render_frame(cx);
         scroll_into_view(window, "creator-lab-scroll", "wall-tile-vid_hide_a1", cx);
-
         assert!(window.find("wall-tile-vid_hide_a1").visible());
-        assert!(window.find("wall-hide-vid_hide_a1").visible());
+        assert!(window.find_all("wall-hide-vid_hide_a1").is_empty());
+    });
+    assert!(verify_wl_and_open_lab.is_ok());
 
-        window.click("wall-hide-vid_hide_a1", cx);
+    // Right-click Packaging Wall tile -> Hide
+    right_click_and_toggle_hide(cx, win_handle, "wall-tile-vid_hide_a1");
+
+    // 4. Verify Packaging Wall hide/restore + Video Detail Studio + Settings Restore All
+    let step_lab_detail_settings = cx.update_window(win_handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(!workspace.read(cx).is_inspector_open());
         assert!(window.find_all("wall-tile-vid_hide_a1").is_empty());
@@ -217,11 +270,8 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
         window.render_frame(cx);
         assert!(window.find("wall-tile-vid_hide_a1").visible());
         assert!(window.find("wall-tile-vid_hide_a2").visible());
-    });
-    assert!(step_creator_lab.is_ok());
 
-    // 4. Focused Video Detail Studio: hiding open video steps cleanly to next sibling + Settings Restore All
-    let step_detail_and_settings = cx.update_window(window.into(), |_, window, cx| {
+        // Focused Video Detail Studio: hiding open video steps cleanly to next sibling
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.select_discover_nav(NavTarget::OutlierScout, cx);
             store.open_video_detail(Arc::clone(&alpha_first), cx);
@@ -259,12 +309,12 @@ fn hide_and_restore_video_cards_across_all_channels_and_views(cx: &mut TestAppCo
         window.render_frame(cx);
         assert_eq!(cx.global::<GlobalStore>().read(cx).hidden_videos_count(), 0);
 
-        // Hide vid_hide_a2 to verify background SQLite persistence
+        // Hide vid_hide_a2 to verify FIFO background SQLite persistence
         GlobalStore::get(cx).update(cx, |store, cx| {
             store.hide_video("vid_hide_a2", Some("Rust Rewrite"), cx);
         });
     });
-    assert!(step_detail_and_settings.is_ok());
+    assert!(step_lab_detail_settings.is_ok());
 
     // Wait for background SQLite write and verify persistence on disk
     cx.run_until_parked();

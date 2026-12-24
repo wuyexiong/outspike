@@ -1,12 +1,13 @@
 use super::RadarGridView;
+use crate::components::populate_video_context_menu;
 use crate::image_cache::BoundedImageCache;
 use crate::states::GlobalStore;
 use crate::theme::{OutspikePalette, pill_radius, scaled_f32, scaled_px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, StyledExt as _, Theme, h_flex,
+    menu::ContextMenuExt as _,
     scroll::{ScrollableElement as _, ScrollbarAxis},
-    tooltip::Tooltip,
     v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -58,7 +59,7 @@ impl TableLayoutMetrics {
         let w = viewport_w.as_f32();
         let compact_narrow = w < 640.0;
         if compact_narrow {
-            // 464px narrow split-pane fit: fixed columns + padding + gaps = 364px, leaving >= 96px for title.
+            // 464px narrow split-pane fit: fixed columns + padding + gaps = 358px, leaving >= 98px for title.
             Self {
                 compact_narrow: true,
                 show_rank_and_subline: false,
@@ -66,17 +67,17 @@ impl TableLayoutMetrics {
                 outer_pad_x: px(6.0),
                 row_pad_x: px(6.0),
                 col_gap: px(4.0),
-                actions_w: px(52.0),
+                actions_w: px(34.0),
                 action_box: px(16.0),
                 rank_w: px(0.0),
                 thumb_w: px(44.0),
                 thumb_h: px(25.0),
-                vph_w: px(42.0),
-                vel_mult_w: px(35.0),
-                ch_mult_w: px(35.0),
-                views_w: px(38.0),
-                subs_w: px(36.0),
-                age_w: px(30.0),
+                vph_w: px(46.0),
+                vel_mult_w: px(38.0),
+                ch_mult_w: px(38.0),
+                views_w: px(40.0),
+                subs_w: px(38.0),
+                age_w: px(32.0),
             }
         } else {
             Self {
@@ -86,7 +87,7 @@ impl TableLayoutMetrics {
                 outer_pad_x: px(14.0),
                 row_pad_x: px(10.0),
                 col_gap: px(8.0),
-                actions_w: px(62.0),
+                actions_w: px(42.0),
                 action_box: px(19.0),
                 rank_w: px(22.0),
                 thumb_w: px(56.0),
@@ -397,7 +398,6 @@ impl RadarGridView {
         let row_id = ElementId::Name(format!("table-row-{}", item.video_id).into());
         let cmp_id = ElementId::Name(format!("table-cmp-{}", item.video_id).into());
         let bm_id = ElementId::Name(format!("table-bm-{}", item.video_id).into());
-        let hide_id = ElementId::Name(format!("table-hide-{}", item.video_id).into());
         let thumb_id = ElementId::Name(format!("table-thumb-img-{}", item.video_id).into());
 
         let r_row = pill_radius(5.0, cx);
@@ -532,13 +532,9 @@ impl RadarGridView {
 
         let item_for_select = Arc::clone(item);
         let vid_for_compare = item.video_id.clone();
-        let vid_for_hide = item.video_id.clone();
-        let title_for_hide = item.title.clone();
-        let hide_tip: SharedString = if is_hidden {
-            radar::tooltip_unhide_video(locale).into()
-        } else {
-            radar::tooltip_hide_video(locale).into()
-        };
+        let vid_for_ctx = item.video_id.clone();
+        let title_for_ctx = item.title.clone();
+        let url_for_ctx = item.url.clone();
         let item_for_bookmark = Arc::clone(item);
         let is_bookmarked = item.is_bookmarked;
 
@@ -559,6 +555,16 @@ impl RadarGridView {
             .on_click(move |_, _window, cx| {
                 let chosen = Arc::clone(&item_for_select);
                 GlobalStore::get(cx).update(cx, |store, cx| store.open_video_detail(chosen, cx));
+            })
+            .context_menu(move |menu, _window, _cx| {
+                populate_video_context_menu(
+                    menu,
+                    vid_for_ctx.clone(),
+                    title_for_ctx.clone(),
+                    url_for_ctx.clone(),
+                    is_hidden,
+                    locale,
+                )
             })
             .child(
                 // Compare checkbox + Bookmark action pair
@@ -649,52 +655,6 @@ impl RadarGridView {
                                     IconName::BookmarkCheck
                                 } else {
                                     IconName::Bookmark
-                                })
-                                .size(icon_sz),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .id(hide_id)
-                            .test_support()
-                            .size(table_layout.action_box)
-                            .rounded(r_act)
-                            .items_center()
-                            .justify_center()
-                            .border_1()
-                            .border_color(if is_hidden { pal.accent } else { pal.border })
-                            .bg(if is_hidden {
-                                pal.accent
-                            } else {
-                                pal.bg_elevated
-                            })
-                            .text_color(if is_hidden {
-                                pal.accent_fg
-                            } else {
-                                pal.text_sec
-                            })
-                            .when(!is_hidden, |el| {
-                                el.hover(|s| s.border_color(pal.hot).text_color(pal.hot))
-                            })
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(hide_tip.clone()).build(window, cx)
-                            })
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .on_click(move |_, _window, cx| {
-                                cx.stop_propagation();
-                                let vid = vid_for_hide.clone();
-                                let title = title_for_hide.clone();
-                                GlobalStore::get(cx).update(cx, |store, cx| {
-                                    store.toggle_hide_video(&vid, Some(&title), cx);
-                                });
-                            })
-                            .child(
-                                Icon::new(if is_hidden {
-                                    IconName::RotateCw
-                                } else {
-                                    IconName::EyeOff
                                 })
                                 .size(icon_sz),
                             ),
