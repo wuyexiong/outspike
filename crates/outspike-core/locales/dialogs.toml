@@ -59,11 +59,11 @@ ja = "Lucide ベクターアイコン（絵文字禁止仕様）"
 ko = "Lucide 벡터 아이콘 (이모지 금지 규격)"
 
 [pack_templates_header]
-en = "Quick-Fill High-SNR Templates (AI / CS / App / Startup / Business)"
-zh_cn = "一键套用高信噪比赛道模板（AI / 计算机 / App / 创业 / 商业）"
-zh_tw = "一鍵套用高訊噪比賽道範本（AI / 電腦科學 / App / 創業 / 商業）"
-ja = "高精度テンプレートをワンクリック適用（AI / CS / アプリ / 起業 / ビジネス）"
-ko = "고신호 니치 템플릿 원클릭 적용 (AI / CS / 앱 / 스타트업 / 비즈니스)"
+en = "Quick-Fill High-SNR Templates (AI / CS / App / Business / Camera / Science / Fitness)"
+zh_cn = "一键套用高信噪比赛道模板（AI / 计算机 / App / 商业 / 影像 / 科普 / 健身）"
+zh_tw = "一鍵套用高訊噪比賽道範本（AI / 電腦科學 / App / 商業 / 影像 / 科普 / 健身）"
+ja = "高精度テンプレートをワンクリック適用（AI / CS / アプリ / ビジネス / 映像 / 科学 / フィットネス）"
+ko = "고신호 니치 템플릿 원클릭 적용 (AI / CS / 앱 / 비즈니스 / 카메라 / 과학 / 피트니스)"
 
 [pack_active_seeds_count]
 en = "Active Seeds: {enabled}/{total}"

@@ -535,7 +535,24 @@ impl<'a> YouTubeApiClient<'a> {
             ("playlistId", playlist_id),
             ("maxResults", capped.as_str()),
         ];
-        let (raw, spend) = self.get_json_raw("playlistItems", &params, 1, cache)?;
+        let (raw, spend) = match self.get_json_raw("playlistItems", &params, 1, cache) {
+            Ok(res) => res,
+            // Brand-new, empty, or restricted channels can advertise a `UU...` uploads playlist ID
+            // on `channels.list` whose `playlistItems.list` returns `HTTP 404 playlistNotFound`.
+            // Degrade cleanly to an empty upload list (recording the 1-unit call and caching the
+            // empty response) so batch funnel, Watchlist, and direct lookup scans never abort.
+            Err(CoreError::YoutubeApi { status: 404, .. }) => {
+                let cache_key = build_api_cache_key("playlistItems", &params);
+                cache.put_cached(&cache_key, "playlistItems", r#"{"items":[]}"#);
+                let spend = QuotaSpendEntry {
+                    endpoint: "playlistItems".to_owned(),
+                    units: 1,
+                    created_at_unix: Utc::now().timestamp(),
+                };
+                return Ok((Vec::new(), Some(spend)));
+            }
+            Err(err) => return Err(err),
+        };
         let parsed: PlaylistItemsListResponse = serde_json::from_str(&raw)?;
         let ids = parsed
             .items

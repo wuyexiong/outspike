@@ -595,3 +595,41 @@ fn creator_lab_dna_fetch_and_watchlist_active_refresh_work_over_http() -> TestRe
     assert_eq!(refreshed.recent_outliers[0].video_id, "fresh_vid_01");
     Ok(())
 }
+
+#[test]
+fn playlist_items_404_degrades_gracefully_and_caches_empty_uploads() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    let server = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0_u8; 2048];
+            let _ = stream.read(&mut buf);
+            let body = r#"{"error":{"code":404,"message":"The playlist cannot be found.","errors":[{"reason":"playlistNotFound"}]}}"#;
+            let header = format!(
+                "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(header.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+            let _ = stream.flush();
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let base_url = format!("http://{addr}/youtube/v3");
+    let client = YouTubeApiClient::new(&agent, "TEST_KEY")?.with_base_url(&base_url);
+    let mut cache = MemoryApiCache::default();
+
+    let (ids_first, spend_first) = client.playlist_items_list("UU_MISSING_404", 15, &mut cache)?;
+    let _ = server.join();
+    assert_eq!(ids_first.len(), 0);
+    assert_eq!(spend_first.map(|s| s.units), Some(1));
+
+    // Second call hits cached `{"items":[]}` with zero network traffic and zero extra quota!
+    let (ids_cached, spend_cached) =
+        client.playlist_items_list("UU_MISSING_404", 15, &mut cache)?;
+    assert_eq!(ids_cached.len(), 0);
+    assert!(spend_cached.is_none());
+    Ok(())
+}

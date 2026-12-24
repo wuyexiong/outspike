@@ -112,7 +112,7 @@
     <td width="48%">
       <b>9 大内置赛道 &amp; 双轨种子词编辑器（<code>Cmd+N</code>）</b>
       <ul>
-        <li>开箱内置 <b>9 大创作者赛道</b>与 5 套高信噪比一键模板（AI Agents、计算机系统、独立 App、创业访谈、商业拆解）。</li>
+        <li>开箱内置 <b>9 大创作者赛道</b>与 8 套高信噪比一键模板（AI Agents、计算机系统、独立 App、创业实战、商业变局、影像与电影感、科普深度长片、科学健身挑战）。</li>
         <li>左右双列独立配置<b>低粉爆款钩子句式</b>（<code>order=relevance</code>）与<b>最新热门 1--3 词主题锚点</b>（<code>order=viewCount</code>）。</li>
         <li>支持单条种子词一键启用/暂停并实时联动双模式配额预估；可直接就地定制内置赛道种子并一键恢复单包出厂设置，内置 24 枚纯 Lucide 矢量图标选择器。</li>
       </ul>
@@ -127,15 +127,15 @@
 
 | Pack ID | Lucide 图标 | 赛道包名称 | 典型适用创作者群体 | 核心爆款检索种子句式示例（节选） |
 | :--- | :--- | :--- | :--- | :--- |
-| `indie_saas` | `Rocket` | **独立开发与赚钱应用**<br>Indie SaaS & Apps | 独立开发者、出海工具、Micro-SaaS | `how this simple app makes month`, `micro saas revenue breakdown`, `indie app paywall onboarding` |
-| `tech_ai` | `Cpu` | **科技 AI 与开源工程**<br>Tech, AI & Coding | AI 工具实测、GitHub 开源项目、编程趋势 | `why developers are switching to`, `ai coding agent workflow`, `open source github repo breakdown` |
-| `biz_finance` | `Briefcase` | **商业法医与财经纪录**<br>Business & Forensics | 商业模式拆解、单位经济、公司兴衰纪录 | `the hidden business model of`, `startup unit economics breakdown`, `pricing psychology case study` |
-| `english_lang` | `Languages` | **英语学习与语言习得**<br>English & Languages | 口语流利度训练、影子跟读、多语种教学 | `how to actually become fluent in english`, `shadowing english pronunciation method` |
-| `travel_vlog` | `Compass` | **旅行探索与旅拍攻略**<br>Travel & Cinematic | 城市避坑指南、穷游预算拆解、电影感旅拍 | `things to know before visiting`, `solo travel budget breakdown`, `digital nomad cost of living` |
-| `cycling_gear` | `Bike` | **骑行摩旅与户外装备**<br>Cycling & Outdoors | 公路车/砾石车、Bikepacking、轻量化露营 | `cycling gear i wish i bought sooner`, `bikepacking setup gear list`, `gravel bike wheelset tire review` |
-| `pets_animals` | `PawPrint` | **宠物科普与萌宠生活**<br>Pets & Animals | 猫狗行为学、兽医营养科普、原生造景水族 | `things dog owners do wrong`, `cat behavior body language science`, `planted aquascape build guide` |
-| `gaming_dev` | `Gamepad2` | **游戏深度解析与独游**<br>Gaming & Indie Dev | 游戏机制分析、Steam 销量复盘、独游开发日志 | `million wishlists then the crash`, `indie game steam launch postmortem`, `roguelike game design breakdown` |
-| `productivity` | `Layers` | **效率系统与极简自律**<br>Productivity & Life | 笔记系统（Obsidian/Notion）、习惯养成 | `productivity system that actually works`, `obsidian second brain workflow`, `deep work focus routine` |
+| `indie_saas` | `Rocket` | **独立开发与赚钱应用**<br>Indie SaaS & Apps | 独立开发者、出海工具、Micro-SaaS | `solo developer app million`, `micro saas OR ai wrapper makes month`, `built profitable app with cursor OR claude` |
+| `tech_ai` | `Cpu` | **科技 AI 与开源工程**<br>Tech, AI & Coding | AI 工具实测、GitHub 开源项目、本地大模型 | `local llm ollama OR mac mini`, `github repos blowing up`, `claude OR cursor OR mcp real workflow` |
+| `biz_finance` | `Briefcase` | **商业法医与财经纪录**<br>Business & Forensics | 商业欺诈与垄断拆解、行业经济、公司兴衰纪录 | `billion dollar fraud OR scam`, `insane economics of how makes money`, `quietly owns billion company` |
+| `english_lang` | `Languages` | **英语学习与语言习得**<br>English & Languages | 口语流利度训练、影子跟读、多语种可理解输入 | `how i learned a language fluent months`, `how to actually become fluent in english` |
+| `travel_vlog` | `Compass` | **旅行探索与旅拍攻略**<br>Travel & Cinematic | 电影感独行旅拍、卧铺火车穿越、海外生活成本 | `solo travel cinematic vlog`, `most dangerous OR underrated country visited`, `overnight train OR sleeper train travel` |
+| `cycling_gear` | `Bike` | **骑行摩旅与户外装备**<br>Cycling & Outdoors | 公路车/砾石车、摩旅露营、轻量化徒步装备 | `gravel bike setup honest review`, `bikepacking OR motorcycle camping gear setup`, `camping gear i wish i bought sooner` |
+| `pets_animals` | `PawPrint` | **宠物科普与萌宠生活**<br>Pets & Animals | 养宠避坑真相、猫狗行为学、无过滤生态缸 | `before you get a dog OR cat honest`, `no filter aquarium OR ecosystem tank`, `things cat owners do wrong` |
+| `gaming_dev` | `Gamepad2` | **游戏深度解析与独游**<br>Gaming & Indie Dev | 游戏设计深度评论、Steam 营收复盘、独游开发日志 | `months of solo game dev in minutes`, `indie game steam revenue OR wishlists`, `the genius game design of` |
+| `productivity` | `Layers` | **效率系统与极简自律**<br>Productivity & Life | 笔记工作流（Obsidian/Notion/Apple Notes）、习惯养成 | `obsidian OR notion setup changed my life`, `apple notes OR notion workflow setup`, `note taking system that actually works` |
 
 </details>
 

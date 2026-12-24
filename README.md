@@ -112,7 +112,7 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
     <td width="48%">
       <b>9 Built-in Verticals &amp; Dual-Track Pack Builder (<code>Cmd+N</code>)</b>
       <ul>
-        <li>Ships with <b>9 ready-to-scout creator verticals</b> plus 5 one-click high-SNR starter templates (AI Agents, CS &amp; Systems, Indie Apps, Startups, Business Models).</li>
+        <li>Ships with <b>9 ready-to-scout creator verticals</b> plus 8 one-click high-SNR starter templates (AI Agents, CS &amp; Systems, Indie Apps, Startups, Business Models, Camera &amp; Filmmaking, Science &amp; Video Essays, Fitness &amp; 30-Day Experiments).</li>
         <li>Configure separate <b>Outlier Scout</b> packaging hook phrases (<code>order=relevance</code>) and <b>Fresh Breakouts</b> 1--3 word topic anchors (<code>order=viewCount</code>) side by side.</li>
         <li>Toggle individual seed queries on/off with live dual-mode API quota estimates, customize any built-in pack in place with 1-click factory seed restore, and pick from 24 pure Lucide vector icons.</li>
       </ul>
@@ -127,15 +127,15 @@ Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- 
 
 | Pack ID | Lucide Icon | Niche Pack | Creator Scenarios | Sample High-Intent Seed Phrases |
 | :--- | :--- | :--- | :--- | :--- |
-| `indie_saas` | `Rocket` | **Indie SaaS & Apps** | Solo founders, Micro-SaaS, mobile apps | `how this simple app makes month`, `micro saas revenue breakdown`, `indie app paywall onboarding` |
-| `tech_ai` | `Cpu` | **Tech, AI & Coding** | AI tool reviews, open-source repos, engineering | `why developers are switching to`, `ai coding agent workflow`, `open source github repo breakdown` |
-| `biz_finance` | `Briefcase` | **Business & Forensics** | Company teardowns, unit economics, finance | `the hidden business model of`, `startup unit economics breakdown`, `pricing psychology case study` |
-| `english_lang` | `Languages` | **English & Languages** | Spoken fluency, shadowing, language acquisition | `how to actually become fluent in english`, `shadowing english pronunciation method` |
-| `travel_vlog` | `Compass` | **Travel & Cinematic** | Destination guides, solo travel budgets, filmmaking | `things to know before visiting`, `solo travel budget breakdown`, `digital nomad cost of living` |
-| `cycling_gear` | `Bike` | **Cycling & Outdoors** | Road/gravel cycling, bikepacking, ultralight gear | `cycling gear i wish i bought sooner`, `bikepacking setup gear list`, `gravel bike wheelset tire review` |
-| `pets_animals` | `PawPrint` | **Pets & Animals** | Feline/canine behavior, vet nutrition, aquascaping | `things dog owners do wrong`, `cat behavior body language science`, `planted aquascape build guide` |
-| `gaming_dev` | `Gamepad2` | **Gaming & Indie Dev** | Game design essays, Steam postmortems, devlogs | `million wishlists then the crash`, `indie game steam launch postmortem`, `roguelike game design breakdown` |
-| `productivity` | `Layers` | **Productivity & Life** | Second-brain workflows (Obsidian/Notion), habits | `productivity system that actually works`, `obsidian second brain workflow`, `deep work focus routine` |
+| `indie_saas` | `Rocket` | **Indie SaaS & Apps** | Solo founders, Micro-SaaS, mobile apps | `solo developer app million`, `micro saas OR ai wrapper makes month`, `built profitable app with cursor OR claude` |
+| `tech_ai` | `Cpu` | **Tech, AI & Coding** | AI tool reviews, open-source repos, engineering | `local llm ollama OR mac mini`, `github repos blowing up`, `claude OR cursor OR mcp real workflow` |
+| `biz_finance` | `Briefcase` | **Business & Forensics** | Company teardowns, fraud/monopolies, economics | `billion dollar fraud OR scam`, `insane economics of how makes money`, `quietly owns billion company` |
+| `english_lang` | `Languages` | **English & Languages** | Spoken fluency, shadowing, language acquisition | `how i learned a language fluent months`, `how to actually become fluent in english` |
+| `travel_vlog` | `Compass` | **Travel & Cinematic** | Cinematic travel, sleeper trains, cost of living | `solo travel cinematic vlog`, `most dangerous OR underrated country visited`, `overnight train OR sleeper train travel` |
+| `cycling_gear` | `Bike` | **Cycling & Outdoors** | Road/gravel cycling, moto-camping, ultralight gear | `gravel bike setup honest review`, `bikepacking OR motorcycle camping gear setup`, `camping gear i wish i bought sooner` |
+| `pets_animals` | `PawPrint` | **Pets & Animals** | Breed reality, feline/canine behavior, ecosystem tanks | `before you get a dog OR cat honest`, `no filter aquarium OR ecosystem tank`, `things cat owners do wrong` |
+| `gaming_dev` | `Gamepad2` | **Gaming & Indie Dev** | Game design essays, Steam revenue, solo devlogs | `months of solo game dev in minutes`, `indie game steam revenue OR wishlists`, `the genius game design of` |
+| `productivity` | `Layers` | **Productivity & Life** | Note workflows (Obsidian/Notion/Apple Notes), habits | `obsidian OR notion setup changed my life`, `apple notes OR notion workflow setup`, `note taking system that actually works` |
 
 </details>
 

@@ -210,7 +210,7 @@ fn paid_ad_fake_spikes_and_cross_genre_noise_are_filtered() {
         Err(DropReason::OffTopicNoise)
     );
 
-    // 3. Built-in non-tech packs match their own domain anchors accurately
+    // 3. Built-in packs match expanded live-verified domain anchors while tightening `tech_ai` dollar bypass
     assert_eq!(
         check_on_topic_and_organic(
             "Cat Behavior Explained by a Feline Veterinarian",
@@ -225,12 +225,121 @@ fn paid_ad_fake_spikes_and_cross_genre_noise_are_filtered() {
     );
     assert_eq!(
         check_on_topic_and_organic(
+            "Overhead Top Filter vs Sump vs HOB | Which Actually Cleans Best?",
+            "Planted tank filtration",
+            "Aqua Studio",
+            27_400,
+            1_400,
+            PACK_PETS_ANIMALS,
+            true,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
             "Gravel Bike Bikepacking Setup Mistakes I Made",
             "Shimano GRX tires and saddle review",
             "Trail Pedals",
             62_000,
             2_900,
             PACK_CYCLING_GEAR,
+            true,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "BEST ALL-AROUND PACK FOR BACKPACKING? Durston Kakwa 55 Review",
+            "Ultralight tent and motocamping loadout",
+            "Alpine Trail",
+            34_800,
+            1_900,
+            PACK_CYCLING_GEAR,
+            true,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "10 Tricks Costco Uses to Make You Spend More (Don't Fall For Them)",
+            "Retail store layout and pricing psychology",
+            "Biz Lens",
+            57_200,
+            2_800,
+            PACK_BIZ_FINANCE,
+            true,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "The Rise and Fall of Cluely",
+            "Why the stock market and private equity collapsed",
+            "Forensic Docs",
+            216_900,
+            9_400,
+            PACK_BIZ_FINANCE,
+            true,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "I Took Canada's Newest Overnight Train (The Northlander)",
+            "Sleeper cabin cinematic vlog",
+            "Rail Solo",
+            174_700,
+            7_800,
+            outspike_core::niche_presets::PACK_TRAVEL_VLOG,
+            true,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "Why Deadlock Has the Best Character Designs",
+            "Audio design and level design analysis",
+            "Design Frame",
+            153_900,
+            8_200,
+            outspike_core::niche_presets::PACK_GAMING_DEV,
+            true,
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "you're using a $1 pocket notebook wrong (14 tricks nobody tells you)",
+            "Analog task tracking",
+            "Focus Desk",
+            109_700,
+            5_900,
+            outspike_core::niche_presets::PACK_PRODUCTIVITY,
+            true,
+        ),
+        Ok(())
+    );
+    // Dollar amounts alone must NOT bypass `PACK_TECH_AI` domain anchors on non-tech videos
+    assert_eq!(
+        check_on_topic_and_organic(
+            "I Survived on $10 Grocery Challenge for a Week",
+            "Cheap meal prep budget",
+            "Food Diary",
+            85_000,
+            3_900,
+            PACK_TECH_AI,
+            true,
+        ),
+        Err(DropReason::OffTopicNoise)
+    );
+    assert_eq!(
+        check_on_topic_and_organic(
+            "Mac mini vs. Mac Studio for Local AI: Is the Studio Worth $800 More?",
+            "Running Qwen and Ollama locally",
+            "Local Silicon",
+            206_100,
+            9_800,
+            PACK_TECH_AI,
             true,
         ),
         Ok(())
@@ -269,6 +378,12 @@ fn hard_english_filter_and_multilingual_passthrough_work() {
     // Reject Indic/CJK/Cyrillic scripts, currency/word markers, non-en audio tags, and heavy diacritics
     assert!(!is_english_video(
         "How to earn ₹5 Lakhs per month with simple app",
+        None,
+        None,
+        false
+    ));
+    assert!(!is_english_video(
+        "New Loan App for 0 CIBIL Score - Instant Loan App Fast Approval",
         None,
         None,
         false
@@ -519,8 +634,8 @@ fn vph_hourly_velocity_boundaries_and_sub_day_accuracy() -> TestResult {
 fn dual_mode_filters_vph_sorting_and_curated_ai_cs_app_startup_presets() {
     use outspike_core::models::{RadarMode, UNLIMITED_MAX_SUBS};
     use outspike_core::niche_presets::{
-        CURATED_PACK_ICONS, contains_forbidden_emoji, fresh_breakout_queries_for_pack,
-        starter_niche_templates,
+        CURATED_PACK_ICONS, DEFAULT_PINNED_BUILTIN_PACKS, contains_forbidden_emoji,
+        fresh_breakout_queries_for_pack, is_default_pinned_builtin_pack, starter_niche_templates,
     };
 
     // 1. All SortBy variants (including ViewsPerHour and TotalViews) have bilingual zero-emoji labels
@@ -627,8 +742,16 @@ fn dual_mode_filters_vph_sorting_and_curated_ai_cs_app_startup_presets() {
     assert_eq!(total_sorted[0].video_id, "v_outlier_small");
     assert_eq!(total_sorted[1].video_id, "v_fresh_mid");
 
-    // 3. Mode-aware Fresh Breakout queries and 5 AI / CS / App / Startup / Business starter templates
-    for pack in builtin_niche_packs() {
+    // 3. Mode-aware Fresh Breakout queries, pinned pack single source of truth, and 8 starter templates
+    let builtins = builtin_niche_packs();
+    let pinned_builtin_ids: Vec<&str> = builtins
+        .iter()
+        .filter(|p| p.is_pinned)
+        .map(|p| p.id.as_str())
+        .collect();
+    assert_eq!(pinned_builtin_ids.as_slice(), DEFAULT_PINNED_BUILTIN_PACKS);
+    for pack in &builtins {
+        assert_eq!(pack.is_pinned, is_default_pinned_builtin_pack(&pack.id));
         let fresh_qs = fresh_breakout_queries_for_pack(&pack.id);
         assert!(
             fresh_qs.is_some_and(|qs| !qs.is_empty()),
@@ -644,7 +767,7 @@ fn dual_mode_filters_vph_sorting_and_curated_ai_cs_app_startup_presets() {
     }
 
     let templates = starter_niche_templates();
-    assert_eq!(templates.len(), 5);
+    assert_eq!(templates.len(), 8);
     for tpl in &templates {
         assert!(
             CURATED_PACK_ICONS.contains(&tpl.icon.as_str()),
@@ -652,14 +775,16 @@ fn dual_mode_filters_vph_sorting_and_curated_ai_cs_app_startup_presets() {
             tpl.id,
             tpl.icon
         );
+        for loc in Locale::ALL {
+            let localized = tpl.display_name(loc);
+            assert_ne!(localized, "");
+            assert!(!contains_forbidden_emoji(localized));
+        }
         assert!(!contains_forbidden_emoji(&tpl.name_en));
         assert!(!contains_forbidden_emoji(&tpl.name_zh));
-        assert!(
-            !tpl.queries.is_empty(),
-            "starter template {} must provide seed queries",
-            tpl.id
-        );
-        for q in &tpl.queries {
+        assert_eq!(tpl.queries.len(), 5);
+        assert_eq!(tpl.fresh_queries.len(), 5);
+        for q in tpl.queries.iter().chain(tpl.fresh_queries.iter()) {
             assert!(!contains_forbidden_emoji(q));
         }
     }

@@ -226,7 +226,7 @@ zh_tw = "自訂搜尋"
 ja = "カスタム検索"
 ko = "사용자 지정 검색"
 
-# 5 Starter Templates (`starter_niche_templates()`)
+# 8 Starter Templates (`starter_niche_templates()`)
 
 [tpl_ai_agents_radar]
 en = "AI Agents & Coding Tools"
@@ -262,6 +262,27 @@ zh_cn = "商业模式与科技变局"
 zh_tw = "商業模式與科技變局"
 ja = "ビジネスモデル・技術転換"
 ko = "비즈니스 모델 및 기술 패러다임"
+
+[tpl_camera_filmmaking]
+en = "Camera, Gear & Filmmaking"
+zh_cn = "影像器材与电影感创作"
+zh_tw = "影像器材與電影感創作"
+ja = "カメラ機材・シネマ映像制作"
+ko = "카메라 장비 및 시네마틱 영상 제작"
+
+[tpl_science_video_essay]
+en = "Science & Video Essays"
+zh_cn = "科普工程与深度长片"
+zh_tw = "科普工程與深度長片"
+ja = "科学・工学・考察エッセイ"
+ko = "과학·공학 및 심층 비디오 에세이"
+
+[tpl_fitness_longevity]
+en = "Fitness & 30-Day Experiments"
+zh_cn = "科学健身与自律挑战"
+zh_tw = "科學健身與自律挑戰"
+ja = "科学的フィットネス・30日挑戦"
+ko = "과학적 피트니스 및 30일 챌린지"
 
 # Additional SidebarView items & context menu actions (`src/views/sidebar.rs`)
 

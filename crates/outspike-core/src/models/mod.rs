@@ -764,7 +764,7 @@ impl SortBy {
     }
 }
 
-/// Resolves 5-locale compiled titles for Outspike's 9 built-in Niche Packs and 5 starter templates.
+/// Resolves 5-locale compiled titles for Outspike's 9 built-in Niche Packs and 8 starter templates.
 pub fn builtin_or_template_pack_title(pack_id: &str, locale: Locale) -> Option<&'static str> {
     use crate::i18n::tr::sidebar;
     match pack_id {
@@ -782,6 +782,9 @@ pub fn builtin_or_template_pack_title(pack_id: &str, locale: Locale) -> Option<&
         "tpl_mobile_indie_apps" => Some(sidebar::tpl_mobile_indie_apps(locale)),
         "tpl_startup_founders" => Some(sidebar::tpl_startup_founders(locale)),
         "tpl_business_strategy" => Some(sidebar::tpl_business_strategy(locale)),
+        "tpl_camera_filmmaking" => Some(sidebar::tpl_camera_filmmaking(locale)),
+        "tpl_science_video_essay" => Some(sidebar::tpl_science_video_essay(locale)),
+        "tpl_fitness_longevity" => Some(sidebar::tpl_fitness_longevity(locale)),
         _ => None,
     }
 }

@@ -1,8 +1,6 @@
 use crate::{
     models::{ChannelRecentUpload, ContentStyle, FilterSpec, SortBy, VideoOutlier},
-    niche_presets::{
-        PACK_BIZ_FINANCE, PACK_INDIE_SAAS, PACK_TECH_AI, TECH_BIZ_ANCHORS, domain_anchors_for_pack,
-    },
+    niche_presets::{PACK_BIZ_FINANCE, PACK_INDIE_SAAS, TECH_BIZ_ANCHORS, domain_anchors_for_pack},
 };
 use std::{collections::HashMap, sync::Arc};
 
@@ -261,6 +259,7 @@ const NON_EN_SINGLE_MARKERS: &[&str] = &[
     "lakhs",
     "crore",
     "crores",
+    "cibil",
     "auxquelles",
     "rapportent",
     "chesi",
@@ -466,10 +465,7 @@ pub fn check_on_topic_and_organic(
         let desc_head: String = description.chars().take(200).collect();
         let combined = format!("{title} {desc_head}");
         let tokens = tokenize_words(&combined);
-        let allow_dollar = matches!(
-            pack_id,
-            "" | PACK_INDIE_SAAS | PACK_TECH_AI | PACK_BIZ_FINANCE
-        );
+        let allow_dollar = matches!(pack_id, "" | PACK_INDIE_SAAS | PACK_BIZ_FINANCE);
         if !matches_any_anchor(&combined, &tokens, anchor_list, allow_dollar) {
             return Err(DropReason::OffTopicNoise);
         }
