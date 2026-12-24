@@ -49,24 +49,24 @@ impl AppStore {
             .map_or(StudyWorkflowStatus::ToStudy, |n| n.workflow_status)
     }
 
-    /// Returns `(total, to_study, adaptable, produced)` counts across all bookmarked videos.
+    /// Returns `(total, to_study, adaptable, produced)` counts across all visible bookmarked videos.
     pub fn saved_status_counts(&self) -> (usize, usize, usize, usize) {
+        let mut total = 0usize;
         let mut to_study = 0usize;
         let mut adaptable = 0usize;
         let mut produced = 0usize;
         for v in &self.bookmarked_outliers {
+            if self.hidden_video_ids.contains(&v.video_id) {
+                continue;
+            }
+            total += 1;
             match self.workflow_status_for(&v.video_id) {
                 StudyWorkflowStatus::ToStudy => to_study += 1,
                 StudyWorkflowStatus::Adaptable => adaptable += 1,
                 StudyWorkflowStatus::Produced => produced += 1,
             }
         }
-        (
-            self.bookmarked_outliers.len(),
-            to_study,
-            adaptable,
-            produced,
-        )
+        (total, to_study, adaptable, produced)
     }
 
     /// Saves (inserts or updates) a single reusable viral building block in `swipe_atoms` (Step 3.3).

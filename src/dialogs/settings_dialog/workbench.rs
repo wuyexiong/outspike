@@ -87,8 +87,8 @@ impl SettingsFormView {
         subscriptions.push(cx.subscribe_in(
             &store_entity,
             window,
-            |this, store, event: &StoreEvent, window, cx| {
-                if let StoreEvent::LocaleChanged(next_locale) = event {
+            |this, store, event: &StoreEvent, window, cx| match event {
+                StoreEvent::LocaleChanged(next_locale) => {
                     let follow_sys = store.read(cx).settings.follow_system_locale;
                     this.draft.follow_system_locale = follow_sys;
                     let choice = (!follow_sys).then_some(*next_locale);
@@ -98,6 +98,10 @@ impl SettingsFormView {
                     this.apply_locale_to_inputs(*next_locale, window, cx);
                     cx.notify();
                 }
+                StoreEvent::OutliersUpdated => {
+                    cx.notify();
+                }
+                _ => {}
             },
         ));
 

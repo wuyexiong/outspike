@@ -11,6 +11,7 @@ mod video_detail;
 mod watchlist;
 mod watchlist_jobs;
 
+use pools::HiddenVideoDbQueue;
 pub use scan_filters::DiscoveryModeContext;
 pub use settings_prefs::clear_all_local_caches_blocking;
 use watchlist_jobs::WatchlistDbQueue;
@@ -37,9 +38,9 @@ use outspike_storage::{
     db::{
         DEFAULT_CACHE_TTL_SECS, DEFAULT_RECENT_LOOKUPS_LIMIT, PersistedOutlierEntry,
         list_all_video_study_notes, list_bookmarked_outliers, list_channel_dna_profiles,
-        list_niche_packs, list_pack_scan_cache_timestamps, list_persisted_outlier_entries,
-        list_recent_lookups, list_watched_channels, open_db, purge_expired_api_cache,
-        read_today_pt_quota, search_swipe_atoms,
+        list_hidden_video_ids, list_niche_packs, list_pack_scan_cache_timestamps,
+        list_persisted_outlier_entries, list_recent_lookups, list_watched_channels, open_db,
+        purge_expired_api_cache, read_today_pt_quota, search_swipe_atoms,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
@@ -47,7 +48,7 @@ use outspike_storage::{
     thumb_cache::hydrate_existing_local_thumbnails,
 };
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
 };
 
@@ -215,6 +216,7 @@ struct ColdStartPayload {
     recent_lookups: Vec<RecentLookup>,
     swipe_atoms: Vec<SwipeAtom>,
     pack_scan_snapshots: HashMap<String, i64>,
+    hidden_video_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -314,6 +316,13 @@ pub struct AppStore {
     /// Filtered & sorted O(1)-cloneable snapshot read directly by 120Hz `RadarGridView::render()`.
     pub visible_outliers: Vector<Arc<VideoOutlier>>,
     pub visible_channel_count: usize,
+    /// Persistent user-hidden video IDs (`hidden_videos` table) filtered out across all channels & views.
+    pub hidden_video_ids: HashSet<String>,
+    /// When `true`, list views temporarily display only hidden videos in the current view for restoration.
+    pub show_hidden_videos: bool,
+    /// Ordered IDs of hidden videos belonging to the active view/filter scope.
+    pub visible_hidden_ids: Vec<String>,
+    hidden_db_queue: Arc<std::sync::Mutex<HiddenVideoDbQueue>>,
     pub last_source_was_cache: bool,
     pub selected_video: Option<Arc<VideoOutlier>>,
     pub active_materials: Option<Arc<TeardownMaterials>>,
@@ -454,6 +463,10 @@ impl AppStore {
             fresh_pack_counts: HashMap::new(),
             visible_outliers: Vector::new(),
             visible_channel_count: 0,
+            hidden_video_ids: HashSet::new(),
+            show_hidden_videos: false,
+            visible_hidden_ids: Vec::new(),
+            hidden_db_queue: Arc::new(std::sync::Mutex::new(HiddenVideoDbQueue::default())),
             last_source_was_cache: false,
             selected_video: None,
             active_materials: None,
@@ -490,7 +503,10 @@ impl AppStore {
     }
 
     pub fn saved_bookmarks_count(&self) -> usize {
-        self.bookmarked_outliers.len()
+        self.bookmarked_outliers
+            .iter()
+            .filter(|v| !self.hidden_video_ids.contains(&v.video_id))
+            .count()
     }
 
     pub fn watchlist_count(&self) -> usize {
@@ -716,6 +732,9 @@ impl AppStore {
                     {
                         store.pack_scan_snapshots = payload.pack_scan_snapshots;
                     }
+                    if !payload.hidden_video_ids.is_empty() {
+                        store.hidden_video_ids.extend(payload.hidden_video_ids);
+                    }
                     if store.known_outliers.is_empty() && !payload.persisted_entries.is_empty() {
                         for entry in payload.persisted_entries {
                             if entry.pools.in_outlier_pool {
@@ -834,6 +853,7 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
     let recent_lookups = list_recent_lookups(&conn, DEFAULT_RECENT_LOOKUPS_LIMIT)?;
     let swipe_atoms = search_swipe_atoms(&conn, None, None, None, 500)?;
     let pack_scan_snapshots = list_pack_scan_cache_timestamps(&conn).unwrap_or_default();
+    let hidden_video_ids = list_hidden_video_ids(&conn).unwrap_or_default();
 
     Ok(ColdStartPayload {
         has_api_key,
@@ -847,5 +867,6 @@ fn load_cold_start_state(paths: &AppPaths) -> anyhow::Result<ColdStartPayload> {
         recent_lookups,
         swipe_atoms,
         pack_scan_snapshots,
+        hidden_video_ids,
     })
 }

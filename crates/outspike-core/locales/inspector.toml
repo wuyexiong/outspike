@@ -1640,3 +1640,17 @@ zh_cn = "复制叙事蓝图"
 zh_tw = "複製敘事藍圖"
 ja = "構成設計図コピー"
 ko = "블루프린트 복사"
+
+[btn_hide_video]
+en = "Hide"
+zh_cn = "隐藏"
+zh_tw = "隱藏"
+ja = "非表示"
+ko = "숨기기"
+
+[btn_unhide_video]
+en = "Restore"
+zh_cn = "恢复显示"
+zh_tw = "恢復顯示"
+ja = "復元"
+ko = "복원"

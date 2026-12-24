@@ -35,6 +35,10 @@ impl AppStore {
                     .map_or_else(Vec::new, |p| {
                         p.recent_uploads
                             .iter()
+                            .filter(|u| {
+                                u.video_id == target_video_id
+                                    || !self.hidden_video_ids.contains(&u.video_id)
+                            })
                             .map(|u| u.video_id.clone())
                             .collect()
                     })
@@ -178,7 +182,7 @@ impl AppStore {
         total > 1 && pos > 0 && pos < total
     }
 
-    fn resolve_cached_video_by_id(&self, video_id: &str) -> Option<Arc<VideoOutlier>> {
+    pub(super) fn resolve_cached_video_by_id(&self, video_id: &str) -> Option<Arc<VideoOutlier>> {
         if let Some(v) = self
             .visible_outliers
             .iter()

@@ -1,10 +1,30 @@
 use super::{AppStore, NavTarget, PackScope, StoreEvent};
-use gpui_kit::Context;
-use outspike_core::models::{RadarMode, VideoOutlier};
+use gpui_kit::{Context, SharedString, component::notification::NotificationType};
+use outspike_core::{
+    i18n::tr::radar,
+    models::{RadarMode, VideoOutlier},
+};
+use outspike_storage::db::{
+    clear_hidden_videos, hide_video as db_hide_video, open_db, unhide_video as db_unhide_video,
+    unhide_videos_batch as db_unhide_videos_batch,
+};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
 };
+
+pub(super) enum HiddenVideoDbOp {
+    Hide(String),
+    Unhide(String),
+    UnhideBatch(Vec<String>),
+    ClearAll,
+}
+
+#[derive(Default)]
+pub(super) struct HiddenVideoDbQueue {
+    ops: VecDeque<HiddenVideoDbOp>,
+    draining: bool,
+}
 
 fn merge_outlier_vec(target: &mut Vec<Arc<VideoOutlier>>, fresh: &[Arc<VideoOutlier>]) {
     if fresh.is_empty() {
@@ -35,10 +55,13 @@ fn merge_outlier_vec(target: &mut Vec<Arc<VideoOutlier>>, fresh: &[Arc<VideoOutl
     *target = merged;
 }
 
-fn count_by_pack(pool: &[Arc<VideoOutlier>]) -> HashMap<String, usize> {
+fn count_by_pack(
+    pool: &[Arc<VideoOutlier>],
+    hidden_video_ids: &HashSet<String>,
+) -> HashMap<String, usize> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for item in pool {
-        if !item.pack_id.is_empty() {
+        if !item.pack_id.is_empty() && !hidden_video_ids.contains(&item.video_id) {
             *counts.entry(item.pack_id.clone()).or_insert(0) += 1;
         }
     }
@@ -47,18 +70,324 @@ fn count_by_pack(pool: &[Arc<VideoOutlier>]) -> HashMap<String, usize> {
 
 impl AppStore {
     pub fn outlier_pool_count(&self) -> usize {
-        self.outlier_pool.len()
+        self.outlier_pool
+            .iter()
+            .filter(|v| !self.hidden_video_ids.contains(&v.video_id))
+            .count()
     }
 
     pub fn fresh_pool_count(&self) -> usize {
-        self.fresh_pool.len()
+        self.fresh_pool
+            .iter()
+            .filter(|v| !self.hidden_video_ids.contains(&v.video_id))
+            .count()
     }
 
     pub fn total_cached_count(&self) -> usize {
         match self.radar_mode {
-            RadarMode::Outlier => self.outlier_pool.len(),
-            RadarMode::FreshBreakout => self.fresh_pool.len(),
+            RadarMode::Outlier => self.outlier_pool_count(),
+            RadarMode::FreshBreakout => self.fresh_pool_count(),
         }
+    }
+
+    pub(super) fn enqueue_hidden_db_op(&self, op: HiddenVideoDbOp, cx: &mut Context<Self>) {
+        let should_spawn = {
+            let mut q = self
+                .hidden_db_queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            q.ops.push_back(op);
+            if q.draining {
+                false
+            } else {
+                q.draining = true;
+                true
+            }
+        };
+        if !should_spawn {
+            return;
+        }
+        let queue = Arc::clone(&self.hidden_db_queue);
+        let db_path = self.paths.sqlite_db_path();
+        cx.background_executor()
+            .spawn(async move {
+                let conn_opt = open_db(&db_path).ok();
+                loop {
+                    let next_op = {
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if let Some(op) = q.ops.pop_front() {
+                            op
+                        } else {
+                            q.draining = false;
+                            break;
+                        }
+                    };
+                    if let Some(ref conn) = conn_opt {
+                        match next_op {
+                            HiddenVideoDbOp::Hide(vid) => {
+                                let _ = db_hide_video(conn, &vid);
+                            }
+                            HiddenVideoDbOp::Unhide(vid) => {
+                                let _ = db_unhide_video(conn, &vid);
+                            }
+                            HiddenVideoDbOp::UnhideBatch(vids) => {
+                                let _ = db_unhide_videos_batch(conn, &vids);
+                            }
+                            HiddenVideoDbOp::ClearAll => {
+                                let _ = clear_hidden_videos(conn);
+                            }
+                        }
+                    }
+                }
+            })
+            .detach();
+    }
+
+    pub fn is_video_hidden(&self, video_id: &str) -> bool {
+        self.hidden_video_ids.contains(video_id.trim())
+    }
+
+    pub fn hidden_videos_count(&self) -> usize {
+        self.hidden_video_ids.len()
+    }
+
+    pub const fn visible_hidden_count(&self) -> usize {
+        self.visible_hidden_ids.len()
+    }
+
+    pub fn set_show_hidden_videos(&mut self, show: bool, cx: &mut Context<Self>) {
+        let next = show && !self.visible_hidden_ids.is_empty();
+        if self.show_hidden_videos == next {
+            return;
+        }
+        self.show_hidden_videos = next;
+        self.recompute_visible_snapshot();
+        if !self.is_video_detail_open() && !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.notify();
+    }
+
+    pub fn toggle_show_hidden_videos(&mut self, cx: &mut Context<Self>) {
+        self.set_show_hidden_videos(!self.show_hidden_videos, cx);
+    }
+
+    /// Persistently hides a single video card across every channel, feed, table, and future scan.
+    pub fn hide_video(
+        &mut self,
+        video_id: &str,
+        title_hint: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let clean_id = video_id.trim().to_owned();
+        if clean_id.is_empty() || !self.hidden_video_ids.insert(clean_id.clone()) {
+            return false;
+        }
+
+        let resolved_title = title_hint
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                self.known_outliers
+                    .iter()
+                    .find(|v| v.video_id == clean_id)
+                    .map(|v| v.title.clone())
+            })
+            .unwrap_or_else(|| clean_id.clone());
+
+        let prev_cmp_len = self.compare_selected_ids.len();
+        self.compare_selected_ids.retain(|id| id != &clean_id);
+        let cmp_changed = self.compare_selected_ids.len() != prev_cmp_len;
+
+        // If hiding the video currently open in Focused Video Detail Studio, step to sibling or return to list.
+        let mut detail_closed = false;
+        if let NavTarget::VideoDetail(ref cur_vid) = self.active_nav
+            && cur_vid.as_ref() == clean_id
+        {
+            let next_sibling_id = self
+                .detail_context_ids
+                .iter()
+                .position(|id| id == &clean_id)
+                .and_then(|pos| {
+                    self.detail_context_ids
+                        .iter()
+                        .skip(pos + 1)
+                        .find(|id| !self.hidden_video_ids.contains(id.as_str()))
+                        .or_else(|| {
+                            self.detail_context_ids[..pos]
+                                .iter()
+                                .rev()
+                                .find(|id| !self.hidden_video_ids.contains(id.as_str()))
+                        })
+                        .cloned()
+                });
+            self.detail_context_ids.retain(|id| id != &clean_id);
+            if let Some(next_id) = next_sibling_id
+                && let Some(next_video) = self.resolve_cached_video_by_id(&next_id)
+            {
+                self.apply_selected_video(Some(Arc::clone(&next_video)), cx);
+                let next_nav = NavTarget::VideoDetail(next_video.video_id.clone().into());
+                self.active_nav = next_nav.clone();
+                cx.emit(StoreEvent::NavChanged(next_nav));
+            } else {
+                detail_closed = self.close_video_detail(cx);
+            }
+        } else {
+            self.detail_context_ids.retain(|id| id != &clean_id);
+        }
+
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        if !self.is_video_detail_open() && !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+
+        if cmp_changed {
+            cx.emit(StoreEvent::CompareSelectionChanged);
+        }
+        if !detail_closed {
+            cx.emit(StoreEvent::OutliersUpdated);
+        }
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Info,
+            message: SharedString::from(radar::toast_video_hidden(self.locale, &resolved_title)),
+        });
+        cx.notify();
+
+        self.enqueue_hidden_db_op(HiddenVideoDbOp::Hide(clean_id), cx);
+        true
+    }
+
+    /// Restores a single previously hidden video card across all channels and views.
+    pub fn unhide_video(
+        &mut self,
+        video_id: &str,
+        title_hint: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let clean_id = video_id.trim().to_owned();
+        if clean_id.is_empty() || !self.hidden_video_ids.remove(&clean_id) {
+            return false;
+        }
+
+        let resolved_title = title_hint
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                self.known_outliers
+                    .iter()
+                    .find(|v| v.video_id == clean_id)
+                    .map(|v| v.title.clone())
+            })
+            .unwrap_or_else(|| clean_id.clone());
+
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        if !self.is_video_detail_open() && !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: SharedString::from(radar::toast_video_restored(self.locale, &resolved_title)),
+        });
+        cx.notify();
+
+        self.enqueue_hidden_db_op(HiddenVideoDbOp::Unhide(clean_id), cx);
+        true
+    }
+
+    /// Toggles hidden state for a single video card. Returns the new `is_hidden` boolean.
+    pub fn toggle_hide_video(
+        &mut self,
+        video_id: &str,
+        title_hint: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.is_video_hidden(video_id) {
+            self.unhide_video(video_id, title_hint, cx);
+            false
+        } else {
+            self.hide_video(video_id, title_hint, cx);
+            true
+        }
+    }
+
+    /// Restores a specific batch of hidden video IDs (e.g. all hidden items in the active view or channel).
+    pub fn restore_hidden_videos_batch(
+        &mut self,
+        video_ids: &[String],
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let mut to_restore = Vec::new();
+        for raw in video_ids {
+            let clean = raw.trim();
+            if !clean.is_empty() && self.hidden_video_ids.remove(clean) {
+                to_restore.push(clean.to_owned());
+            }
+        }
+        let restored = to_restore.len();
+        if restored == 0 {
+            return 0;
+        }
+
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        if !self.is_video_detail_open() && !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: SharedString::from(radar::toast_hidden_restored_batch(self.locale, restored)),
+        });
+        cx.notify();
+
+        self.enqueue_hidden_db_op(HiddenVideoDbOp::UnhideBatch(to_restore), cx);
+        restored
+    }
+
+    /// Restores all hidden video cards belonging to the current list view / channel filter.
+    pub fn restore_visible_hidden_videos(&mut self, cx: &mut Context<Self>) -> usize {
+        let ids = self.visible_hidden_ids.clone();
+        self.restore_hidden_videos_batch(&ids, cx)
+    }
+
+    /// Restores every hidden video card globally across the entire application (`Settings -> General`).
+    pub fn clear_all_hidden_videos(&mut self, cx: &mut Context<Self>) -> usize {
+        let count = self.hidden_video_ids.len();
+        if count == 0 {
+            return 0;
+        }
+        self.hidden_video_ids.clear();
+        self.show_hidden_videos = false;
+        self.recompute_pack_counts();
+        self.recompute_visible_snapshot();
+        if !self.is_video_detail_open() && !self.selection_in_visible() {
+            let first = self.visible_outliers.front().cloned();
+            self.apply_selected_video(first, cx);
+        }
+
+        cx.emit(StoreEvent::OutliersUpdated);
+        cx.emit(StoreEvent::Notify {
+            kind: NotificationType::Success,
+            message: SharedString::from(radar::toast_hidden_restored_batch(self.locale, count)),
+        });
+        cx.notify();
+
+        self.enqueue_hidden_db_op(HiddenVideoDbOp::ClearAll, cx);
+        count
     }
 
     pub fn pack_hit_count_for_mode(&self, mode: RadarMode, pack_id: &str) -> usize {
@@ -119,8 +448,8 @@ impl AppStore {
     }
 
     pub(super) fn recompute_pack_counts(&mut self) {
-        self.outlier_pack_counts = count_by_pack(&self.outlier_pool);
-        self.fresh_pack_counts = count_by_pack(&self.fresh_pool);
+        self.outlier_pack_counts = count_by_pack(&self.outlier_pool, &self.hidden_video_ids);
+        self.fresh_pack_counts = count_by_pack(&self.fresh_pool, &self.hidden_video_ids);
     }
 
     /// Updates an in-place modified record (e.g. bookmark toggle or hydrated thumbnail path)
@@ -219,6 +548,7 @@ impl AppStore {
 
         let view_mode_changed = self.radar_view_mode != next_view_mode;
         self.radar_view_mode = next_view_mode;
+        self.show_hidden_videos = false;
         self.active_nav = nav.clone();
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {

@@ -6,6 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     Icon, StyledExt as _, Theme, h_flex,
     scroll::{ScrollableElement as _, ScrollbarAxis},
+    tooltip::Tooltip,
     v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -57,7 +58,7 @@ impl TableLayoutMetrics {
         let w = viewport_w.as_f32();
         let compact_narrow = w < 640.0;
         if compact_narrow {
-            // 464px narrow split-pane fit: fixed columns + padding + gaps = 358px, leaving >= 98px for title.
+            // 464px narrow split-pane fit: fixed columns + padding + gaps = 364px, leaving >= 96px for title.
             Self {
                 compact_narrow: true,
                 show_rank_and_subline: false,
@@ -65,17 +66,17 @@ impl TableLayoutMetrics {
                 outer_pad_x: px(6.0),
                 row_pad_x: px(6.0),
                 col_gap: px(4.0),
-                actions_w: px(34.0),
+                actions_w: px(52.0),
                 action_box: px(16.0),
                 rank_w: px(0.0),
                 thumb_w: px(44.0),
                 thumb_h: px(25.0),
-                vph_w: px(46.0),
-                vel_mult_w: px(38.0),
-                ch_mult_w: px(38.0),
-                views_w: px(40.0),
-                subs_w: px(38.0),
-                age_w: px(32.0),
+                vph_w: px(42.0),
+                vel_mult_w: px(35.0),
+                ch_mult_w: px(35.0),
+                views_w: px(38.0),
+                subs_w: px(36.0),
+                age_w: px(30.0),
             }
         } else {
             Self {
@@ -85,7 +86,7 @@ impl TableLayoutMetrics {
                 outer_pad_x: px(14.0),
                 row_pad_x: px(10.0),
                 col_gap: px(8.0),
-                actions_w: px(42.0),
+                actions_w: px(62.0),
                 action_box: px(19.0),
                 rank_w: px(22.0),
                 thumb_w: px(56.0),
@@ -109,6 +110,7 @@ pub(super) struct CompactTableRenderProps {
     pub table_layout: TableLayoutMetrics,
     pub active_sort_by: SortBy,
     pub locale: Locale,
+    pub show_hidden_videos: bool,
 }
 
 fn format_publish_hours_compact(age_hours: f64, locale: Locale) -> SharedString {
@@ -168,6 +170,7 @@ impl RadarGridView {
             table_layout,
             active_sort_by,
             locale,
+            show_hidden_videos,
         } = props;
         let table_thumb_cache = self.thumb_cache.clone();
         let mono_font = Theme::global(cx).mono_font_family.clone();
@@ -209,6 +212,7 @@ impl RadarGridView {
                                             item,
                                             is_sel,
                                             is_cmp,
+                                            show_hidden_videos,
                                             badge,
                                             table_layout,
                                             &table_thumb_cache,
@@ -381,6 +385,7 @@ impl RadarGridView {
         item: &Arc<VideoOutlier>,
         selected: bool,
         compare_selected: bool,
+        is_hidden: bool,
         study_badge: Option<(StudyWorkflowStatus, bool)>,
         table_layout: TableLayoutMetrics,
         thumb_cache: &Entity<BoundedImageCache>,
@@ -392,6 +397,7 @@ impl RadarGridView {
         let row_id = ElementId::Name(format!("table-row-{}", item.video_id).into());
         let cmp_id = ElementId::Name(format!("table-cmp-{}", item.video_id).into());
         let bm_id = ElementId::Name(format!("table-bm-{}", item.video_id).into());
+        let hide_id = ElementId::Name(format!("table-hide-{}", item.video_id).into());
         let thumb_id = ElementId::Name(format!("table-thumb-img-{}", item.video_id).into());
 
         let r_row = pill_radius(5.0, cx);
@@ -526,6 +532,13 @@ impl RadarGridView {
 
         let item_for_select = Arc::clone(item);
         let vid_for_compare = item.video_id.clone();
+        let vid_for_hide = item.video_id.clone();
+        let title_for_hide = item.title.clone();
+        let hide_tip: SharedString = if is_hidden {
+            radar::tooltip_unhide_video(locale).into()
+        } else {
+            radar::tooltip_hide_video(locale).into()
+        };
         let item_for_bookmark = Arc::clone(item);
         let is_bookmarked = item.is_bookmarked;
 
@@ -636,6 +649,52 @@ impl RadarGridView {
                                     IconName::BookmarkCheck
                                 } else {
                                     IconName::Bookmark
+                                })
+                                .size(icon_sz),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .id(hide_id)
+                            .test_support()
+                            .size(table_layout.action_box)
+                            .rounded(r_act)
+                            .items_center()
+                            .justify_center()
+                            .border_1()
+                            .border_color(if is_hidden { pal.accent } else { pal.border })
+                            .bg(if is_hidden {
+                                pal.accent
+                            } else {
+                                pal.bg_elevated
+                            })
+                            .text_color(if is_hidden {
+                                pal.accent_fg
+                            } else {
+                                pal.text_sec
+                            })
+                            .when(!is_hidden, |el| {
+                                el.hover(|s| s.border_color(pal.hot).text_color(pal.hot))
+                            })
+                            .tooltip(move |window, cx| {
+                                Tooltip::new(hide_tip.clone()).build(window, cx)
+                            })
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(move |_, _window, cx| {
+                                cx.stop_propagation();
+                                let vid = vid_for_hide.clone();
+                                let title = title_for_hide.clone();
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.toggle_hide_video(&vid, Some(&title), cx);
+                                });
+                            })
+                            .child(
+                                Icon::new(if is_hidden {
+                                    IconName::RotateCw
+                                } else {
+                                    IconName::EyeOff
                                 })
                                 .size(icon_sz),
                             ),

@@ -37,6 +37,7 @@ impl AppStore {
     pub fn select_pack_scope(&mut self, scope: PackScope, cx: &mut Context<Self>) {
         self.active_custom_query = None;
         self.active_direct_banner = None;
+        self.show_hidden_videos = false;
 
         if !matches!(
             self.active_nav,

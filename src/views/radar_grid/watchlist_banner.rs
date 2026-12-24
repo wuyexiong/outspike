@@ -39,6 +39,8 @@ pub(super) struct WatchlistBannerProps<'a> {
     pub sort_by: SortBy,
     pub duration_mode: WatchlistDurationMode,
     pub radar_view_mode: RadarViewMode,
+    pub hidden_in_view: usize,
+    pub show_hidden_videos: bool,
     pub refreshing: bool,
     pub rss_refreshing: bool,
 }
@@ -608,6 +610,14 @@ impl RadarGridView {
                             .flex_shrink_0()
                             .items_center()
                             .gap_1p5()
+                            .when(props.hidden_in_view > 0 || props.show_hidden_videos, |el| {
+                                el.child(Self::render_hidden_toggle_button(
+                                    props.hidden_in_view,
+                                    props.show_hidden_videos,
+                                    locale,
+                                    filter_h,
+                                ))
+                            })
                             .child(Self::render_view_mode_switcher(
                                 props.radar_view_mode,
                                 locale,

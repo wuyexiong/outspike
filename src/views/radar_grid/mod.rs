@@ -433,6 +433,8 @@ impl Render for RadarGridView {
             study_badges,
             compare_selected_videos,
             compare_selected_set,
+            visible_hidden_count,
+            show_hidden_videos,
             sidebar_w,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
@@ -511,6 +513,8 @@ impl Render for RadarGridView {
                 Arc::new(badges),
                 cmp_videos,
                 Arc::new(cmp_set),
+                store.visible_hidden_count(),
+                store.show_hidden_videos,
                 sb_w,
             )
         };
@@ -535,8 +539,8 @@ impl Render for RadarGridView {
         let is_discovery_view = is_outlier_view || is_fresh_view;
         let show_watchlist_banner =
             matches!(list_nav, NavTarget::ChannelWatchlist) && !watched_channels.is_empty();
-        let show_saved_toolbar =
-            matches!(list_nav, NavTarget::SavedBookmarks) && saved_status_counts.0 > 0;
+        let show_saved_toolbar = matches!(list_nav, NavTarget::SavedBookmarks)
+            && (saved_status_counts.0 > 0 || visible_hidden_count > 0 || show_hidden_videos);
         let is_dark = cx.global::<GlobalStore>().read(cx).theme_mode.is_dark();
 
         let shadowbox_drafts = self.build_shadowbox_drafts(locale, cx);
@@ -619,6 +623,7 @@ impl Render for RadarGridView {
                     table_layout,
                     active_sort_by,
                     locale,
+                    show_hidden_videos,
                 };
                 self.render_compact_table_view(table_props, &pal, cx)
             } else {
@@ -633,6 +638,7 @@ impl Render for RadarGridView {
                     locale,
                     emphasize_vph,
                     compact_180px,
+                    show_hidden_videos,
                 };
                 self.render_virtual_grid_canvas(grid_slots, cols, slot_ctx, cx)
             };
@@ -651,6 +657,14 @@ impl Render for RadarGridView {
                         focused_ch, real_count, locale, &pal, cx,
                     ))
                 })
+            })
+            .when(show_hidden_videos, |el| {
+                el.child(Self::render_hidden_videos_banner(
+                    visible_hidden_count,
+                    locale,
+                    &pal,
+                    cx,
+                ))
             })
             .child(video_feed_body);
 
@@ -680,6 +694,7 @@ impl Render for RadarGridView {
                 el.child(self.render_outlier_filter_bar(
                     radar_view_mode,
                     include_long,
+                    (visible_hidden_count, show_hidden_videos),
                     locale,
                     has_filter_overrides,
                     &pal,
@@ -690,6 +705,7 @@ impl Render for RadarGridView {
                 el.child(self.render_fresh_filter_bar(
                     (max_age_days, include_long),
                     radar_view_mode,
+                    (visible_hidden_count, show_hidden_videos),
                     locale,
                     has_filter_overrides,
                     &pal,
@@ -732,6 +748,8 @@ impl Render for RadarGridView {
                     sort_by: watchlist_sort,
                     duration_mode: watchlist_duration_mode,
                     radar_view_mode,
+                    hidden_in_view: visible_hidden_count,
+                    show_hidden_videos,
                     refreshing: watchlist_refreshing,
                     rss_refreshing: watchlist_rss_refreshing,
                 };
@@ -742,6 +760,7 @@ impl Render for RadarGridView {
                     saved_status_filter,
                     saved_status_counts,
                     radar_view_mode,
+                    (visible_hidden_count, show_hidden_videos),
                     locale,
                     &pal,
                     cx,

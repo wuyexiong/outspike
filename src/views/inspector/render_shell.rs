@@ -121,27 +121,42 @@ fn render_kbd_chip(
         .child(key_label)
 }
 
+struct DetailTopbarProps<'a> {
+    selected_id: Option<&'a str>,
+    selected_title: Option<&'a str>,
+    is_hidden: bool,
+    batch_pos: (usize, usize),
+    can_prev: bool,
+    can_next: bool,
+    in_compare: bool,
+    compare_cnt: usize,
+    locale: Locale,
+}
+
 impl InspectorView {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Detail topbar takes pre-read immutable navigation, compare, and batch stepper snapshots."
-    )]
     fn render_detail_topbar(
-        selected_id: Option<&str>,
-        batch_pos: (usize, usize),
-        can_prev: bool,
-        can_next: bool,
-        in_compare: bool,
-        compare_cnt: usize,
-        locale: Locale,
+        props: &DetailTopbarProps<'_>,
         mono_font: &SharedString,
         pal: &OutspikePalette,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let DetailTopbarProps {
+            selected_id,
+            selected_title,
+            is_hidden,
+            batch_pos,
+            can_prev,
+            can_next,
+            in_compare,
+            compare_cnt,
+            locale,
+        } = *props;
         let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let r_ctrl = control_radius(cx);
         let has_video = selected_id.is_some();
         let vid_for_cmp = selected_id.unwrap_or("").to_owned();
+        let vid_for_hide = selected_id.unwrap_or("").to_owned();
+        let title_for_hide = selected_title.unwrap_or("").to_owned();
         let cmp_label = if in_compare {
             inspector::btn_in_compare_count(locale, compare_cnt, MAX_COMPARE_VIDEOS)
         } else {
@@ -256,9 +271,33 @@ impl InspectorView {
                             ),
                     )
                     .child(
-                        // Right: + Compare (N/5) Toggle + Upgraded Dossier & StoryBlueprint Dropdown
+                        // Right: Hide/Restore + Compare (N/5) Toggle + Upgraded Dossier & StoryBlueprint Dropdown
                         h_flex().items_center().gap_2().when(has_video, |el| {
                             el.child(
+                                Button::new("btn-detail-toggle-hide")
+                                    .outline()
+                                    .h(ctrl_h)
+                                    .px(px(10.0))
+                                    .selected(is_hidden)
+                                    .icon(if is_hidden {
+                                        IconName::RotateCw
+                                    } else {
+                                        IconName::EyeOff
+                                    })
+                                    .label(if is_hidden {
+                                        inspector::btn_unhide_video(locale)
+                                    } else {
+                                        inspector::btn_hide_video(locale)
+                                    })
+                                    .on_click(move |_, _, cx| {
+                                        let vid = vid_for_hide.clone();
+                                        let title = title_for_hide.clone();
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.toggle_hide_video(&vid, Some(&title), cx);
+                                        });
+                                    }),
+                            )
+                            .child(
                                 Button::new("btn-detail-toggle-compare")
                                     .outline()
                                     .h(ctrl_h)
@@ -473,6 +512,7 @@ impl Render for InspectorView {
             transcript_state,
             forensics_state,
             is_watched,
+            is_hidden,
             study_status,
             batch_pos,
             can_prev,
@@ -485,6 +525,9 @@ impl Render for InspectorView {
             let watched = sel
                 .as_ref()
                 .is_some_and(|v| store.is_channel_watched(&v.channel_id));
+            let hidden = sel
+                .as_ref()
+                .is_some_and(|v| store.is_video_hidden(&v.video_id));
             let st = sel.as_ref().map_or(StudyWorkflowStatus::ToStudy, |v| {
                 store.workflow_status_for(&v.video_id)
             });
@@ -501,6 +544,7 @@ impl Render for InspectorView {
                 store.transcript_state.clone(),
                 store.forensics_state.clone(),
                 watched,
+                hidden,
                 st,
                 store.detail_batch_position(),
                 store.can_step_detail_prev(),
@@ -545,6 +589,18 @@ impl Render for InspectorView {
         .h(px(0.0));
 
         let selected_id_opt = selected.as_ref().map(|v| v.video_id.as_str());
+        let selected_title_opt = selected.as_ref().map(|v| v.title.as_str());
+        let topbar_props = DetailTopbarProps {
+            selected_id: selected_id_opt,
+            selected_title: selected_title_opt,
+            is_hidden,
+            batch_pos,
+            can_prev,
+            can_next,
+            in_compare,
+            compare_cnt,
+            locale,
+        };
 
         v_flex()
             .id("video-detail-page")
@@ -552,13 +608,7 @@ impl Render for InspectorView {
             .size_full()
             .bg(pal.bg_app)
             .child(Self::render_detail_topbar(
-                selected_id_opt,
-                batch_pos,
-                can_prev,
-                can_next,
-                in_compare,
-                compare_cnt,
-                locale,
+                &topbar_props,
                 &mono_font,
                 &pal,
                 cx,

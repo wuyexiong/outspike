@@ -1301,3 +1301,89 @@ zh_cn = "最新热门专注捕获近 24h~14d 高 VPH 飙升热片（不限粉丝
 zh_tw = "最新熱門專注捕獲近 24h~14d 高 VPH 飆升熱片（不限粉絲體量），與低粉爆款池物理隔離、互不污染。在頂部選擇賽道點擊右側按鈕即可開掃。"
 ja = "最新急上昇ヒットは直近 24h〜14d の高 VPH 動画を独立プールで収集し、低登録ヒット発掘プールを汚染しません。上部からジャンルを選んでスキャンできます。"
 ko = "최신 급상승 인기는 최근 24h~14d 고VPH 영상을 저구독 풀과 물리적으로 분리된 전용 풀에서 스캔합니다. 상단에서 팩을 선택하고 스캔을 시작하세요."
+
+# Single-Video Hide / Restore (`hidden_videos`)
+
+[tooltip_hide_video]
+en = "Hide this video card (stays hidden across future scans)"
+zh_cn = "隐藏此视频卡片（后续刷新与重扫保持屏蔽）"
+zh_tw = "隱藏此影片卡片（後續重新整理與重掃保持屏蔽）"
+ja = "この動画カードを非表示（再スキャン後も維持）"
+ko = "이 동영상 카드 숨기기 (이후 스캔에서도 유지)"
+
+[tooltip_unhide_video]
+en = "Restore this hidden video card"
+zh_cn = "恢复显示此视频卡片"
+zh_tw = "恢復顯示此影片卡片"
+ja = "この非表示動画を元に戻す"
+ko = "숨긴 동영상 카드 복원"
+
+[badge_hidden]
+en = "HIDDEN"
+zh_cn = "已隐藏"
+zh_tw = "已隱藏"
+ja = "非表示"
+ko = "숨김"
+
+[btn_hidden_count]
+en = "Hidden ({count})"
+zh_cn = "已隐藏 ({count})"
+zh_tw = "已隱藏 ({count})"
+ja = "非表示 ({count})"
+ko = "숨김 ({count})"
+
+[btn_restore_all_hidden]
+en = "Restore All ({count})"
+zh_cn = "全部恢复 ({count})"
+zh_tw = "全部恢復 ({count})"
+ja = "すべて復元 ({count})"
+ko = "모두 복원 ({count})"
+
+[btn_exit_hidden_view]
+en = "Back to Normal View"
+zh_cn = "返回正常视图"
+zh_tw = "返回正常檢視"
+ja = "通常表示に戻る"
+ko = "일반 보기로 돌아가기"
+
+[hidden_banner_notice]
+en = "Viewing {count} hidden videos in this view. Click the restore button on any card to bring it back."
+zh_cn = "正在查看当前视图中 {count} 个已隐藏视频，点击任意卡片上的恢复按钮即可重新显示。"
+zh_tw = "正在檢視目前檢視中 {count} 部已隱藏影片，點擊任意卡片上的恢復按鈕即可重新顯示。"
+ja = "このビューで非表示の {count} 件を表示中。各カードの復元ボタンで元に戻せます。"
+ko = "현재 보기에서 숨겨진 동영상 {count}개를 표시 중입니다. 카드의 복원 버튼으로 되돌릴 수 있습니다."
+
+[empty_all_hidden_headline]
+en = "All videos in this view are hidden"
+zh_cn = "当前视图中的视频已全部隐藏"
+zh_tw = "目前檢視中的影片已全部隱藏"
+ja = "このビューの動画はすべて非表示です"
+ko = "이 보기의 동영상이 모두 숨겨졌습니다"
+
+[empty_all_hidden_sub]
+en = "{count} hidden videos exist in this view. Toggle Hidden to inspect them individually or restore all at once."
+zh_cn = "当前视图共有 {count} 个视频处于隐藏状态，您可以切入已隐藏视图逐条恢复，或一键全部恢复。"
+zh_tw = "目前檢視共有 {count} 部影片處於隱藏狀態，您可以切入已隱藏檢視逐條恢復，或一鍵全部恢復。"
+ja = "このビューに {count} 件の非表示動画があります。非表示一覧から個別に復元するか、一括復元できます。"
+ko = "현재 보기에 숨겨진 동영상 {count}개가 있습니다. 숨김 목록에서 개별 복원하거나 한 번에 모두 복원할 수 있습니다."
+
+[toast_video_hidden]
+en = "Hidden: {title}"
+zh_cn = "已隐藏：{title}"
+zh_tw = "已隱藏：{title}"
+ja = "非表示にしました：{title}"
+ko = "숨김 처리됨: {title}"
+
+[toast_video_restored]
+en = "Restored: {title}"
+zh_cn = "已恢复显示：{title}"
+zh_tw = "已恢復顯示：{title}"
+ja = "表示に戻しました：{title}"
+ko = "다시 표시됨: {title}"
+
+[toast_hidden_restored_batch]
+en = "Restored {count} hidden videos"
+zh_cn = "已恢复 {count} 个隐藏视频"
+zh_tw = "已恢復 {count} 部隱藏影片"
+ja = "非表示の動画 {count} 件を復元しました"
+ko = "숨겨진 동영상 {count}개를 복원했습니다"

@@ -4,12 +4,15 @@ use crate::image_cache::BoundedImageCache;
 use crate::states::GlobalStore;
 use crate::theme::{OutspikePalette, control_radius, pill_radius};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, StyledExt as _, Theme, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    Icon, StyledExt as _, Theme, WindowExt as _, h_flex, tooltip::Tooltip, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, Pixels, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, TestSupportExt as _, Window, div, img, px, relative, rgb, rgba,
+    App, ClickEvent, ElementId, Entity, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    ObjectFit, ParentElement as _, Pixels, RenderOnce, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, TestSupportExt as _, Window,
+    div, img, px, relative, rgb, rgba,
 };
 use outspike_core::{
     i18n::{Locale, tr::radar},
@@ -18,177 +21,7 @@ use outspike_core::{
 };
 use std::sync::Arc;
 
-/// Baseline 16:9 thumbnail stage height for a ~286px reference card.
-pub const CARD_THUMB_HEIGHT: Pixels = px(160.0);
-
-/// Responsive geometry & typography tokens derived from the live column card width
-/// across 1, 2, 3, 4, and 5+ horizontal columns.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CardLayoutMetrics {
-    pub card_width: Pixels,
-    pub thumb_height: Pixels,
-    pub thumb_aspect_ratio: f32,
-    pub row_height: Pixels,
-    pub card_radius: Pixels,
-    pub top_radius: Pixels,
-    pub overlay_inset: Pixels,
-    pub pill_scale: f32,
-    pub show_mined_pill: bool,
-    pub bookmark_pad: Pixels,
-    pub bookmark_icon_size: Pixels,
-    pub body_px: Pixels,
-    pub body_py: Pixels,
-    pub body_gap: Pixels,
-    pub title_font_size: Pixels,
-    pub title_box_height: Pixels,
-    pub meta_font_size: Pixels,
-    pub metrics_px: Pixels,
-    pub metrics_py: Pixels,
-    pub metric_val_size: Pixels,
-    pub metric_lbl_size: Pixels,
-}
-
-impl Default for CardLayoutMetrics {
-    fn default() -> Self {
-        Self::from_card_width(286.0)
-    }
-}
-
-impl CardLayoutMetrics {
-    pub fn from_card_width(card_w: f32) -> Self {
-        Self::from_card_width_and_scale(card_w, 1.0, px(10.0))
-    }
-
-    pub fn from_card_width_and_scale(
-        card_w: f32,
-        ui_scale: f32,
-        active_card_radius: Pixels,
-    ) -> Self {
-        let clamped_w = card_w.max(220.0);
-        let inner_w = (clamped_w - 2.0).max(160.0);
-        let thumb_h = (inner_w * 9.0 / 16.0).round();
-        let thumb_aspect_ratio = inner_w / thumb_h.max(1.0);
-        let scale = (clamped_w / 300.0).clamp(0.86, 1.18);
-        let factor = ui_scale.clamp(0.90, 1.25);
-        let is_default_scale = (factor - 1.0).abs() < 0.001;
-        let is_default_radius = (active_card_radius.as_f32() - 10.0).abs() < 0.01;
-
-        let card_r = if active_card_radius.as_f32() <= 0.01 {
-            0.0
-        } else if is_default_radius {
-            (10.0 * scale).round().clamp(8.0, 12.0)
-        } else {
-            active_card_radius.as_f32().clamp(0.0, 16.0)
-        };
-        let top_r = if card_r <= 0.01 {
-            0.0
-        } else {
-            (card_r - 1.0).max(1.0)
-        };
-
-        let title_fs_base = (13.0 * scale).clamp(11.8, 14.5);
-        let title_fs = if is_default_scale {
-            title_fs_base
-        } else {
-            (title_fs_base * factor).clamp(11.0, 18.0)
-        };
-        let title_box_h = (title_fs * 1.35 * 2.0).ceil();
-        let body_h_base = (136.0 * scale).round().clamp(118.0, 162.0);
-        let body_h = if is_default_scale {
-            body_h_base
-        } else {
-            (body_h_base * factor).round().clamp(112.0, 210.0)
-        };
-
-        let meta_fs_base = (11.2 * scale).clamp(10.2, 12.4);
-        let val_fs_base = (11.5 * scale).clamp(10.2, 12.8);
-        let lbl_fs_base = (9.5 * scale).clamp(8.5, 10.5);
-
-        Self {
-            card_width: px(clamped_w),
-            thumb_height: px(thumb_h),
-            thumb_aspect_ratio,
-            row_height: px(thumb_h + body_h),
-            card_radius: px(card_r),
-            top_radius: px(top_r),
-            overlay_inset: px((8.0 * scale).round().clamp(6.0, 10.0)),
-            pill_scale: scale.clamp(0.86, 1.12),
-            show_mined_pill: clamped_w >= 268.0,
-            bookmark_pad: px((4.0 * scale).round().clamp(3.5, 5.5)),
-            bookmark_icon_size: px((12.0 * scale).clamp(10.5, 13.5)),
-            body_px: px((12.0 * scale).round().clamp(9.0, 15.0)),
-            body_py: px((10.0 * scale).round().clamp(8.0, 12.5)),
-            body_gap: px((6.0 * scale).round().clamp(4.5, 8.0)),
-            title_font_size: px(title_fs),
-            title_box_height: px(title_box_h),
-            meta_font_size: px(if is_default_scale {
-                meta_fs_base
-            } else {
-                (meta_fs_base * factor).clamp(9.5, 15.5)
-            }),
-            metrics_px: px((8.0 * scale).round().clamp(6.0, 11.0)),
-            metrics_py: px((5.5 * scale).clamp(4.5, 7.2)),
-            metric_val_size: px(if is_default_scale {
-                val_fs_base
-            } else {
-                (val_fs_base * factor).clamp(9.5, 16.0)
-            }),
-            metric_lbl_size: px(if is_default_scale {
-                lbl_fs_base
-            } else {
-                (lbl_fs_base * factor).clamp(8.5, 13.5)
-            }),
-        }
-    }
-
-    /// Compact `180px` mobile-feed geometry for Step 3.1 Feed Shadow-Boxing blind tests.
-    /// Locks exact 180px card width (`178x100` 16:9 thumbnail stage) so creators judge real
-    /// mobile-feed thumb-stopping legibility alongside real niche outliers.
-    pub fn compact_180px(ui_scale: f32, active_card_radius: Pixels) -> Self {
-        let card_w = 180.0_f32;
-        let inner_w = card_w - 2.0; // 178px
-        let thumb_h = (inner_w * 9.0 / 16.0).round(); // 100px
-        let thumb_aspect_ratio = inner_w / thumb_h.max(1.0);
-        let factor = ui_scale.clamp(0.90, 1.25);
-        let card_r = if active_card_radius.as_f32() <= 0.01 {
-            0.0
-        } else {
-            active_card_radius.as_f32().min(8.0)
-        };
-        let top_r = if card_r <= 0.01 {
-            0.0
-        } else {
-            (card_r - 1.0).max(1.0)
-        };
-        let title_fs = (11.2 * factor).clamp(10.4, 13.2);
-        let title_box_h = (title_fs * 1.32 * 2.0).ceil();
-        let body_h = (104.0 * factor).round().clamp(96.0, 134.0);
-
-        Self {
-            card_width: px(card_w),
-            thumb_height: px(thumb_h),
-            thumb_aspect_ratio,
-            row_height: px(thumb_h + body_h),
-            card_radius: px(card_r),
-            top_radius: px(top_r),
-            overlay_inset: px(5.0),
-            pill_scale: 0.78,
-            show_mined_pill: false,
-            bookmark_pad: px(3.0),
-            bookmark_icon_size: px(10.0),
-            body_px: px(8.0),
-            body_py: px(7.0),
-            body_gap: px(4.0),
-            title_font_size: px(title_fs),
-            title_box_height: px(title_box_h),
-            meta_font_size: px((9.8 * factor).clamp(9.0, 11.8)),
-            metrics_px: px(5.5),
-            metrics_py: px(4.0),
-            metric_val_size: px((9.8 * factor).clamp(9.0, 11.8)),
-            metric_lbl_size: px((8.2 * factor).clamp(7.8, 10.2)),
-        }
-    }
-}
+pub use crate::components::card_layout::{CARD_THUMB_HEIGHT, CardLayoutMetrics};
 
 /// Resolves the canonical clickable YouTube channel URL for a given outlier video.
 pub fn resolve_youtube_channel_url(video: &VideoOutlier) -> String {
@@ -214,6 +47,7 @@ pub struct OutlierCard {
     selected: bool,
     compare_selected: bool,
     channel_watched: bool,
+    hidden: bool,
     emphasize_vph: bool,
     locale: Locale,
     layout: CardLayoutMetrics,
@@ -228,6 +62,7 @@ impl OutlierCard {
             selected,
             compare_selected: false,
             channel_watched: false,
+            hidden: false,
             emphasize_vph: false,
             locale,
             layout: CardLayoutMetrics::default(),
@@ -245,6 +80,12 @@ impl OutlierCard {
     #[must_use]
     pub const fn with_channel_watched(mut self, channel_watched: bool) -> Self {
         self.channel_watched = channel_watched;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_hidden(mut self, hidden: bool) -> Self {
+        self.hidden = hidden;
         self
     }
 
@@ -318,6 +159,43 @@ pub(crate) fn render_metric_cell(
         )
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Compact thumbnail overlay action button helper avoids duplicating mouse/click/style boilerplate across 4 card buttons."
+)]
+fn thumb_overlay_btn(
+    id: ElementId,
+    icon: IconName,
+    pad: Pixels,
+    radius: Pixels,
+    icon_size: Pixels,
+    bg: Hsla,
+    fg: Hsla,
+    border: Option<Hsla>,
+    hover_bg: Option<Hsla>,
+    tooltip_text: Option<SharedString>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .test_support()
+        .p(pad)
+        .rounded(radius)
+        .bg(bg)
+        .text_color(fg)
+        .when_some(border, |el, col| el.border_1().border_color(col))
+        .when_some(hover_bg, |el, col| el.hover(move |s| s.bg(col)))
+        .when_some(tooltip_text, |el, tip| {
+            el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        })
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |ev, window, cx| {
+            cx.stop_propagation();
+            on_click(ev, window, cx);
+        })
+        .child(Icon::new(icon).size(icon_size))
+}
+
 impl RenderOnce for OutlierCard {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let pal = OutspikePalette::current(cx);
@@ -327,6 +205,7 @@ impl RenderOnce for OutlierCard {
         let selected = self.selected;
         let compare_selected = self.compare_selected;
         let channel_watched = self.channel_watched;
+        let is_hidden = self.hidden;
         let emphasize_vph = self.emphasize_vph;
         let layout = self.layout;
         let image_cache = self.image_cache;
@@ -336,6 +215,7 @@ impl RenderOnce for OutlierCard {
         let compare_id = ElementId::Name(format!("outlier-cmp-{}", item.video_id).into());
         let bookmark_id = ElementId::Name(format!("outlier-bm-{}", item.video_id).into());
         let watchlist_id = ElementId::Name(format!("outlier-wl-{}", item.video_id).into());
+        let hide_id = ElementId::Name(format!("outlier-hide-{}", item.video_id).into());
         let channel_link_id = ElementId::Name(format!("outlier-channel-{}", item.video_id).into());
         let vph_pill_id = ElementId::Name(format!("outlier-vph-pill-{}", item.video_id).into());
         let velocity_cell_id =
@@ -426,6 +306,13 @@ impl RenderOnce for OutlierCard {
 
         let is_bookmarked = item.is_bookmarked;
         let vid_for_compare = item.video_id.clone();
+        let vid_for_hide = item.video_id.clone();
+        let title_for_hide = item.title.clone();
+        let hide_tip: SharedString = if is_hidden {
+            radar::tooltip_unhide_video(locale).into()
+        } else {
+            radar::tooltip_hide_video(locale).into()
+        };
         let item_for_bookmark = Arc::clone(&item);
         let item_for_watchlist = Arc::clone(&item);
         let item_for_select = Arc::clone(&item);
@@ -530,6 +417,23 @@ impl RenderOnce for OutlierCard {
                                         )
                                         .scale(layout.pill_scale),
                                     )
+                                    .when(is_hidden, |el| {
+                                        el.child(
+                                            div()
+                                                .px(px((5.5 * layout.pill_scale).round()))
+                                                .py(px((2.0 * layout.pill_scale).round()))
+                                                .rounded(bookmark_radius)
+                                                .bg(pal.bg_elevated)
+                                                .border_1()
+                                                .border_color(pal.accent)
+                                                .text_size(px(
+                                                    (9.5 * layout.pill_scale).clamp(8.0, 10.5)
+                                                ))
+                                                .font_bold()
+                                                .text_color(pal.accent)
+                                                .child(radar::badge_hidden(locale)),
+                                        )
+                                    })
                                     .when(show_vph_overlay, |el| {
                                         el.child(div().id(vph_pill_id).test_support().child(
                                             MetricPill::vph_surge(vph).scale(layout.pill_scale),
@@ -562,135 +466,147 @@ impl RenderOnce for OutlierCard {
                             ),
                     )
                     .child(
-                        // Bottom-left: Compare checkbox (2..5 topic brief) + Quick Bookmark + optional Study Workflow badge
+                        // Bottom-left: Compare, Bookmark, Watchlist, Hide/Restore + optional Study Workflow badge
                         h_flex()
                             .absolute()
                             .bottom(inset)
                             .left(inset)
                             .items_center()
                             .gap_1()
-                            .child(
-                                div()
-                                    .id(compare_id)
-                                    .test_support()
-                                    .p(layout.bookmark_pad)
-                                    .rounded(bookmark_radius)
-                                    .border_1()
-                                    .border_color(if compare_selected {
-                                        pal.accent
-                                    } else {
-                                        rgba(0xffff_ff44).into()
-                                    })
-                                    .bg(if compare_selected {
-                                        pal.accent
-                                    } else {
-                                        rgba(0x0a0c_10cc).into()
-                                    })
-                                    .text_color(if compare_selected {
-                                        pal.accent_fg
-                                    } else {
-                                        rgb(0x00ff_ffff).into()
-                                    })
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation();
-                                    })
-                                    .on_click(move |_, _window, cx| {
-                                        cx.stop_propagation();
-                                        let vid = vid_for_compare.clone();
-                                        GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.toggle_compare_video(&vid, cx);
-                                        });
-                                    })
-                                    .child(
-                                        Icon::new(if compare_selected {
-                                            IconName::Check
-                                        } else {
-                                            IconName::Plus
-                                        })
-                                        .size(layout.bookmark_icon_size),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .id(bookmark_id)
-                                    .test_support()
-                                    .p(layout.bookmark_pad)
-                                    .rounded(bookmark_radius)
-                                    .bg(if is_bookmarked {
-                                        pal.spike_badge_bg
-                                    } else {
-                                        rgba(0x0a0c_10cc).into()
-                                    })
-                                    .text_color(if is_bookmarked {
-                                        pal.spike_badge_fg
-                                    } else {
-                                        rgb(0x00ff_ffff).into()
-                                    })
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation();
-                                    })
-                                    .on_click(move |_, _window, cx| {
-                                        cx.stop_propagation();
-                                        let target = Arc::clone(&item_for_bookmark);
-                                        GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.toggle_bookmark(&target, cx);
-                                        });
-                                    })
-                                    .child(
-                                        Icon::new(if is_bookmarked {
-                                            IconName::BookmarkCheck
-                                        } else {
-                                            IconName::Bookmark
-                                        })
-                                        .size(layout.bookmark_icon_size),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .id(watchlist_id)
-                                    .test_support()
-                                    .p(layout.bookmark_pad)
-                                    .rounded(bookmark_radius)
-                                    .bg(if channel_watched {
-                                        pal.cyan
-                                    } else {
-                                        rgba(0x0a0c_10cc).into()
-                                    })
-                                    .text_color(if channel_watched {
-                                        pal.spike_badge_fg
-                                    } else {
-                                        rgb(0x00ff_ffff).into()
-                                    })
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation();
-                                    })
-                                    .on_click(move |_, window, cx| {
-                                        cx.stop_propagation();
-                                        if window.has_active_dialog(cx) {
-                                            return;
-                                        }
-                                        let ch = WatchedChannel {
-                                            channel_id: item_for_watchlist.channel_id.clone(),
-                                            channel_title: item_for_watchlist.channel_title.clone(),
-                                            channel_handle: item_for_watchlist
-                                                .channel_handle
-                                                .clone(),
-                                            subs: item_for_watchlist.subs,
-                                            median_views: item_for_watchlist.median_views,
-                                            group_name: String::new(),
-                                            added_at_unix: chrono::Utc::now().timestamp(),
-                                        };
-                                        open_watchlist_batch_assign_dialog(&[ch], 1, window, cx);
-                                    })
-                                    .child(
-                                        Icon::new(if channel_watched {
-                                            IconName::UserCheck
-                                        } else {
-                                            IconName::UserPlus
-                                        })
-                                        .size(layout.bookmark_icon_size),
-                                    ),
-                            )
+                            .child(thumb_overlay_btn(
+                                compare_id,
+                                if compare_selected {
+                                    IconName::Check
+                                } else {
+                                    IconName::Plus
+                                },
+                                layout.bookmark_pad,
+                                bookmark_radius,
+                                layout.bookmark_icon_size,
+                                if compare_selected {
+                                    pal.accent
+                                } else {
+                                    rgba(0x0a0c_10cc).into()
+                                },
+                                if compare_selected {
+                                    pal.accent_fg
+                                } else {
+                                    rgb(0x00ff_ffff).into()
+                                },
+                                Some(if compare_selected {
+                                    pal.accent
+                                } else {
+                                    rgba(0xffff_ff44).into()
+                                }),
+                                None,
+                                None,
+                                move |_, _, cx| {
+                                    let vid = vid_for_compare.clone();
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.toggle_compare_video(&vid, cx);
+                                    });
+                                },
+                            ))
+                            .child(thumb_overlay_btn(
+                                bookmark_id,
+                                if is_bookmarked {
+                                    IconName::BookmarkCheck
+                                } else {
+                                    IconName::Bookmark
+                                },
+                                layout.bookmark_pad,
+                                bookmark_radius,
+                                layout.bookmark_icon_size,
+                                if is_bookmarked {
+                                    pal.spike_badge_bg
+                                } else {
+                                    rgba(0x0a0c_10cc).into()
+                                },
+                                if is_bookmarked {
+                                    pal.spike_badge_fg
+                                } else {
+                                    rgb(0x00ff_ffff).into()
+                                },
+                                None,
+                                None,
+                                None,
+                                move |_, _, cx| {
+                                    let target = Arc::clone(&item_for_bookmark);
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.toggle_bookmark(&target, cx);
+                                    });
+                                },
+                            ))
+                            .child(thumb_overlay_btn(
+                                watchlist_id,
+                                if channel_watched {
+                                    IconName::UserCheck
+                                } else {
+                                    IconName::UserPlus
+                                },
+                                layout.bookmark_pad,
+                                bookmark_radius,
+                                layout.bookmark_icon_size,
+                                if channel_watched {
+                                    pal.cyan
+                                } else {
+                                    rgba(0x0a0c_10cc).into()
+                                },
+                                if channel_watched {
+                                    pal.spike_badge_fg
+                                } else {
+                                    rgb(0x00ff_ffff).into()
+                                },
+                                None,
+                                None,
+                                None,
+                                move |_, window, cx| {
+                                    if window.has_active_dialog(cx) {
+                                        return;
+                                    }
+                                    let ch = WatchedChannel {
+                                        channel_id: item_for_watchlist.channel_id.clone(),
+                                        channel_title: item_for_watchlist.channel_title.clone(),
+                                        channel_handle: item_for_watchlist.channel_handle.clone(),
+                                        subs: item_for_watchlist.subs,
+                                        median_views: item_for_watchlist.median_views,
+                                        group_name: String::new(),
+                                        added_at_unix: chrono::Utc::now().timestamp(),
+                                    };
+                                    open_watchlist_batch_assign_dialog(&[ch], 1, window, cx);
+                                },
+                            ))
+                            .child(thumb_overlay_btn(
+                                hide_id,
+                                if is_hidden {
+                                    IconName::RotateCw
+                                } else {
+                                    IconName::EyeOff
+                                },
+                                layout.bookmark_pad,
+                                bookmark_radius,
+                                layout.bookmark_icon_size,
+                                if is_hidden {
+                                    pal.accent
+                                } else {
+                                    rgba(0x0a0c_10cc).into()
+                                },
+                                if is_hidden {
+                                    pal.accent_fg
+                                } else {
+                                    rgb(0x00ff_ffff).into()
+                                },
+                                None,
+                                (!is_hidden).then_some(pal.hot),
+                                Some(hide_tip),
+                                move |_, _, cx| {
+                                    let vid = vid_for_hide.clone();
+                                    let title = title_for_hide.clone();
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.toggle_hide_video(&vid, Some(&title), cx);
+                                    });
+                                },
+                            ))
                             .when_some(
                                 study_badge.filter(|&(st, has_note)| {
                                     st != StudyWorkflowStatus::ToStudy || has_note

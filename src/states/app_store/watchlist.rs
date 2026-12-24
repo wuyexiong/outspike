@@ -96,6 +96,7 @@ impl AppStore {
             return;
         }
         self.watchlist_focused_channel_id = normalized;
+        self.show_hidden_videos = false;
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
             let first = self.visible_outliers.front().cloned();
@@ -193,6 +194,7 @@ impl AppStore {
         }
         self.watchlist_group_filter = normalized;
         self.watchlist_focused_channel_id = None;
+        self.show_hidden_videos = false;
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
             let first = self.visible_outliers.front().cloned();

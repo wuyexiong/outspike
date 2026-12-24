@@ -13,8 +13,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    Styled as _, TestSupportExt as _, div, px,
 };
 use outspike_core::{
     i18n::{
@@ -27,6 +27,100 @@ use outspike_core::{
 };
 
 impl RadarGridView {
+    pub(super) fn render_hidden_toggle_button(
+        hidden_in_view: usize,
+        show_hidden: bool,
+        locale: Locale,
+        ctrl_h: Pixels,
+    ) -> impl IntoElement {
+        Button::new("btn-toggle-hidden-videos")
+            .h(ctrl_h)
+            .px(px(8.5))
+            .when(show_hidden, Button::primary)
+            .when(!show_hidden, Button::outline)
+            .icon(if show_hidden {
+                IconName::Eye
+            } else {
+                IconName::EyeOff
+            })
+            .label(radar::btn_hidden_count(locale, hidden_in_view))
+            .on_click(|_, _, cx| {
+                GlobalStore::get(cx).update(cx, |store, cx| {
+                    store.toggle_show_hidden_videos(cx);
+                });
+            })
+    }
+
+    pub(super) fn render_hidden_videos_banner(
+        hidden_in_view: usize,
+        locale: Locale,
+        pal: &OutspikePalette,
+        cx: &App,
+    ) -> impl IntoElement {
+        h_flex()
+            .id("hidden-videos-banner")
+            .test_support()
+            .w_full()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py(px(6.5))
+            .bg(pal.accent_soft)
+            .border_b_1()
+            .border_color(pal.accent)
+            .text_size(scaled_f32(11.5, cx))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .flex_1()
+                    .text_color(pal.text)
+                    .child(
+                        Icon::new(IconName::EyeOff)
+                            .size(px(13.5))
+                            .text_color(pal.accent),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(radar::hidden_banner_notice(locale, hidden_in_view)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        Button::new("btn-restore-view-hidden")
+                            .primary()
+                            .xsmall()
+                            .icon(IconName::RotateCw)
+                            .label(radar::btn_restore_all_hidden(locale, hidden_in_view))
+                            .on_click(|_, _, cx| {
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.restore_visible_hidden_videos(cx);
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("btn-exit-hidden-view")
+                            .outline()
+                            .xsmall()
+                            .label(radar::btn_exit_hidden_view(locale))
+                            .on_click(|_, _, cx| {
+                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                    store.set_show_hidden_videos(false, cx);
+                                });
+                            }),
+                    ),
+            )
+    }
+
     pub(super) fn render_direct_inspect_banner(
         banner: &DirectInspectBanner,
         direct_channel_watched: bool,
@@ -279,6 +373,8 @@ impl RadarGridView {
             watchlist_has_group_filter,
             watchlist_has_focused_channel,
             watchlist_duration_mode,
+            visible_hidden_count,
+            show_hidden_videos,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let (pack_info, pack_cached) = match store.active_scope() {
@@ -312,6 +408,8 @@ impl RadarGridView {
                 store.watchlist_group_filter.is_some(),
                 store.watchlist_focused_channel_id.is_some(),
                 store.watchlist_duration_mode,
+                store.visible_hidden_count(),
+                store.show_hidden_videos,
             )
         };
 
@@ -320,6 +418,7 @@ impl RadarGridView {
         } else {
             total_cached
         };
+        let all_hidden_in_view = !scanning && !show_hidden_videos && visible_hidden_count > 0;
 
         let (icon, headline, subtitle) = if scanning {
             (
@@ -330,6 +429,12 @@ impl RadarGridView {
                 } else {
                     progress_label.to_string()
                 },
+            )
+        } else if all_hidden_in_view {
+            (
+                IconName::EyeOff,
+                radar::empty_all_hidden_headline(locale).to_owned(),
+                radar::empty_all_hidden_sub(locale, visible_hidden_count),
             )
         } else if matches!(active_nav, NavTarget::SavedBookmarks)
             && saved_status_filter.is_some()
@@ -402,28 +507,37 @@ impl RadarGridView {
         };
 
         let show_saved_all_cta = !scanning
+            && !all_hidden_in_view
             && matches!(active_nav, NavTarget::SavedBookmarks)
             && saved_status_filter.is_some()
             && saved_total > 0;
         let show_wl_all_cta = !scanning
+            && !all_hidden_in_view
             && matches!(active_nav, NavTarget::ChannelWatchlist)
             && watchlist_total > 0
             && (watchlist_window_days.is_some()
                 || watchlist_has_group_filter
                 || watchlist_has_focused_channel
                 || watchlist_duration_mode != WatchlistDurationMode::All);
-        let show_wl_refresh_cta =
-            !scanning && matches!(active_nav, NavTarget::ChannelWatchlist) && watchlist_total > 0;
-        let show_wl_import_cta =
-            !scanning && matches!(active_nav, NavTarget::ChannelWatchlist) && watchlist_total == 0;
-        let show_settings_cta = !scanning && !has_api_key && scoped_cached_count == 0;
+        let show_wl_refresh_cta = !scanning
+            && !all_hidden_in_view
+            && matches!(active_nav, NavTarget::ChannelWatchlist)
+            && watchlist_total > 0;
+        let show_wl_import_cta = !scanning
+            && !all_hidden_in_view
+            && matches!(active_nav, NavTarget::ChannelWatchlist)
+            && watchlist_total == 0;
+        let show_settings_cta =
+            !scanning && !all_hidden_in_view && !has_api_key && scoped_cached_count == 0;
         let show_scout_cta = !scanning
+            && !all_hidden_in_view
             && has_api_key
             && !matches!(
                 active_nav,
                 NavTarget::SavedBookmarks | NavTarget::ChannelWatchlist
             );
         let show_reset_cta = !scanning
+            && !all_hidden_in_view
             && scoped_cached_count > 0
             && !matches!(
                 active_nav,
@@ -480,6 +594,38 @@ impl RadarGridView {
                         h_flex()
                             .gap_2()
                             .mt_1()
+                            .when(all_hidden_in_view, |el| {
+                                el.child(
+                                    Button::new("empty-show-hidden")
+                                        .outline()
+                                        .h(cta_h)
+                                        .icon(IconName::Eye)
+                                        .label(radar::btn_hidden_count(
+                                            locale,
+                                            visible_hidden_count,
+                                        ))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                store.set_show_hidden_videos(true, cx);
+                                            });
+                                        }),
+                                )
+                                .child(
+                                    Button::new("empty-restore-all-hidden")
+                                        .primary()
+                                        .h(cta_h)
+                                        .icon(IconName::RotateCw)
+                                        .label(radar::btn_restore_all_hidden(
+                                            locale,
+                                            visible_hidden_count,
+                                        ))
+                                        .on_click(|_, _, cx| {
+                                            GlobalStore::get(cx).update(cx, |store, cx| {
+                                                store.restore_visible_hidden_videos(cx);
+                                            });
+                                        }),
+                                )
+                            })
                             .when(show_saved_all_cta, |el| {
                                 el.child(
                                     Button::new("empty-saved-show-all")

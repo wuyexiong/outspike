@@ -56,6 +56,7 @@ pub struct CreatorLabView {
     my_channel_input: Entity<InputState>,
     wall_sort: PackagingWallSort,
     wall_show_all: bool,
+    wall_show_hidden: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -96,6 +97,7 @@ impl CreatorLabView {
                         this.last_channel_id = Some(cid.clone());
                         this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
                         this.wall_show_all = false;
+                        this.wall_show_hidden = false;
                     }
                     cx.notify();
                 }
@@ -127,6 +129,7 @@ impl CreatorLabView {
             my_channel_input,
             wall_sort: PackagingWallSort::Multiplier,
             wall_show_all: false,
+            wall_show_hidden: false,
             _subscriptions: subscriptions,
         }
     }

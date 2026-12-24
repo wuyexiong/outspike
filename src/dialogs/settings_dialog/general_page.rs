@@ -5,7 +5,7 @@ use crate::theme::{
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, Sizable as _, StyledExt as _, WindowExt as _,
+    Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     dialog::DialogFooter,
     form::{Field, Form},
@@ -17,7 +17,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Styled as _,
+    TestSupportExt as _, Window, div, px,
 };
 use outspike_core::{
     i18n::{Locale, os_credential_vault_name, tr},
@@ -275,6 +276,7 @@ impl SettingsFormView {
         let ctrl_h = scaled_px(FORM_CONTROL_HEIGHT, cx);
         let r_card = card_radius(cx);
         let vault_name = os_credential_vault_name(locale);
+        let hidden_count = cx.global::<GlobalStore>().read(cx).hidden_videos_count();
 
         let key_badge_text: String = if self.env_key_active {
             tr::dialogs::settings_key_badge_env(locale, ENV_YOUTUBE_API_KEY)
@@ -538,11 +540,86 @@ impl SettingsFormView {
                     )
                     .child(
                         div()
-                            .font_family(mono_font)
+                            .font_family(mono_font.clone())
                             .text_size(scaled_f32(10.8, cx))
                             .text_color(pal.text_muted)
                             .truncate()
                             .child(self.db_display_path.clone()),
+                    ),
+            )
+            .child(
+                // Hidden Video Cards Global Reset Box
+                h_flex()
+                    .id("settings-hidden-videos-box")
+                    .test_support()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .p_3()
+                    .rounded(r_card)
+                    .bg(pal.bg_elevated)
+                    .border_1()
+                    .border_color(pal.border)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .text_size(scaled_f32(12.0, cx))
+                                    .font_bold()
+                                    .text_color(pal.text)
+                                    .child(Icon::new(IconName::EyeOff).size(px(14.0)))
+                                    .child(tr::dialogs::settings_hidden_box_title(locale)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(scaled_f32(11.0, cx))
+                                    .text_color(pal.text_muted)
+                                    .child(tr::dialogs::settings_hidden_box_desc(locale)),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("settings-hidden-count-badge")
+                                    .test_support()
+                                    .font_family(mono_font)
+                                    .text_size(scaled_f32(11.5, cx))
+                                    .font_bold()
+                                    .text_color(if hidden_count > 0 {
+                                        pal.accent
+                                    } else {
+                                        pal.text_muted
+                                    })
+                                    .child(tr::dialogs::settings_hidden_count_badge(
+                                        locale,
+                                        hidden_count,
+                                    )),
+                            )
+                            .child(
+                                Button::new("btn-settings-restore-all-hidden")
+                                    .outline()
+                                    .small()
+                                    .h(scaled_px(px(26.0), cx))
+                                    .px(px(9.0))
+                                    .icon(IconName::RotateCw)
+                                    .disabled(hidden_count == 0)
+                                    .label(tr::dialogs::settings_btn_restore_all_hidden(locale))
+                                    .on_click(|_, _, cx| {
+                                        GlobalStore::get(cx).update(cx, |store, cx| {
+                                            store.clear_all_hidden_videos(cx);
+                                        });
+                                    }),
+                            ),
                     ),
             )
     }

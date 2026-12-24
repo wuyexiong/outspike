@@ -2,6 +2,7 @@
 
 mod cache_quota;
 mod forensics_creator;
+mod hidden_videos;
 mod notes_swipes;
 mod outliers_packs;
 mod watchlist_db;
@@ -19,6 +20,10 @@ pub use forensics_creator::{
     list_recent_lookups, load_cached_teardown_record, load_teardown_materials, save_hot_comments,
     save_transcript, set_self_channel_dna_flag, upsert_channel_dna_profile, upsert_recent_lookup,
     upsert_video_forensics_ext,
+};
+pub use hidden_videos::{
+    clear_hidden_videos, hide_video, is_video_hidden, list_hidden_video_ids, unhide_video,
+    unhide_videos_batch,
 };
 pub use notes_swipes::{
     delete_swipe_atom, delete_video_study_note, get_video_study_note, list_all_video_study_notes,
@@ -177,6 +182,12 @@ CREATE TABLE IF NOT EXISTS swipe_atoms (
     created_at_unix     INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_swipe_atoms_kind ON swipe_atoms(atom_kind, created_at_unix DESC);
+
+CREATE TABLE IF NOT EXISTS hidden_videos (
+    video_id            TEXT PRIMARY KEY,
+    hidden_at_unix      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hidden_videos_at ON hidden_videos(hidden_at_unix DESC);
 ";
 
 /// Opens an on-disk SQLite connection with `WAL` concurrency pragmas, creates all 6 PRD tables,

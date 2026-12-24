@@ -663,3 +663,31 @@ zh_cn = "未找到匹配的配色主题。"
 zh_tw = "找不到符合的配色主題。"
 ja = "一致するカラーテーマが見つかりません。"
 ko = "일치하는 컬러 테마가 없습니다."
+
+[settings_hidden_box_title]
+en = "Hidden Video Cards"
+zh_cn = "已隐藏的视频卡片"
+zh_tw = "已隱藏的影片卡片"
+ja = "非表示の動画カード"
+ko = "숨겨진 동영상 카드"
+
+[settings_hidden_box_desc]
+en = "Hidden videos stay filtered out across every channel and future scan until restored."
+zh_cn = "被隐藏的视频会在所有频道与后续刷新扫描中保持屏蔽，随时可一键恢复。"
+zh_tw = "被隱藏的影片會在所有頻道與後續重新整理掃描中保持屏蔽，隨時可一鍵恢復。"
+ja = "非表示にした動画はすべてのチャンネルや今後の再スキャンでも除外され、いつでも復元できます。"
+ko = "숨긴 동영상은 모든 채널과 향후 스캔에서도 계속 제외되며 언제든 복원할 수 있습니다."
+
+[settings_hidden_count_badge]
+en = "{count} hidden"
+zh_cn = "{count} 个已隐藏"
+zh_tw = "{count} 部已隱藏"
+ja = "{count} 件非表示"
+ko = "{count}개 숨김"
+
+[settings_btn_restore_all_hidden]
+en = "Restore All"
+zh_cn = "全部恢复"
+zh_tw = "全部恢復"
+ja = "すべて復元"
+ko = "모두 복원"

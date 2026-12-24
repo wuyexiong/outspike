@@ -432,3 +432,24 @@ zh_cn = "已生成 {title} 作者档案：{samples} 期成熟样本（视觉墙 
 zh_tw = "已產生 {title} 創作者檔案：{samples} 支成熟樣本（視覺牆 {wall} 支）。"
 ja = "{title} の研究室プロファイル完了：定着サンプル {samples} 本（サムネ壁 {wall} 本）。"
 ko = "{title} 크리에이터 랩 완료: 성숙 표본 {samples}편 (패키징 월 {wall}편)."
+
+[wall_hidden_toggle]
+en = "Hidden ({count})"
+zh_cn = "已隐藏 ({count})"
+zh_tw = "已隱藏 ({count})"
+ja = "非表示 ({count})"
+ko = "숨김 ({count})"
+
+[wall_restore_all]
+en = "Restore All ({count})"
+zh_cn = "全部恢复 ({count})"
+zh_tw = "全部恢復 ({count})"
+ja = "すべて復元 ({count})"
+ko = "모두 복원 ({count})"
+
+[wall_all_hidden_empty]
+en = "All videos on this channel's packaging wall are hidden ({count})."
+zh_cn = "该频道视觉墙中的视频已全部隐藏（共 {count} 条）。"
+zh_tw = "該頻道視覺牆中的影片已全部隱藏（共 {count} 支）。"
+ja = "このチャンネルのサムネ壁の動画はすべて非表示です（{count} 件）。"
+ko = "이 채널 패키징 월의 동영상이 모두 숨겨졌습니다 ({count}개)."

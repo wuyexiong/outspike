@@ -47,6 +47,7 @@ pub(super) struct GridSlotRenderCtx {
     pub locale: Locale,
     pub emphasize_vph: bool,
     pub compact_180px: bool,
+    pub show_hidden_videos: bool,
 }
 
 fn splitmix64(mut x: u64) -> u64 {
@@ -145,6 +146,7 @@ fn render_grid_slot(slot: Option<&GridSlot>, ctx: &GridSlotRenderCtx) -> AnyElem
             let card = OutlierCard::new(Arc::clone(item), is_sel, ctx.locale)
                 .with_compare_selected(is_cmp)
                 .with_channel_watched(is_ch_watched)
+                .with_hidden(ctx.show_hidden_videos)
                 .with_emphasize_vph(ctx.emphasize_vph)
                 .with_layout(ctx.card_layout)
                 .with_image_cache(ctx.thumb_cache.clone())

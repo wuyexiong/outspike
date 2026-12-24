@@ -248,15 +248,21 @@ impl RadarGridView {
     }
 
     /// Scenario 1 (`NavTarget::OutlierScout`): Low-subscriber outlier filter toolbar.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Filter bar takes immutable mode, view, hidden-count, and theme props without re-reading GlobalStore."
+    )]
     pub(super) fn render_outlier_filter_bar(
         &self,
         radar_view_mode: RadarViewMode,
         include_long: bool,
+        hidden_state: (usize, bool),
         locale: Locale,
         has_filter_overrides: bool,
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let (hidden_in_view, show_hidden) = hidden_state;
         let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let sw = |w: f32| scaled_px(px(w), cx);
         let (subs_w, mult_w, lang_w, win_w, cap_w, style_w, sort_w) = if locale.is_cjk() {
@@ -398,6 +404,14 @@ impl RadarGridView {
                             .menu_width(sw(210.0))
                             .title_prefix(format!("{}: ", radar::filter_sort_by(locale))),
                     ))
+                    .when(hidden_in_view > 0 || show_hidden, |el| {
+                        el.child(Self::render_hidden_toggle_button(
+                            hidden_in_view,
+                            show_hidden,
+                            locale,
+                            ctrl_h,
+                        ))
+                    })
                     .child(Self::render_view_mode_switcher(
                         radar_view_mode,
                         locale,
@@ -424,16 +438,22 @@ impl RadarGridView {
 
     /// Scenario 2 (`NavTarget::FreshBreakouts`): Short-window (`24h / 5d / 7d / 14d`) velocity toolbar
     /// without `180d/365d` or `min_multiplier` clutter.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Fresh filter bar takes immutable window, view, hidden-count, and theme props."
+    )]
     pub(super) fn render_fresh_filter_bar(
         &self,
         window_and_long: (u32, bool),
         radar_view_mode: RadarViewMode,
+        hidden_state: (usize, bool),
         locale: Locale,
         has_filter_overrides: bool,
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let (max_age_days, include_long) = window_and_long;
+        let (hidden_in_view, show_hidden) = hidden_state;
         let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let r_ctrl = control_radius(cx);
         let r_inner = pill_radius(4.0, cx);
@@ -568,6 +588,14 @@ impl RadarGridView {
                             .menu_width(sw(210.0))
                             .title_prefix(format!("{}: ", radar::filter_sort_by(locale))),
                     ))
+                    .when(hidden_in_view > 0 || show_hidden, |el| {
+                        el.child(Self::render_hidden_toggle_button(
+                            hidden_in_view,
+                            show_hidden,
+                            locale,
+                            ctrl_h,
+                        ))
+                    })
                     .child(Self::render_view_mode_switcher(
                         radar_view_mode,
                         locale,
@@ -580,16 +608,22 @@ impl RadarGridView {
     }
 
     /// Scenario 4 (`NavTarget::SavedBookmarks`): Clean single-row study pipeline toolbar without discovery caps.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Saved toolbar takes immutable workflow counts, hidden-count, view mode, and theme props."
+    )]
     pub(super) fn render_saved_toolbar(
         &self,
         active_filter: Option<StudyWorkflowStatus>,
         counts: (usize, usize, usize, usize),
         radar_view_mode: RadarViewMode,
+        hidden_state: (usize, bool),
         locale: Locale,
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let (total, to_study, adaptable, produced) = counts;
+        let (hidden_in_view, show_hidden) = hidden_state;
         let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let sw = |w: f32| scaled_px(px(w), cx);
         let (style_w, sort_w) = if locale.is_cjk() {
@@ -689,6 +723,14 @@ impl RadarGridView {
                             .menu_width(sw(210.0))
                             .title_prefix(format!("{}: ", radar::filter_sort_by(locale))),
                     ))
+                    .when(hidden_in_view > 0 || show_hidden, |el| {
+                        el.child(Self::render_hidden_toggle_button(
+                            hidden_in_view,
+                            show_hidden,
+                            locale,
+                            ctrl_h,
+                        ))
+                    })
                     .child(Self::render_view_mode_switcher(
                         radar_view_mode,
                         locale,

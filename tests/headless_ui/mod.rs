@@ -2,6 +2,7 @@ mod bootstrap_layout;
 mod compare_dossier;
 mod creator_lab;
 mod forensics_inspector;
+mod hidden_videos;
 mod navigation_v1;
 mod radar_modes;
 mod radar_packs_export;

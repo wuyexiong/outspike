@@ -32,6 +32,7 @@ fn sqlite_six_tables_wal_and_niche_pack_crud_work_idempotently() -> TestResult {
     let expected_tables = [
         "api_cache",
         "channel_dna_profiles",
+        "hidden_videos",
         "niche_packs",
         "quota_ledger",
         "recent_lookups",
@@ -823,6 +824,57 @@ fn v1_dual_pool_isolation_legacy_migration_pinning_and_builtin_seed_customizatio
     let watch_pools = find_pools("vid_watch_only").ok_or("watch row")?;
     assert!(!watch_pools.in_outlier_pool);
     assert!(!watch_pools.in_fresh_pool);
+
+    Ok(())
+}
+
+#[test]
+fn hidden_videos_persist_across_cache_clear_and_rescans() -> TestResult {
+    let conn = outspike_storage::db::open_in_memory_db()?;
+
+    // Reject empty IDs cleanly
+    assert!(outspike_storage::db::hide_video(&conn, "   ").is_err());
+    assert!(!outspike_storage::db::is_video_hidden(&conn, "vid_h1")?);
+
+    // Idempotent hide + listing
+    assert!(outspike_storage::db::hide_video(&conn, "vid_h1")?);
+    assert!(!outspike_storage::db::hide_video(&conn, "vid_h1")?);
+    assert!(outspike_storage::db::hide_video(&conn, "vid_h2")?);
+    assert!(outspike_storage::db::hide_video(&conn, "vid_h3")?);
+    assert!(outspike_storage::db::is_video_hidden(&conn, "vid_h1")?);
+    assert_eq!(outspike_storage::db::list_hidden_video_ids(&conn)?.len(), 3);
+
+    // Clearing transient scan cache & committing fresh scan results must NEVER clear hidden_videos
+    let sample = make_test_outlier("vid_h1", "UC_HIDE_1", "indie_saas");
+    outspike_storage::db::commit_scan_results_for_mode(
+        &conn,
+        "indie_saas",
+        outspike_core::models::RadarMode::Outlier,
+        &[sample],
+        &[],
+    )?;
+    let _ = outspike_storage::db::clear_transient_scan_cache(&conn)?;
+    assert!(outspike_storage::db::is_video_hidden(&conn, "vid_h1")?);
+    assert_eq!(outspike_storage::db::list_hidden_video_ids(&conn)?.len(), 3);
+
+    // Single unhide + batch unhide + clear all
+    assert!(outspike_storage::db::unhide_video(&conn, "vid_h1")?);
+    assert!(!outspike_storage::db::unhide_video(&conn, "vid_h1")?);
+    assert!(!outspike_storage::db::is_video_hidden(&conn, "vid_h1")?);
+
+    let batch_removed = outspike_storage::db::unhide_videos_batch(
+        &conn,
+        &["vid_h2".to_owned(), "nonexistent".to_owned()],
+    )?;
+    assert_eq!(batch_removed, 1);
+    assert_eq!(
+        outspike_storage::db::list_hidden_video_ids(&conn)?,
+        vec!["vid_h3".to_owned()]
+    );
+
+    let cleared = outspike_storage::db::clear_hidden_videos(&conn)?;
+    assert_eq!(cleared, 1);
+    assert_eq!(outspike_storage::db::list_hidden_video_ids(&conn)?.len(), 0);
 
     Ok(())
 }

@@ -698,6 +698,37 @@ impl AppStore {
         items
     }
 
+    fn apply_hidden_partition(
+        &mut self,
+        candidates: Vec<Arc<VideoOutlier>>,
+    ) -> Vec<Arc<VideoOutlier>> {
+        if self.hidden_video_ids.is_empty() {
+            self.visible_hidden_ids.clear();
+            self.show_hidden_videos = false;
+            return candidates;
+        }
+        let mut normal = Vec::with_capacity(candidates.len());
+        let mut hidden = Vec::new();
+        for item in candidates {
+            if self.hidden_video_ids.contains(&item.video_id) {
+                hidden.push(item);
+            } else {
+                normal.push(item);
+            }
+        }
+        self.visible_hidden_ids = hidden.iter().map(|v| v.video_id.clone()).collect();
+        if self.show_hidden_videos {
+            if hidden.is_empty() {
+                self.show_hidden_videos = false;
+                normal
+            } else {
+                hidden
+            }
+        } else {
+            normal
+        }
+    }
+
     pub(super) fn recompute_visible_snapshot(&mut self) {
         let mut effective_spec = self.filters.clone();
         effective_spec.pack_id = None;
@@ -715,6 +746,7 @@ impl AppStore {
                 &effective_spec,
                 &self.study_notes,
             );
+            let direct_items = self.apply_hidden_partition(direct_items);
             let unique_channels: HashSet<&str> =
                 direct_items.iter().map(|v| v.channel_id.as_str()).collect();
             self.visible_channel_count = unique_channels.len();
@@ -739,6 +771,7 @@ impl AppStore {
                 &effective_spec,
                 &self.study_notes,
             );
+            let saved_items = self.apply_hidden_partition(saved_items);
             let unique_channels: HashSet<&str> =
                 saved_items.iter().map(|v| v.channel_id.as_str()).collect();
             self.visible_channel_count = unique_channels.len();
@@ -751,6 +784,7 @@ impl AppStore {
         // focus, duration, hourly recency, and user-chosen Watchlist sort over `known_outliers`.
         if matches!(list_nav, NavTarget::ChannelWatchlist) {
             let wl_items = self.compute_watchlist_visible_outliers(&effective_spec);
+            let wl_items = self.apply_hidden_partition(wl_items);
             let unique_channels: HashSet<&str> =
                 wl_items.iter().map(|v| v.channel_id.as_str()).collect();
             self.visible_channel_count = unique_channels.len();
@@ -801,7 +835,35 @@ impl AppStore {
             NavTarget::RecentLookups | NavTarget::SwipeLibrary => Vec::new(),
         };
 
-        let filtered = apply_local_filters(&source_pool, &effective_spec);
+        let filtered = if self.hidden_video_ids.is_empty() {
+            self.visible_hidden_ids.clear();
+            self.show_hidden_videos = false;
+            apply_local_filters(&source_pool, &effective_spec)
+        } else {
+            let mut normal_source = Vec::with_capacity(source_pool.len());
+            let mut hidden_source = Vec::new();
+            for item in source_pool {
+                if self.hidden_video_ids.contains(&item.video_id) {
+                    hidden_source.push(item);
+                } else {
+                    normal_source.push(item);
+                }
+            }
+            let mut hidden_spec = effective_spec.clone();
+            hidden_spec.max_per_channel = 0;
+            let hidden_filtered = apply_local_filters(&hidden_source, &hidden_spec);
+            self.visible_hidden_ids = hidden_filtered.iter().map(|v| v.video_id.clone()).collect();
+            if self.show_hidden_videos {
+                if hidden_filtered.is_empty() {
+                    self.show_hidden_videos = false;
+                    apply_local_filters(&normal_source, &effective_spec)
+                } else {
+                    hidden_filtered
+                }
+            } else {
+                apply_local_filters(&normal_source, &effective_spec)
+            }
+        };
         let unique_channels: HashSet<&str> =
             filtered.iter().map(|v| v.channel_id.as_str()).collect();
         self.visible_channel_count = unique_channels.len();
