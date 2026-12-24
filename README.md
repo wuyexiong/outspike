@@ -7,8 +7,8 @@
 
 <h1 align="center">Outspike</h1>
 <p align="center">
-  <strong>Native 120Hz YouTube outlier scout &amp; forensic teardown studio, written in Rust.</strong><br />
-  Hunt low-subscriber breakouts (<code>5x--500x</code>) with zero subscriptions (BYOK) and 100% local-first privacy.
+  <strong>Native 120Hz YouTube outlier radar, channel watchlist &amp; forensic teardown studio, written in Rust.</strong><br />
+  Spot <code>3.5x--500x+</code> low-subscriber breakouts and <code>24h--14d</code> surging trends &middot; BYOK <code>$0/mo</code> &middot; 100% local-first Desktop + CLI.
 </p>
 
 <div align="center">
@@ -20,6 +20,7 @@
   </a>
   <img alt="Rust 1.100" src="https://img.shields.io/badge/Rust-1.100-0D1117?style=flat&amp;logo=rust" />
   <img alt="GPUI Kit 1.0" src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz)-06B6D4?style=flat" />
+  <img alt="5 Languages" src="https://img.shields.io/badge/i18n-EN_%7C_%E7%AE%80_%7C_%E7%B9%81_%7C_%E6%97%A5_%7C_%ED%95%9C-1D4ED8?style=flat" />
   <img alt="Pricing BYOK $0/mo" src="https://img.shields.io/badge/pricing-BYOK_$0%2Fmo-D97706?style=flat" />
   <a href="#license">
     <img alt="License MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%2FApache--2.0-3B82F6?style=flat" />
@@ -37,7 +38,8 @@
 
 <p align="center">
   <a href="#why-outspike">Why Outspike</a> &middot;
-  <a href="#features">Features</a> &middot;
+  <a href="#four-workflow-creator-studio">4-Step Workflow</a> &middot;
+  <a href="#headless-cli-outspike-cli">Headless CLI</a> &middot;
   <a href="#themes-scaling--dynamic-app-icons">Themes &amp; Icons</a> &middot;
   <a href="#install">Install</a> &middot;
   <a href="#1-minute-free-byok-setup-youtube-data-api-v3">1-Min Setup</a> &middot;
@@ -49,7 +51,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/workbench-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshots/workbench-light.png" />
-    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike three-pane 120Hz native desktop workbench showing sidebar niche packs, outlier radar grid, and forensic teardown inspector" />
+    <img src="docs/assets/screenshots/workbench-dark.png" width="860" alt="Outspike v0.2.0 native 120Hz desktop workbench showing 7-item intent sidebar, pinned niche scope bar, 4-column outlier cover grid, and multi-video topic compare & SourceDossier action bar" />
   </picture>
 </p>
 
@@ -61,117 +63,176 @@
 
 ## Why Outspike
 
-> **Tired of paying $29--$79/month for sluggish web tools just to spot YouTube outliers? Outspike brings the entire discovery-to-teardown loop into a native Rust workstation for $0/month.**
+> **Tired of paying $29--$79/month for sluggish web dashboards just to research YouTube topics? Outspike puts the entire discovery -> channel tracking -> retention teardown -> AI dossier loop into a native Rust workstation for $0/month.**
 
-Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- giant creators get 200K views from routine uploads regardless of topic or packaging. The real proof of **validated topic + high-CTR cover/title curiosity gap + opening 45s retention hook** lives on **low-subscriber channels (500 to 30,000 subs)** whose single long-form upload surges **5x to 500x above their own 15-upload median**.
+Studying 1,000,000-subscriber channels introduces severe **Subscriber Bias** -- giant creators get 200K views from routine uploads regardless of packaging. True topic demand, cover/title curiosity gap, and opening-45s retention proof show up when **a small channel (`500--50,000` subs) surges `3.5x--500x+` above its own 15-upload median**, or when a fresh upload rockets in **hourly `VPH` velocity** within days of publishing.
 
-What Outspike gives you out of the box:
-
-- **Native 120Hz desktop speed.** Built with Rust + GPUI (`Metal` / `Direct3D 11` / `Vulkan`), zero Electron, zero Tokio bloat, and static-CRT Windows builds with no VC++ Redistributable required.
+- **Native 120Hz desktop speed.** Built with Rust + GPUI (`Metal` / `Direct3D 11` / `Vulkan`), bounded LRU GPU texture budgets, zero Electron, zero Tokio overhead, and static-CRT Windows binaries (no VC++ Redistributable needed).
 - **Anti-noise outlier math.** Automatically drops Shorts (`<180s`) and intercepts Google Ads paid-promotion spikes (`likes / views < 0.15%`, while preserving creators who hide public like counts).
-- **End-to-end forensic teardown loop.** Audit the 15-upload baseline chart, test cover typography at real `180px` mobile feed scale, read SQLite-cached Top 20 hot comments, isolate the `00:00 - 00:45` opening hook transcript at `0` API quota, and copy ready-to-paste AI prompts in one click.
-- **Pay $0/month forever.** Bring your own free Google Cloud YouTube Data API v3 key (10,000 free units/day). Batching (`1 unit` per 50 items) + 24-hour SQLite WAL caching stretches that quota to 15+ deep scans per day.
-- **100% local-first privacy.** Zero cloud servers, zero telemetry, zero plaintext keys on disk -- API keys stay encrypted via machine-bound `AES-256-GCM` (`0600` vault on macOS, zero Keychain password prompts), `Windows Credential Manager` (DPAPI), `Linux Secret Service`, or optional zero-disk `OUTSPIKE_YOUTUBE_API_KEY` env injection.
+- **Complete 4-step creator workflow.** Move seamlessly from **Dual-Engine Discovery** (`Outlier Scout` + `Fresh Breakouts`) and **Split Channel Watchlist / Creator Lab** into a **`1080px` Focused Video Detail Studio**, **Atomic Swipe Library**, and **Headless CLI (`outspike-cli`)**.
+- **Pay $0/month forever.** Connect your own free Google Cloud YouTube Data API v3 key (`10,000` free units/day). 50-item API batching (`1 unit` per 50 videos), 24-hour SQLite WAL caching, and `0`-quota RSS fast scans stretch free quota to 15+ deep scans every day.
+- **100% local-first privacy & 5 languages.** Zero cloud servers, zero telemetry, encrypted local secret vault (or zero-disk `OUTSPIKE_YOUTUBE_API_KEY` env mode), and instant zero-reload UI + AI prompt switching across **English, 简体中文, 繁體中文, 日本語, and 한국어** (`Cmd+L` / `Ctrl+L`).
 
 <details>
 <summary>Compare Outspike vs commercial web SaaS and ad-hoc scrapers</summary>
 
 <br />
 
-| Dimension | Commercial Web SaaS (`1of10`, `TubeLab`, `Viewstats Pro`) | Ad-Hoc CLI Scrapers / Extensions | **Outspike (Open-Source Native Studio)** |
+| Dimension | Commercial Web SaaS (`1of10`, `TubeLab`, `Viewstats Pro`) | Ad-Hoc CLI Scrapers / Extensions | **Outspike (Open-Source Native Studio + CLI)** |
 | :--- | :--- | :--- | :--- |
-| **Monthly Cost** | `$29` to `$79 / month` recurring subscription | Free, brittle, manual CSV wrangling | **$0 / month (BYOK free YouTube Data API v3 quota)** |
-| **Baseline Accuracy** | Often skewed by Shorts or paid ad traffic | Rarely computes true per-channel medians | **Excludes Shorts (`<180s`), rejects paid-ad spikes (`<0.15%`), computes true 15-upload long-form median** |
-| **Teardown Workflow** | Discovery grid only; copy-pasting links elsewhere | Raw JSON dumps without visual inspection | **Full-Width Focused Video Detail Studio (`1080px` Hero + 4 Wide Tabs): clickable 15-bar chart, cleaned description links, `180px` mobile stage, Top 20 hot comments, `StoryBlueprint` acts + `?t=` jumps, 4 AI prompt templates** |
-| **Runtime & Feel** | Heavy browser DOM lag on large cover grids | Terminal text only | **Native Metal / Direct3D 11 / Vulkan 120Hz virtualized grid** |
-| **Privacy & Data** | Searches and watchlists tracked on vendor cloud | Plaintext keys in `.env` files | **100% local SQLite (`WAL`) + encrypted secret vault / zero-disk env + zero telemetry** |
+| **Monthly Cost** | `$29` to `$79 / month` recurring subscription | Free, brittle, manual CSV wrangling | **`$0 / month` (BYOK free YouTube Data API v3 quota)** |
+| **Discovery & Tracking** | Single discovery grid; limited channel health hygiene | Raw search dumps without baselines | **Isolated `Outlier Scout` + `Fresh Breakouts` VPH table, 80-seed Split Watchlist (`0`-quota RSS + dormant pruning), and 50-upload `Creator Lab`** |
+| **Baseline Purity** | Skewed by Shorts or Google Ads paid traffic | Rarely computes per-channel medians | **Excludes Shorts (`<180s`), rejects paid-ad spikes (`<0.15%`), computes true 15-upload long-form median & Velocity Multiplier** |
+| **Teardown Depth** | Card browsing only; copy-pasting links elsewhere | Terminal text without visual inspection | **Full-Width `1080px` Video Detail Studio: `180px` feed blind test, clickable 15-bar chart, cleaned links, `Most Replayed` curve + Storyboard, `StoryBlueprint`, 4 AI prompts** |
+| **Automation & Privacy** | Searches and watchlists tracked on vendor cloud | Plaintext keys in `.env` files | **100% local SQLite (`WAL`) + encrypted vault + `outspike-cli` & tool-agnostic `SourceDossier` JSON/Markdown pipeline** |
 
 </details>
 
 ---
 
-## Features
+## Four-Workflow Creator Studio
 
-### Outlier Radar & Dual-Track Funnel
+### 1. Dual-Engine Breakout Discovery (`Outlier Scout` + `Fresh Breakouts`)
+
+<p align="center">
+  <img src="docs/assets/screenshots/fresh-leaderboard.png" width="860" alt="Outspike Fresh Breakouts workbench showing 24h to 14d short-window pills, pre-scan quota estimator, and 120Hz Compact Leaderboard Table sorted by hourly VPH velocity" />
+</p>
+
+- **Two Physically Isolated Discovery Pools**:
+  - **Outlier Scout** (shown in the top hero) targets small channels (`<= 50K` subs) breaking out `3.5x--500x+` above their 15-upload long-form median in a 16:9 **Cover Wall Grid** -- catching single mega-spikes, multi-hit **STREAK** newcomers, and zero-extra-quota `MINED` sibling hits.
+  - **Fresh Breakouts** (above) surfaces what is surging *right now* across `24h / 5d / 7d / 14d` windows in a 120Hz **Compact Leaderboard Table**, ranking 15+ videos per screen by hourly **`VPH`** and **Velocity Multiplier** (`VPH` vs channel median velocity) with a **Top-45 Channel Quota Guardrail** (`~660` units/scan).
+- **Pinned Niche Scope Bar & Transparent Quota Pill**: Switch across `All` or your pinned Niche Packs in one click, inspect cache freshness and exact pre-scan API unit estimates before spending a single unit, and re-filter cached pools by subs, multiplier, window, language, or style in `<1 ms` at `0` quota.
+- **Universal `Cmd+K` Routing & 1-Click Pack Promotion**: Type to filter locally, press `Enter` to run an ad-hoc keyword blitz (and promote winning queries via `+ Save as Pack`), paste any YouTube video URL/ID for direct teardown, or paste `@handle` to open Creator Lab.
 
 <table>
   <tr>
-    <td width="52%"><img src="docs/assets/screenshots/card-radar-grid.png" width="440" alt="Outspike outlier radar grid with filter bar, mega-spike badges, MINED sibling badges, and 1-click CSV/JSON export" /></td>
+    <td width="52%">
+      <img src="docs/assets/screenshots/card-pack-builder.png" width="440" alt="Outspike Dual-Track Niche Pack Builder showing side-by-side Outlier Scout hook seeds and Fresh Breakouts topic anchors with per-seed switches and live quota preview" />
+    </td>
     <td width="48%">
-      <b>Four-stage low-quota outlier funnel</b>
+      <b>9 Built-in Verticals &amp; Dual-Track Pack Builder (<code>Cmd+N</code>)</b>
       <ul>
-        <li><b>Intent-First 7-Item Primary Sidebar &amp; Physically Isolated Dual Pools</b>: navigate directly by creator intent in the fixed 7-item primary sidebar (<b>Outlier Scout</b>, <b>Fresh Breakouts</b>, <b>Watchlist</b> + <b>Saved</b>, <b>Swipe Elements</b>, <b>My Channel</b>, <b>Recent Direct</b>); <b>Outlier Scout</b> (<code>order=relevance</code> + dual-layer packaging hooks &amp; sub-niche seeds, <code>&lt;= 50K</code> subs, <code>&gt;= 3.5x</code> median, default <b>Cover Wall Grid</b>) and <b>Fresh Breakouts</b> (dedicated <code>24h / 5d / 7d / 14d</code> pill toolbar propagated straight to YouTube API <code>publishedAfter</code> with <code>order=viewCount</code> + explicit 1--3 word topic seeds, default <code>Any (0.0)</code> cumulative multiplier, optional <code>&gt;20m</code> deep long-form search toggle, <b>Top-45 High-VPH Channel Quota Guardrail</b> at <code>~650--700</code> units, and default 120Hz <b>Compact Leaderboard Table</b>) maintain physically isolated SQLite (<code>in_outlier_pool</code> / <code>in_fresh_pool</code>) and memory pools with zero cross-contamination; computes both cumulative <code>Outlier Multiplier</code> and relative <b>Velocity Multiplier</b> (<code>VPH</code> vs recent 15-upload median velocity) across cards, Detail Studio, exports, and sorting</li>
-        <li><b>Dual-track scoring</b> catches both single-video <code>3.5x--500x+</code> mega-spikes and young <b>STREAK</b> winners maintaining surging views-to-subs ratios across 4+ uploads</li>
-        <li><b>Zero-extra-quota deep-mining (<code>MINED</code>)</b> surfaces hidden sibling hits while auditing each channel's last 15 long-form uploads</li>
-        <li><b>Creator Lab, Split Master-Detail Watchlist Roster, 80-Channel Curated Seeds, 0-Quota RSS Fast Scan &amp; Batch Dormant Pruning</b>: open any creator's <code>Lab</code> button or paste <code>@handle</code> in <code>Cmd+K</code> to run a 3-unit 50-upload DNA audit (<code>Top 20% vs Bottom 20%</code> contrast, repeatable series clusters, breakout inflection, 20-cover Packaging Wall, and <code>My Channel</code> benchmarking); manage 200--500+ tracked creators in a dedicated <b>Master-Detail Split Watchlist Workbench</b> (standardized <code>30px</code> horizontal group capsule rail + <code>28px</code> segmented filter rail, collapsible left 120Hz virtualized channel roster with instant search &amp; 5 sort modes, click any channel row to focus the right video stream on that creator or click <code>Lab</code> for DNA teardown); seed your Watchlist in 1 click from the built-in <b>5-Group / 80-Channel Curated Vertical Seed Catalog</b> (<code>AI &amp; Agents</code>, <code>CS &amp; Systems</code>, <code>Indie App &amp; SaaS</code>, <code>Startups &amp; Founders</code>, <code>Business &amp; Tech Forensics</code>) or import/export custom TXT / JSON manifests; audit tracked channels with <code>0</code>-quota evidence-backed <b>SNR Health Badges</b> (<code>Dormant &gt;90d</code>, <code>Shorts &gt;=60%</code>, <code>Low Organic</code> -- zero black-box 0..100 scores) and 1-click <code>&gt;90d / &gt;180d / +Low SNR</code> atomic batch pruning to save Deep Refresh quota; filter across <code>Today (24h) / 5d / 7d / 30d / All</code>, sort by <code>VPH Surge / Daily Velocity / Multiplier / Total Views</code>, choose duration mode (<code>&gt;=3m</code> / <code>&gt;=1m</code> / <code>All incl. Shorts</code>), and trigger either <b>RSS Fast Scan</b> (<code>0</code>-quota official channel Atom RSS probe + batched <code>videos.list</code> at <code>1</code> unit per 50 videos) or <b>Deep Refresh</b> (up to <code>50</code> uploads/channel at <code>1</code> unit/channel)</li>
-        <li><b>Recent Lookups &amp; 1-Click Pack Promotion</b>: automatic last-20 <code>Cmd+K</code> history for <code>0</code>-quota recall within 24h cache, plus <code>+ Save as Pack</code> to promote winning ad-hoc keyword blitzes directly into custom sidebar Niche Packs</li>
-        <li><b>Top Pinned Niche Scope Pill Bar, Pre-Scan Quota Pill &amp; 4 Decoupled Workbenches</b>: scope either discovery pool across <code>All</code> or any pinned Niche Pack in one click (3 core packs pinned out of the box, temporary unpinned pill preview with 1-click <code>Pin</code>, and a <code>+K</code> More dropdown for quick switching/pinning) alongside an inline cache-provenance badge, compact pre-scan quota pill (<code>~660u</code> vs <code>0u cached</code> with remaining-unit breakdown tooltip), and primary scan/rescan CTA; <b>Watchlist</b> and <b>Saved</b> each render clean, dedicated headers (with their own Grid / Compact Table view switcher and 1-click CSV/JSON export) completely free of discovery filter noise, while each discovery workbench remembers its own preferred 16:9 <b>Cover Wall Grid</b> or 120Hz virtualized <b>Compact Leaderboard Table</b> (15--20 videos per screen with <code>BoundedImageCache</code> micro-thumbnails, <code>VPH</code>, <code>Velocity Multiplier</code>, channel multiplier, views, subs, publish hours, clickable sort headers, compare checkboxes, and bookmarks)</li>
-        <li><b>24-hour SQLite WAL cache</b> re-filters by subs, multiplier, window, language, per-channel cap, style, or sort in <code>&lt;1 ms</code> at <code>0</code> quota</li>
-        <li><b>Multi-Video Topic Compare, Batch Watchlist Grouping &amp; Cross-Source Dossier (2--5 Videos, 0 Extra Quota)</b>: check <code>2--5</code> cards directly on the grid to reveal a floating compare action bar; batch-add all selected videos' channels (auto-deduplicated) into an existing or new Watchlist group, copy a structured Markdown comparison brief or AI Differentiation Topic Prompt, export <code>.md</code> / <code>.json</code>, or copy/export a strictly <b>Tool-Agnostic Cross-Source Dossier</b> (<code>outspike.source_dossier.v1</code>) merging comparative VPH/velocity/multiplier metrics, cleaned description product/repo links, shared audience questions/debates, retention peaks, and full chapter-segmented transcripts</li>
-        <li><b>180px Feed Shadow-Boxing (Cover x Title Blind-Test Sandbox)</b>: click <code>Test My Draft</code> in the filter bar to load a local PNG/JPG/WebP cover draft (downscaled via <code>BoundedImageCache</code>, zero GPU leaks), enter 1--2 candidate titles for A/B blind testing, shuffle your draft(s) directly among real niche outliers, toggle <code>180px Feed</code> compact scale, toggle <code>Blind Mask</code> for zero visual giveaway, and flip Dark / Light theme in one click</li>
-        <li><b>Atomic Swipe Library</b>: browse, filter by kind (<code>Opening Hook</code> / <code>Title Formula</code> / <code>Thumbnail Frame</code> / <code>Retention Peak Clip</code>), tag, or keyword, preview cached cover frames, jump back to source videos at <code>0</code> quota, and export one-way clean <code>.md</code> / <code>.json</code> synced with <code>outspike-cli atoms search</code></li>
-        <li><b>1-click clean export</b> to Downloads as UTF-8 JSON (<code>Cmd+Shift+E</code> / <code>Ctrl+Shift+E</code>) or Excel-ready UTF-8 BOM CSV (<code>Cmd+E</code> / <code>Ctrl+E</code>)</li>
+        <li>Ships with <b>9 ready-to-scout creator verticals</b> plus 5 one-click high-SNR starter templates (AI Agents, CS &amp; Systems, Indie Apps, Startups, Business Models).</li>
+        <li>Configure separate <b>Outlier Scout</b> packaging hook phrases (<code>order=relevance</code>) and <b>Fresh Breakouts</b> 1--3 word topic anchors (<code>order=viewCount</code>) side by side.</li>
+        <li>Toggle individual seed queries on/off with live dual-mode API quota estimates, customize any built-in pack in place with 1-click factory seed restore, and pick from 24 pure Lucide vector icons.</li>
       </ul>
     </td>
   </tr>
 </table>
 
-### Full-Width Focused Video Detail Studio (Hero Stage + 4 Wide Tabs)
+<details>
+<summary>View all 9 built-in creator Niche Packs and sample seed phrases</summary>
+
+<br />
+
+| Pack ID | Lucide Icon | Niche Pack | Creator Scenarios | Sample High-Intent Seed Phrases |
+| :--- | :--- | :--- | :--- | :--- |
+| `indie_saas` | `Rocket` | **Indie SaaS & Apps** | Solo founders, Micro-SaaS, mobile apps | `how this simple app makes month`, `micro saas revenue breakdown`, `indie app paywall onboarding` |
+| `tech_ai` | `Cpu` | **Tech, AI & Coding** | AI tool reviews, open-source repos, engineering | `why developers are switching to`, `ai coding agent workflow`, `open source github repo breakdown` |
+| `biz_finance` | `Briefcase` | **Business & Forensics** | Company teardowns, unit economics, finance | `the hidden business model of`, `startup unit economics breakdown`, `pricing psychology case study` |
+| `english_lang` | `Languages` | **English & Languages** | Spoken fluency, shadowing, language acquisition | `how to actually become fluent in english`, `shadowing english pronunciation method` |
+| `travel_vlog` | `Compass` | **Travel & Cinematic** | Destination guides, solo travel budgets, filmmaking | `things to know before visiting`, `solo travel budget breakdown`, `digital nomad cost of living` |
+| `cycling_gear` | `Bike` | **Cycling & Outdoors** | Road/gravel cycling, bikepacking, ultralight gear | `cycling gear i wish i bought sooner`, `bikepacking setup gear list`, `gravel bike wheelset tire review` |
+| `pets_animals` | `PawPrint` | **Pets & Animals** | Feline/canine behavior, vet nutrition, aquascaping | `things dog owners do wrong`, `cat behavior body language science`, `planted aquascape build guide` |
+| `gaming_dev` | `Gamepad2` | **Gaming & Indie Dev** | Game design essays, Steam postmortems, devlogs | `million wishlists then the crash`, `indie game steam launch postmortem`, `roguelike game design breakdown` |
+| `productivity` | `Layers` | **Productivity & Life** | Second-brain workflows (Obsidian/Notion), habits | `productivity system that actually works`, `obsidian second brain workflow`, `deep work focus routine` |
+
+</details>
+
+---
+
+### 2. Split Master-Detail Channel Watchlist & Creator Lab
+
+<p align="center">
+  <img src="docs/assets/screenshots/watchlist-split-roster.png" width="860" alt="Outspike Split Master-Detail Channel Watchlist workbench showing 30px group capsules, 28px filter track, left 120Hz virtualized channel roster with dormant health diagnostics, and right creator video feed" />
+</p>
+
+- **Master-Detail Split Watchlist Workbench**: Built to manage 200--500+ benchmark channels cleanly -- featuring a `30px` horizontal group capsule rail, a `28px` segmented filter rail (`Today 24h / 5d / 7d / 30d / All`, duration policy, and sort), a collapsible 120Hz left channel roster (search + 5 sort modes), and an adaptive right video feed. Click any channel row once to focus the right feed exclusively on that creator.
+- **80 Curated Vertical Seeds & `0`-Quota RSS Fast Scan**: Cold-start your watchlist in one click from the audited **5-Group / 80-Channel Seed Catalog** (`AI & Agents`, `CS & Systems`, `Indie App & SaaS`, `Startups & Founders`, `Business & Tech Forensics`) or import/export TXT & JSON lists. Probe daily uploads via official channel Atom RSS (`0` search quota + `1` unit per 50 video details) or run a 50-upload **Deep Refresh** (`1` unit/channel).
+- **Evidence-Backed SNR Health & Batch Dormant Pruning**: Diagnoses `Dormant (>90d)`, `Shorts-Heavy (>=60%)`, and `Low Organic` channels at `0` quota from local cache (zero black-box 0..100 scores) and lets you batch-prune `>90d / >180d / +Low SNR` channels in one atomic transaction.
+
+<p align="center">
+  <img src="docs/assets/screenshots/creator-lab-dna.png" width="860" alt="Outspike Creator Lab channel DNA workbench comparing Top 20% vs Bottom 20% uploads, repeatable series formulas, and side-by-side My Channel benchmark" />
+</p>
+
+- **Creator Lab (50-Upload DNA Audit & `My Channel` Benchmark)**: Click `Lab` on any Watchlist row or paste `@handle` into `Cmd+K` (`3` quota units) to audit a creator's last 50 uploads -- contrasting `Top 20% vs Bottom 20%` duration sweet spots, upload cadence, and title patterns, clustering repeatable series formulas, inspecting their 20-cover Packaging Wall, and benchmarking side by side against **My Channel**.
+
+---
+
+### 3. Full-Width Focused Video Detail Studio & `180px` Blind Testing
+
+<p align="center">
+  <img src="docs/assets/screenshots/detail-studio-math.png" width="860" alt="Outspike Full-Width Focused Video Detail Studio showing 2-column Hero Stage, 180px mobile feed legibility toggle, study notes with custom tags, and clickable 15-upload baseline bar chart" />
+</p>
+
+- **Distraction-Free `1080px` Detail Studio & Lossless Return**: Clicking any video opens a centered full-width teardown workspace (`Cmd+I`). Press `Esc` or `Cmd+[` (`Ctrl+[`) to return to your list with **100% of scroll position, active filters, and compare selections preserved**, or step through the batch with `J` / `K` and `1--4` tab hotkeys.
+- **Hero `180px` Legibility Audit, Study Notes & Cleaned Description Links**: Toggle the cover stage between `Full HD` and real `180x101` mobile feed size; mark status (`To Study / Adaptable / Produced`) with multi-line notes and `#tags` (searchable in Saved Bookmarks and auto-injected into AI prompts); click any `#1..#15` historical bar to inspect sibling uploads; and extract UTM-cleaned, deduplicated external GitHub/product/tool URLs from the video description.
+- **`180px` Feed Shadow-Boxing Sandbox**: Back on any discovery grid, click **Test My Draft** to inject your own local PNG/JPG/WebP cover draft and 1--2 candidate titles directly among real niche outliers -- complete with 1-click shuffle, `180px` mobile scale, blind-mask mode, and Dark/Light theme flip.
+
+<p align="center">
+  <img src="docs/assets/screenshots/detail-studio-blueprint.png" width="860" alt="Outspike Video Detail Studio Retention and Script tab showing 40-bin Most Replayed curve, Top 3 peak quote cards with ?t= deep links, speaking-pace telemetry, and StoryBlueprint transcript integration" />
+</p>
+
+- **`Most Replayed` Curve, Storyboard Strip & `StoryBlueprint`**: Inspect the 40-bin `Most Replayed` heatmap scrubber aligned with chapters and comment hotspots, lazy Storyboard frame previews, Top 3 retention peak quote cards, neutral speaking-pace telemetry (`WPM`), and a multi-act **StoryBlueprint** paired with the highlighted `00:00 - 00:45` Golden Opening Hook transcript, exact-second `?t=MM:SS` YouTube jumps, and per-line `+ Clip`.
+- **SQLite-Cached Top 20 Hot Comments & 5-Language AI Prompt Studio**: Fetch and cache Top 20 audience comments (`1` unit once, `0` repeat quota) to cluster viewer questions, objections, and follow-up requests, then copy or export 4 structured AI prompts (Full Forensic Teardown, Cover/Title CTR Gap, Opening 45s Hook Reverse, Cross-Niche Adaptation), **StoryBlueprint** (`.md`), or **SourceDossier** (`.md` / `.json`).
+
+---
+
+### 4. Atomic Swipe Library, Multi-Video Compare & Source Dossier
+
+<p align="center">
+  <img src="docs/assets/screenshots/swipe-library.png" width="860" alt="Outspike Atomic Swipe Library showing reusable Opening Hooks, Title Formulas, Thumbnail Frames with cached cover previews, and Retention Peak Clips filtered by tags" />
+</p>
+
+- **Atomic Swipe Library**: Clip reusable **Opening Hooks**, **Title Formulas**, **Thumbnail Frames** (with local cover thumbnails), and **Retention Peak Clips** while tearing down videos; filter instantly by category, `#tag`, or keyword, jump back to source videos at `0` quota, and export clean `.md` / `.json`.
+- **Multi-Video Topic Compare & Tool-Agnostic `SourceDossier` (`2--5` Videos, `0` Extra Quota)**: Check `2--5` videos on any grid or leaderboard table (shown in the top hero) to batch-assign their channels into a Watchlist group, copy a horizontal Markdown comparison brief or AI differentiation prompt, or export an objective **Cross-Source `SourceDossier`** (`outspike.source_dossier.v1`) merging comparative `VPH`/velocity/multiplier metrics, cleaned description links, shared viewer pain points, `Most Replayed` peak quotes, and chapter-segmented transcripts.
+- **1-Click Clean Table Exports**: Export any filtered view to Downloads as Excel-ready UTF-8 BOM CSV (`Cmd+E` / `Ctrl+E`) or UTF-8 JSON (`Cmd+Shift+E` / `Ctrl+Shift+E`).
+
+---
+
+## Headless CLI (`outspike-cli`)
+
+Outspike ships a **zero-GPUI, zero-Tokio headless CLI binary** (`crates/outspike-cli`) sharing the exact same local SQLite WAL database (`OUTSPIKE_CONFIG_DIR` aware), `settings.json` proxy config, and encrypted API key vault as the desktop app. Clean JSON or Markdown goes strictly to `stdout` (diagnostics and errors go to `stderr` with deterministic `ExitCode`s) so you can pipe Outspike straight into scripts, editors, or downstream AI and video production agents:
+
+```bash
+# 1. Discovery: grouped Watchlist hot feed (0-quota RSS fast scan / offline) & Niche Pack / query scan
+cargo run -p outspike-cli -- watchlist hot --days 1 --group "AI & Agents" --duration long --sort vph --rss-fast --md
+cargo run -p outspike-cli -- watchlist hot --days 7 --duration short --sort vel_mult --offline --json
+cargo run -p outspike-cli -- scan tech_ai --days 7 --mode fresh --include-long --json
+cargo run -p outspike-cli -- scan "indie saas pricing" --days 30 --mode outlier --md
+
+# 2. Tool-agnostic Source Dossier (single video or 2..5 cross-source merged facts, MD or JSON)
+cargo run -p outspike-cli -- dossier "https://www.youtube.com/watch?v=VIDEO_ID" --md
+cargo run -p outspike-cli -- dossier VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --json
+
+# 3. Forensic inspection, Creator Lab DNA, Topic Compare, StoryBlueprint & local Swipe Library search
+cargo run -p outspike-cli -- inspect "https://www.youtube.com/watch?v=VIDEO_ID" --md
+cargo run -p outspike-cli -- channel @handle --json
+cargo run -p outspike-cli -- compare VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --prompt --niche "Indie Dev"
+cargo run -p outspike-cli -- blueprint VIDEO_ID --json
+cargo run -p outspike-cli -- atoms search --status adaptable --tag solo-founder --md
+```
+
+- **Cache-first & offline-ready**: hits local SQLite cache by default; pass `--offline` for guaranteed zero-network runs, `--refresh` to bypass the 24h cache, or `--lang en|zh-CN|zh-TW|ja|ko` to localize Markdown reports and AI briefs.
+- **Tool-agnostic `SourceDossier` contract (`outspike.source_dossier.v1`)**: exports pure, verifiable facts (hard metrics, cleaned description product/repo links, chapters, full transcripts, Top 3 `Most Replayed` quotes, and viewer debates) without locking into any single prompt framework or renderer.
+
+---
+
+## Themes, Scaling & Dynamic App Icons
 
 <table>
   <tr>
-    <td width="52%"><img src="docs/assets/screenshots/card-math-180px.png" width="440" alt="Outspike Focused Video Detail Studio showing the 180px mobile feed legibility stage, 15-upload channel baseline chart, cleaned description links, and SQLite-cached Top 20 hot comments" /></td>
-    <td width="48%">
-      <b>Full-Width Hero Stage &amp; Tabs 1--2 &mdash; Outlier Math, Cleaned Links &amp; Hot Comments</b>
-      <ul>
-        <li><b>Dedicated Full-Width Detail Studio &amp; Lossless Return</b>: clicking any card, table row, or Creator Lab cover opens a distraction-free <code>1080px</code> centered teardown studio (giving the discovery grid 4--5 full columns in list mode) with 100% preserved scroll position and filters on <code>Esc</code> / <code>Cmd+[</code>, batch <code>Prev [K] / Next [J]</code> stepping, and 1-click <code>+ Compare (N/5)</code></li>
-        <li><b>2-Column Hero Stage &amp; 180px Mobile Feed Audit</b>: pairs a <code>356x200</code> cover audit stage (1-click toggle between <code>Full HD</code> and exact <code>180x101</code> mobile feed scale) with full unclipped title, channel link, 4 hard KPI cards (<code>Median Outlier Mult</code>, <code>Views vs Baseline</code>, <code>VPH + Velocity Mult</code>, <code>Organic Like/View</code>), and quick actions</li>
-        <li><b>Multi-Line Study Notes, Custom <code>#Tags</code> &amp; Live <code>Clipped (N)</code> Drawer</b>: mark videos as <code>To Study / Adaptable / Produced</code>, write multi-line takeaways, attach custom <code>#tags</code> (persisted in SQLite, filterable by <code>#tag</code> in Saved Bookmarks, and auto-injected into AI prompts), and inspect/edit/remove atoms already clipped from this video inline</li>
-        <li><b>Clickable 15-Upload Chart &amp; Cleaned Description References</b>: click any <code>#1..#15</code> historical bar to inspect that sibling upload directly; Tab 1 also mines cleaned, UTM-stripped, deduplicated external repo/tool/app links from the description alongside a collapsible raw description viewer</li>
-        <li><b>Top 20 Hot Comments &amp; 2-Column Signal Mine</b>: fetched on demand for <code>1</code> quota unit and cached offline in SQLite (<code>0</code> repeat quota), clustering 10-second timestamp hotspots and mining audience questions, debates, and follow-up requests</li>
-      </ul>
+    <td width="50%">
+      <img src="docs/assets/screenshots/card-appearance-studio.png" width="430" alt="Outspike Preferences Appearance and Icon workbench showing Light, Dark, and Follow System previews, 4 dynamic macOS app icons, corner radius, and interface scale" />
     </td>
-  </tr>
-  <tr>
-    <td width="52%"><img src="docs/assets/screenshots/card-hook-prompt.png" width="440" alt="Outspike Focused Video Detail Studio showing StoryBlueprint multi-act narrative arc, 00:00 to 00:45 Opening Hook Zone transcript, ?t= jumps, and 2-column AI Prompt Studio" /></td>
-    <td width="48%">
-      <b>Tabs 3--4 &mdash; StoryBlueprint Narrative Arc, <code>?t=</code> Jumps &amp; 2-Column AI Prompt Studio</b>
-      <ul>
-        <li><b>StoryBlueprint Multi-Act Sidebar &amp; Zero-Quota Transcript</b>: Tab 3 pairs a <code>316px</code> <b>StoryBlueprint</b> narrative arc column (fusing official chapters or auto-derived retention acts with psychological <code>ActIntentKind</code>, duration share <code>%</code>, peak badges, recommended <code>VisualCarrierKind</code>s, and 1-click <code>Copy StoryBlueprint (.md)</code>) with the full timeline transcript and isolated <code>00:00 - 00:45</code> Golden Hook Zone</li>
-        <li><b>Exact-Second <code>?t=</code> YouTube Jumps &amp; Per-Line <code>+ Clip</code></b>: jump straight to the exact second on YouTube (<code>?t=MM:SS</code>) from the <code>208x117</code> Storyboard preview bar, Top 3 <code>Most Replayed</code> peak trio cards, Golden Hook header, or any individual transcript line -- or click <code>+ Clip</code> on any spoken line to save it straight into your Atomic Swipe Library</li>
-        <li><b>Progressive Retention Curve &amp; Storyboard Hover Strip (0 Quota)</b>: dual-path <code>Most Replayed</code> heatmap (40-bin scrubber aligned with chapters and comment hotspots), lazy local Storyboard frame cropping via <code>BoundedImageCache</code>, optional <code>SponsorBlock</code> ratios, and offline <code>PacingTelemetry</code></li>
-        <li><b>2-Column AI Prompt Studio, Source Dossier &amp; StoryBlueprint Export</b>: left controls + evidence status pills (<code>StoryBlueprint</code>, <code>Desc Links</code>, <code>Retention Peaks</code>, <code>Full / Compact 12K</code>) paired with a live wide Markdown preview and 1-click copy/export for all 4 5-locale AI templates, tool-agnostic <code>SourceDossier</code> (<code>.md</code> / <code>.json</code>), and <code>StoryBlueprint</code> (<code>.md</code>)</li>
-      </ul>
+    <td width="50%">
+      <img src="docs/assets/screenshots/card-theme-picker.png" width="430" alt="Outspike 48-theme searchable 4-column color theme swatch grid in Preferences" />
     </td>
   </tr>
 </table>
 
-### Themes, Scaling & Dynamic App Icons
-
-<table>
-  <tr>
-    <td width="52%"><img src="docs/assets/screenshots/card-appearance-studio.png" width="440" alt="Outspike Preferences Appearance and Icon workbench showing Light, Dark, and Follow System previews, 4 dynamic macOS app icons, corner radius, and interface scale" /></td>
-    <td width="48%">
-      <b>Dual-Page Appearance Workbench &amp; Dynamic Icons</b>
-      <ul>
-        <li><b>Live Preview + Atomic Rollback</b>: switch Light, Dark, or Follow System (native macOS <code>NSAppearance</code> sync) with instant live preview and guaranteed rollback on Cancel / Esc</li>
-        <li><b>Corner Radius &amp; Interface Scale</b>: tune geometry between <code>Sharp (0px) / Default (6px) / Round (12px)</code> and scale typography from <code>90%</code> to <code>125%</code></li>
-        <li><b>4 Dynamic macOS App Icons</b>: preview Dock icons in 1 frame on click and persist your pick to Finder, Launchpad, and Spotlight on save</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <td width="52%"><img src="docs/assets/screenshots/card-theme-picker.png" width="440" alt="Outspike 48-theme searchable 4-column color theme swatch grid in Preferences" /></td>
-    <td width="48%">
-      <b>48 Built-in Themes + Custom <code>themes/*.json</code></b>
-      <ul>
-        <li>Ships with <b>5 official Zero-Green Outspike brand pairs</b> (Cobalt, Amber Ice, Indigo, Flame, Monochrome), <b>OpenLogi Dark/Light</b>, and <b>21 upstream packs</b> (Catppuccin, Tokyo Night, Gruvbox, Flexoki, Ayu, Everforest, Solarized, macOS Classic, and more)</li>
-        <li><b>WCAG Contrast Self-Healing</b> automatically normalizes third-party palettes so badges, charts, and dark photo overlays stay crisp in both light and dark modes</li>
-        <li>Drop custom theme JSON files into <code>&lt;ConfigDir&gt;/themes/</code> to load your own palettes automatically</li>
-      </ul>
-    </td>
-  </tr>
-</table>
+- **48+ Zero-Green Themes & Custom `themes/*.json`**: Ships with **5 official Zero-Green Outspike brand pairs** (Cobalt, Amber Ice, Indigo, Flame, Monochrome), **OpenLogi Dark/Light**, and **21 curated upstream packs** (Catppuccin, Tokyo Night, Gruvbox, Flexoki, Ayu, Everforest, Solarized, macOS Classic, and more) with automatic WCAG contrast self-healing, plus automatic loading of user `<ConfigDir>/themes/*.json` files.
+- **Live Preview, Scaling & Atomic Rollback**: Tune Light / Dark / Follow System (`NSAppearance` sync on macOS), Corner Radius (`0px / 6px / 12px`), Interface Scale (`90%--125%`), and **4 dynamic 3D macOS App Icons** with 1-frame live preview and guaranteed rollback on Cancel.
 
 <div align="center">
   <table>
@@ -197,46 +258,11 @@ What Outspike gives you out of the box:
 </div>
 
 <p align="center">
-  <img src="docs/assets/screenshots/theme-gallery.png" width="860" alt="Outspike live multi-theme workbench gallery showing Outspike Amber Ice Dark, Flexoki Light, Gruvbox Dark, and Tokyo Night" />
+  <img src="docs/assets/screenshots/theme-gallery.png" width="860" alt="Outspike v0.2.0 live 2x2 multi-theme workbench gallery showing Outspike Amber Ice Dark, Flexoki Light, Gruvbox Dark, and Tokyo Night" />
 </p>
 <p align="center">
   <sub>Live 2x2 workbench gallery: <b>Outspike Amber Ice Dark</b> &middot; <b>Flexoki Light</b> &middot; <b>Gruvbox Dark</b> &middot; <b>Tokyo Night</b></sub>
 </p>
-
-### Niche Packs & Visual Pack Builder
-
-<table>
-  <tr>
-    <td width="52%"><img src="docs/assets/screenshots/card-pack-builder.png" width="440" alt="Outspike Custom Niche Pack Builder dialog with 24-icon pure Lucide vector picker, bilingual titles, seed phrases, and language defaults" /></td>
-    <td width="48%">
-      <b>9 Built-in Verticals + Custom Pack Builder</b>
-      <ul>
-        <li>Ships with 9 ready-to-scout creator verticals plus <code>Cmd+K</code> / <code>Ctrl+K</code> universal keyword blitz for any topic worldwide</li>
-        <li>Create, edit, or clone custom packs -- or customize any built-in pack's dual-track seeds in place with 1-click single-pack factory restore -- via the <b>Dual-Track Niche Pack Builder</b> (<code>Cmd+N</code> / <code>Ctrl+N</code>): features side-by-side <b>Outlier</b> (<code>order=relevance</code> hook phrases) and <b>Fresh</b> (<code>order=viewCount</code> 1--3 word topic anchors) seed columns, <b>per-seed enable/pause toggles with live dual-mode scan quota preview</b>, top-bar <code>Pin</code> toggle, a <b>24-icon pure Lucide vector picker</b> (strict Zero-Emoji UI), 5 one-click high-SNR starter templates (AI Agents, CS &amp; Systems, Mobile &amp; Indie Apps, Startups &amp; Solo Founders, Business Models), default language, and subscriber cap</li>
-        <li>Native 5-language UI, CLI &amp; Prompt Studio localization (<b>English / 简体中文 / 繁體中文 / 日本語 / 한국어</b> + OS Follow System, with instant <code>Cmd+L</code> / <code>Ctrl+L</code> MRU two-language quick toggle)</li>
-      </ul>
-    </td>
-  </tr>
-</table>
-
-<details>
-<summary>View all 9 built-in creator Niche Packs and sample seed phrases</summary>
-
-<br />
-
-| Pack ID | Lucide Icon | Niche Pack | Creator Scenarios | Sample High-Intent Seed Phrases |
-| :--- | :--- | :--- | :--- | :--- |
-| `indie_saas` | `Rocket` | **Indie SaaS & Apps** | Solo founders, Micro-SaaS, mobile apps | `how this simple app makes month`, `micro saas revenue breakdown`, `indie app paywall onboarding` |
-| `tech_ai` | `Cpu` | **Tech, AI & Coding** | AI tool reviews, open-source repos, engineering | `why developers are switching to`, `ai coding agent workflow`, `open source github repo breakdown` |
-| `biz_finance` | `Briefcase` | **Business & Forensics** | Company teardowns, unit economics, finance | `the hidden business model of`, `startup unit economics breakdown`, `pricing psychology case study` |
-| `english_lang` | `Languages` | **English & Languages** | Spoken fluency, shadowing, language acquisition | `how to actually become fluent in english`, `shadowing english pronunciation method` |
-| `travel_vlog` | `Compass` | **Travel & Cinematic** | Destination guides, solo travel budgets, filmmaking | `things to know before visiting`, `solo travel budget breakdown`, `digital nomad cost of living` |
-| `cycling_gear` | `Bike` | **Cycling & Outdoors** | Road/gravel cycling, bikepacking, ultralight gear | `cycling gear i wish i bought sooner`, `bikepacking setup gear list`, `gravel bike wheelset tire review` |
-| `pets_animals` | `PawPrint` | **Pets & Animals** | Feline/canine behavior, vet nutrition, aquascaping | `things dog owners do wrong`, `cat behavior body language science`, `planted aquascape build guide` |
-| `gaming_dev` | `Gamepad2` | **Gaming & Indie Dev** | Game design essays, Steam postmortems, devlogs | `million wishlists then the crash`, `indie game steam launch postmortem`, `roguelike game design breakdown` |
-| `productivity` | `Layers` | **Productivity & Life** | Second-brain workflows (Obsidian/Notion), habits | `productivity system that actually works`, `obsidian second brain workflow`, `deep work focus routine` |
-
-</details>
 
 <details>
 <summary>View all global keyboard shortcuts (macOS / Windows &amp; Linux)</summary>
@@ -245,15 +271,15 @@ What Outspike gives you out of the box:
 
 | Shortcut (macOS / Win & Linux) | Action |
 | :--- | :--- |
-| `Cmd+K` / `Ctrl+K` | Focus Topbar Quick Search (type to filter locally; `Enter` for keyword blitz with 1-click `+ Save as Pack`, paste any YouTube video URL/ID for direct teardown, or paste `@handle` / `UC...` to launch Creator Lab; last 20 lookups saved in Recent Lookups) |
-| `Cmd+N` / `Ctrl+N` | Open Custom Niche Pack Builder |
-| `Cmd+R` / `Ctrl+R` | Force-refresh active Niche Pack, Watchlist Weekly Radar, Creator Lab 50-upload profile, or custom search |
+| `Cmd+K` / `Ctrl+K` | Focus Topbar Quick Search (type to filter locally; `Enter` for keyword blitz with `+ Save as Pack`, paste any YouTube video URL/ID for direct teardown, or paste `@handle` / `UC...` to launch Creator Lab) |
+| `Cmd+N` / `Ctrl+N` | Open Dual-Track Niche Pack Builder |
+| `Cmd+R` / `Ctrl+R` | Force-refresh active Niche Pack, Watchlist radar, Creator Lab 50-upload profile, or custom search |
 | `Cmd+E` / `Ctrl+E` | Export currently filtered outlier list as Excel-ready UTF-8 BOM CSV to Downloads |
 | `Cmd+Shift+E` / `Ctrl+Shift+E` | Export currently filtered outlier list as UTF-8 JSON to Downloads |
 | `Cmd+,` / `Ctrl+,` | Open Preferences (General &amp; Network + Appearance &amp; Icon with live preview and atomic Cancel rollback) |
 | `Cmd+B` / `Ctrl+B` | Toggle Left Navigation Sidebar |
 | `Cmd+I` / `Ctrl+I` | Open or close Full-Width Focused Video Detail Studio for the selected video |
-| `Esc` or `Cmd+[` / `Ctrl+[` | Return from Focused Video Detail Studio to originating list (100% scroll &amp; filter preserved) |
+| `Esc` or `Cmd+[` / `Ctrl+[` | Return from Focused Video Detail Studio to originating list (100% scroll, filter &amp; compare state preserved) |
 | `1` / `2` / `3` / `4` | Switch detail tabs (`Outlier Math & Links`, `Hot Comments`, `Retention & Script`, `AI Prompt Studio`) when not typing in an input |
 | `J` / `K` | Step to `Next` / `Prev` video in the active batch inside Focused Video Detail Studio |
 | `Cmd+L` / `Ctrl+L` | Instant zero-reload toggle between your two most recently used UI &amp; Prompt Studio languages (`English / 简体中文 / 繁體中文 / 日本語 / 한국어`) |
@@ -261,45 +287,17 @@ What Outspike gives you out of the box:
 
 </details>
 
-### Headless CLI (`outspike-cli`)
-
-Outspike also ships a **zero-GPUI, zero-Tokio headless CLI binary** (`crates/outspike-cli`) that shares the exact same local SQLite WAL database (`OUTSPIKE_CONFIG_DIR` aware), `settings.json` proxy config, and encrypted API key vault as the desktop workbench. Clean JSON or Markdown goes strictly to `stdout` (diagnostics and errors go to `stderr`, returning deterministic `ExitCode`s) so you can pipe Outspike straight into scripts, editors, or any downstream AI / video workflow:
-
-```bash
-# Discovery layer: grouped Watchlist hot feed (0-quota RSS fast scan / deep refresh / offline) & Niche Pack / query scan
-cargo run -p outspike-cli -- watchlist hot --days 1 --group "AI & Dev" --duration long --sort vph --rss-fast --md
-cargo run -p outspike-cli -- watchlist hot --days 7 --duration short --sort vel_mult --offline --json
-cargo run -p outspike-cli -- scan tech_ai --days 7 --mode fresh --include-long --json
-cargo run -p outspike-cli -- scan "indie saas pricing" --days 30 --mode outlier --md
-
-# Tool-agnostic Source Dossier (single video or 2..5 cross-source merged facts, MD or JSON)
-cargo run -p outspike-cli -- dossier "https://www.youtube.com/watch?v=VIDEO_ID" --md
-cargo run -p outspike-cli -- dossier VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --json
-
-# Forensic inspection, Creator Lab DNA, Topic Compare, StoryBlueprint & local Swipe Library search
-cargo run -p outspike-cli -- inspect "https://www.youtube.com/watch?v=VIDEO_ID" --md
-cargo run -p outspike-cli -- channel @handle --json
-cargo run -p outspike-cli -- compare VIDEO_ID_1 VIDEO_ID_2 VIDEO_ID_3 --prompt --niche "Indie Dev"
-cargo run -p outspike-cli -- blueprint VIDEO_ID --json
-cargo run -p outspike-cli -- atoms search --status adaptable --tag pricing --md
-```
-
-- **End-to-end discovery-to-dossier pipeline**: combine `watchlist hot` (`--days 1|5|7|30`, `--group`, `--duration long|short|all`, `--sort vph|vel_mult|velocity|mult|views`, `--rss-fast | --refresh | --offline`) and `scan <query-or-pack>` (`--days 1|5|7|14|30`, `--mode outlier|fresh`, `--include-long`, sharing desktop SQLite cache keys, short-window `order=viewCount`, Top-45 channel quota guardrail, and `velocity_multiplier` in JSON/Markdown) with `dossier <video-id-or-url...>` for zero-GUI automation.
-- **Tool-agnostic `SourceDossier` contract (`outspike.source_dossier.v1`)**: `dossier` exports pure, objective evidence for `1` video or `2--5` merged videos -- hard metrics (`VPH`, daily velocity, channel multiplier, duration, publish time), cleaned & deduplicated product/tool/repo links extracted from video descriptions, official chapters, full chapter-segmented transcripts, `Most Replayed` Top 3 quotes, and viewer questions/debates (plus shared links and pain points across multi-video cohorts) without locking into any specific storytelling template, agent, or video renderer.
-- **Cache-first & offline-ready**: hits local SQLite cache by default; pass `--offline` for guaranteed zero-network runs, `--refresh` to bypass the 24h cache, or `--lang en|zh-CN|zh-TW|ja|ko` to localize Markdown reports and AI briefs.
-- **`StoryBlueprint` & local knowledge search**: `blueprint <video-url-or-id>` outputs an act-by-act psychological intent blueprint (pre-tagged with `"platform": "youtube"`), and `atoms search` queries both `video_study_notes` and `swipe_atoms` by `--kind`, `--tag`, `--status`, and `--query`.
-
 ### Platform Support
 
 | Capability | macOS | Windows | Linux |
 | :--- | :--- | :--- | :--- |
 | GPU Rendering (120Hz) | Metal | Direct3D 11 | Vulkan / X11 / Wayland |
-| Native Titlebar & Window Controls | Immersive traffic lights | Win11 Snap Layouts + Min/Max/Close | Native window chrome |
+| Native Titlebar &amp; Window Controls | Immersive traffic lights | Win11 Snap Layouts + Min/Max/Close | Native window chrome |
 | Encrypted Credential Storage | Machine-bound AES-256-GCM `0600` vault (zero prompts) | Windows Credential Manager (DPAPI) | Linux Secret Service (AES-256-GCM `0600` fallback) |
 | Automatic System Proxy Fallback | `scutil --proxy` + env | WinINET Registry + env | Environment variables |
-| High-DPI & Compact Laptops | Retina native | `PerMonitorV2` (`1120x640` min) | X11 / Wayland HiDPI |
+| High-DPI &amp; Compact Laptops | Retina native | `PerMonitorV2` (`1120x640` min) | X11 / Wayland HiDPI |
 | Appearance &amp; Themes | 48+ themes, `NSAppearance` sync, 4 dynamic Dock/Finder icons | 48+ themes, Light/Dark/System, `90%--125%` scale | 48+ themes, Light/Dark/System, `90%--125%` scale |
-| Export (UTF-8 JSON & Excel BOM CSV) | Yes | Yes | Yes |
+| Export (UTF-8 JSON, Excel BOM CSV &amp; Dossier) | Yes | Yes | Yes |
 | Release Packages | `.dmg` (`arm64`, `x64`) | `Setup.exe`, portable `.zip` (static CRT) | `.deb`, `.tar.gz` (`x86_64`) |
 
 ---
@@ -371,17 +369,17 @@ Outspike requires **zero paid subscriptions** and **zero accounts**. Connect you
 4. Launch **Outspike**, press `Cmd+,` (`Ctrl+,` on Windows/Linux) to open **Preferences**:
    - Paste your API key (encrypted locally without plaintext config or log leakage; power users can also inject `OUTSPIKE_YOUTUBE_API_KEY` via shell or 1Password CLI `op run` for zero-disk mode).
    - Configure proxy mode if needed: enter an explicit HTTP/SOCKS5 URI (e.g. `http://127.0.0.1:7897`), **leave empty** to auto-follow your OS manual system proxy (PAC scripts unsupported), or enter `none` to force direct connection -- then click **Test Ping**.
-   - Click **Scout Active Pack** or press `Cmd+K` (`Ctrl+K`) to start hunting outliers.
+   - Pick a pinned Niche Pack on the top scope bar and click **Scan**, import the **80-channel Watchlist seeds** for `0`-quota RSS tracking, or press `Cmd+K` (`Ctrl+K`) to paste any keyword, YouTube URL, or `@handle`.
 
 > [!TIP]
-> **Daily Free Quota Math**: Google grants **10,000 free units every day** (resetting at Midnight Pacific Time, tracked live in Outspike's DST-aware `America/Los_Angeles` ledger). Because Outspike batches `videos.list` and `channels.list` in chunks of 50 (`1 unit` per 50 items) and caches results in SQLite for 24 hours, a full 6-seed deep scan typically costs `~620 units` -- letting you run **15+ deep scans per day for $0**.
+> **Daily Free Quota Math**: Google grants **10,000 free units every day** (resetting at Midnight Pacific Time, tracked live in Outspike's DST-aware `America/Los_Angeles` ledger). Because Outspike batches `videos.list` and `channels.list` in chunks of 50 (`1 unit` per 50 items), caches scans in SQLite for 24 hours, and probes Watchlist uploads via `0`-quota RSS, **10,000 free daily units easily cover 15+ deep niche scans plus daily watchlist tracking for `$0`**.
 
 ---
 
 ## Privacy & Security
 
-- **Zero Telemetry, Zero Cloud Servers**: Outspike talks exclusively to `googleapis.com` and `youtube.com` / `i.ytimg.com` directly from your machine (or via your configured local proxy).
-- **Encrypted Secret Storage & Zero-Disk Env Mode**: Your API key is never written to `settings.json`, SQLite, exports, or logs. On Windows it uses `Windows Credential Manager` (DPAPI); on Linux it uses `Linux Secret Service` (with automatic `AES-256-GCM` `0600` fallback on headless systems); on macOS it uses a machine-bound `AES-256-GCM` (`HKDF-SHA256` from `IOPlatformUUID` + local user) `0600` vault file (`~/Library/Application Support/com.outspike.app/.youtube_api_key`) so ad-hoc signed open-source builds never trigger repetitive Keychain login password prompts. Set `OUTSPIKE_YOUTUBE_API_KEY` (e.g. via `op run`) to inject the key strictly in memory without touching disk.
+- **Zero Telemetry, Zero Cloud Servers**: Outspike talks exclusively to `googleapis.com` and `youtube.com` / `i.ytimg.com` (plus optional community `sponsor.ajay.app` when SponsorBlock lookup is triggered) directly from your machine or configured local proxy.
+- **Encrypted Secret Storage & Zero-Disk Env Mode**: Your API key is never written to `settings.json`, SQLite, exports, or logs. Windows uses `Windows Credential Manager` (DPAPI); Linux uses `Linux Secret Service` (with automatic `AES-256-GCM` `0600` fallback on headless systems); macOS uses a machine-bound `AES-256-GCM` (`HKDF-SHA256` from `IOPlatformUUID` + local user) `0600` vault file (`~/Library/Application Support/com.outspike.app/.youtube_api_key`) so ad-hoc signed open-source builds never trigger repetitive Keychain password prompts. Set `OUTSPIKE_YOUTUBE_API_KEY` to supply the key strictly in memory without touching disk.
 - **Sandbox Override**: Set `OUTSPIKE_CONFIG_DIR=/path/to/dir` to run completely isolated from your personal database, cache, and credential vault.
 
 ## Changelog & Releases
