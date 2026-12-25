@@ -37,6 +37,7 @@
 </div>
 
 <p align="center">
+  <a href="#28-秒实机演示">实机演示</a> &middot;
   <a href="#为什么选择-outspike">为什么选择</a> &middot;
   <a href="#四步创作者研究与拆解闭环">四大工作流</a> &middot;
   <a href="#无头命令行引擎outspike-cli">无头 CLI</a> &middot;
@@ -57,6 +58,14 @@
 
 <p align="center">
   <sub>原生支持 macOS (Metal)、Windows (Direct3D 11) 与 Linux (Vulkan) 120Hz 渲染 &mdash; 随 GitHub 深色 / 浅色外观自动切换预览图。</sub>
+</p>
+
+### 28 秒实机演示
+
+https://github.com/user-attachments/assets/79110792-90d3-4d84-b3af-385d588139b3
+
+<p align="center">
+  <sub>60fps 无剪辑原生实机录制（macOS 安装包仅 <code>8.3 MB</code> / Windows 仅 <code>8.5 MB</code>）：120Hz 爆款封面墙 &middot; VPH 热榜紧凑表 &middot; <code>180px</code> 手机验字与 15 期柱状图 &middot; <code>Most Replayed</code> 分帧热点 &middot; 一键复制 AI 拆解指令 &middot; 4 款 3D 动态图标与 48 套实时主题。</sub>
 </p>
 
 ---

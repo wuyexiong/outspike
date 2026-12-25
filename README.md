@@ -37,6 +37,7 @@
 </div>
 
 <p align="center">
+  <a href="#28-second-live-walkthrough">Demo</a> &middot;
   <a href="#why-outspike">Why Outspike</a> &middot;
   <a href="#four-workflow-creator-studio">4-Step Workflow</a> &middot;
   <a href="#headless-cli-outspike-cli">Headless CLI</a> &middot;
@@ -57,6 +58,14 @@
 
 <p align="center">
   <sub>Native 120Hz GPU rendering on macOS (Metal), Windows (Direct3D 11), and Linux (Vulkan) &mdash; automatically adapts to GitHub Dark / Light mode.</sub>
+</p>
+
+### 28-Second Live Walkthrough
+
+https://github.com/user-attachments/assets/79110792-90d3-4d84-b3af-385d588139b3
+
+<p align="center">
+  <sub>Unedited 60fps native capture (<code>8.3 MB</code> macOS DMG / <code>8.5 MB</code> Windows Setup): 120Hz Cover Wall &middot; Fresh Breakouts VPH Table &middot; <code>180px</code> Feed Test &amp; 15-Bar Chart &middot; <code>Most Replayed</code> Storyboard &middot; 1-Click AI Prompt &middot; 4 Dynamic 3D Icons &amp; 48 Live Themes.</sub>
 </p>
 
 ---
