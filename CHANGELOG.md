@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-27
+
+### Added
+
+- **Bundled `outspike-cli` Across All Desktop Release Packages**: Packaged the companion zero-GPUI `outspike-cli` binary directly inside macOS `.app` / `.dmg` (`Contents/MacOS/outspike-cli`), Windows portable `.zip` and Inno Setup `Setup.exe`, and Linux `.deb` / `.tar.gz` archives alongside the desktop app.
+- **Localized 5-Language Vault Recovery Guidance**: Added 5-locale (`EN`, `zh-CN`, `zh-TW`, `JA`, `KO`) scan notifications and a Settings Preferences (`Cmd+,` / `Ctrl+,`) recovery banner whenever an encrypted local API key vault cannot be unlocked after cross-device migration or file corruption, allowing one-click key replacement.
+
+### Fixed
+
+- **Secret Vault Cross-Version & Headless Daemon Key Compatibility**: Restored `USER=<account>` (Unix) and `USERNAME=<account>` (Windows) HKDF user-identity bindings for `outspike-aead-v1:` envelopes so secrets decrypt identically across v0.2.x desktop bundles, interactive shells, `cron` / `launchd` / `systemd`, and Git Bash, with automatic on-read self-healing for transitional bare-account envelopes.
+- **Fresh Breakouts Stage 4 Playlist Resilience & Chinese Language Normalization**: Degraded per-channel private or unsupported `playlistItems.list` errors (`403 forbidden`, `400 playlistOperationUnsupported`, `403 accountSuspended` / `accountClosed`) in Stage 4 and Watchlist deep refreshes to an empty baseline without aborting batch multi-channel scans (while strictly propagating global quota, rate-limit, API key, and proxy errors), and normalized `zh-CN` / `zh-TW` `relevanceLanguage` queries to `zh-Hans` / `zh-Hant`.
+- **SQLite Built-in Dual-Track Seed Drift Self-Healing**: Added a lightweight indexed startup check so uncustomized built-in Niche Pack dual-track seeds automatically heal if an older binary previously shared and rolled back `outspike.sqlite3`.
+- **Quota Accounting, Proxy Safety, Forensics & Async UI Hardening**: Persisted live YouTube API quota spend immediately per request without double-counting on batch commit, upgraded `socks5://` proxies to remote-DNS `socks5h://` with credential redaction, guarded in-flight scan/clear/credential background tasks with monotonic epochs, and enforced WCAG contrast invariants across all built-in themes.
+
 ## [0.2.1] - 2026-12-25
 
 ### Added
@@ -107,7 +121,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OS Credential Vault & Local-First Isolation**: Stores the BYOK YouTube Data API v3 key exclusively inside `macOS Keychain`, `Windows Credential Manager`, or `Linux Secret Service` (with `0600` file fallback under `OUTSPIKE_CONFIG_DIR` / `OUTSPIKE_DISABLE_KEYCHAIN=1`), never persisting keys to `settings.json`, SQLite, exports, or logs.
 - **Three-Tier Pure-Rust Networking (`ureq 3` + `rustls`)**: Supports explicit HTTP/SOCKS5 proxies, automatic OS manual system proxy fallback (`scutil --proxy` / WinINET registry / environment variables), and explicit `none` direct mode with zero vendor telemetry.
 
-[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/wuyexiong/outspike/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/wuyexiong/outspike/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/wuyexiong/outspike/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/wuyexiong/outspike/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/wuyexiong/outspike/compare/v0.1.1...v0.1.2
