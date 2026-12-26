@@ -291,8 +291,9 @@ pub fn ensure_contrast(
     }
 }
 
-/// Picks `candidate` if it achieves `>= 4.5:1` over `bg`, else picks whichever of pure white or
-/// deep obsidian (`#09090B`) yields higher contrast.
+/// Picks `candidate` if it achieves `>= 4.5:1` over `bg`, else picks deep obsidian (`#09090B`),
+/// pure white (`#FFFFFF`), or pure black (`#000000`) so `contrast_ratio >= 4.5:1` is guaranteed
+/// across the entire sRGB color gamut (`min_L max(C(white, L), C(black, L)) = sqrt(21) = 4.58`).
 pub fn best_fg_on(bg: Hsla, candidate: Hsla) -> Hsla {
     let eff_bg = bg.alpha(1.0);
     let cand = candidate.alpha(1.0);
@@ -300,11 +301,20 @@ pub fn best_fg_on(bg: Hsla, candidate: Hsla) -> Hsla {
         return cand;
     }
     let white: Hsla = rgb(0x00ff_ffff).into();
-    let black: Hsla = rgb(0x0009_090b).into();
-    if contrast_ratio(white, eff_bg) >= contrast_ratio(black, eff_bg) {
-        white
+    let obsidian: Hsla = rgb(0x0009_090b).into();
+    let w_ratio = contrast_ratio(white, eff_bg);
+    let ob_ratio = contrast_ratio(obsidian, eff_bg);
+    if ob_ratio >= 4.5 && ob_ratio >= w_ratio {
+        return obsidian;
+    }
+    if w_ratio >= 4.5 {
+        return white;
+    }
+    let pure_black: Hsla = rgb(0x0000_0000).into();
+    if contrast_ratio(pure_black, eff_bg) >= w_ratio {
+        pure_black
     } else {
-        black
+        white
     }
 }
 

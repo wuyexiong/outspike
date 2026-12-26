@@ -128,7 +128,7 @@ impl InspectorView {
                                                 (pal.accent, pal.accent_fg, pal.accent)
                                             }
                                             StudyWorkflowStatus::Produced => {
-                                                (pal.cyan, pal.spike_badge_fg, pal.cyan)
+                                                (pal.cyan, pal.cyan_badge_fg, pal.cyan)
                                             }
                                         }
                                     } else {

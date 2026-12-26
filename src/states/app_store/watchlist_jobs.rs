@@ -17,9 +17,9 @@ use outspike_storage::{
     db::{
         DEFAULT_CACHE_TTL_SECS, SqliteApiCache, apply_watchlist_batch_with_stub_cleanup,
         commit_non_discovery_results, load_cached_pack_outliers, open_db, read_today_pt_quota,
-        record_quota_spend_at, remove_watched_channel, remove_watched_channels_batch,
-        rename_watchlist_group, sync_watched_channels_resolving_stubs,
-        update_watched_channel_group, upsert_watched_channel, upsert_watched_channels_batch,
+        record_quota_spend_entry_at, remove_watched_channel, remove_watched_channels_batch,
+        rename_watchlist_group, update_watched_channel_group, upsert_watched_channel,
+        upsert_watched_channels_batch,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
@@ -172,10 +172,12 @@ impl AppStore {
         }
 
         self.watchlist_rss_refreshing = true;
+        self.sync_scanning_flag();
         let locale = self.locale;
+        let cred_epoch = self.credentials_epoch;
+        let clear_epoch = self.current_cache_clear_epoch();
         let count = targets.len();
         let progress_msg: SharedString = tr_wl::job_rss_fast_scanning(locale, count).into();
-        self.scanning = true;
         self.scan_progress_label = progress_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
             scanning: true,
@@ -184,11 +186,13 @@ impl AppStore {
 
         if !self.auto_network_fetch {
             self.watchlist_rss_refreshing = false;
-            self.scanning = false;
-            self.scan_progress_label = SharedString::default();
+            self.sync_scanning_flag();
+            if !self.scanning {
+                self.scan_progress_label = SharedString::default();
+            }
             cx.emit(StoreEvent::ScanStateChanged {
-                scanning: false,
-                progress_label: SharedString::default(),
+                scanning: self.scanning,
+                progress_label: self.scan_progress_label.clone(),
             });
             cx.notify();
             return;
@@ -214,12 +218,17 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
+                if store.current_cache_clear_epoch() != clear_epoch {
+                    return;
+                }
                 store.watchlist_rss_refreshing = false;
-                store.scanning = false;
-                store.scan_progress_label = SharedString::default();
+                store.sync_scanning_flag();
+                if !store.scanning {
+                    store.scan_progress_label = SharedString::default();
+                }
                 cx.emit(StoreEvent::ScanStateChanged {
-                    scanning: false,
-                    progress_label: SharedString::default(),
+                    scanning: store.scanning,
+                    progress_label: store.scan_progress_label.clone(),
                 });
 
                 match outcome {
@@ -228,10 +237,15 @@ impl AppStore {
                         quota,
                         from_cache,
                     }) => {
-                        store.has_api_key = true;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = true;
+                        }
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
-                        store.merge_updated_watched_channels(result.updated_channels);
+                        store.merge_existing_watched_channels_after_sync(
+                            result.updated_channels,
+                            cx,
+                        );
                         let total_cnt = result.recent_outliers.len();
                         let fresh_24h_cnt = result
                             .recent_outliers
@@ -275,7 +289,9 @@ impl AppStore {
                         cx.emit(StoreEvent::Notify { kind, message: msg });
                     }
                     Ok(WatchlistRefreshOutcome::MissingApiKey) => {
-                        store.has_api_key = false;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = false;
+                        }
                         let msg: SharedString =
                             radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
@@ -315,10 +331,12 @@ impl AppStore {
         }
 
         self.watchlist_refreshing = true;
+        self.sync_scanning_flag();
         let locale = self.locale;
+        let cred_epoch = self.credentials_epoch;
+        let clear_epoch = self.current_cache_clear_epoch();
         let count = targets.len();
         let progress_msg: SharedString = tr_wl::job_deep_refreshing(locale, count).into();
-        self.scanning = true;
         self.scan_progress_label = progress_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
             scanning: true,
@@ -327,11 +345,13 @@ impl AppStore {
 
         if !self.auto_network_fetch {
             self.watchlist_refreshing = false;
-            self.scanning = false;
-            self.scan_progress_label = SharedString::default();
+            self.sync_scanning_flag();
+            if !self.scanning {
+                self.scan_progress_label = SharedString::default();
+            }
             cx.emit(StoreEvent::ScanStateChanged {
-                scanning: false,
-                progress_label: SharedString::default(),
+                scanning: self.scanning,
+                progress_label: self.scan_progress_label.clone(),
             });
             cx.notify();
             return;
@@ -356,12 +376,17 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
+                if store.current_cache_clear_epoch() != clear_epoch {
+                    return;
+                }
                 store.watchlist_refreshing = false;
-                store.scanning = false;
-                store.scan_progress_label = SharedString::default();
+                store.sync_scanning_flag();
+                if !store.scanning {
+                    store.scan_progress_label = SharedString::default();
+                }
                 cx.emit(StoreEvent::ScanStateChanged {
-                    scanning: false,
-                    progress_label: SharedString::default(),
+                    scanning: store.scanning,
+                    progress_label: store.scan_progress_label.clone(),
                 });
 
                 match outcome {
@@ -370,10 +395,15 @@ impl AppStore {
                         quota,
                         from_cache,
                     }) => {
-                        store.has_api_key = true;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = true;
+                        }
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
-                        store.merge_updated_watched_channels(result.updated_channels);
+                        store.merge_existing_watched_channels_after_sync(
+                            result.updated_channels,
+                            cx,
+                        );
                         let fresh_30d_cnt = result
                             .recent_outliers
                             .iter()
@@ -400,7 +430,9 @@ impl AppStore {
                         });
                     }
                     Ok(WatchlistRefreshOutcome::MissingApiKey) => {
-                        store.has_api_key = false;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = false;
+                        }
                         let msg: SharedString =
                             radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
@@ -468,19 +500,38 @@ impl AppStore {
             return Ok(total_processed.max(1));
         }
 
+        for req in plan.to_resolve_online {
+            if !self.pending_watchlist_resolves.contains(&req) {
+                self.pending_watchlist_resolves.push(req);
+            }
+        }
         if self.watchlist_importing {
             cx.notify();
-            return Ok(total_processed.max(1));
+        } else {
+            self.spawn_next_watchlist_resolve_batch(cx);
+        }
+
+        Ok(total_processed.max(1))
+    }
+
+    fn spawn_next_watchlist_resolve_batch(&mut self, cx: &mut Context<Self>) {
+        if self.watchlist_importing || self.pending_watchlist_resolves.is_empty() {
+            return;
+        }
+        if !self.auto_network_fetch || !self.has_api_key {
+            self.pending_watchlist_resolves.clear();
+            return;
         }
 
         self.watchlist_importing = true;
-        let to_resolve = plan.to_resolve_online;
+        let to_resolve = std::mem::take(&mut self.pending_watchlist_resolves);
         let paths = self.paths.clone();
         let proxy_uri = self.proxy_uri.to_string();
+        let cred_epoch = self.credentials_epoch;
         let pending_cnt = to_resolve.len();
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Info,
-            message: tr_wl::toast_resolving_channels(locale, pending_cnt).into(),
+            message: tr_wl::toast_resolving_channels(self.locale, pending_cnt).into(),
         });
         cx.notify();
 
@@ -496,20 +547,13 @@ impl AppStore {
                 store.watchlist_importing = false;
                 match outcome {
                     Ok(WatchlistImportResolveOutcome::Resolved { result, quota }) => {
-                        store.has_api_key = true;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = true;
+                        }
                         store.quota = quota.clone();
                         let imported_cnt = result.resolved.len();
                         let failed_cnt = result.failed_inputs.len();
-                        let obsolete_stubs = store.merge_updated_watched_channels(result.resolved);
-                        let snapshot_rows = store.watched_channels.clone();
-                        store.enqueue_watchlist_db_op(
-                            WatchlistDbOp::ApplyBatchWithStubCleanup {
-                                obsolete_stubs,
-                                channels: snapshot_rows,
-                                overwrite_group: false,
-                            },
-                            cx,
-                        );
+                        store.merge_existing_watched_channels_after_sync(result.resolved, cx);
                         if matches!(store.active_nav, NavTarget::ChannelWatchlist) {
                             store.recompute_visible_snapshot();
                         }
@@ -535,7 +579,10 @@ impl AppStore {
                         });
                     }
                     Ok(WatchlistImportResolveOutcome::MissingApiKey) => {
-                        store.has_api_key = false;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = false;
+                        }
+                        store.pending_watchlist_resolves.clear();
                         let msg: SharedString =
                             tr_wl::toast_saved_locally_need_api_key(store.locale, PRIMARY_MOD)
                                 .into();
@@ -551,12 +598,13 @@ impl AppStore {
                         });
                     }
                 }
+                if !store.pending_watchlist_resolves.is_empty() {
+                    store.spawn_next_watchlist_resolve_batch(cx);
+                }
                 cx.notify();
             });
         })
         .detach();
-
-        Ok(total_processed.max(1))
     }
 }
 
@@ -596,7 +644,6 @@ fn execute_watchlist_refresh_job(
     )?;
     let from_cache = spends.is_empty();
 
-    let _ = sync_watched_channels_resolving_stubs(&conn, watched, &result.updated_channels);
     commit_non_discovery_results(
         &conn,
         "watchlist_weekly_radar",
@@ -653,7 +700,6 @@ fn execute_watchlist_rss_job(
     )?;
     let from_cache = spends.is_empty();
 
-    let _ = sync_watched_channels_resolving_stubs(&conn, watched, &result.updated_channels);
     commit_non_discovery_results(
         &conn,
         "watchlist_rss_fast_radar",
@@ -699,12 +745,9 @@ fn execute_watchlist_import_resolve_job(
     let (result, spends) =
         resolve_channels_for_watchlist(&agent, &api_key, requests, &mut sqlite_cache)?;
 
-    if !result.resolved.is_empty() {
-        upsert_watched_channels_batch(&conn, &result.resolved)?;
-    }
     let now_utc = Utc::now();
     for entry in &spends {
-        let _ = record_quota_spend_at(&conn, &entry.endpoint, entry.units, now_utc);
+        let _ = record_quota_spend_entry_at(&conn, entry, now_utc);
     }
     let quota = read_today_pt_quota(&conn)?;
     Ok(WatchlistImportResolveOutcome::Resolved { result, quota })

@@ -84,11 +84,13 @@ pub struct InspectorView {
     storyboard_cache: Entity<BoundedImageCache>,
     measured_width: Option<Pixels>,
     active_tab: InspectorTab,
+    displayed_video_id: Option<String>,
     feed_180px_mode: bool,
     prompt_kind: PromptTemplateKind,
     transcript_budget: TranscriptBudget,
     study_note_textarea: Entity<TextareaState>,
     study_note_video_id: Option<String>,
+    study_note_video_target: Option<std::sync::Arc<VideoOutlier>>,
     tag_input: Entity<InputState>,
     clipped_drawer_open: bool,
     raw_description_open: bool,
@@ -159,14 +161,8 @@ impl InspectorView {
             window,
             |this, _store, event: &StoreEvent, window, cx| match event {
                 StoreEvent::VideoSelected(_) => {
-                    this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
-                    this.raw_description_open = false;
-                    this.reset_film_study_strip(window, cx);
-                    this.sync_study_note_input(true, window, cx);
+                    this.reconcile_selected_video(window, cx);
                     this.sync_prompt_preview(window, cx);
-                    if this.active_tab == InspectorTab::HotComments {
-                        Self::maybe_auto_fetch_comments_async(cx);
-                    }
                     cx.notify();
                 }
                 StoreEvent::CachesCleared => {
@@ -259,17 +255,26 @@ impl InspectorView {
             },
         ));
 
+        let initial_displayed_id = cx
+            .global::<GlobalStore>()
+            .read(cx)
+            .selected_video
+            .as_ref()
+            .map(|v| v.video_id.clone());
+
         let mut view = Self {
             scroll_handle: ScrollHandle::new(),
             thumb_cache,
             storyboard_cache,
             measured_width: None,
             active_tab: InspectorTab::Math,
+            displayed_video_id: initial_displayed_id,
             feed_180px_mode: false,
             prompt_kind: PromptTemplateKind::FullForensicTeardown,
             transcript_budget: TranscriptBudget::Full,
             study_note_textarea,
             study_note_video_id: None,
+            study_note_video_target: None,
             tag_input,
             clipped_drawer_open: false,
             raw_description_open: false,
@@ -354,15 +359,22 @@ impl InspectorView {
         cx: &mut Context<Self>,
     ) {
         let note_text = self.study_note_textarea.read(cx).value().to_string();
-        let (selected, current_status) = {
+        let bound_target = self.study_note_video_target.clone();
+        let (target_video, current_status) = {
             let store = cx.global::<GlobalStore>().read(cx);
-            let sel = store.selected_video.clone();
-            let st = sel.as_ref().map_or(StudyWorkflowStatus::ToStudy, |v| {
+            let target = match (&bound_target, &store.selected_video) {
+                (Some(bound), Some(sel)) if bound.video_id == sel.video_id => {
+                    Some(std::sync::Arc::clone(sel))
+                }
+                (Some(bound), _) => Some(std::sync::Arc::clone(bound)),
+                (None, sel) => sel.clone(),
+            };
+            let st = target.as_ref().map_or(StudyWorkflowStatus::ToStudy, |v| {
                 store.workflow_status_for(&v.video_id)
             });
-            (sel, st)
+            (target, st)
         };
-        let Some(video) = selected else {
+        let Some(video) = target_video else {
             return;
         };
         let next_status = status_override.unwrap_or(current_status);
@@ -371,26 +383,74 @@ impl InspectorView {
         });
     }
 
-    fn sync_study_note_input(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let (next_vid, persisted_note) = {
+    pub(super) fn reconcile_selected_video(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next_id = cx
+            .global::<GlobalStore>()
+            .read(cx)
+            .selected_video
+            .as_ref()
+            .map(|v| v.video_id.clone());
+        let switched_video = self.displayed_video_id != next_id;
+        self.displayed_video_id = next_id;
+        if switched_video {
+            self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+            self.raw_description_open = false;
+            self.reset_film_study_strip(window, cx);
+            self.sync_study_note_input(true, window, cx);
+            if self.active_tab == InspectorTab::HotComments {
+                Self::maybe_auto_fetch_comments_async(cx);
+            }
+        } else {
+            self.sync_study_note_input(false, window, cx);
+        }
+    }
+
+    pub(super) fn sync_study_note_input(
+        &mut self,
+        force: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (next_video, next_vid, persisted_note) = {
             let store = cx.global::<GlobalStore>().read(cx);
             match &store.selected_video {
                 Some(v) => (
+                    Some(std::sync::Arc::clone(v)),
                     Some(v.video_id.clone()),
                     store
                         .study_note_for(&v.video_id)
                         .map_or_else(String::new, |n| n.takeaway_note.clone()),
                 ),
-                None => (None, String::new()),
+                None => (None, None, String::new()),
             }
         };
 
         let switched_video = self.study_note_video_id != next_vid;
+        if switched_video && let Some(prev_video) = self.study_note_video_target.take() {
+            let draft_text = self.study_note_textarea.read(cx).value().trim().to_owned();
+            let (prev_persisted, prev_status) = {
+                let store = cx.global::<GlobalStore>().read(cx);
+                (
+                    store
+                        .study_note_for(&prev_video.video_id)
+                        .map_or_else(String::new, |n| n.takeaway_note.clone()),
+                    store.workflow_status_for(&prev_video.video_id),
+                )
+            };
+            if draft_text != prev_persisted {
+                GlobalStore::get(cx).update(cx, |store, cx| {
+                    store.save_study_note(&prev_video, prev_status, &draft_text, false, cx);
+                });
+            }
+        }
+
+        self.study_note_video_id = next_vid;
+        self.study_note_video_target = next_video;
+
         let is_focused = self.study_note_textarea.focus_handle(cx).is_focused(window);
         if !force && !switched_video && is_focused {
             return;
         }
-        self.study_note_video_id = next_vid;
         let current_val = self.study_note_textarea.read(cx).value();
         if current_val.as_ref() != persisted_note.as_str() {
             self.study_note_textarea.update(cx, |s, cx| {
@@ -584,6 +644,7 @@ impl InspectorView {
         }
         let prefill = {
             let store = cx.global::<GlobalStore>().read(cx);
+            let locale = store.locale;
             let Some(video) = store.selected_video.as_ref() else {
                 return;
             };
@@ -607,7 +668,7 @@ impl InspectorView {
                     Self::build_swipe_atom_prefill(
                         video,
                         SwipeAtomKind::Hook,
-                        format!("Opening Hook: {}", video.title),
+                        inspector::prefill_hook_title(locale, &video.title),
                         hook_body,
                         existing_note,
                         Some(0.0),
@@ -616,34 +677,36 @@ impl InspectorView {
                 }
                 SwipeAtomKind::TitleFormula => {
                     let formula = suggest_title_formula_template(&video.title);
+                    let mult_s = format!("{:.1}", video.outlier_multiplier);
+                    let views_s = format_compact_views(video.views);
                     Self::build_swipe_atom_prefill(
                         video,
                         SwipeAtomKind::TitleFormula,
                         formula,
-                        format!(
-                            "Original: {} ({:.1}x outlier · {} views)",
-                            video.title,
-                            video.outlier_multiplier,
-                            format_compact_views(video.views)
+                        inspector::prefill_title_formula_body(
+                            locale,
+                            &video.title,
+                            &mult_s,
+                            &views_s,
                         ),
                         existing_note,
                         None,
                         None,
                     )
                 }
-                SwipeAtomKind::ThumbnailFrame => Self::build_swipe_atom_prefill(
-                    video,
-                    SwipeAtomKind::ThumbnailFrame,
-                    format!("Cover Frame: {}", video.title),
-                    format!(
-                        "180px legibility study · {:.1}x outlier · {} views",
-                        video.outlier_multiplier,
-                        format_compact_views(video.views)
-                    ),
-                    existing_note,
-                    None,
-                    None,
-                ),
+                SwipeAtomKind::ThumbnailFrame => {
+                    let mult_s = format!("{:.1}", video.outlier_multiplier);
+                    let views_s = format_compact_views(video.views);
+                    Self::build_swipe_atom_prefill(
+                        video,
+                        SwipeAtomKind::ThumbnailFrame,
+                        inspector::prefill_cover_frame_title(locale, &video.title),
+                        inspector::prefill_cover_frame_body(locale, &mult_s, &views_s),
+                        existing_note,
+                        None,
+                        None,
+                    )
+                }
                 SwipeAtomKind::PeakClip => {
                     let top_peak = store
                         .active_forensics
@@ -652,18 +715,19 @@ impl InspectorView {
                         .and_then(|f| f.heatmap.as_ref())
                         .and_then(|h| h.peak_windows.first());
                     if let Some(peak) = top_peak {
+                        let range_lbl = peak.time_range_label();
                         let body = peak.transcript_excerpt.clone().unwrap_or_else(|| {
-                            format!(
-                                "Most Replayed Peak #{} [{}] ({}%)",
+                            inspector::prefill_peak_fallback_body(
+                                locale,
                                 peak.rank,
-                                peak.time_range_label(),
-                                peak.intensity_pct()
+                                &range_lbl,
+                                peak.intensity_pct(),
                             )
                         });
                         Self::build_swipe_atom_prefill(
                             video,
                             SwipeAtomKind::PeakClip,
-                            format!("Peak [{}]: {}", peak.time_range_label(), video.title),
+                            inspector::prefill_peak_range_title(locale, &range_lbl, &video.title),
                             body,
                             existing_note,
                             Some(peak.start_sec),
@@ -673,7 +737,7 @@ impl InspectorView {
                         Self::build_swipe_atom_prefill(
                             video,
                             SwipeAtomKind::PeakClip,
-                            format!("Key Clip: {}", video.title),
+                            inspector::prefill_key_clip_title(locale, &video.title),
                             String::new(),
                             existing_note,
                             None,

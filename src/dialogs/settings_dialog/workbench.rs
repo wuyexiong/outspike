@@ -1,3 +1,4 @@
+use crate::components::DialogErrorBanner;
 use crate::platform::app_icon::{commit_app_icon, preview_dock_icon};
 use crate::states::{GlobalStore, StoreEvent};
 use crate::theme::{
@@ -59,13 +60,23 @@ impl SettingsFormView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let is_isolated_key_file = paths.is_isolated;
+        let is_isolated_key_file = paths.uses_local_secret_file();
         let db_display_path: SharedString = paths.sqlite_db_path().display().to_string().into();
         let locale = initial_settings.locale;
         let theme_catalog = build_theme_card_catalog(cx);
         let store_entity = cx.global::<GlobalStore>().entity();
 
         let mut subscriptions = Vec::with_capacity(3);
+        subscriptions.push(cx.subscribe_in(
+            &api_key_input,
+            window,
+            |this, _state, event: &InputEvent, _window, cx| {
+                if matches!(event, InputEvent::Change) && this.save_error.is_some() {
+                    this.save_error = None;
+                    cx.notify();
+                }
+            },
+        ));
         subscriptions.push(cx.subscribe_in(
             &theme_search_input,
             window,
@@ -119,9 +130,12 @@ impl SettingsFormView {
             theme_search_input,
             locale_select,
             content_scroll_handle: ScrollHandle::new(),
+            secret_hydrated: false,
+            hydrated_key_value: None,
             had_stored_key: false,
             env_key_active: is_env_youtube_api_key_active(),
             is_isolated_key_file,
+            save_error: None,
             ping_state: PingUiState::Idle,
             cache_bytes: 0,
             db_display_path,
@@ -163,111 +177,119 @@ impl Render for SettingsFormView {
         let is_general = self.active_section == SettingsSection::General;
         let is_appearance = self.active_section == SettingsSection::Appearance;
 
-        h_flex()
-            .id("settings-workbench-body")
+        v_flex()
             .w_full()
-            .h(body_h)
-            .gap_3()
+            .gap_2()
+            .when_some(self.save_error.clone(), |el, err_msg| {
+                el.child(DialogErrorBanner::new(err_msg).id("settings-save-error"))
+            })
             .child(
-                // Left 184px vertical section navigation rail
-                v_flex()
-                    .w(px(184.0))
-                    .h_full()
-                    .flex_shrink_0()
-                    .pr_3()
-                    .gap_1()
-                    .border_r_1()
-                    .border_color(pal.border)
+                h_flex()
+                    .id("settings-workbench-body")
+                    .w_full()
+                    .h(body_h)
+                    .gap_3()
                     .child(
-                        h_flex()
-                            .id("settings-nav-general")
-                            .test_support()
-                            .w_full()
-                            .h(nav_item_h)
-                            .px_2p5()
-                            .gap_2()
-                            .items_center()
-                            .rounded(r_ctrl)
-                            .cursor_pointer()
-                            .bg(if is_general {
-                                pal.accent_soft
-                            } else {
-                                pal.bg_panel.opacity(0.0)
-                            })
-                            .text_color(if is_general { pal.text } else { pal.text_sec })
-                            .text_size(scaled_f32(12.5, cx))
-                            .when(is_general, StyledExt::font_semibold)
-                            .hover(|el| el.bg(pal.bg_elevated).text_color(pal.text))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_section(SettingsSection::General, cx);
-                            }))
-                            .child(Icon::new(IconName::SlidersHorizontal).size(px(15.0)))
+                        // Left 184px vertical section navigation rail
+                        v_flex()
+                            .w(px(184.0))
+                            .h_full()
+                            .flex_shrink_0()
+                            .pr_3()
+                            .gap_1()
+                            .border_r_1()
+                            .border_color(pal.border)
                             .child(
-                                div()
-                                    .truncate()
-                                    .child(tr::dialogs::settings_nav_general(locale)),
+                                h_flex()
+                                    .id("settings-nav-general")
+                                    .test_support()
+                                    .w_full()
+                                    .h(nav_item_h)
+                                    .px_2p5()
+                                    .gap_2()
+                                    .items_center()
+                                    .rounded(r_ctrl)
+                                    .cursor_pointer()
+                                    .bg(if is_general {
+                                        pal.accent_soft
+                                    } else {
+                                        pal.bg_panel.opacity(0.0)
+                                    })
+                                    .text_color(if is_general { pal.text } else { pal.text_sec })
+                                    .text_size(scaled_f32(12.5, cx))
+                                    .when(is_general, StyledExt::font_semibold)
+                                    .hover(|el| el.bg(pal.bg_elevated).text_color(pal.text))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_section(SettingsSection::General, cx);
+                                    }))
+                                    .child(Icon::new(IconName::SlidersHorizontal).size(px(15.0)))
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .child(tr::dialogs::settings_nav_general(locale)),
+                                    ),
+                            )
+                            .child(
+                                h_flex()
+                                    .id("settings-nav-appearance")
+                                    .test_support()
+                                    .w_full()
+                                    .h(nav_item_h)
+                                    .px_2p5()
+                                    .gap_2()
+                                    .items_center()
+                                    .rounded(r_ctrl)
+                                    .cursor_pointer()
+                                    .bg(if is_appearance {
+                                        pal.accent_soft
+                                    } else {
+                                        pal.bg_panel.opacity(0.0)
+                                    })
+                                    .text_color(if is_appearance {
+                                        pal.text
+                                    } else {
+                                        pal.text_sec
+                                    })
+                                    .text_size(scaled_f32(12.5, cx))
+                                    .when(is_appearance, StyledExt::font_semibold)
+                                    .hover(|el| el.bg(pal.bg_elevated).text_color(pal.text))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_section(SettingsSection::Appearance, cx);
+                                    }))
+                                    .child(Icon::new(IconName::Palette).size(px(15.0)))
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .child(tr::dialogs::settings_nav_appearance(locale)),
+                                    ),
                             ),
                     )
                     .child(
-                        h_flex()
-                            .id("settings-nav-appearance")
-                            .test_support()
-                            .w_full()
-                            .h(nav_item_h)
-                            .px_2p5()
-                            .gap_2()
-                            .items_center()
-                            .rounded(r_ctrl)
-                            .cursor_pointer()
-                            .bg(if is_appearance {
-                                pal.accent_soft
-                            } else {
-                                pal.bg_panel.opacity(0.0)
-                            })
-                            .text_color(if is_appearance {
-                                pal.text
-                            } else {
-                                pal.text_sec
-                            })
-                            .text_size(scaled_f32(12.5, cx))
-                            .when(is_appearance, StyledExt::font_semibold)
-                            .hover(|el| el.bg(pal.bg_elevated).text_color(pal.text))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_section(SettingsSection::Appearance, cx);
-                            }))
-                            .child(Icon::new(IconName::Palette).size(px(15.0)))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .child(tr::dialogs::settings_nav_appearance(locale)),
-                            ),
-                    ),
-            )
-            .child(
-                // Right scrollable section body
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .child(
+                        // Right scrollable section body
                         div()
-                            .id("settings-section-scroll")
-                            .test_support()
-                            .size_full()
-                            .pr_2()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.content_scroll_handle)
-                            .child(match self.active_section {
-                                SettingsSection::General => self
-                                    .render_general_page(&pal, mono_font, cx)
-                                    .into_any_element(),
-                                SettingsSection::Appearance => self
-                                    .render_appearance_page(&pal, &mono_font, cx)
-                                    .into_any_element(),
-                            }),
-                    )
-                    .scrollbar(&self.content_scroll_handle, ScrollbarAxis::Vertical),
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(
+                                div()
+                                    .id("settings-section-scroll")
+                                    .test_support()
+                                    .size_full()
+                                    .pr_2()
+                                    .overflow_y_scroll()
+                                    .track_scroll(&self.content_scroll_handle)
+                                    .child(match self.active_section {
+                                        SettingsSection::General => self
+                                            .render_general_page(&pal, mono_font, cx)
+                                            .into_any_element(),
+                                        SettingsSection::Appearance => self
+                                            .render_appearance_page(&pal, &mono_font, cx)
+                                            .into_any_element(),
+                                    }),
+                            )
+                            .scrollbar(&self.content_scroll_handle, ScrollbarAxis::Vertical),
+                    ),
             )
     }
 }
@@ -443,20 +465,111 @@ pub fn open_settings_dialog_with_handle(
                             .icon(IconName::ShieldCheck)
                             .label(tr::dialogs::settings_btn_save(locale))
                             .on_click(move |_, window, cx| {
-                                committed_for_save.set(true);
-
                                 let raw_key = api_key_for_save.read(cx).value().trim().to_owned();
                                 let raw_proxy = proxy_for_save.read(cx).value().trim().to_owned();
                                 let raw_my_channel =
                                     my_channel_for_save.read(cx).value().trim().to_owned();
-                                let (had_key, env_key_active, mut next_settings) = {
+                                let (
+                                    secret_hydrated,
+                                    hydrated_key_value,
+                                    had_key,
+                                    env_key_active,
+                                    mut next_settings,
+                                ) = {
                                     let form = form_for_save.read(cx);
-                                    (form.had_stored_key, form.env_key_active, form.draft.clone())
+                                    (
+                                        form.secret_hydrated,
+                                        form.hydrated_key_value.clone(),
+                                        form.had_stored_key,
+                                        form.env_key_active,
+                                        form.draft.clone(),
+                                    )
                                 };
+
+                                if !env_key_active
+                                    && !raw_key.is_empty()
+                                    && !raw_key.bytes().all(|b| (0x21..=0x7E).contains(&b))
+                                {
+                                    form_for_save.update(cx, |form, cx| {
+                                        form.save_error = Some(
+                                            "API key must contain only printable non-whitespace ASCII characters."
+                                                .into(),
+                                        );
+                                        cx.notify();
+                                    });
+                                    return;
+                                }
+
+                                let store_had_api_key =
+                                    cx.global::<GlobalStore>().read(cx).has_api_key;
+                                let should_write_key = !env_key_active
+                                    && !raw_key.is_empty()
+                                    && hydrated_key_value.as_deref() != Some(raw_key.as_str());
+                                let should_delete_key = !env_key_active
+                                    && raw_key.is_empty()
+                                    && secret_hydrated
+                                    && had_key;
+                                let has_key_after = if env_key_active || !raw_key.is_empty() {
+                                    true
+                                } else if !secret_hydrated {
+                                    store_had_api_key
+                                } else {
+                                    false
+                                };
+
+                                if paths_for_save.uses_local_secret_file() {
+                                    let vault_res = if should_write_key {
+                                        write_youtube_api_key_with_paths(&paths_for_save, &raw_key)
+                                    } else if should_delete_key {
+                                        delete_youtube_api_key_with_paths(&paths_for_save)
+                                    } else {
+                                        Ok(())
+                                    };
+                                    if let Err(err) = vault_res {
+                                        form_for_save.update(cx, |form, cx| {
+                                            form.save_error = Some(err.to_string().into());
+                                            cx.notify();
+                                        });
+                                        return;
+                                    }
+                                } else if should_write_key || should_delete_key {
+                                    let paths_bg = paths_for_save.clone();
+                                    let key_bg = raw_key.clone();
+                                    cx.spawn(async move |cx| {
+                                        let res = cx
+                                            .background_executor()
+                                            .spawn(async move {
+                                                if should_write_key {
+                                                    write_youtube_api_key_with_paths(
+                                                        &paths_bg, &key_bg,
+                                                    )
+                                                } else {
+                                                    delete_youtube_api_key_with_paths(&paths_bg)
+                                                }
+                                            })
+                                            .await;
+                                        if let Err(err) = res {
+                                            cx.update(|cx| {
+                                                GlobalStore::get(cx).update(cx, |store, cx| {
+                                                    cx.emit(StoreEvent::Notify {
+                                                        kind: NotificationType::Error,
+                                                        message: format!(
+                                                            "Credential vault error: {err}"
+                                                        )
+                                                        .into(),
+                                                    });
+                                                    let _ = store;
+                                                });
+                                            });
+                                        }
+                                    })
+                                    .detach();
+                                }
+
+                                committed_for_save.set(true);
                                 // WIN-BC-06: Preserve empty string "" for OS system proxy auto-detection
                                 next_settings.proxy_url = raw_proxy;
                                 next_settings.my_channel_handle = raw_my_channel;
-                                let has_key_after = env_key_active || !raw_key.is_empty();
                                 let icon_changed = next_settings.app_icon != initial_icon;
                                 let next_icon = next_settings.app_icon;
                                 let next_locale = next_settings.locale;
@@ -473,22 +586,6 @@ pub fn open_settings_dialog_with_handle(
                                 if icon_changed {
                                     // TI-BC-07: Channel 1 + Channel 2 only on Save when icon changed
                                     let _ = commit_app_icon(next_icon, is_isolated);
-                                }
-
-                                if !env_key_active {
-                                    let paths_bg = paths_for_save.clone();
-                                    cx.background_executor()
-                                        .spawn(async move {
-                                            if !raw_key.is_empty() {
-                                                let _ = write_youtube_api_key_with_paths(
-                                                    &paths_bg, &raw_key,
-                                                );
-                                            } else if had_key {
-                                                let _ =
-                                                    delete_youtube_api_key_with_paths(&paths_bg);
-                                            }
-                                        })
-                                        .detach();
                                 }
 
                                 let saved_msg = tr::dialogs::settings_toast_saved(next_locale);

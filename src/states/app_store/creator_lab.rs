@@ -202,6 +202,7 @@ impl AppStore {
 
     /// Opens the Creator Lab workbench for the user's bound `My Channel` (or onboarding card if unbound).
     pub fn open_my_channel_lab(&mut self, cx: &mut Context<Self>) {
+        self.record_creator_lab_return_nav();
         if let Some(cid) = self.self_channel_id.clone()
             && self.channel_dna_profiles.contains_key(&cid)
         {
@@ -361,6 +362,7 @@ impl AppStore {
         force_refresh: bool,
         cx: &mut Context<Self>,
     ) {
+        self.record_creator_lab_return_nav();
         // Fast path: already hydrated in memory and no forced refresh requested
         if !force_refresh {
             let cached_match = self
@@ -430,6 +432,8 @@ impl AppStore {
         self.active_nav = NavTarget::CreatorLab(initial_cid);
         self.creator_lab_generation = self.creator_lab_generation.wrapping_add(1);
         let generation = self.creator_lab_generation;
+        let cred_epoch = self.credentials_epoch;
+        let clear_epoch = self.current_cache_clear_epoch();
         let locale = self.locale;
         let status_label: SharedString = tr_cl::job_analyzing_dna(locale, &target_label).into();
         self.creator_lab_loading = true;
@@ -462,7 +466,9 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
-                if store.creator_lab_generation != generation {
+                if store.creator_lab_generation != generation
+                    || store.current_cache_clear_epoch() != clear_epoch
+                {
                     return;
                 }
                 store.creator_lab_loading = false;
@@ -474,7 +480,9 @@ impl AppStore {
                         quota,
                         from_cache,
                     }) => {
-                        store.has_api_key = true;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = true;
+                        }
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
                         let ch_title = profile.channel_title.clone();
@@ -491,7 +499,9 @@ impl AppStore {
                         });
                     }
                     Ok(CreatorLabJobOutcome::MissingApiKey) => {
-                        store.has_api_key = false;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = false;
+                        }
                         let msg: SharedString =
                             radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {

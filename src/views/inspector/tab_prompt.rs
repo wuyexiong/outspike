@@ -651,7 +651,7 @@ impl InspectorView {
                                                     .font_family(mono_font.clone())
                                                     .text_size(rt.fs(9.8))
                                                     .text_color(pal.text_muted)
-                                                    .child("0 quota"),
+                                                    .child(inspector::zero_extra_quota(locale)),
                                             ),
                                     )
                                     .child(

@@ -104,12 +104,16 @@ fn all_10_outspike_brand_palettes_pass_zero_green_and_wcag_math() {
             ("accent_fg", pal.accent_fg),
             ("accent_soft", pal.accent_soft),
             ("hot", pal.hot),
+            ("hot_badge_fg", pal.hot_badge_fg),
             ("mega_bg", pal.mega_bg),
             ("streak_bg", pal.streak_bg),
             ("streak_fg", pal.streak_fg),
             ("spike_badge_bg", pal.spike_badge_bg),
             ("spike_badge_fg", pal.spike_badge_fg),
             ("cyan", pal.cyan),
+            ("cyan_badge_fg", pal.cyan_badge_fg),
+            ("overlay_hot_fg", pal.overlay_hot_fg),
+            ("overlay_cyan_fg", pal.overlay_cyan_fg),
             ("status_ok", pal.status_ok),
             ("bar_base", pal.bar_base),
             ("thumb_overlay_dark", pal.thumb_overlay_dark),
@@ -197,6 +201,25 @@ fn all_10_outspike_brand_palettes_pass_zero_green_and_wcag_math() {
         assert!(
             sidebar_ratio >= 12.5,
             "{name}: sidebar_accent_foreground contrast {sidebar_ratio:.2} < 12.5"
+        );
+
+        // 8. Badge & dark-overlay ink tokens must stay >= 4.5:1 in both dark and light modes
+        let overlay_dark_chip: Hsla = rgb(0x000a_0c10).into();
+        assert!(
+            contrast_ratio(pal.cyan_badge_fg, pal.cyan) >= 4.5,
+            "{name}: cyan_badge_fg on cyan < 4.5"
+        );
+        assert!(
+            contrast_ratio(pal.hot_badge_fg, pal.hot) >= 4.5,
+            "{name}: hot_badge_fg on hot < 4.5"
+        );
+        assert!(
+            contrast_ratio(pal.overlay_hot_fg, overlay_dark_chip) >= 4.5,
+            "{name}: overlay_hot_fg on 0x0a0c10 < 4.5"
+        );
+        assert!(
+            contrast_ratio(pal.overlay_cyan_fg, overlay_dark_chip) >= 4.5,
+            "{name}: overlay_cyan_fg on 0x0a0c10 < 4.5"
         );
     }
 
@@ -355,6 +378,24 @@ fn all_registered_themes_pass_contrast_radius_reset_and_registry_flush_barrier(
                     );
                 }
             }
+
+            let overlay_dark_chip: Hsla = rgb(0x000a_0c10).into();
+            assert!(
+                contrast_ratio(pal.cyan_badge_fg, pal.cyan) >= 4.5,
+                "{name}: cyan_badge_fg on cyan < 4.5"
+            );
+            assert!(
+                contrast_ratio(pal.hot_badge_fg, pal.hot) >= 4.5,
+                "{name}: hot_badge_fg on hot < 4.5"
+            );
+            assert!(
+                contrast_ratio(pal.overlay_hot_fg, overlay_dark_chip) >= 4.5,
+                "{name}: overlay_hot_fg on 0x0a0c10 < 4.5"
+            );
+            assert!(
+                contrast_ratio(pal.overlay_cyan_fg, overlay_dark_chip) >= 4.5,
+                "{name}: overlay_cyan_fg on 0x0a0c10 < 4.5"
+            );
 
             // TI-BC-03: photo thumbnail overlay remains dark high-contrast even on Light themes
             assert!(

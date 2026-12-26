@@ -367,10 +367,7 @@ impl CreatorLabView {
                                     .label(creator_lab::btn_back(locale))
                                     .on_click(|_, _, cx| {
                                         GlobalStore::get(cx).update(cx, |store, cx| {
-                                            store.select_discover_nav(
-                                                NavTarget::ChannelWatchlist,
-                                                cx,
-                                            );
+                                            store.navigate_back_from_creator_lab(cx);
                                         });
                                     }),
                             )

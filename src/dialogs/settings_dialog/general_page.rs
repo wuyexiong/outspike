@@ -28,7 +28,7 @@ use outspike_storage::{
     secrets::{
         ENV_YOUTUBE_API_KEY, env_youtube_api_key, read_persisted_youtube_api_key_with_paths,
     },
-    thumb_cache::measure_local_cache_bytes,
+    thumb_cache::measure_app_cache_bytes,
 };
 
 use super::{
@@ -101,21 +101,23 @@ impl SettingsFormView {
                             .ok()
                             .map(|(k, _)| k)
                     };
-                    let bytes = measure_local_cache_bytes(
-                        &paths.sqlite_db_path(),
-                        &paths.thumb_cache_dir(),
-                    );
+                    let bytes = measure_app_cache_bytes(&paths);
                     (secret, bytes)
                 })
                 .await;
 
             let _ = this.update_in(cx, |form, window, cx| {
                 form.cache_bytes = measured_bytes;
+                form.secret_hydrated = true;
+                form.hydrated_key_value.clone_from(&existing_key);
                 if let Some(secret) = existing_key {
                     form.had_stored_key = true;
-                    input_handle.update(cx, |state, cx| {
-                        state.set_value(secret, window, cx);
-                    });
+                    let user_already_typed = !input_handle.read(cx).value().trim().is_empty();
+                    if !user_already_typed {
+                        input_handle.update(cx, |state, cx| {
+                            state.set_value(secret, window, cx);
+                        });
+                    }
                 }
                 cx.notify();
             });
@@ -236,6 +238,9 @@ impl SettingsFormView {
             return;
         }
         self.clearing_cache = true;
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            let _ = store.begin_cache_clear(cx);
+        });
         cx.notify();
 
         let paths = self.paths.clone();

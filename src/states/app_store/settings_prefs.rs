@@ -8,7 +8,7 @@ use outspike_storage::{
     settings::{AppSettings, ThemePreference, save_settings_to},
     thumb_cache::clear_thumbnail_cache_dir,
 };
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 
 impl AppStore {
     /// Returns the paired locale that `Cmd+L / Ctrl+L` (`toggle_locale`) switches to.
@@ -140,6 +140,7 @@ impl AppStore {
         self.proxy_uri = clean.proxy_url.clone().into();
         self.locale = clean.locale;
         self.has_api_key = has_api_key;
+        self.credentials_epoch = self.credentials_epoch.wrapping_add(1);
         self.settings = clean;
 
         if self.settings.my_channel_handle != prev_my_channel {
@@ -214,13 +215,41 @@ impl AppStore {
         self.proxy_uri = proxy_uri.clone();
         self.settings.proxy_url = proxy_uri.to_string();
         self.has_api_key = has_api_key;
+        self.credentials_epoch = self.credentials_epoch.wrapping_add(1);
         self.persist_preferences_async(cx);
         cx.emit(StoreEvent::SettingsUpdated);
         cx.notify();
     }
 
+    /// Advances `cache_clear_epoch` and cancels all active scan/watchlist/forensics generations
+    /// immediately before `clear_all_local_caches_blocking` starts so in-flight background workers
+    /// discard stale writes and cannot resurrect cleared entries.
+    pub fn begin_cache_clear(&mut self, cx: &mut Context<Self>) -> u64 {
+        let next_epoch = self.cache_clear_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        self.scan_generation = self.scan_generation.wrapping_add(1);
+        self.materials_generation = self.materials_generation.wrapping_add(1);
+        self.creator_lab_generation = self.creator_lab_generation.wrapping_add(1);
+        let was_scanning = self.scanning;
+        self.pack_scanning = false;
+        self.watchlist_refreshing = false;
+        self.watchlist_rss_refreshing = false;
+        self.creator_lab_loading = false;
+        self.creator_lab_status = SharedString::default();
+        self.sync_scanning_flag();
+        if was_scanning {
+            self.scan_progress_label = SharedString::default();
+            cx.emit(StoreEvent::ScanStateChanged {
+                scanning: false,
+                progress_label: SharedString::default(),
+            });
+        }
+        cx.notify();
+        next_epoch
+    }
+
     /// Clears transient 24h API cache, unbookmarked scan hits, and local `.jpg` thumbnails while keeping Saved Bookmarks.
     pub fn clear_local_caches_adopted(&mut self, cx: &mut Context<Self>) {
+        let _ = self.begin_cache_clear(cx);
         self.outlier_pool.retain(|v| v.is_bookmarked);
         self.fresh_pool.retain(|v| v.is_bookmarked);
         self.current_pack_outliers.retain(|v| v.is_bookmarked);
@@ -266,6 +295,24 @@ impl AppStore {
         self.persist_preferences_async(cx);
     }
 
+    pub fn record_window_bounds(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
+        if !width.is_finite() || !height.is_finite() {
+            return;
+        }
+        let clamped_w = width.clamp(1120.0, 8192.0);
+        let clamped_h = height.clamp(640.0, 8192.0);
+        if (self.settings.window.width - clamped_w).abs() < 1.0
+            && (self.settings.window.height - clamped_h).abs() < 1.0
+        {
+            return;
+        }
+        self.settings.window.width = clamped_w;
+        self.settings.window.height = clamped_h;
+        if !self.paths.is_isolated {
+            self.persist_preferences_async(cx);
+        }
+    }
+
     pub(super) fn persist_preferences_async(&self, cx: &mut Context<Self>) {
         let snapshot = self.settings.clone();
         let path = self.paths.settings_file_path();
@@ -288,7 +335,7 @@ pub fn clear_all_local_caches_blocking(paths: &AppPaths) -> anyhow::Result<u64> 
     }
     let _ = clear_thumbnail_cache_dir(&thumb_dir)?;
     let _ = clear_thumbnail_cache_dir(&paths.storyboard_cache_dir())?;
-    Ok(outspike_storage::thumb_cache::measure_local_cache_bytes(
-        &db_path, &thumb_dir,
+    Ok(outspike_storage::thumb_cache::measure_app_cache_bytes(
+        paths,
     ))
 }

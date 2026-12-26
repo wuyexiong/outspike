@@ -360,15 +360,15 @@ impl InspectorView {
                                                                         .child({
                                                                             let vid_for_peak =
                                                                                 video.clone();
-                                                                            let peak_title = format!(
-                                                                                "Peak #{} [{}]: {}",
+                                                                            let peak_title = inspector::prefill_peak_ranked_title(
+                                                                                locale,
                                                                                 peak.rank,
-                                                                                range_lbl,
+                                                                                &range_lbl,
                                                                                 peak.chapter_title
                                                                                     .as_deref()
                                                                                     .unwrap_or(
                                                                                         &video.title
-                                                                                    )
+                                                                                    ),
                                                                             );
                                                                             let peak_body = peak
                                                                                 .transcript_excerpt
@@ -379,9 +379,9 @@ impl InspectorView {
                                                                                             .clone()
                                                                                     },
                                                                                 );
-                                                                            let peak_note = format!(
-                                                                                "Most Replayed {}% intensity",
-                                                                                peak.intensity_pct()
+                                                                            let peak_note = inspector::prefill_peak_intensity_note(
+                                                                                locale,
+                                                                                peak.intensity_pct(),
                                                                             );
                                                                             let peak_start =
                                                                                 peak.start_sec;

@@ -1,3 +1,5 @@
+mod atom_card;
+
 use crate::dialogs::open_swipe_atom_dialog;
 use crate::image_cache::{BoundedImageCache, BoundedImageCacheConfig};
 use crate::states::{GlobalStore, StoreEvent};
@@ -12,16 +14,14 @@ use gpui_kit::component::{
     dialog::DialogFooter,
     h_flex,
     input::{Input, InputEvent, InputState},
-    notification::NotificationType,
     scroll::{ScrollableElement as _, ScrollbarAxis},
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription,
-    TestSupportExt as _, Window, div, img, px, relative,
+    AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, div, px,
 };
 use outspike_core::{
     i18n::{
@@ -29,11 +29,28 @@ use outspike_core::{
         tr::{common, radar, swipe_notes},
     },
     models::{PLATFORM_YOUTUBE, SwipeAtom, SwipeAtomKind},
-    scoring::format_duration,
 };
-use outspike_storage::paths::thumb_file_path_in;
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::{cmp::Reverse, collections::HashMap, fmt::Write as _};
+
+fn build_swipe_tag_element_id(tag: &str) -> ElementId {
+    if !tag.is_empty()
+        && tag
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return ElementId::Name(format!("swipe-tag-{}", tag.to_ascii_lowercase()).into());
+    }
+    let mut slug = String::with_capacity(tag.len() * 2 + 12);
+    slug.push_str("swipe-tag-");
+    for ch in tag.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+        } else {
+            let _ = write!(slug, "u{:x}_", u32::from(ch));
+        }
+    }
+    ElementId::Name(slug.into())
+}
 
 /// Center-pane Atomic Swipe Library workbench (Step 3.3):
 /// - Browse, search, filter by kind (`hook | title_formula | thumbnail_frame | peak_clip`) and tags
@@ -159,7 +176,7 @@ impl SwipeLibraryView {
         true
     }
 
-    fn format_copy_payload(atom: &SwipeAtom, locale: Locale) -> String {
+    pub(super) fn format_copy_payload(atom: &SwipeAtom, locale: Locale) -> String {
         let mut out = format!(
             "[{}] {}",
             atom.atom_kind.label(locale),
@@ -170,13 +187,14 @@ impl SwipeLibraryView {
             out.push_str(atom.content_body.trim());
         }
         if !atom.takeaway_note.trim().is_empty() {
-            out.push_str("\nNote: ");
+            out.push('\n');
+            out.push_str(swipe_notes::copy_note_prefix(locale));
             out.push_str(atom.takeaway_note.trim());
         }
         out
     }
 
-    fn request_delete_atom_confirmation(
+    pub(super) fn request_delete_atom_confirmation(
         atom_id: String,
         atom_title: &str,
         locale: Locale,
@@ -247,6 +265,52 @@ impl Render for SwipeLibraryView {
             )
         };
 
+        // Collect case-insensitive deduplicated tag frequencies sorted by (count DESC, tag ASC)
+        let mut tag_counts_by_lower: HashMap<String, (String, usize)> = HashMap::new();
+        for atom in &all_atoms {
+            for tag in &atom.tags {
+                let norm = tag.trim();
+                if !norm.is_empty() {
+                    let key = norm.to_lowercase();
+                    let entry = tag_counts_by_lower
+                        .entry(key)
+                        .or_insert_with(|| (norm.to_owned(), 0));
+                    entry.1 += 1;
+                }
+            }
+        }
+
+        // Auto-clear orphaned tag_filter if the last atom carrying it was deleted
+        if let Some(ref active_tag) = self.tag_filter {
+            let active_key = active_tag.to_lowercase();
+            if !tag_counts_by_lower.contains_key(&active_key) {
+                self.tag_filter = None;
+            }
+        }
+
+        let mut all_ranked_tags: Vec<(String, String, usize)> = tag_counts_by_lower
+            .into_iter()
+            .map(|(lower, (display, cnt))| (lower, display, cnt))
+            .collect();
+        all_ranked_tags.sort_by(|a, b| (Reverse(a.2), &a.0).cmp(&(Reverse(b.2), &b.0)));
+
+        let active_tag_lower = self.tag_filter.as_ref().map(|t| t.to_lowercase());
+        let mut sorted_tags: Vec<(String, usize)> = all_ranked_tags
+            .iter()
+            .take(24)
+            .map(|(_, display, cnt)| (display.clone(), *cnt))
+            .collect();
+        if let Some(ref wanted_lower) = active_tag_lower
+            && !sorted_tags
+                .iter()
+                .any(|(disp, _)| disp.to_lowercase() == *wanted_lower)
+            && let Some((_, disp, cnt)) = all_ranked_tags
+                .iter()
+                .find(|(lower, _, _)| lower == wanted_lower)
+        {
+            sorted_tags.push((disp.clone(), *cnt));
+        }
+
         let raw_query = self.search_input.read(cx).value();
         let query_norm = raw_query.trim().to_lowercase();
         let query_opt = (!query_norm.is_empty()).then_some(query_norm.as_str());
@@ -264,7 +328,6 @@ impl Render for SwipeLibraryView {
             .cloned()
             .collect();
 
-        // Count per atom kind across all stored atoms
         let total = all_atoms.len();
         let hook_cnt = all_atoms
             .iter()
@@ -282,18 +345,6 @@ impl Render for SwipeLibraryView {
             .iter()
             .filter(|a| a.atom_kind == SwipeAtomKind::PeakClip)
             .count();
-
-        // Collect sorted tag frequencies across all atoms
-        let mut tag_counts: BTreeMap<String, usize> = BTreeMap::new();
-        for atom in &all_atoms {
-            for tag in &atom.tags {
-                let norm = tag.trim().to_owned();
-                if !norm.is_empty() {
-                    *tag_counts.entry(norm).or_insert(0) += 1;
-                }
-            }
-        }
-        let sorted_tags: Vec<(String, usize)> = tag_counts.into_iter().take(24).collect();
 
         let ctrl_h = scaled_px(FILTER_CONTROL_HEIGHT, cx);
         let r_card = card_radius(cx);
@@ -353,7 +404,6 @@ impl Render for SwipeLibraryView {
             .size_full()
             .bg(pal.bg_app)
             .child(
-                // Top Header Bar
                 h_flex()
                     .w_full()
                     .flex_wrap()
@@ -475,7 +525,6 @@ impl Render for SwipeLibraryView {
                     ),
             )
             .child(
-                // Kind Filter Strip + Search Box + Tag Chips
                 v_flex()
                     .w_full()
                     .flex_shrink_0()
@@ -492,27 +541,25 @@ impl Render for SwipeLibraryView {
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .flex_wrap()
-                                    .gap_1p5()
-                                    .children(filter_pills.into_iter().map(
-                                        |(kind_opt, btn_id, label)| {
-                                            let active = self.kind_filter == kind_opt;
-                                            Button::new(btn_id)
-                                                .h(ctrl_h)
-                                                .px(px(10.0))
-                                                .when(active, Button::primary)
-                                                .when(!active, Button::outline)
-                                                .label(label)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.kind_filter = kind_opt;
-                                                    cx.notify();
-                                                }))
-                                        },
-                                    )),
-                            )
+                            .child(h_flex().items_center().flex_wrap().gap_1p5().children(
+                                filter_pills.into_iter().map(|(kind_opt, btn_id, label)| {
+                                    let active = self.kind_filter == kind_opt
+                                        && (kind_opt.is_some() || self.tag_filter.is_none());
+                                    Button::new(btn_id)
+                                        .h(ctrl_h)
+                                        .px(px(10.0))
+                                        .when(active, Button::primary)
+                                        .when(!active, Button::outline)
+                                        .label(label)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.kind_filter = kind_opt;
+                                            if kind_opt.is_none() {
+                                                this.tag_filter = None;
+                                            }
+                                            cx.notify();
+                                        }))
+                                }),
+                            ))
                             .child(
                                 div()
                                     .id("swipe-search-box")
@@ -551,23 +598,15 @@ impl Render for SwipeLibraryView {
                                         .child(swipe_notes::label_tags_colon(locale)),
                                 )
                                 .children(sorted_tags.into_iter().map(|(tag, cnt)| {
+                                    let tag_lower = tag.to_lowercase();
                                     let is_active = self
                                         .tag_filter
                                         .as_deref()
-                                        .is_some_and(|t| t.eq_ignore_ascii_case(&tag));
+                                        .is_some_and(|t| t.to_lowercase() == tag_lower);
                                     let tag_click = tag.clone();
-                                    let tag_slug: String = tag
-                                        .chars()
-                                        .map(|c| {
-                                            if c.is_ascii_alphanumeric() {
-                                                c.to_ascii_lowercase()
-                                            } else {
-                                                '_'
-                                            }
-                                        })
-                                        .collect();
+                                    let tag_id = build_swipe_tag_element_id(&tag);
                                     div()
-                                        .id(ElementId::Name(format!("swipe-tag-{tag_slug}").into()))
+                                        .id(tag_id)
                                         .test_support()
                                         .px(px(7.0))
                                         .py(px(2.0))
@@ -592,13 +631,9 @@ impl Render for SwipeLibraryView {
                                         })
                                         .cursor_pointer()
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            if this
-                                                .tag_filter
-                                                .as_deref()
-                                                .is_some_and(|cur| {
-                                                    cur.eq_ignore_ascii_case(&tag_click)
-                                                })
-                                            {
+                                            if this.tag_filter.as_deref().is_some_and(|cur| {
+                                                cur.to_lowercase() == tag_click.to_lowercase()
+                                            }) {
                                                 this.tag_filter = None;
                                             } else {
                                                 this.tag_filter = Some(tag_click.clone());
@@ -674,420 +709,19 @@ impl Render for SwipeLibraryView {
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll_handle)
                             .p_4()
-                            .child(
-                                v_flex().w_full().gap_3().children(filtered.into_iter().map(
-                                    |atom| {
-                                        let kind_color = match atom.atom_kind {
-                                            SwipeAtomKind::Hook => pal.hot,
-                                            SwipeAtomKind::TitleFormula
-                                            | SwipeAtomKind::PeakClip => pal.accent,
-                                            SwipeAtomKind::ThumbnailFrame => pal.cyan,
-                                        };
-                                        let local_thumb: Option<PathBuf> = atom
-                                            .source_video_id
-                                            .as_deref()
-                                            .and_then(|vid| thumb_file_path_in(&thumb_dir, vid))
-                                            .filter(|p| {
-                                                std::fs::metadata(p)
-                                                    .is_ok_and(|m| m.is_file() && m.len() > 0)
-                                            });
-                                        let show_thumb_preview = atom.atom_kind
-                                            == SwipeAtomKind::ThumbnailFrame
-                                            && local_thumb.is_some();
-
-                                        let ts_range = match (atom.start_sec, atom.end_sec) {
-                                            (Some(s), Some(e)) => Some(format!(
-                                                "{} - {}",
-                                                format_duration(s.max(0.0).floor() as u32),
-                                                format_duration(e.max(0.0).ceil() as u32)
-                                            )),
-                                            (Some(s), None) => Some(format_duration(
-                                                s.max(0.0).floor() as u32,
-                                            )),
-                                            _ => None,
-                                        };
-
-                                        let copy_payload = Self::format_copy_payload(&atom, locale);
-                                        let atom_for_edit = atom.clone();
-                                        let id_for_del = atom.id.clone();
-                                        let title_for_del = atom.title_or_template.clone();
-                                        let src_vid_open = atom.source_video_id.clone();
-                                        let card_cache = thumb_cache.clone();
-
-                                        v_flex()
-                                            .id(ElementId::Name(
-                                                format!("swipe-atom-card-{}", atom.id).into(),
-                                            ))
-                                            .test_support()
-                                            .w_full()
-                                            .gap_2()
-                                            .p_3p5()
-                                            .rounded(r_card)
-                                            .bg(pal.bg_card)
-                                            .border_1()
-                                            .border_color(pal.border)
-                                            .child(
-                                                h_flex()
-                                                    .w_full()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .justify_between()
-                                                    .gap_2()
-                                                    .child(
-                                                        h_flex()
-                                                            .items_center()
-                                                            .flex_wrap()
-                                                            .gap_1p5()
-                                                            .child(
-                                                                div()
-                                                                    .px(px(7.0))
-                                                                    .py(px(2.0))
-                                                                    .rounded(r_pill)
-                                                                    .bg(pal.bg_elevated)
-                                                                    .border_1()
-                                                                    .border_color(kind_color)
-                                                                    .font_family(mono_font.clone())
-                                                                    .text_size(scaled_f32(10.2, cx))
-                                                                    .font_bold()
-                                                                    .text_color(kind_color)
-                                                                    .child(
-                                                                        atom.atom_kind
-                                                                            .label(locale),
-                                                                    ),
-                                                            )
-                                                            .when_some(
-                                                                atom.outlier_multiplier,
-                                                                |el, mult| {
-                                                                    el.child(
-                                                                        div()
-                                                                            .px(px(6.0))
-                                                                            .py(px(2.0))
-                                                                            .rounded(r_pill)
-                                                                            .bg(pal.accent_soft)
-                                                                            .font_family(
-                                                                                mono_font.clone(),
-                                                                            )
-                                                                            .text_size(scaled_f32(
-                                                                                10.2, cx,
-                                                                            ))
-                                                                            .font_bold()
-                                                                            .text_color(pal.accent)
-                                                                            .child(format!(
-                                                                                "{mult:.1}x"
-                                                                            )),
-                                                                    )
-                                                                },
-                                                            )
-                                                            .when_some(ts_range, |el, rng| {
-                                                                el.child(
-                                                                    div()
-                                                                        .px(px(6.0))
-                                                                        .py(px(2.0))
-                                                                        .rounded(r_pill)
-                                                                        .bg(pal.bg_elevated)
-                                                                        .font_family(
-                                                                            mono_font.clone(),
-                                                                        )
-                                                                        .text_size(scaled_f32(
-                                                                            10.0, cx,
-                                                                        ))
-                                                                        .text_color(pal.cyan)
-                                                                        .child(format!("[{rng}]")),
-                                                                )
-                                                            })
-                                                            .when_some(
-                                                                atom.source_channel.clone(),
-                                                                |el, ch| {
-                                                                    el.child(
-                                                                        div()
-                                                                            .text_size(scaled_f32(
-                                                                                10.8, cx,
-                                                                            ))
-                                                                            .text_color(
-                                                                                pal.text_muted,
-                                                                            )
-                                                                            .child(ch),
-                                                                    )
-                                                                },
-                                                            ),
-                                                    )
-                                                    .child(
-                                                        h_flex()
-                                                            .items_center()
-                                                            .gap_1p5()
-                                                            .child(
-                                                                Button::new(SharedString::from(
-                                                                    format!(
-                                                                        "btn-swipe-copy-{}",
-                                                                        atom.id
-                                                                    ),
-                                                                ))
-                                                                .outline()
-                                                                .h(ctrl_h)
-                                                                .px(px(9.0))
-                                                                .icon(IconName::Copy)
-                                                                .label(common::action_copy(locale))
-                                                                .on_click(move |_, window, cx| {
-                                                                    cx.write_to_clipboard(
-                                                                        ClipboardItem::new_string(
-                                                                            copy_payload.clone(),
-                                                                        ),
-                                                                    );
-                                                                    window.push_notification(
-                                                                        (
-                                                                            NotificationType::Success,
-                                                                            swipe_notes::toast_atom_copied(locale),
-                                                                        ),
-                                                                        cx,
-                                                                    );
-                                                                }),
-                                                            )
-                                                            .when_some(src_vid_open, |el, vid| {
-                                                                el.child(
-                                                                    Button::new(
-                                                                        SharedString::from(format!(
-                                                                            "btn-swipe-source-{}",
-                                                                            atom.id
-                                                                        )),
-                                                                    )
-                                                                    .outline()
-                                                                    .h(ctrl_h)
-                                                                    .px(px(9.0))
-                                                                    .icon(IconName::Play)
-                                                                    .label(
-                                                                        swipe_notes::btn_source_video(
-                                                                            locale,
-                                                                        ),
-                                                                    )
-                                                                    .on_click(move |_, _, cx| {
-                                                                        let target = vid.clone();
-                                                                        GlobalStore::get(cx)
-                                                                            .update(cx, |s, cx| {
-                                                                                let _ = s.open_source_video_from_swipe_atom(&target, cx);
-                                                                            });
-                                                                    }),
-                                                                )
-                                                            })
-                                                            .child(
-                                                                Button::new(SharedString::from(
-                                                                    format!(
-                                                                        "btn-swipe-edit-{}",
-                                                                        atom.id
-                                                                    ),
-                                                                ))
-                                                                .outline()
-                                                                .h(ctrl_h)
-                                                                .px(px(9.0))
-                                                                .icon(IconName::Pencil)
-                                                                .label(common::action_edit(locale))
-                                                                .on_click(move |_, window, cx| {
-                                                                    if !window.has_active_dialog(cx)
-                                                                    {
-                                                                        let _ =
-                                                                            open_swipe_atom_dialog(
-                                                                                atom_for_edit
-                                                                                    .clone(),
-                                                                                true,
-                                                                                window,
-                                                                                cx,
-                                                                            );
-                                                                    }
-                                                                }),
-                                                            )
-                                                            .child(
-                                                                Button::new(SharedString::from(
-                                                                    format!(
-                                                                        "btn-swipe-delete-{}",
-                                                                        atom.id
-                                                                    ),
-                                                                ))
-                                                                .ghost()
-                                                                .h(ctrl_h)
-                                                                .px(px(8.0))
-                                                                .icon(IconName::Trash)
-                                                                .on_click(cx.listener(
-                                                                    move |_, _, window, cx| {
-                                                                        Self::request_delete_atom_confirmation(
-                                                                            id_for_del.clone(),
-                                                                            &title_for_del,
-                                                                            locale,
-                                                                            window,
-                                                                            cx,
-                                                                        );
-                                                                    },
-                                                                )),
-                                                            ),
-                                                    ),
-                                            )
-                                            .child(
-                                                h_flex()
-                                                    .w_full()
-                                                    .items_start()
-                                                    .gap_3()
-                                                    .when(show_thumb_preview, |el| {
-                                                        if let Some(thumb_path) = local_thumb {
-                                                            el.child(
-                                                                div()
-                                                                    .w(px(160.0))
-                                                                    .h(px(90.0))
-                                                                    .flex_shrink_0()
-                                                                    .rounded(r_ctrl)
-                                                                    .overflow_hidden()
-                                                                    .bg(pal.bg_elevated)
-                                                                    .border_1()
-                                                                    .border_color(pal.border)
-                                                                    .child(
-                                                                        img(thumb_path)
-                                                                            .image_cache(&card_cache)
-                                                                            .id(ElementId::Name(
-                                                                                format!(
-                                                                                    "swipe-thumb-{}",
-                                                                                    atom.id
-                                                                                )
-                                                                                .into(),
-                                                                            ))
-                                                                            .w_full()
-                                                                            .h_full()
-                                                                            .aspect_ratio(16.0 / 9.0)
-                                                                            .rounded(r_ctrl)
-                                                                            .object_fit(
-                                                                                ObjectFit::Cover,
-                                                                            )
-                                                                            .test_support(),
-                                                                    ),
-                                                            )
-                                                        } else {
-                                                            el
-                                                        }
-                                                    })
-                                                    .child(
-                                                        v_flex()
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .gap_1p5()
-                                                            .child(
-                                                                div()
-                                                                    .text_size(scaled_f32(
-                                                                        13.2, cx,
-                                                                    ))
-                                                                    .font_bold()
-                                                                    .text_color(pal.text)
-                                                                    .child(
-                                                                        atom.title_or_template
-                                                                            .clone(),
-                                                                    ),
-                                                            )
-                                                            .when(
-                                                                !atom
-                                                                    .content_body
-                                                                    .trim()
-                                                                    .is_empty(),
-                                                                |el| {
-                                                                    el.child(
-                                                                        div()
-                                                                            .text_size(scaled_f32(
-                                                                                12.0, cx,
-                                                                            ))
-                                                                            .line_height(relative(
-                                                                                1.42,
-                                                                            ))
-                                                                            .text_color(
-                                                                                pal.text_sec,
-                                                                            )
-                                                                            .child(
-                                                                                atom.content_body
-                                                                                    .clone(),
-                                                                            ),
-                                                                    )
-                                                                },
-                                                            )
-                                                            .when(
-                                                                !atom
-                                                                    .takeaway_note
-                                                                    .trim()
-                                                                    .is_empty(),
-                                                                |el| {
-                                                                    el.child(
-                                                                        h_flex()
-                                                                            .items_start()
-                                                                            .gap_1p5()
-                                                                            .px(px(8.0))
-                                                                            .py(px(5.0))
-                                                                            .rounded(r_ctrl)
-                                                                            .bg(pal.bg_elevated)
-                                                                            .border_1()
-                                                                            .border_color(
-                                                                                pal.border,
-                                                                            )
-                                                                            .text_size(scaled_f32(
-                                                                                11.4, cx,
-                                                                            ))
-                                                                            .text_color(pal.text)
-                                                                            .child(
-                                                                                Icon::new(
-                                                                                    IconName::Pencil,
-                                                                                )
-                                                                                .size(px(11.5))
-                                                                                .mt(px(2.5))
-                                                                                .text_color(
-                                                                                    pal.accent,
-                                                                                ),
-                                                                            )
-                                                                            .child(
-                                                                                atom.takeaway_note
-                                                                                    .clone(),
-                                                                            ),
-                                                                    )
-                                                                },
-                                                            )
-                                                            .when(!atom.tags.is_empty(), |el| {
-                                                                el.child(
-                                                                    h_flex()
-                                                                        .flex_wrap()
-                                                                        .gap_1()
-                                                                        .children(
-                                                                            atom.tags
-                                                                                .iter()
-                                                                                .map(|t| {
-                                                                                    div()
-                                                                                        .px(px(6.0))
-                                                                                        .py(px(1.5))
-                                                                                        .rounded(
-                                                                                            r_pill,
-                                                                                        )
-                                                                                        .bg(pal
-                                                                                            .bg_elevated)
-                                                                                        .border_1()
-                                                                                        .border_color(
-                                                                                            pal.border,
-                                                                                        )
-                                                                                        .font_family(
-                                                                                            mono_font
-                                                                                                .clone(),
-                                                                                        )
-                                                                                        .text_size(
-                                                                                            scaled_f32(
-                                                                                                9.8,
-                                                                                                cx,
-                                                                                            ),
-                                                                                        )
-                                                                                        .text_color(
-                                                                                            pal.text_sec,
-                                                                                        )
-                                                                                        .child(
-                                                                                            format!(
-                                                                                                "#{t}"
-                                                                                            ),
-                                                                                        )
-                                                                                }),
-                                                                        ),
-                                                                )
-                                                            }),
-                                                    ),
-                                            )
-                                    },
-                                )),
-                            ),
+                            .child(v_flex().w_full().gap_3().children(filtered.into_iter().map(
+                                |atom| {
+                                    Self::render_swipe_atom_card(
+                                        atom,
+                                        &thumb_dir,
+                                        &thumb_cache,
+                                        locale,
+                                        &mono_font,
+                                        &pal,
+                                        cx,
+                                    )
+                                },
+                            ))),
                     )
                     .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical)
                     .into_any_element()

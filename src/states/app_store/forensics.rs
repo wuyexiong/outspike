@@ -13,14 +13,14 @@ use outspike_core::{
     retention::{
         VideoForensicsExt, bind_retention_peaks, compute_pacing_telemetry, extract_production_hints,
     },
-    youtube_api::{NoopApiCache, YouTubeApiClient, build_proxied_agent},
+    youtube_api::{YouTubeApiClient, build_proxied_agent},
 };
 use outspike_storage::{
     StorageError,
     db::{
-        CachedTeardownRecord, SqliteApiCache, get_video_forensics_ext, load_cached_teardown_record,
-        open_db, read_today_pt_quota, record_quota_spend_at, save_hot_comments,
-        upsert_video_forensics_ext,
+        CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, SqliteApiCache, get_video_forensics_ext,
+        load_cached_teardown_record, open_db, read_today_pt_quota, record_quota_spend_entry_at,
+        save_hot_comments, upsert_video_forensics_ext,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
@@ -190,6 +190,7 @@ impl AppStore {
         let needs_thumb = video.local_thumb_path.is_none() && self.auto_network_fetch;
         let proxy_uri = self.proxy_uri.to_string();
         let auto_fetch_network = self.auto_network_fetch;
+        let clear_epoch = self.current_cache_clear_epoch();
 
         // Instant 0ms synchronous return when this video's transcript or forensics is already warm
         // in the session cache (eliminating frame flashes and redundant SQLite/network lookups).
@@ -208,7 +209,9 @@ impl AppStore {
                 });
             }
             if needs_thumb && !thumb_url.trim().is_empty() {
+                let target_vid = video_id;
                 cx.spawn(async move |this, cx| {
+                    let vid_for_fetch = target_vid.clone();
                     let hydrated_thumb = cx
                         .background_executor()
                         .spawn(async move {
@@ -216,7 +219,7 @@ impl AppStore {
                                 fetch_or_cache_thumbnail(
                                     &agent,
                                     &paths.thumb_cache_dir(),
-                                    &video_id,
+                                    &vid_for_fetch,
                                     &thumb_url,
                                 )
                                 .ok()
@@ -225,9 +228,8 @@ impl AppStore {
                         .await;
                     if let Some(local_path) = hydrated_thumb {
                         let _ = this.update(cx, |store, cx| {
-                            if let Some(cur) = store.selected_video.as_ref() {
-                                let cur_id = cur.video_id.clone();
-                                store.attach_hydrated_thumbnail(&cur_id, local_path, cx);
+                            if store.current_cache_clear_epoch() == clear_epoch {
+                                store.attach_hydrated_thumbnail(&target_vid, local_path, cx);
                                 cx.notify();
                             }
                         });
@@ -238,6 +240,7 @@ impl AppStore {
             return;
         }
 
+        let target_vid = video_id.clone();
         cx.spawn(async move |this, cx| {
             let (cached_rec, cached_forensics, hydrated_thumb) = cx
                 .background_executor()
@@ -263,6 +266,13 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
+                if store.current_cache_clear_epoch() != clear_epoch {
+                    return;
+                }
+                if let Some(local_path) = hydrated_thumb {
+                    store.attach_hydrated_thumbnail(&target_vid, local_path, cx);
+                    cx.notify();
+                }
                 if store.materials_generation != generation {
                     return;
                 }
@@ -270,10 +280,6 @@ impl AppStore {
                     return;
                 };
                 let current_vid = current_video.video_id.clone();
-
-                if let Some(local_path) = hydrated_thumb {
-                    store.attach_hydrated_thumbnail(&current_vid, local_path, cx);
-                }
 
                 let mut comments = Vec::new();
                 let mut transcript = Vec::new();
@@ -362,7 +368,7 @@ impl AppStore {
         .detach();
     }
 
-    fn attach_hydrated_thumbnail(
+    pub fn attach_hydrated_thumbnail(
         &mut self,
         video_id: &str,
         local_path: std::path::PathBuf,
@@ -432,6 +438,8 @@ impl AppStore {
 
         let paths = self.paths.clone();
         let generation = self.materials_generation;
+        let cred_epoch = self.credentials_epoch;
+        let clear_epoch = self.current_cache_clear_epoch();
         let video_id = video.video_id.clone();
         let proxy_uri = self.proxy_uri.to_string();
 
@@ -447,7 +455,9 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
-                if store.materials_generation != generation {
+                if store.current_cache_clear_epoch() != clear_epoch
+                    || store.materials_generation != generation
+                {
                     return;
                 }
                 let Some(current_vid) = store.selected_video.as_ref().map(|v| v.video_id.clone())
@@ -461,7 +471,9 @@ impl AppStore {
                         quota,
                         from_cache,
                     }) => {
-                        store.has_api_key = true;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = true;
+                        }
                         store.quota = quota.clone();
                         store.comments_state = CommentsLoadState::Loaded { from_cache };
 
@@ -517,7 +529,9 @@ impl AppStore {
                         store.cache_active_inspection_snapshot();
                     }
                     Ok(HotCommentsJobOutcome::MissingApiKey) => {
-                        store.has_api_key = false;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = false;
+                        }
                         store.comments_state = CommentsLoadState::MissingApiKey;
                     }
                     Err(err) => {
@@ -817,19 +831,18 @@ fn execute_hot_comments_job(
 
     let agent = build_proxied_agent(proxy_uri)?;
     let client = YouTubeApiClient::new(&agent, &api_key)?;
-
-    let api_res = if force_refresh {
-        let mut noop = NoopApiCache;
-        client.comment_threads_list(video_id, 20, &mut noop)
+    let ttl = if force_refresh {
+        0
     } else {
-        let mut sqlite_cache = SqliteApiCache::new(&conn);
-        client.comment_threads_list(video_id, 20, &mut sqlite_cache)
+        DEFAULT_CACHE_TTL_SECS
     };
+    let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
+    let api_res = client.comment_threads_list(video_id, 20, &mut sqlite_cache);
 
     match api_res {
         Ok((comments, spend)) => {
             if let Some(entry) = spend {
-                record_quota_spend_at(&conn, &entry.endpoint, entry.units, Utc::now())?;
+                record_quota_spend_entry_at(&conn, &entry, Utc::now())?;
             }
             save_hot_comments(&conn, video_id, &comments)?;
             let quota = read_today_pt_quota(&conn)?;

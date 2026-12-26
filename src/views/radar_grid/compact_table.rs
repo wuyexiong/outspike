@@ -110,6 +110,7 @@ pub(super) struct CompactTableRenderProps {
     pub study_badges: Arc<HashMap<String, (StudyWorkflowStatus, bool)>>,
     pub table_layout: TableLayoutMetrics,
     pub active_sort_by: SortBy,
+    pub is_watchlist_view: bool,
     pub locale: Locale,
     pub show_hidden_videos: bool,
 }
@@ -170,6 +171,7 @@ impl RadarGridView {
             study_badges,
             table_layout,
             active_sort_by,
+            is_watchlist_view,
             locale,
             show_hidden_videos,
         } = props;
@@ -183,6 +185,7 @@ impl RadarGridView {
             .child(Self::render_compact_table_header(
                 table_layout,
                 active_sort_by,
+                is_watchlist_view,
                 locale,
                 pal,
                 cx,
@@ -239,6 +242,7 @@ impl RadarGridView {
     fn render_compact_table_header(
         table_layout: TableLayoutMetrics,
         active_sort_by: SortBy,
+        is_watchlist_view: bool,
         locale: Locale,
         pal: &OutspikePalette,
         cx: &mut Context<Self>,
@@ -268,10 +272,16 @@ impl RadarGridView {
                 })
                 .hover(|s| s.text_color(pal.text))
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.sort_select.update(cx, |sel, cx| {
-                        sel.set_selected_value(&target_sort, window, cx);
-                    });
-                    Self::mutate_filter_spec(cx, |spec| spec.sort_by = target_sort);
+                    if is_watchlist_view {
+                        GlobalStore::get(cx).update(cx, |store, cx| {
+                            store.set_watchlist_sort(target_sort, cx);
+                        });
+                    } else {
+                        this.sort_select.update(cx, |sel, cx| {
+                            sel.set_selected_value(&target_sort, window, cx);
+                        });
+                        Self::mutate_filter_spec(cx, |spec| spec.sort_by = target_sort);
+                    }
                 }))
                 .child(div().truncate().child(label))
         };

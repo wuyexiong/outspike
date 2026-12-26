@@ -58,9 +58,10 @@ pub const CARD_DEFAULT_RADIUS: Pixels = px(10.0);
 // ── 24-Field Forensic OutspikePalette (Track 1 Exact + Track 2 Deterministic Derivation) ──
 
 const THUMB_OVERLAY_DARK_HEX: u32 = 0x0a0c_10db;
+const THUMB_OVERLAY_CHIP_BASE_HEX: u32 = 0x000a_0c10;
 const THUMB_OVERLAY_BORDER_HEX: u32 = 0xffff_ff29;
 
-/// Complete 24-field Outspike design tokens supporting both Track 1 (10 zero-green brand themes)
+/// Complete 28-field Outspike design tokens supporting both Track 1 (10 zero-green brand themes)
 /// and Track 2 (OpenLogi, 21 upstream theme packs, and user JSON themes).
 #[derive(Clone, Copy, Debug)]
 pub struct OutspikePalette {
@@ -78,12 +79,16 @@ pub struct OutspikePalette {
     pub accent_fg: Hsla,
     pub accent_soft: Hsla,
     pub hot: Hsla,
+    pub hot_badge_fg: Hsla,
     pub mega_bg: Hsla,
     pub streak_bg: Hsla,
     pub streak_fg: Hsla,
     pub spike_badge_bg: Hsla,
     pub spike_badge_fg: Hsla,
     pub cyan: Hsla,
+    pub cyan_badge_fg: Hsla,
+    pub overlay_hot_fg: Hsla,
+    pub overlay_cyan_fg: Hsla,
     pub status_ok: Hsla,
     pub bar_base: Hsla,
     pub thumb_overlay_dark: Hsla,
@@ -210,6 +215,11 @@ impl OutspikePalette {
 
         let cyan = legible_tint(composite_over(t.cyan, bg_app), bg_app, bg_elevated);
         let status_ok = legible_tint(composite_over(t.success, bg_app), bg_app, bg_elevated);
+        let hot_badge_fg = best_fg_on(hot, white);
+        let cyan_badge_fg = best_fg_on(cyan, white);
+        let overlay_chip_bg: Hsla = rgb(THUMB_OVERLAY_CHIP_BASE_HEX).into();
+        let overlay_hot_fg = ensure_contrast(hot, &[overlay_chip_bg], 4.5, true);
+        let overlay_cyan_fg = ensure_contrast(cyan, &[overlay_chip_bg], 4.5, true);
 
         let bar_base = composite_over(
             text_muted.opacity(if is_dark { 0.45 } else { 0.55 }),
@@ -231,12 +241,16 @@ impl OutspikePalette {
             accent_fg,
             accent_soft,
             hot,
+            hot_badge_fg,
             mega_bg,
             streak_bg,
             streak_fg: streak_ink,
             spike_badge_bg,
             spike_badge_fg: spike_badge_ink,
             cyan,
+            cyan_badge_fg,
+            overlay_hot_fg,
+            overlay_cyan_fg,
             status_ok,
             bar_base,
             thumb_overlay_dark: rgba(THUMB_OVERLAY_DARK_HEX).into(),
@@ -295,11 +309,11 @@ fn apply_outspike_brand_colors(theme: &mut Theme, pal: &OutspikePalette, is_dark
 
     // Zero-green semantic projection for Outspike brand themes
     theme.colors.info = pal.cyan;
-    theme.colors.info_foreground = status_fg;
+    theme.colors.info_foreground = pal.cyan_badge_fg;
     theme.colors.success = pal.status_ok;
     theme.colors.success_hover = pal.accent;
     theme.colors.success_active = pal.accent_hover;
-    theme.colors.success_foreground = status_fg;
+    theme.colors.success_foreground = best_fg_on(pal.status_ok, status_fg);
     theme.colors.button_success = pal.accent;
     theme.colors.button_success_hover = pal.accent_hover;
     theme.colors.button_success_active = pal.accent_hover;

@@ -259,7 +259,7 @@ impl RenderOnce for ShadowBoxDraftCard {
                                     .font_family(mono_font.clone())
                                     .text_size(px((9.5 * layout.pill_scale).clamp(8.0, 10.5)))
                                     .font_bold()
-                                    .text_color(pal.spike_badge_fg)
+                                    .text_color(pal.cyan_badge_fg)
                                     .child(radar::shadowbox_badge(locale))
                                     .into_any_element()
                             }),

@@ -143,6 +143,14 @@ impl WorkspaceView {
             });
         }));
 
+        // Persist user window resizing across restarts (skipped automatically in isolated test workspaces)
+        subscriptions.push(cx.observe_window_bounds(window, |_this, window, cx| {
+            let sz = window.bounds().size;
+            GlobalStore::get(cx).update(cx, |store, cx| {
+                store.record_window_bounds(f32::from(sz.width), f32::from(sz.height), cx);
+            });
+        }));
+
         subscriptions.push(cx.subscribe_in(
             &quick_search,
             window,

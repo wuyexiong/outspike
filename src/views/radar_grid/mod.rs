@@ -81,6 +81,7 @@ pub struct RadarGridView {
     shadowbox_image_path: Option<PathBuf>,
     shadowbox_title_a: Entity<InputState>,
     shadowbox_title_b: Entity<InputState>,
+    last_watchlist_scope: (Option<String>, Option<String>),
     wl_roster: WatchlistRosterState,
     _subscriptions: Vec<Subscription>,
 }
@@ -88,11 +89,15 @@ pub struct RadarGridView {
 impl RadarGridView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store_entity = cx.global::<GlobalStore>().entity();
-        let (initial_locale, initial_identity) = {
+        let (initial_locale, initial_identity, initial_wl_scope) = {
             let s = store_entity.read(cx);
             (
                 s.locale,
                 (s.effective_list_nav().clone(), s.active_scope().clone()),
+                (
+                    s.watchlist_group_filter.clone(),
+                    s.watchlist_focused_channel_id.clone(),
+                ),
             )
         };
         let thumb_cache = BoundedImageCache::new(BoundedImageCacheConfig::grid_thumbnails(), cx);
@@ -188,7 +193,7 @@ impl RadarGridView {
                     });
                     cx.notify();
                 }
-                StoreEvent::FiltersSynced => {
+                StoreEvent::FiltersSynced | StoreEvent::FiltersReset => {
                     let (filters, lang) = {
                         let s = cx.global::<GlobalStore>().read(cx);
                         (s.filters.clone(), s.search_lang.clone())
@@ -223,6 +228,17 @@ impl RadarGridView {
                 }
                 StoreEvent::OutliersUpdated | StoreEvent::CreatorLabUpdated => {
                     this.wl_roster.health_dirty = true;
+                    let next_wl_scope = {
+                        let s = cx.global::<GlobalStore>().read(cx);
+                        (
+                            s.watchlist_group_filter.clone(),
+                            s.watchlist_focused_channel_id.clone(),
+                        )
+                    };
+                    if next_wl_scope != this.last_watchlist_scope {
+                        this.last_watchlist_scope = next_wl_scope;
+                        this.scroll_handle.set_offset(point(px(0.0), px(0.0)));
+                    }
                     cx.notify();
                 }
                 StoreEvent::SettingsUpdated => {
@@ -299,6 +315,7 @@ impl RadarGridView {
             shadowbox_image_path: None,
             shadowbox_title_a,
             shadowbox_title_b,
+            last_watchlist_scope: initial_wl_scope,
             wl_roster,
             _subscriptions: subscriptions,
         }
@@ -611,6 +628,13 @@ impl Render for RadarGridView {
         .w_full()
         .h(px(0.0));
 
+        let is_watchlist_view = matches!(list_nav, NavTarget::ChannelWatchlist);
+        let effective_table_sort = if is_watchlist_view {
+            watchlist_sort
+        } else {
+            active_sort_by
+        };
+
         let video_feed_body =
             if (is_table_view && real_count == 0) || (!is_table_view && grid_slots.is_empty()) {
                 Self::render_empty_state(&pal, cx).into_any_element()
@@ -621,7 +645,8 @@ impl Render for RadarGridView {
                     compare_selected_set,
                     study_badges,
                     table_layout,
-                    active_sort_by,
+                    active_sort_by: effective_table_sort,
+                    is_watchlist_view,
                     locale,
                     show_hidden_videos,
                 };

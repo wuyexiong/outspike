@@ -1,4 +1,5 @@
 mod bootstrap_layout;
+mod code_review_regressions;
 mod compare_dossier;
 mod creator_lab;
 mod forensics_inspector;

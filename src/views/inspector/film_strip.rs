@@ -193,7 +193,35 @@ impl InspectorView {
         if pin {
             self.strip_pinned_bin = Some(clamped_bin);
         }
+        self.load_film_strip_bin_frame(clamped_bin, cx);
+    }
 
+    /// Clears transient hover highlight when the pointer leaves `bin_idx`, restoring any pinned bin
+    /// (or the default highest-replay peak bin when no bin was explicitly pinned).
+    pub fn clear_hovered_film_strip_bin(
+        &mut self,
+        bin_idx: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clamped_bin = bin_idx.min(FILM_STRIP_BIN_COUNT.saturating_sub(1));
+        if self.strip_active_bin != Some(clamped_bin) {
+            return;
+        }
+        self.strip_active_bin = None;
+        if let Some(pinned_bin) = self.strip_pinned_bin {
+            self.load_film_strip_bin_frame(pinned_bin, cx);
+        } else {
+            self.storyboard_generation = self.storyboard_generation.wrapping_add(1);
+            self.strip_preview_frame_key = None;
+            self.strip_preview_frame_path = None;
+            self.strip_preview_loading = false;
+            self.strip_preview_error = None;
+            cx.notify();
+        }
+    }
+
+    fn load_film_strip_bin_frame(&mut self, clamped_bin: usize, cx: &mut Context<Self>) {
         let snapshot = {
             let store = cx.global::<GlobalStore>().read(cx);
             let Some(video) = store.selected_video.as_ref() else {
@@ -515,9 +543,11 @@ impl InspectorView {
             .and_then(|f| f.storyboard.as_ref())
             .and_then(|sb| sb.best_level())
             .map(|lvl| {
-                format!(
-                    "Storyboard {}x{} ({}f)",
-                    lvl.frame_width, lvl.frame_height, lvl.frame_count
+                inspector::storyboard_chip_meta(
+                    locale,
+                    lvl.frame_width,
+                    lvl.frame_height,
+                    lvl.frame_count,
                 )
             });
 
@@ -578,6 +608,10 @@ impl InspectorView {
                                                 if *hovered {
                                                     this.preview_film_strip_bin(
                                                         ix, false, window, cx,
+                                                    );
+                                                } else {
+                                                    this.clear_hovered_film_strip_bin(
+                                                        ix, window, cx,
                                                     );
                                                 }
                                             },
@@ -734,23 +768,28 @@ impl InspectorView {
                                                 )
                                                 .child({
                                                     let vid_for_strip = video.clone();
-                                                    let strip_title = format!(
-                                                        "Clip [{active_ts}]: {}",
-                                                        active_chapter
-                                                            .as_deref()
-                                                            .unwrap_or(&video.title)
-                                                    );
+                                                    let strip_title =
+                                                        inspector::prefill_strip_clip_title(
+                                                            locale,
+                                                            &active_ts,
+                                                            active_chapter
+                                                                .as_deref()
+                                                                .unwrap_or(&video.title),
+                                                        );
                                                     let strip_body = active_spoken
                                                         .clone()
                                                         .or_else(|| active_comment.clone())
                                                         .unwrap_or_default();
                                                     let strip_note = if has_heatmap_any {
-                                                        format!(
-                                                            "Film-study strip [{active_ts}] · {}% replay intensity",
-                                                            active_bin.intensity_pct()
+                                                        inspector::prefill_strip_note_intensity(
+                                                            locale,
+                                                            &active_ts,
+                                                            active_bin.intensity_pct(),
                                                         )
                                                     } else {
-                                                        format!("Film-study strip [{active_ts}]")
+                                                        inspector::prefill_strip_note_plain(
+                                                            locale, &active_ts,
+                                                        )
                                                     };
                                                     let s_start = active_bin.start_sec;
                                                     let s_end = active_bin.end_sec;

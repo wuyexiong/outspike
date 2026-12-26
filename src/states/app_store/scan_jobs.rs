@@ -96,9 +96,12 @@ impl AppStore {
 
         self.scan_generation = self.scan_generation.wrapping_add(1);
         let generation = self.scan_generation;
+        let cred_epoch = self.credentials_epoch;
+        let clear_epoch = self.current_cache_clear_epoch();
         let locale = self.locale;
         let progress_msg: SharedString = radar::job_inspecting_video(locale, &vid).into();
-        self.scanning = true;
+        self.pack_scanning = true;
+        self.sync_scanning_flag();
         self.scan_progress_label = progress_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
             scanning: true,
@@ -116,14 +119,19 @@ impl AppStore {
                     .await;
 
             let _ = this.update(cx, |store, cx| {
-                if store.scan_generation != generation {
+                if store.scan_generation != generation
+                    || store.current_cache_clear_epoch() != clear_epoch
+                {
                     return;
                 }
-                store.scanning = false;
-                store.scan_progress_label = SharedString::default();
+                store.pack_scanning = false;
+                store.sync_scanning_flag();
+                if !store.scanning {
+                    store.scan_progress_label = SharedString::default();
+                }
                 cx.emit(StoreEvent::ScanStateChanged {
-                    scanning: false,
-                    progress_label: SharedString::default(),
+                    scanning: store.scanning,
+                    progress_label: store.scan_progress_label.clone(),
                 });
 
                 match outcome {
@@ -132,7 +140,9 @@ impl AppStore {
                         quota,
                         from_cache,
                     }) => {
-                        store.has_api_key = true;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = true;
+                        }
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
                         let title = outlier.title.clone();
@@ -148,7 +158,9 @@ impl AppStore {
                         });
                     }
                     Ok(DirectVideoOutcome::MissingApiKey) => {
-                        store.has_api_key = false;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = false;
+                        }
                         let msg: SharedString =
                             radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
@@ -185,12 +197,15 @@ impl AppStore {
 
         self.scan_generation = self.scan_generation.wrapping_add(1);
         let generation = self.scan_generation;
+        let cred_epoch = self.credentials_epoch;
+        let clear_epoch = self.current_cache_clear_epoch();
         let locale = self.locale;
         let label = match &channel_ref {
             ChannelLookupRef::Handle(h) | ChannelLookupRef::Id(h) => h.clone(),
         };
         let progress_msg: SharedString = radar::job_scouting_channel(locale, &label).into();
-        self.scanning = true;
+        self.pack_scanning = true;
+        self.sync_scanning_flag();
         self.scan_progress_label = progress_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
             scanning: true,
@@ -208,14 +223,19 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
-                if store.scan_generation != generation {
+                if store.scan_generation != generation
+                    || store.current_cache_clear_epoch() != clear_epoch
+                {
                     return;
                 }
-                store.scanning = false;
-                store.scan_progress_label = SharedString::default();
+                store.pack_scanning = false;
+                store.sync_scanning_flag();
+                if !store.scanning {
+                    store.scan_progress_label = SharedString::default();
+                }
                 cx.emit(StoreEvent::ScanStateChanged {
-                    scanning: false,
-                    progress_label: SharedString::default(),
+                    scanning: store.scanning,
+                    progress_label: store.scan_progress_label.clone(),
                 });
 
                 match outcome {
@@ -224,7 +244,9 @@ impl AppStore {
                         quota,
                         from_cache,
                     }) => {
-                        store.has_api_key = true;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = true;
+                        }
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
                         let ch_title = result.channel_title.clone();
@@ -240,7 +262,9 @@ impl AppStore {
                         });
                     }
                     Ok(DirectChannelOutcome::MissingApiKey) => {
-                        store.has_api_key = false;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = false;
+                        }
                         let msg: SharedString =
                             radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();
                         cx.emit(StoreEvent::Notify {
@@ -271,8 +295,11 @@ impl AppStore {
         cx: &mut Context<Self>,
     ) {
         let locale = self.locale;
+        let cred_epoch = self.credentials_epoch;
+        let clear_epoch = self.current_cache_clear_epoch();
         let initial_msg = SharedString::new_static(radar::status_scanning(locale));
-        self.scanning = true;
+        self.pack_scanning = true;
+        self.sync_scanning_flag();
         self.scan_progress_label = initial_msg.clone();
         cx.emit(StoreEvent::ScanStateChanged {
             scanning: true,
@@ -308,7 +335,7 @@ impl AppStore {
                     .map_or_else(SharedString::default, |g| g.clone());
                 let should_stop = this
                     .update(cx, |store, cx| {
-                        if store.scan_generation != generation || !store.scanning {
+                        if store.scan_generation != generation || !store.pack_scanning {
                             return true;
                         }
                         if store.scan_progress_label != latest && !latest.is_empty() {
@@ -353,14 +380,19 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
-                if store.scan_generation != generation {
+                if store.scan_generation != generation
+                    || store.current_cache_clear_epoch() != clear_epoch
+                {
                     return;
                 }
-                store.scanning = false;
-                store.scan_progress_label = SharedString::default();
+                store.pack_scanning = false;
+                store.sync_scanning_flag();
+                if !store.scanning {
+                    store.scan_progress_label = SharedString::default();
+                }
                 cx.emit(StoreEvent::ScanStateChanged {
-                    scanning: false,
-                    progress_label: SharedString::default(),
+                    scanning: store.scanning,
+                    progress_label: store.scan_progress_label.clone(),
                 });
 
                 match outcome {
@@ -372,7 +404,9 @@ impl AppStore {
                         fetched_at_unix,
                         params,
                     }) => {
-                        store.has_api_key = true;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = true;
+                        }
                         store.last_source_was_cache = from_cache;
                         store.quota = quota.clone();
                         store
@@ -421,7 +455,9 @@ impl AppStore {
                         cx.emit(StoreEvent::OutliersUpdated);
                     }
                     Ok(ScanOutcome::MissingApiKey) => {
-                        store.has_api_key = false;
+                        if store.credentials_epoch == cred_epoch {
+                            store.has_api_key = false;
+                        }
                         if user_initiated {
                             let msg: SharedString =
                                 radar::toast_missing_api_key(store.locale, PRIMARY_MOD).into();

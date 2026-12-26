@@ -155,13 +155,13 @@ impl RenderOnce for MetricPill {
             ),
             PillTone::VphSurge => (
                 rgba(0x0a0c_10e6).into(),
-                pal.hot,
-                Some(pal.hot.opacity(0.55)),
+                pal.overlay_hot_fg,
+                Some(pal.overlay_hot_fg.opacity(0.55)),
             ),
             PillTone::VelocityMult => (
                 rgba(0x0a0c_10e6).into(),
-                pal.cyan,
-                Some(pal.cyan.opacity(0.55)),
+                pal.overlay_cyan_fg,
+                Some(pal.overlay_cyan_fg.opacity(0.55)),
             ),
         };
 

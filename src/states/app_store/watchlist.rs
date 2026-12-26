@@ -11,8 +11,8 @@ use outspike_storage::{
     exporter::write_text_export_file,
     watchlist_io::{
         WatchlistImportEntry, assign_channels_to_group_deduped, curated_seed_entries_for_groups,
-        merge_resolved_watchlist_channels, parse_watchlist_import_text, serialize_watchlist_json,
-        serialize_watchlist_txt,
+        merge_existing_watchlist_channels_only, merge_resolved_watchlist_channels,
+        parse_watchlist_import_text, serialize_watchlist_json, serialize_watchlist_txt,
     },
 };
 use std::{
@@ -358,6 +358,37 @@ impl AppStore {
         }
         self.reconcile_watchlist_group_and_focus();
         obsolete
+    }
+
+    pub(super) fn merge_existing_watched_channels_after_sync(
+        &mut self,
+        incoming: Vec<WatchedChannel>,
+        cx: &mut Context<Self>,
+    ) {
+        let prev_focus = self.watchlist_focused_channel_id.clone();
+        let obsolete_stubs =
+            merge_existing_watchlist_channels_only(&mut self.watched_channels, incoming);
+        if let Some(ref fcid) = prev_focus
+            && !self.watched_channels.iter().any(|c| c.channel_id == *fcid)
+            && let Some(upgraded) = self
+                .watched_channels
+                .iter()
+                .find(|c| c.matches_id_or_handle(fcid, fcid))
+        {
+            self.watchlist_focused_channel_id = Some(upgraded.channel_id.clone());
+        }
+        self.reconcile_watchlist_group_and_focus();
+        if !self.watched_channels.is_empty() || !obsolete_stubs.is_empty() {
+            let snapshot_rows = self.watched_channels.clone();
+            self.enqueue_watchlist_db_op(
+                WatchlistDbOp::ApplyBatchWithStubCleanup {
+                    obsolete_stubs,
+                    channels: snapshot_rows,
+                    overwrite_group: false,
+                },
+                cx,
+            );
+        }
     }
 
     /// Computes 0-quota SNR health diagnostics (`Dormant >90d`, `ShortsHeavy >=60%`,

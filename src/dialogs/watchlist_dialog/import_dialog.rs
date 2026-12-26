@@ -202,7 +202,34 @@ impl WatchlistImportFormView {
             let Some(chosen) = paths.into_iter().next() else {
                 return;
             };
-            let content = std::fs::read_to_string(&chosen);
+            let content = cx
+                .background_executor()
+                .spawn(async move {
+                    use std::io::Read as _;
+                    const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
+                    let meta = std::fs::metadata(&chosen)?;
+                    if meta.len() > MAX_IMPORT_BYTES {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::FileTooLarge,
+                            format!(
+                                "Import file exceeds {} MiB limit",
+                                MAX_IMPORT_BYTES / (1024 * 1024)
+                            ),
+                        ));
+                    }
+                    let file = std::fs::File::open(&chosen)?;
+                    let mut buf = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+                    file.take(MAX_IMPORT_BYTES + 1).read_to_end(&mut buf)?;
+                    if (buf.len() as u64) > MAX_IMPORT_BYTES {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::FileTooLarge,
+                            "Import file exceeds 8 MiB limit",
+                        ));
+                    }
+                    String::from_utf8(buf)
+                        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+                })
+                .await;
             let _ = this.update_in(cx, |view, window, cx| match content {
                 Ok(text) => {
                     view.payload_input.update(cx, |inp, cx| {

@@ -689,7 +689,7 @@ impl CreatorLabView {
                                                                     .bg(pal.cyan)
                                                                     .text_size(px(9.0))
                                                                     .font_bold()
-                                                                    .text_color(pal.spike_badge_fg)
+                                                                    .text_color(pal.cyan_badge_fg)
                                                                     .child("<7d"),
                                                             )
                                                         },

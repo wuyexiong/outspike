@@ -501,7 +501,20 @@ impl AppStore {
         self.packs_mutation_epoch = self.packs_mutation_epoch.wrapping_add(1);
         self.packs = Arc::from(next_packs);
 
-        if self.active_pack_id.as_ref() == pack_id {
+        let was_active_pack = self.active_pack_id.as_ref() == pack_id;
+        if was_active_pack && self.pack_scanning {
+            self.scan_generation = self.scan_generation.wrapping_add(1);
+            self.pack_scanning = false;
+            self.sync_scanning_flag();
+            if !self.scanning {
+                self.scan_progress_label = SharedString::default();
+                cx.emit(StoreEvent::ScanStateChanged {
+                    scanning: false,
+                    progress_label: SharedString::default(),
+                });
+            }
+        }
+        if was_active_pack {
             let fallback_id: SharedString = self
                 .packs
                 .first()
@@ -517,6 +530,37 @@ impl AppStore {
             self.fresh_scope = PackScope::AllScanned;
         }
 
+        // Purge transient unbookmarked scan hits and provenance belonging exclusively to the deleted pack.
+        self.outlier_pool
+            .retain(|v| v.pack_id != pack_id || v.is_bookmarked);
+        self.fresh_pool
+            .retain(|v| v.pack_id != pack_id || v.is_bookmarked);
+        self.current_pack_outliers
+            .retain(|v| v.pack_id != pack_id || v.is_bookmarked);
+        self.known_outliers
+            .retain(|v| v.pack_id != pack_id || v.is_bookmarked);
+        self.pool_provenance_by_mode_pack
+            .remove(&(RadarMode::Outlier, pack_id.to_owned()));
+        self.pool_provenance_by_mode_pack
+            .remove(&(RadarMode::FreshBreakout, pack_id.to_owned()));
+        let snapshot_prefix_exact = format!("pack_outliers:{pack_id}");
+        let snapshot_prefix_colon = format!("pack_outliers:{pack_id}:");
+        self.pack_scan_snapshots
+            .retain(|k, _| k != &snapshot_prefix_exact && !k.starts_with(&snapshot_prefix_colon));
+        let active_ids: HashSet<&str> = self
+            .known_outliers
+            .iter()
+            .chain(self.bookmarked_outliers.iter())
+            .map(|v| v.video_id.as_str())
+            .collect();
+        let prev_cmp = self.compare_selected_ids.len();
+        self.compare_selected_ids
+            .retain(|id| active_ids.contains(id.as_str()));
+        if self.compare_selected_ids.len() != prev_cmp {
+            cx.emit(StoreEvent::CompareSelectionChanged);
+        }
+
+        self.recompute_pack_counts();
         self.recompute_visible_snapshot();
         if !self.selection_in_visible() {
             let first = self.visible_outliers.front().cloned();

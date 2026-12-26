@@ -292,6 +292,7 @@ impl BoundedImageCache {
         self.next_load_id = self.next_load_id.wrapping_add(1);
         let load_id = self.next_load_id;
         let max_dims = self.config.max_decode_dims;
+        let max_entry_bytes = self.config.max_bytes;
         let weak_self = self.weak_self.clone();
         let resource_owned = resource.clone();
 
@@ -300,7 +301,12 @@ impl BoundedImageCache {
                 let path = Arc::clone(path);
                 let svg_renderer = cx.svg_renderer();
                 cx.background_executor().spawn(async move {
-                    decode_local_image_bounded(&path, max_dims, &svg_renderer)
+                    decode_local_image_bounded_with_budget(
+                        &path,
+                        max_dims,
+                        max_entry_bytes,
+                        &svg_renderer,
+                    )
                 })
             }
             Resource::Uri(_) | Resource::Embedded(_) => {
@@ -367,6 +373,18 @@ pub fn render_image_byte_size(image: &RenderImage) -> usize {
         .sum()
 }
 
+/// Upper bound on decoded bitmap width/height and intermediate allocation (64 MiB) to defeat decompression bombs.
+const MAX_DECODE_DIMENSION_PX: u32 = 8_192;
+const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
+
+fn strict_image_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_DIMENSION_PX);
+    limits.max_image_height = Some(MAX_DECODE_DIMENSION_PX);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
+    limits
+}
+
 /// Reads and decodes a local image file, optionally downscaling it on the calling background
 /// thread to fit within `max_dims` (preserving aspect ratio) before BGRA conversion.
 pub fn decode_local_image_bounded(
@@ -374,8 +392,22 @@ pub fn decode_local_image_bounded(
     max_dims: Option<(u32, u32)>,
     svg_renderer: &gpui_kit::SvgRenderer,
 ) -> Result<Arc<RenderImage>, ImageCacheError> {
+    decode_local_image_bounded_with_budget(
+        path,
+        max_dims,
+        usize::try_from(MAX_DECODE_ALLOC_BYTES).unwrap_or(usize::MAX),
+        svg_renderer,
+    )
+}
+
+fn decode_local_image_bounded_with_budget(
+    path: &Path,
+    max_dims: Option<(u32, u32)>,
+    max_decoded_bytes: usize,
+    svg_renderer: &gpui_kit::SvgRenderer,
+) -> Result<Arc<RenderImage>, ImageCacheError> {
     let bytes = read_local_image_capped(path, MAX_LOCAL_IMAGE_BYTES)?;
-    decode_bytes_bounded(&bytes, max_dims, svg_renderer)
+    decode_bytes_bounded(&bytes, max_dims, max_decoded_bytes, svg_renderer)
 }
 
 fn read_local_image_capped(path: &Path, max_bytes: u64) -> Result<Vec<u8>, ImageCacheError> {
@@ -414,16 +446,27 @@ fn read_local_image_capped(path: &Path, max_bytes: u64) -> Result<Vec<u8>, Image
 fn decode_bytes_bounded(
     bytes: &[u8],
     max_dims: Option<(u32, u32)>,
+    max_decoded_bytes: usize,
     svg_renderer: &gpui_kit::SvgRenderer,
 ) -> Result<Arc<RenderImage>, ImageCacheError> {
-    let reader = ImageReader::new(Cursor::new(bytes))
+    let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(ImageCacheError::from)?;
+    reader.limits(strict_image_limits());
 
     if reader.format().is_none() {
-        return svg_renderer
+        let rendered = svg_renderer
             .render_single_frame(bytes, 1.0)
-            .map_err(Into::into);
+            .map_err(ImageCacheError::from)?;
+        let byte_size = render_image_byte_size(&rendered);
+        if byte_size > max_decoded_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                format!("rendered SVG frame ({byte_size} bytes) exceeds cache budget ({max_decoded_bytes} bytes)"),
+            )
+            .into());
+        }
+        return Ok(rendered);
     }
 
     let mut decoder = reader.into_decoder()?;
@@ -466,9 +509,10 @@ pub fn crop_storyboard_frame_to_disk(
     }
 
     let bytes = read_local_image_capped(sheet_path, MAX_LOCAL_IMAGE_BYTES)?;
-    let reader = ImageReader::new(Cursor::new(&bytes))
+    let mut reader = ImageReader::new(Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(ImageCacheError::from)?;
+    reader.limits(strict_image_limits());
     let dynamic = reader.decode()?;
     let sheet_w = dynamic.width();
     let sheet_h = dynamic.height();

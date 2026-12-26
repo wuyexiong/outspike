@@ -94,7 +94,7 @@ impl InspectorView {
         } else {
             SwipeAtomKind::PeakClip
         };
-        let clip_title = format!("Line [{ts_label}]: {}", video.title);
+        let clip_title = inspector::prefill_line_clip_title(locale, &ts_label, &video.title);
         let clip_body = format!("[{ts_label}] {}", seg.text.trim());
         let clip_start = seg.start_sec;
         let clip_end = seg.start_sec + seg.duration_sec.max(3.0);
@@ -398,7 +398,9 @@ impl InspectorView {
                                                     .outline()
                                                     .xsmall()
                                                     .icon(IconName::ExternalLink)
-                                                    .label("?t=00:00")
+                                                    .label(inspector::btn_jump_yt_at(
+                                                        locale, "00:00",
+                                                    ))
                                                     .tooltip(inspector::tooltip_jump_yt_at(
                                                         locale, 0,
                                                     ))
@@ -409,8 +411,10 @@ impl InspectorView {
                                             .when(!hook_only_raw.is_empty(), |el| {
                                                 let vid_for_hook = video.clone();
                                                 let hook_body_clip = hook_only_raw.clone();
-                                                let hook_title_clip =
-                                                    format!("Opening Hook: {}", video.title);
+                                                let hook_title_clip = inspector::prefill_hook_title(
+                                                    locale,
+                                                    &video.title,
+                                                );
                                                 el.child(
                                                     Button::new("btn-clip-golden-hook")
                                                         .outline()
@@ -419,13 +423,22 @@ impl InspectorView {
                                                         .label(inspector::action_clip(locale))
                                                         .on_click(move |_, window, cx| {
                                                             if !window.has_active_dialog(cx) {
+                                                                let existing_note = cx
+                                                                    .global::<GlobalStore>()
+                                                                    .read(cx)
+                                                                    .study_note_for(
+                                                                        &vid_for_hook.video_id,
+                                                                    )
+                                                                    .map_or_default(|n| {
+                                                                        n.takeaway_note.clone()
+                                                                    });
                                                                 let draft =
                                                                     Self::build_swipe_atom_prefill(
                                                                         &vid_for_hook,
                                                                         SwipeAtomKind::Hook,
                                                                         hook_title_clip.clone(),
                                                                         hook_body_clip.clone(),
-                                                                        String::new(),
+                                                                        existing_note,
                                                                         Some(0.0),
                                                                         Some(45.0),
                                                                     );

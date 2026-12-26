@@ -567,7 +567,7 @@ impl InspectorView {
                                                     .font_bold()
                                                     .text_center()
                                                     .text_color(if is_target {
-                                                        pal.accent_fg
+                                                        pal.hot_badge_fg
                                                     } else {
                                                         pal.text_sec
                                                     })

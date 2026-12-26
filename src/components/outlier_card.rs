@@ -589,7 +589,7 @@ impl RenderOnce for OutlierCard {
                                     rgba(0x0a0c_10cc).into()
                                 },
                                 if channel_watched {
-                                    pal.spike_badge_fg
+                                    pal.cyan_badge_fg
                                 } else {
                                     rgb(0x00ff_ffff).into()
                                 },

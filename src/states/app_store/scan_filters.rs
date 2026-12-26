@@ -590,7 +590,6 @@ impl AppStore {
             let first = self.visible_outliers.front().cloned();
             self.apply_selected_video(first, cx);
         }
-        cx.emit(StoreEvent::CachesCleared);
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
     }
@@ -746,7 +745,16 @@ impl AppStore {
                 &effective_spec,
                 &self.study_notes,
             );
-            let direct_items = self.apply_hidden_partition(direct_items);
+            let direct_items = if matches!(
+                self.active_direct_banner,
+                Some(DirectInspectBanner::Video { .. })
+            ) {
+                self.visible_hidden_ids.clear();
+                self.show_hidden_videos = false;
+                direct_items
+            } else {
+                self.apply_hidden_partition(direct_items)
+            };
             let unique_channels: HashSet<&str> =
                 direct_items.iter().map(|v| v.channel_id.as_str()).collect();
             self.visible_channel_count = unique_channels.len();

@@ -229,6 +229,9 @@ impl AppStore {
             cx.notify();
             return false;
         }
+        if self.is_video_hidden(clean) {
+            return false;
+        }
         if self.compare_selected_ids.len() >= MAX_COMPARE_VIDEOS {
             let msg = radar::toast_compare_max_limit(self.locale, MAX_COMPARE_VIDEOS);
             cx.emit(StoreEvent::Notify {

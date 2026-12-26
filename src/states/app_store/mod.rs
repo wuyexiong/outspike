@@ -7,6 +7,7 @@ mod pools;
 mod scan_filters;
 mod scan_jobs;
 mod settings_prefs;
+mod test_seeds;
 mod video_detail;
 mod watchlist;
 mod watchlist_jobs;
@@ -26,9 +27,9 @@ use outspike_core::{
     export::ExportFormat,
     i18n::Locale,
     models::{
-        FilterSpec, HotComment, NichePack, QuotaStatus, RadarMode, RadarViewMode, RecentLookup,
-        SearchOrder, SortBy, StudyWorkflowStatus, SwipeAtom, TeardownMaterials, TranscriptSegment,
-        VideoOutlier, VideoStudyNote, WatchedChannel, WatchlistDurationMode,
+        FilterSpec, NichePack, QuotaStatus, RadarMode, RadarViewMode, RecentLookup, SearchOrder,
+        SortBy, StudyWorkflowStatus, SwipeAtom, TeardownMaterials, VideoOutlier, VideoStudyNote,
+        WatchedChannel, WatchlistDurationMode,
     },
     niche_presets::{PACK_INDIE_SAAS, builtin_niche_packs},
     retention::VideoForensicsExt,
@@ -49,7 +50,10 @@ use outspike_storage::{
 };
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 const MAX_SESSION_INSPECTION_CACHE: usize = 32;
@@ -269,6 +273,7 @@ pub struct AppStore {
     pub search_lang: SharedString,
     pub active_nav: NavTarget,
     pub detail_return_nav: NavTarget,
+    pub creator_lab_return_nav: NavTarget,
     pub detail_context_ids: Vec<String>,
     pub outlier_scope: PackScope,
     pub fresh_scope: PackScope,
@@ -309,6 +314,8 @@ pub struct AppStore {
     pub watchlist_refreshing: bool,
     pub watchlist_rss_refreshing: bool,
     pub watchlist_importing: bool,
+    pub(super) pending_watchlist_resolves:
+        Vec<(outspike_core::youtube_api::ChannelLookupRef, String)>,
     pub last_watchlist_export_path: Option<std::path::PathBuf>,
     watchlist_db_queue: Arc<std::sync::Mutex<WatchlistDbQueue>>,
     pub outlier_pack_counts: HashMap<String, usize>,
@@ -344,6 +351,7 @@ pub struct AppStore {
     pub last_swipe_export_path: Option<std::path::PathBuf>,
     swipe_id_seq: u64,
     pub scanning: bool,
+    pub(super) pack_scanning: bool,
     pub scan_progress_label: SharedString,
     /// Monotonic request token: discards stale background scan results when user switches packs quickly.
     scan_generation: u64,
@@ -353,7 +361,11 @@ pub struct AppStore {
     creator_lab_generation: u64,
     /// Monotonic counter incremented on custom pack CRUD so cold-start hydration never clobbers newer edits.
     packs_mutation_epoch: u64,
-    /// Enabled in desktop runtime; disabled in synthetic headless unit tests so fake video IDs never dial YouTube.
+    /// Monotonic counter incremented whenever credentials change so background tasks never overwrite newer API key state.
+    pub(super) credentials_epoch: u64,
+    /// Shared atomic epoch incremented at the start of Clear Caches so in-flight background jobs discard stale writes.
+    pub(super) cache_clear_epoch: Arc<AtomicU64>,
+    /// Enabled in desktop runtime; disabled in smoke tests and synthetic headless unit tests.
     auto_network_fetch: bool,
 }
 
@@ -406,6 +418,8 @@ impl AppStore {
 
         let outlier_view_mode = settings.outlier_view_mode;
         let fresh_view_mode = settings.fresh_view_mode;
+        let cache_clear_epoch = Arc::new(AtomicU64::new(0));
+        let auto_network_fetch = !crate::platform::os::is_smoke_test();
 
         let store = Self {
             paths: paths.clone(),
@@ -417,6 +431,7 @@ impl AppStore {
             search_lang: SharedString::new_static("en"),
             active_nav: NavTarget::OutlierScout,
             detail_return_nav: NavTarget::OutlierScout,
+            creator_lab_return_nav: NavTarget::OutlierScout,
             detail_context_ids: Vec::new(),
             outlier_scope: PackScope::AllScanned,
             fresh_scope: PackScope::AllScanned,
@@ -457,6 +472,7 @@ impl AppStore {
             watchlist_refreshing: false,
             watchlist_rss_refreshing: false,
             watchlist_importing: false,
+            pending_watchlist_resolves: Vec::new(),
             last_watchlist_export_path: None,
             watchlist_db_queue: Arc::new(std::sync::Mutex::new(WatchlistDbQueue::default())),
             outlier_pack_counts: HashMap::new(),
@@ -486,15 +502,18 @@ impl AppStore {
             last_swipe_export_path: None,
             swipe_id_seq: 0,
             scanning: false,
+            pack_scanning: false,
             scan_progress_label: SharedString::default(),
             scan_generation: 0,
             materials_generation: 0,
             creator_lab_generation: 0,
             packs_mutation_epoch: 0,
-            auto_network_fetch: true,
+            credentials_epoch: 0,
+            cache_clear_epoch: Arc::clone(&cache_clear_epoch),
+            auto_network_fetch,
         };
 
-        Self::spawn_initial_hydration(paths, cx);
+        Self::spawn_initial_hydration(paths, 0, 0, cx);
         store
     }
 
@@ -521,15 +540,30 @@ impl AppStore {
         self.swipe_atoms.len()
     }
 
-    pub fn seed_test_swipe_atoms(&mut self, atoms: Vec<SwipeAtom>, cx: &mut Context<Self>) {
-        self.swipe_atoms = atoms;
-        self.swipe_atoms.sort_by(|a, b| {
-            b.created_at_unix
-                .cmp(&a.created_at_unix)
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        cx.emit(StoreEvent::SwipeAtomsUpdated);
-        cx.notify();
+    pub(super) fn current_cache_clear_epoch(&self) -> u64 {
+        self.cache_clear_epoch.load(Ordering::Acquire)
+    }
+
+    pub(super) fn sync_scanning_flag(&mut self) {
+        self.scanning =
+            self.pack_scanning || self.watchlist_refreshing || self.watchlist_rss_refreshing;
+    }
+
+    pub(super) fn record_creator_lab_return_nav(&mut self) {
+        if !matches!(
+            self.active_nav,
+            NavTarget::CreatorLab(_) | NavTarget::VideoDetail(_)
+        ) {
+            self.creator_lab_return_nav = self.active_nav.clone();
+        }
+    }
+
+    pub fn navigate_back_from_creator_lab(&mut self, cx: &mut Context<Self>) {
+        let target = match &self.creator_lab_return_nav {
+            NavTarget::CreatorLab(_) | NavTarget::VideoDetail(_) => NavTarget::OutlierScout,
+            other => other.clone(),
+        };
+        self.select_discover_nav(target, cx);
     }
 
     pub fn active_creator_profile(&self) -> Option<Arc<ChannelDnaProfile>> {
@@ -559,55 +593,6 @@ impl AppStore {
         None
     }
 
-    /// Seeds a synthetic Creator Lab `ChannelDnaProfile` for headless UI & unit tests (network disabled).
-    pub fn seed_test_creator_profile(
-        &mut self,
-        profile: ChannelDnaProfile,
-        open_in_lab: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.auto_network_fetch = false;
-        let cid = profile.channel_id.clone();
-        if profile.is_self_channel {
-            for existing in self.channel_dna_profiles.values_mut() {
-                if existing.is_self_channel && existing.channel_id != cid {
-                    Arc::make_mut(existing).is_self_channel = false;
-                }
-            }
-            self.self_channel_id = Some(cid.clone());
-            self.settings
-                .my_channel_handle
-                .clone_from(&profile.channel_handle);
-        }
-        let upload_arcs: Vec<Arc<VideoOutlier>> = profile
-            .recent_uploads
-            .iter()
-            .cloned()
-            .map(Arc::new)
-            .collect();
-        self.merge_known_outliers(&upload_arcs);
-        self.channel_dna_profiles
-            .insert(cid.clone(), Arc::new(profile));
-        if open_in_lab {
-            let shared_cid: SharedString = cid.into();
-            self.active_creator_channel_id = Some(shared_cid.clone());
-            self.active_nav = NavTarget::CreatorLab(shared_cid);
-            cx.emit(StoreEvent::NavChanged(self.active_nav.clone()));
-        }
-        self.recompute_visible_snapshot();
-        cx.emit(StoreEvent::CreatorLabUpdated);
-        cx.emit(StoreEvent::OutliersUpdated);
-        cx.notify();
-    }
-
-    /// Seeds synthetic recent `Cmd+K` lookups for headless UI & unit tests.
-    pub fn seed_test_recent_lookups(&mut self, entries: Vec<RecentLookup>, cx: &mut Context<Self>) {
-        self.auto_network_fetch = false;
-        self.recent_lookups = entries;
-        cx.emit(StoreEvent::RecentLookupsUpdated);
-        cx.notify();
-    }
-
     pub fn is_channel_watched(&self, channel_id: &str) -> bool {
         self.is_channel_or_handle_watched(channel_id, "")
     }
@@ -625,94 +610,16 @@ impl AppStore {
             .cloned()
     }
 
-    /// Seeds synthetic teardown materials (comments + transcript) into `AppStore` for unit and headless UI tests.
-    pub fn seed_test_materials(
-        &mut self,
-        video_id: &str,
-        comments: Option<Vec<HotComment>>,
-        transcript: Option<Vec<TranscriptSegment>>,
-        cx: &mut Context<Self>,
-    ) {
-        self.auto_network_fetch = false;
-        self.comments_state = if comments.is_some() {
-            CommentsLoadState::Loaded { from_cache: true }
-        } else {
-            CommentsLoadState::NotLoaded
-        };
-        self.transcript_state = match &transcript {
-            Some(segs) if !segs.is_empty() => TranscriptLoadState::Loaded { from_cache: true },
-            Some(_) => TranscriptLoadState::Unavailable {
-                reason: "No public captions on video".into(),
-            },
-            None => TranscriptLoadState::NotLoaded,
-        };
-        self.active_materials = Some(Arc::new(TeardownMaterials {
-            video_id: video_id.to_owned(),
-            comments: comments.unwrap_or_default(),
-            transcript: transcript.unwrap_or_default(),
-            fetched_at_unix: Utc::now().timestamp(),
-        }));
-        self.materials_revision = self.materials_revision.wrapping_add(1);
-        self.cache_active_inspection_snapshot();
-        cx.emit(StoreEvent::MaterialsLoaded {
-            video_id: video_id.to_owned().into(),
-        });
-        cx.notify();
-    }
-
-    /// Seeds synthetic Step 2.2 extended forensics (`Most Replayed`, Storyboard, SponsorBlock,
-    /// `PacingTelemetry`, production hints) into `AppStore` for unit and headless UI tests.
-    pub fn seed_test_forensics(
-        &mut self,
-        forensics: VideoForensicsExt,
-        from_cache: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.auto_network_fetch = false;
-        let vid = forensics.video_id.clone();
-        self.forensics_state = ForensicsLoadState::Loaded {
-            from_cache,
-            has_heatmap: forensics.heatmap.is_some(),
-        };
-        self.active_forensics = Some(Arc::new(forensics));
-        self.materials_revision = self.materials_revision.wrapping_add(1);
-        self.cache_active_inspection_snapshot();
-        cx.emit(StoreEvent::ForensicsLoaded {
-            video_id: vid.into(),
-        });
-        cx.notify();
-    }
-
-    /// Seeds a gracefully degraded Step 2.2 forensics state (e.g. network 429 or watch HTML error)
-    /// while preserving any offline local signals (`PacingTelemetry`, chapters, production hints).
-    pub fn seed_test_forensics_degraded(
-        &mut self,
-        offline_forensics: Option<VideoForensicsExt>,
-        reason: impl Into<SharedString>,
-        cx: &mut Context<Self>,
-    ) {
-        self.auto_network_fetch = false;
-        let vid = offline_forensics
-            .as_ref()
-            .map(|f| f.video_id.clone())
-            .or_else(|| self.selected_video.as_ref().map(|v| v.video_id.clone()))
-            .unwrap_or_default();
-        self.forensics_state = ForensicsLoadState::Degraded {
-            reason: reason.into(),
-        };
-        self.active_forensics = offline_forensics.map(Arc::new);
-        self.materials_revision = self.materials_revision.wrapping_add(1);
-        cx.emit(StoreEvent::ForensicsLoaded {
-            video_id: vid.into(),
-        });
-        cx.notify();
-    }
-
     pub const fn is_auto_network_fetch_enabled(&self) -> bool {
         self.auto_network_fetch
     }
 
-    fn spawn_initial_hydration(paths: AppPaths, cx: &mut Context<Self>) {
+    fn spawn_initial_hydration(
+        paths: AppPaths,
+        clear_epoch: u64,
+        cred_epoch: u64,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_executor()
@@ -721,44 +628,97 @@ impl AppStore {
 
             let _ = this.update(cx, |store, cx| match loaded {
                 Ok(payload) => {
-                    store.has_api_key = payload.has_api_key;
+                    if store.credentials_epoch == cred_epoch {
+                        store.has_api_key = payload.has_api_key;
+                    }
                     if store.packs_mutation_epoch == 0 && !payload.packs.is_empty() {
                         store.packs = Arc::from(payload.packs);
                         cx.emit(StoreEvent::PacksUpdated);
                     }
                     store.quota = payload.quota.clone();
-                    if store.pack_scan_snapshots.is_empty()
-                        && !payload.pack_scan_snapshots.is_empty()
-                    {
-                        store.pack_scan_snapshots = payload.pack_scan_snapshots;
+                    let transient_cache_valid = store.current_cache_clear_epoch() == clear_epoch;
+                    if transient_cache_valid {
+                        for (k, ts) in payload.pack_scan_snapshots {
+                            store.pack_scan_snapshots.entry(k).or_insert(ts);
+                        }
                     }
                     if !payload.hidden_video_ids.is_empty() {
                         store.hidden_video_ids.extend(payload.hidden_video_ids);
-                    }
-                    if store.known_outliers.is_empty() && !payload.persisted_entries.is_empty() {
-                        for entry in payload.persisted_entries {
-                            if entry.pools.in_outlier_pool {
-                                store.outlier_pool.push(Arc::clone(&entry.outlier));
-                            }
-                            if entry.pools.in_fresh_pool {
-                                store.fresh_pool.push(Arc::clone(&entry.outlier));
-                            }
-                            store.known_outliers.push(entry.outlier);
+                        let before_cmp = store.compare_selected_ids.len();
+                        store
+                            .compare_selected_ids
+                            .retain(|id| !store.hidden_video_ids.contains(id));
+                        if store.compare_selected_ids.len() != before_cmp {
+                            cx.emit(StoreEvent::CompareSelectionChanged);
                         }
                     }
-                    if store.bookmarked_outliers.is_empty() {
-                        store.bookmarked_outliers = payload.bookmarked;
+                    if transient_cache_valid && !payload.persisted_entries.is_empty() {
+                        for entry in payload.persisted_entries {
+                            let vid = &entry.outlier.video_id;
+                            if entry.pools.in_outlier_pool
+                                && !store.outlier_pool.iter().any(|v| &v.video_id == vid)
+                            {
+                                store.outlier_pool.push(Arc::clone(&entry.outlier));
+                            }
+                            if entry.pools.in_fresh_pool
+                                && !store.fresh_pool.iter().any(|v| &v.video_id == vid)
+                            {
+                                store.fresh_pool.push(Arc::clone(&entry.outlier));
+                            }
+                            if !store.known_outliers.iter().any(|v| &v.video_id == vid) {
+                                store.known_outliers.push(entry.outlier);
+                            }
+                        }
                     }
-                    if store.watched_channels.is_empty() {
-                        store.watched_channels = payload.watchlist;
+                    for bm in payload.bookmarked {
+                        if !store
+                            .bookmarked_outliers
+                            .iter()
+                            .any(|existing| existing.video_id == bm.video_id)
+                        {
+                            store.bookmarked_outliers.push(bm);
+                        }
                     }
-                    if store.recent_lookups.is_empty() && !payload.recent_lookups.is_empty() {
-                        store.recent_lookups = payload.recent_lookups;
-                        cx.emit(StoreEvent::RecentLookupsUpdated);
+                    if !payload.watchlist.is_empty() {
+                        if store.watched_channels.is_empty() {
+                            store.watched_channels = payload.watchlist;
+                        } else {
+                            let _ = store.merge_updated_watched_channels(payload.watchlist);
+                        }
                     }
-                    if store.swipe_atoms.is_empty() && !payload.swipe_atoms.is_empty() {
-                        store.swipe_atoms = payload.swipe_atoms;
-                        cx.emit(StoreEvent::SwipeAtomsUpdated);
+                    if !payload.recent_lookups.is_empty() {
+                        let mut added_lookup = false;
+                        for entry in payload.recent_lookups {
+                            if !store
+                                .recent_lookups
+                                .iter()
+                                .any(|existing| existing.lookup_key == entry.lookup_key)
+                                && store.recent_lookups.len() < DEFAULT_RECENT_LOOKUPS_LIMIT
+                            {
+                                store.recent_lookups.push(entry);
+                                added_lookup = true;
+                            }
+                        }
+                        if added_lookup {
+                            cx.emit(StoreEvent::RecentLookupsUpdated);
+                        }
+                    }
+                    if !payload.swipe_atoms.is_empty() {
+                        let mut added_atom = false;
+                        for atom in payload.swipe_atoms {
+                            if !store.swipe_atoms.iter().any(|a| a.id == atom.id) {
+                                store.swipe_atoms.push(atom);
+                                added_atom = true;
+                            }
+                        }
+                        if added_atom {
+                            store.swipe_atoms.sort_by(|a, b| {
+                                b.created_at_unix
+                                    .cmp(&a.created_at_unix)
+                                    .then_with(|| a.id.cmp(&b.id))
+                            });
+                            cx.emit(StoreEvent::SwipeAtomsUpdated);
+                        }
                     }
                     let mut hydrated_profiles = false;
                     for prof in payload.creator_profiles {

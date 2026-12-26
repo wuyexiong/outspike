@@ -307,10 +307,13 @@ impl RadarGridView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(prev) = self.shadowbox_image_path.take()
-            && next_path.as_ref() != Some(&prev)
-        {
+        if let Some(prev) = self.shadowbox_image_path.take() {
             let resource = Resource::Path(Arc::from(prev));
+            self.thumb_cache
+                .update(cx, |cache, cx| cache.remove(&resource, window, cx));
+        }
+        if let Some(ref incoming) = next_path {
+            let resource = Resource::Path(Arc::from(incoming.clone()));
             self.thumb_cache
                 .update(cx, |cache, cx| cache.remove(&resource, window, cx));
         }

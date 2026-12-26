@@ -68,21 +68,23 @@ pub fn build_app_menus(locale: Locale) -> Vec<Menu> {
         disabled: false,
     };
 
+    let mut app_items = vec![
+        MenuItem::action(w::menu_about(locale), AboutOutspike),
+        MenuItem::separator(),
+        MenuItem::action(w::menu_settings(locale), OpenSettings),
+        MenuItem::separator(),
+    ];
+    #[cfg(target_os = "macos")]
+    {
+        app_items.push(MenuItem::action(w::menu_hide(locale), Hide));
+        app_items.push(MenuItem::action(w::menu_hide_others(locale), HideOthers));
+        app_items.push(MenuItem::action(w::menu_show_all(locale), ShowAll));
+        app_items.push(MenuItem::separator());
+    }
+    app_items.push(MenuItem::action(w::menu_quit(locale), Quit));
+
     vec![
-        menu(
-            "Outspike",
-            vec![
-                MenuItem::action(w::menu_about(locale), AboutOutspike),
-                MenuItem::separator(),
-                MenuItem::action(w::menu_settings(locale), OpenSettings),
-                MenuItem::separator(),
-                MenuItem::action(w::menu_hide(locale), Hide),
-                MenuItem::action(w::menu_hide_others(locale), HideOthers),
-                MenuItem::action(w::menu_show_all(locale), ShowAll),
-                MenuItem::separator(),
-                MenuItem::action(w::menu_quit(locale), Quit),
-            ],
-        ),
+        menu("Outspike", app_items),
         menu(
             w::menu_file(locale),
             vec![

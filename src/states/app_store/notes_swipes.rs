@@ -106,13 +106,6 @@ impl AppStore {
             return Err(tr_sn::err_emoji_prohibited(self.locale).to_owned());
         }
 
-        let db_path = self.paths.sqlite_db_path();
-        if let Ok(conn) = open_db(&db_path) {
-            upsert_swipe_atom(&conn, &atom).map_err(|e| e.to_string())?;
-        } else {
-            return Err("Failed to open local SQLite database for swipe_atoms".to_owned());
-        }
-
         self.swipe_atoms.retain(|existing| existing.id != atom.id);
         self.swipe_atoms.push(atom.clone());
         self.swipe_atoms.sort_by(|a, b| {
@@ -120,6 +113,16 @@ impl AppStore {
                 .cmp(&a.created_at_unix)
                 .then_with(|| a.id.cmp(&b.id))
         });
+
+        let db_path = self.paths.sqlite_db_path();
+        let persisted_atom = atom.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(conn) = open_db(&db_path) {
+                    let _ = upsert_swipe_atom(&conn, &persisted_atom);
+                }
+            })
+            .detach();
 
         cx.emit(StoreEvent::SwipeAtomsUpdated);
         if notify_toast {
@@ -167,21 +170,22 @@ impl AppStore {
         video_id: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let found = self
+        let found_in_ram = self
             .known_outliers
             .iter()
             .chain(self.bookmarked_outliers.iter())
             .find(|v| v.video_id == video_id)
             .cloned()
             .or_else(|| {
-                let conn = open_db(&self.paths.sqlite_db_path()).ok()?;
-                let item = get_cached_outlier_by_id(&conn, video_id).ok()??;
-                let mut one = vec![item];
-                hydrate_existing_local_thumbnails(&self.paths.thumb_cache_dir(), &mut one);
-                one.into_iter().next()
+                self.channel_dna_profiles.values().find_map(|prof| {
+                    prof.recent_uploads
+                        .iter()
+                        .find(|u| u.video_id == video_id)
+                        .map(|u| Arc::new(u.clone()))
+                })
             });
 
-        if let Some(video) = found {
+        if let Some(video) = found_in_ram {
             if !self
                 .known_outliers
                 .iter()
@@ -190,14 +194,46 @@ impl AppStore {
                 self.known_outliers.push(Arc::clone(&video));
             }
             self.open_video_detail(video, cx);
-            true
-        } else {
-            cx.emit(StoreEvent::Notify {
-                kind: NotificationType::Warning,
-                message: SharedString::new_static(tr_sn::toast_source_not_in_cache(self.locale)),
-            });
-            false
+            return true;
         }
+
+        let db_path = self.paths.sqlite_db_path();
+        let thumb_dir = self.paths.thumb_cache_dir();
+        let target_id = video_id.to_owned();
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    let conn = open_db(&db_path).ok()?;
+                    let item = get_cached_outlier_by_id(&conn, &target_id).ok()??;
+                    let mut one = vec![item];
+                    hydrate_existing_local_thumbnails(&thumb_dir, &mut one);
+                    one.into_iter().next()
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                if let Some(video) = loaded {
+                    if !store
+                        .known_outliers
+                        .iter()
+                        .any(|v| v.video_id == video.video_id)
+                    {
+                        store.known_outliers.push(Arc::clone(&video));
+                    }
+                    store.open_video_detail(video, cx);
+                } else {
+                    cx.emit(StoreEvent::Notify {
+                        kind: NotificationType::Warning,
+                        message: SharedString::new_static(tr_sn::toast_source_not_in_cache(
+                            store.locale,
+                        )),
+                    });
+                }
+            });
+        })
+        .detach();
+        true
     }
 
     /// Exports filtered [`SwipeAtom`] entries to Downloads as clean one-way `.md` or `.json`.
@@ -508,6 +544,19 @@ impl AppStore {
             updated_record.is_bookmarked = true;
             let updated_arc = Arc::new(updated_record.clone());
             let _ = self.replace_video_across_pools(&updated_arc);
+            for prof in self.channel_dna_profiles.values_mut() {
+                if prof
+                    .recent_uploads
+                    .iter()
+                    .any(|u| u.video_id == video.video_id)
+                {
+                    for upload in &mut Arc::make_mut(prof).recent_uploads {
+                        if upload.video_id == video.video_id {
+                            upload.is_bookmarked = true;
+                        }
+                    }
+                }
+            }
             self.bookmarked_outliers
                 .retain(|v| v.video_id != video.video_id);
             self.bookmarked_outliers.insert(0, Arc::clone(&updated_arc));
@@ -516,7 +565,8 @@ impl AppStore {
                 .as_ref()
                 .is_some_and(|sel| sel.video_id == video.video_id)
             {
-                self.selected_video = Some(updated_arc);
+                self.selected_video = Some(Arc::clone(&updated_arc));
+                cx.emit(StoreEvent::VideoSelected(Some(updated_arc)));
             }
             updated_outlier_opt = Some(updated_record);
         }

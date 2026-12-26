@@ -66,7 +66,7 @@ impl PackEditorFormView {
             seed_row_prefix: "pack-fresh-seed-toggle-",
             accent_col: pal.hot,
             accent_soft_col: pal.mega_bg.opacity(0.16),
-            accent_fg_col: gpui_kit::rgb(0x00ff_ffff).into(),
+            accent_fg_col: pal.hot_badge_fg,
             mode: RadarMode::FreshBreakout,
         };
 
@@ -160,7 +160,6 @@ impl PackEditorFormView {
             .rounded(r_ctrl)
             .bg(pal.bg_elevated)
             .border_1()
-            .border_color(pal.border)
             .border_t_2()
             .border_color(style.accent_col)
             .child(

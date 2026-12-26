@@ -163,10 +163,20 @@ impl AppStore {
             return;
         }
         self.show_hidden_videos = next;
+        let mut cmp_changed = false;
+        if !next && !self.compare_selected_ids.is_empty() {
+            let before = self.compare_selected_ids.len();
+            self.compare_selected_ids
+                .retain(|id| !self.hidden_video_ids.contains(id));
+            cmp_changed = self.compare_selected_ids.len() != before;
+        }
         self.recompute_visible_snapshot();
         if !self.is_video_detail_open() && !self.selection_in_visible() {
             let first = self.visible_outliers.front().cloned();
             self.apply_selected_video(first, cx);
+        }
+        if cmp_changed {
+            cx.emit(StoreEvent::CompareSelectionChanged);
         }
         cx.emit(StoreEvent::OutliersUpdated);
         cx.notify();
@@ -408,6 +418,33 @@ impl AppStore {
         }
     }
 
+    fn sync_bookmarked_and_selected_from_fresh(&mut self, fresh: &[Arc<VideoOutlier>]) {
+        for item in fresh {
+            for slot in &mut self.bookmarked_outliers {
+                if slot.video_id == item.video_id {
+                    let mut updated = (**item).clone();
+                    updated.is_bookmarked = true;
+                    if updated.local_thumb_path.is_none() {
+                        updated.local_thumb_path.clone_from(&slot.local_thumb_path);
+                    }
+                    *slot = Arc::new(updated);
+                }
+            }
+            if let Some(ref sel) = self.selected_video
+                && sel.video_id == item.video_id
+            {
+                let mut updated = (**item).clone();
+                if sel.is_bookmarked {
+                    updated.is_bookmarked = true;
+                }
+                if updated.local_thumb_path.is_none() {
+                    updated.local_thumb_path.clone_from(&sel.local_thumb_path);
+                }
+                self.selected_video = Some(Arc::new(updated));
+            }
+        }
+    }
+
     /// Merges non-discovery videos (Watchlist RSS/deep sync, Creator Lab uploads, Direct `Cmd+K`
     /// video/channel inspect) into `known_outliers` without polluting `outlier_pool` or `fresh_pool`,
     /// while refreshing any existing entry if that video ID already belonged to a discovery pool.
@@ -428,6 +465,7 @@ impl AppStore {
                 }
             }
         }
+        self.sync_bookmarked_and_selected_from_fresh(fresh);
     }
 
     /// Merges discovery scan results strictly into `mode`'s isolated pool (`outlier_pool` vs `fresh_pool`)
@@ -445,6 +483,7 @@ impl AppStore {
             RadarMode::FreshBreakout => merge_outlier_vec(&mut self.fresh_pool, fresh),
         }
         merge_outlier_vec(&mut self.known_outliers, fresh);
+        self.sync_bookmarked_and_selected_from_fresh(fresh);
     }
 
     pub(super) fn recompute_pack_counts(&mut self) {

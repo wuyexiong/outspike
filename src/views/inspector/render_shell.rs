@@ -101,7 +101,7 @@ fn render_kbd_chip(
         .py(px(0.5))
         .rounded(pill_radius(3.5, cx))
         .bg(if active {
-            rgba(0xffff_ff2e).into()
+            pal.accent_fg.opacity(0.18)
         } else {
             pal.bg_app
         })
@@ -495,6 +495,16 @@ impl InspectorView {
 
 impl Render for InspectorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.displayed_video_id.as_deref()
+            != cx
+                .global::<GlobalStore>()
+                .read(cx)
+                .selected_video
+                .as_ref()
+                .map(|v| v.video_id.as_str())
+        {
+            self.reconcile_selected_video(window, cx);
+        }
         self.sync_prompt_preview(window, cx);
 
         let pal = OutspikePalette::current(cx);
