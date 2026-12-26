@@ -364,23 +364,6 @@ pub fn summarize_sponsor_segments(
         return None;
     }
 
-    let sponsor_intervals: Vec<(f64, f64)> = segments
-        .iter()
-        .filter(|s| s.is_paid_promo())
-        .map(|s| (s.start_sec, s.end_sec))
-        .collect();
-    let all_intervals: Vec<(f64, f64)> =
-        segments.iter().map(|s| (s.start_sec, s.end_sec)).collect();
-
-    let total_sponsor_sec = merged_interval_seconds(&sponsor_intervals);
-    let total_skippable_sec = merged_interval_seconds(&all_intervals);
-    let first_sponsor_start_sec = segments
-        .iter()
-        .filter(|s| s.is_paid_promo())
-        .map(|s| s.start_sec)
-        .min_by(f64::total_cmp)
-        .or_else(|| segments.iter().map(|s| s.start_sec).min_by(f64::total_cmp));
-
     let duration_sec = if video_duration_sec > 0 {
         f64::from(video_duration_sec)
     } else {
@@ -389,6 +372,33 @@ pub fn summarize_sponsor_segments(
             .find_map(|s| s.video_duration_sec)
             .unwrap_or(0.0)
     };
+    let clamp_interval = |(s, e): (f64, f64)| -> Option<(f64, f64)> {
+        let cs = s.max(0.0);
+        let ce = if duration_sec > 0.0 {
+            e.min(duration_sec)
+        } else {
+            e
+        };
+        (ce > cs).then_some((cs, ce))
+    };
+
+    let sponsor_intervals: Vec<(f64, f64)> = segments
+        .iter()
+        .filter(|s| s.is_paid_promo())
+        .filter_map(|s| clamp_interval((s.start_sec, s.end_sec)))
+        .collect();
+    let all_intervals: Vec<(f64, f64)> = segments
+        .iter()
+        .filter_map(|s| clamp_interval((s.start_sec, s.end_sec)))
+        .collect();
+
+    let total_sponsor_sec = merged_interval_seconds(&sponsor_intervals);
+    let total_skippable_sec = merged_interval_seconds(&all_intervals);
+    let first_sponsor_start_sec = sponsor_intervals
+        .iter()
+        .map(|(s, _)| *s)
+        .min_by(f64::total_cmp);
+
     let effective_content_ratio_pct = if duration_sec > 0.0 {
         let ratio = ((duration_sec - total_skippable_sec) / duration_sec).clamp(0.0, 1.0) * 100.0;
         Some((ratio * 10.0).round() / 10.0)
@@ -414,7 +424,7 @@ pub fn fetch_sponsor_segments_from_base(
     video_id: &str,
 ) -> Vec<SponsorSegment> {
     let trimmed_id = video_id.trim();
-    if trimmed_id.is_empty() {
+    if !crate::transcript::is_valid_youtube_video_id(trimmed_id) {
         return Vec::new();
     }
     let clean_base = base_url.trim_end_matches('/');

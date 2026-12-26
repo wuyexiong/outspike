@@ -22,7 +22,49 @@ struct CachedSystemProxy {
 static SYSTEM_PROXY_CACHE: LazyLock<Mutex<Option<CachedSystemProxy>>> =
     LazyLock::new(|| Mutex::new(None));
 
-/// Parses `scutil --proxy` dictionary output into a proxy URI (`http://...` or `socks5://...`).
+fn format_host_port(host: &str, port: &str) -> String {
+    let clean_host = host.trim();
+    if clean_host.contains(':') && !clean_host.starts_with('[') {
+        format!("[{clean_host}]:{}", port.trim())
+    } else {
+        format!("{clean_host}:{}", port.trim())
+    }
+}
+
+/// Upgrades `socks5://` / `socks://` URIs to `socks5h://` so `ureq 3` resolves target hostnames
+/// remotely through the SOCKS5 proxy (`ATYP=DOMAINNAME`) instead of leaking/poisoning via local OS DNS.
+fn upgrade_socks_to_remote_dns(uri: &str) -> String {
+    let trimmed = uri.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() > 9 && bytes[..9].eq_ignore_ascii_case(b"socks5://") {
+        format!("socks5h://{}", &trimmed[9..])
+    } else if bytes.len() > 8 && bytes[..8].eq_ignore_ascii_case(b"socks://") {
+        format!("socks5h://{}", &trimmed[8..])
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Masks `user:password@` authority credentials inside a proxy URI before logging or surfacing in UI/errors.
+pub fn redact_proxy_uri(uri: &str) -> String {
+    let trimmed = uri.trim();
+    let Some(scheme_sep) = trimmed.find("://") else {
+        return trimmed.to_owned();
+    };
+    let after_scheme = &trimmed[scheme_sep + 3..];
+    let authority_end = after_scheme.find('/').unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..authority_end];
+    let Some(at_pos) = authority.rfind('@') else {
+        return trimmed.to_owned();
+    };
+    format!(
+        "{}://[REDACTED]@{}",
+        &trimmed[..scheme_sep],
+        &after_scheme[at_pos + 1..]
+    )
+}
+
+/// Parses `scutil --proxy` dictionary output into a proxy URI (`http://...` or `socks5h://...`).
 pub fn parse_scutil_proxy_output(output: &str) -> Option<String> {
     let mut map: HashMap<&str, &str> = HashMap::new();
     for line in output.lines() {
@@ -37,7 +79,7 @@ pub fn parse_scutil_proxy_output(output: &str) -> Option<String> {
         && !host.is_empty()
         && !port.is_empty()
     {
-        return Some(format!("http://{host}:{port}"));
+        return Some(format!("http://{}", format_host_port(host, port)));
     }
 
     if map.get("HTTPEnable").copied() == Some("1")
@@ -45,7 +87,7 @@ pub fn parse_scutil_proxy_output(output: &str) -> Option<String> {
         && !host.is_empty()
         && !port.is_empty()
     {
-        return Some(format!("http://{host}:{port}"));
+        return Some(format!("http://{}", format_host_port(host, port)));
     }
 
     if map.get("SOCKSEnable").copied() == Some("1")
@@ -53,7 +95,7 @@ pub fn parse_scutil_proxy_output(output: &str) -> Option<String> {
         && !host.is_empty()
         && !port.is_empty()
     {
-        return Some(format!("socks5://{host}:{port}"));
+        return Some(format!("socks5h://{}", format_host_port(host, port)));
     }
 
     None
@@ -65,7 +107,7 @@ fn normalize_wininet_proxy_entry(raw_entry: &str, default_scheme: &str) -> Optio
         return None;
     }
     if trimmed.contains("://") {
-        return Some(trimmed.to_owned());
+        return Some(upgrade_socks_to_remote_dns(trimmed));
     }
     Some(format!("{default_scheme}://{trimmed}"))
 }
@@ -96,7 +138,9 @@ pub fn parse_wininet_proxy_server(raw: &str) -> Option<String> {
                 match proto.trim().to_ascii_lowercase().as_str() {
                     "https" => secure_proxy = Some(addr_clean),
                     "http" => plain_http_proxy = Some(addr_clean),
-                    "socks" | "socks5" => socks_proxy = Some(addr_clean),
+                    "socks" | "socks5" | "socks5h" | "socks4" | "socks4a" => {
+                        socks_proxy = Some(addr_clean);
+                    }
                     _ => {}
                 }
             }
@@ -109,7 +153,7 @@ pub fn parse_wininet_proxy_server(raw: &str) -> Option<String> {
             return normalize_wininet_proxy_entry(val, "http");
         }
         if let Some(val) = socks_proxy {
-            return normalize_wininet_proxy_entry(val, "socks5");
+            return normalize_wininet_proxy_entry(val, "socks5h");
         }
         return None;
     }
@@ -175,8 +219,9 @@ pub fn parse_windows_reg_proxy_output(output: &str) -> Option<String> {
 
 #[cfg(target_os = "macos")]
 fn probe_os_system_proxy() -> Option<(&'static str, String)> {
-    std::process::Command::new("scutil")
-        .arg("--proxy")
+    let mut cmd = std::process::Command::new("/usr/sbin/scutil");
+    crate::configure_hidden_command(&mut cmd);
+    cmd.arg("--proxy")
         .output()
         .ok()
         .filter(|out| out.status.success())
@@ -187,7 +232,11 @@ fn probe_os_system_proxy() -> Option<(&'static str, String)> {
 
 #[cfg(target_os = "windows")]
 fn probe_os_system_proxy() -> Option<(&'static str, String)> {
-    let mut cmd = std::process::Command::new("reg");
+    let reg_bin = std::env::var_os("SystemRoot").map_or_else(
+        || std::path::PathBuf::from(r"C:\Windows\System32\reg.exe"),
+        |root| std::path::PathBuf::from(root).join(r"System32\reg.exe"),
+    );
+    let mut cmd = std::process::Command::new(reg_bin);
     crate::configure_hidden_command(&mut cmd);
     cmd.args([
         "query",
@@ -206,6 +255,12 @@ fn probe_os_system_proxy() -> Option<(&'static str, String)> {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn probe_os_system_proxy() -> Option<(&'static str, String)> {
     None
+}
+
+fn invalidate_system_proxy_cache() {
+    if let Ok(mut guard) = SYSTEM_PROXY_CACHE.lock() {
+        *guard = None;
+    }
 }
 
 fn detect_system_proxy() -> Option<(&'static str, String)> {
@@ -237,17 +292,39 @@ pub fn resolve_proxy_setting(proxy_setting: &str) -> CoreResult<(Option<Proxy>, 
         return Ok((None, "direct (forced)".to_owned()));
     }
     if !trimmed.is_empty() {
-        let proxy =
-            Proxy::new(trimmed).map_err(|e| CoreError::InvalidProxy(format!("{trimmed}: {e}")))?;
-        return Ok((Some(proxy), format!("config ({trimmed})")));
+        let effective = upgrade_socks_to_remote_dns(trimmed);
+        let redacted = redact_proxy_uri(&effective);
+        let proxy = Proxy::new(&effective)
+            .map_err(|e| CoreError::InvalidProxy(format!("{redacted}: {e}")))?;
+        return Ok((Some(proxy), format!("config ({redacted})")));
+    }
+    for env_key in [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
+        if let Ok(val) = std::env::var(env_key) {
+            let clean_val = val.trim();
+            if !clean_val.is_empty() {
+                let effective = upgrade_socks_to_remote_dns(clean_val);
+                if let Ok(env_proxy) = Proxy::new(&effective) {
+                    return Ok((Some(env_proxy), "environment".to_owned()));
+                }
+            }
+        }
     }
     if let Some(env_proxy) = Proxy::try_from_env() {
         return Ok((Some(env_proxy), "environment".to_owned()));
     }
     if let Some((source, sys_uri)) = detect_system_proxy() {
-        let proxy =
-            Proxy::new(&sys_uri).map_err(|e| CoreError::InvalidProxy(format!("{sys_uri}: {e}")))?;
-        return Ok((Some(proxy), format!("{source} ({sys_uri})")));
+        let effective = upgrade_socks_to_remote_dns(&sys_uri);
+        let redacted = redact_proxy_uri(&effective);
+        let proxy = Proxy::new(&effective)
+            .map_err(|e| CoreError::InvalidProxy(format!("{redacted}: {e}")))?;
+        return Ok((Some(proxy), format!("{source} ({redacted})")));
     }
     Ok((None, "direct".to_owned()))
 }
@@ -277,6 +354,9 @@ pub fn ping_youtube_proxy(
     proxy_setting: &str,
     api_key: Option<&str>,
 ) -> CoreResult<ProxyPingReport> {
+    if proxy_setting.trim().is_empty() {
+        invalidate_system_proxy_cache();
+    }
     let (proxy, resolved_via) = resolve_proxy_setting(proxy_setting)?;
     let config = Agent::config_builder()
         .user_agent(concat!("outspike/", env!("CARGO_PKG_VERSION")))
@@ -292,7 +372,8 @@ pub fn ping_youtube_proxy(
         .build();
     let agent = config.new_agent();
 
-    let target_url = match api_key.map(str::trim).filter(|k| !k.is_empty()) {
+    let clean_key = api_key.map(str::trim).filter(|k| !k.is_empty());
+    let target_url = match clean_key {
         Some(key) => build_request_url(
             YOUTUBE_API_BASE,
             "i18nRegions",
@@ -307,9 +388,15 @@ pub fn ping_youtube_proxy(
         .get(&target_url)
         .header("Accept", "application/json")
         .call()
-        .map_err(|e| CoreError::Http {
-            endpoint: "ping".to_owned(),
-            message: e.to_string(),
+        .map_err(|e| {
+            let mut msg = e.to_string();
+            if let Some(key) = clean_key {
+                msg = msg.replace(key, "[REDACTED]");
+            }
+            CoreError::Http {
+                endpoint: "ping".to_owned(),
+                message: msg,
+            }
         })?;
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let status = resp.status().as_u16();

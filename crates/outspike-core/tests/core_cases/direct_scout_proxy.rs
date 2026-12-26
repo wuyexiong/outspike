@@ -43,7 +43,7 @@ fn scutil_proxy_parser_handles_https_http_and_socks() {
 ";
     assert_eq!(
         parse_scutil_proxy_output(socks_only).as_deref(),
-        Some("socks5://127.0.0.1:1080")
+        Some("socks5h://127.0.0.1:1080")
     );
 
     assert!(parse_scutil_proxy_output("<dictionary> { HTTPEnable : 0 }").is_none());
@@ -97,13 +97,13 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
     );
     assert_eq!(
         parse_wininet_proxy_server("socks=socks5://127.0.0.1:7898").as_deref(),
-        Some("socks5://127.0.0.1:7898")
+        Some("socks5h://127.0.0.1:7898")
     );
 
-    // 6. Bare socks= fallback normalizes to socks5://
+    // 6. Bare socks= fallback normalizes to socks5h:// (remote DNS resolution)
     assert_eq!(
         parse_wininet_proxy_server("ftp=127.0.0.1:2121;socks=127.0.0.1:1080").as_deref(),
-        Some("socks5://127.0.0.1:1080")
+        Some("socks5h://127.0.0.1:1080")
     );
 
     // 7. Non-UTF-8 lossy replacement characters in sibling keys & extra whitespace tolerated
@@ -631,5 +631,79 @@ fn playlist_items_404_degrades_gracefully_and_caches_empty_uploads() -> TestResu
         client.playlist_items_list("UU_MISSING_404", 15, &mut cache)?;
     assert_eq!(ids_cached.len(), 0);
     assert!(spend_cached.is_none());
+    Ok(())
+}
+
+#[test]
+fn socks5_remote_dns_upgrade_proxy_credential_redaction_and_playlist_403_safety_work() -> TestResult
+{
+    // 1. Explicit `socks5://` upgrades to `socks5h://` and redacts `user:pass@` in source label
+    let (_p, source) = resolve_proxy_setting("socks5://alice:s3cr3t@127.0.0.1:1080")?;
+    assert_eq!(source, "config (socks5h://[REDACTED]@127.0.0.1:1080)");
+    assert!(!source.contains("s3cr3t"));
+
+    // 2. Per-channel 403 `playlistItemsNotAccessible` degrades to empty, whereas `quotaExceeded` 403 errors
+    //    AND raw proxy HTML 200 responses never poison `api_cache` AND error bodies redact API keys!
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    let server = std::thread::spawn(move || {
+        for idx in 0..3 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 2048];
+                let _ = stream.read(&mut buf);
+                let (status, ctype, body) = match idx {
+                    0 => (
+                        "403 Forbidden",
+                        "application/json",
+                        r#"{"error":{"code":403,"message":"Restricted playlist","errors":[{"reason":"playlistItemsNotAccessible"}]}}"#,
+                    ),
+                    1 => (
+                        "200 OK",
+                        "text/html",
+                        "<html>Captive portal Wi-Fi login</html>",
+                    ),
+                    _ => (
+                        "502 Bad Gateway",
+                        "text/plain",
+                        "Upstream failed on https://www.googleapis.com/youtube/v3/videos?key=SUPER_SECRET_API_KEY_99",
+                    ),
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let base_url = format!("http://{addr}/youtube/v3");
+    let client = YouTubeApiClient::new(&agent, "SUPER_SECRET_API_KEY_99")?.with_base_url(&base_url);
+    let mut cache = MemoryApiCache::default();
+
+    let (restricted_ids, spend) =
+        client.playlist_items_list("UU_RESTRICTED_403", 15, &mut cache)?;
+    assert_eq!(restricted_ids.len(), 0);
+    assert_eq!(spend.map(|s| s.units), Some(1));
+
+    let captive_err = client.videos_list(&["vid1".to_owned()], &mut cache);
+    assert!(captive_err.is_err());
+    assert!(
+        !cache.entries.keys().any(|k| k.starts_with("videos?")),
+        "captive portal HTML must never be cached in api_cache"
+    );
+
+    let gw_err = client
+        .videos_list(&["vid2".to_owned()], &mut cache)
+        .err()
+        .ok_or("expected gateway error")?;
+    let err_msg = gw_err.to_string();
+    assert!(!err_msg.contains("SUPER_SECRET_API_KEY_99"));
+    assert!(err_msg.contains("[REDACTED]"));
+
+    let _ = server.join();
     Ok(())
 }

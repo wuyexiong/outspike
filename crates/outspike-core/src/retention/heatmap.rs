@@ -89,8 +89,10 @@ pub struct HeatmapCurve {
 // ── Balanced JSON & Flexible Numeric Deserialization Helpers ──
 
 pub(super) fn extract_balanced_json_object(slice: &str) -> Option<&str> {
-    let open_rel = slice.find('{')?;
-    let body = &slice[open_rel..];
+    let body = slice.trim_start();
+    if !body.starts_with('{') {
+        return None;
+    }
     let mut depth: usize = 0;
     let mut in_string = false;
     let mut escaped = false;

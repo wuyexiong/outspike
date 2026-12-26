@@ -393,31 +393,61 @@ pub fn parse_description_chapters(
         return Vec::new();
     }
 
-    let mut best_seq: Vec<(u32, String)> = Vec::new();
-    for start_idx in 0..candidates.len() {
-        if candidates[start_idx].0 > 15 {
-            continue;
+    // Dynamic-programming Longest Increasing Subsequence (LIS) over candidate chapter lines,
+    // anchored at any candidate starting at `<= 15s` so a single out-of-order teaser timestamp
+    // (e.g. `19:30 Skip to repo` near the top) never drops the real chapter list below it.
+    let n = candidates.len();
+    let mut dp_len = vec![0usize; n];
+    let mut dp_start_sec = vec![u32::MAX; n];
+    let mut dp_prev: Vec<Option<usize>> = vec![None; n];
+
+    for i in 0..n {
+        if candidates[i].0 <= 15 {
+            dp_len[i] = 1;
+            dp_start_sec[i] = candidates[i].0;
         }
-        let mut seq = vec![candidates[start_idx].clone()];
-        let mut last_sec = candidates[start_idx].0;
-        for cand in &candidates[start_idx + 1..] {
-            if cand.0 > last_sec {
-                last_sec = cand.0;
-                seq.push(cand.clone());
+        for j in 0..i {
+            if dp_len[j] > 0 && candidates[i].0 > candidates[j].0 {
+                let cand_len = dp_len[j] + 1;
+                let cand_start = dp_start_sec[j];
+                if cand_len > dp_len[i] || (cand_len == dp_len[i] && cand_start < dp_start_sec[i]) {
+                    dp_len[i] = cand_len;
+                    dp_start_sec[i] = cand_start;
+                    dp_prev[i] = Some(j);
+                }
             }
-        }
-        let is_better = seq.len() > best_seq.len()
-            || (seq.len() == best_seq.len()
-                && !seq.is_empty()
-                && best_seq.first().is_some_and(|b| seq[0].0 < b.0));
-        if is_better {
-            best_seq = seq;
         }
     }
 
-    if best_seq.len() < 2 {
-        return Vec::new();
+    let mut best_end: Option<usize> = None;
+    for i in 0..n {
+        if dp_len[i] < 2 {
+            continue;
+        }
+        let is_better = match best_end {
+            None => true,
+            Some(cur) => {
+                dp_len[i] > dp_len[cur]
+                    || (dp_len[i] == dp_len[cur] && dp_start_sec[i] < dp_start_sec[cur])
+            }
+        };
+        if is_better {
+            best_end = Some(i);
+        }
     }
+
+    let Some(mut cur_idx) = best_end else {
+        return Vec::new();
+    };
+    let mut best_seq = Vec::with_capacity(dp_len[cur_idx]);
+    loop {
+        best_seq.push(candidates[cur_idx].clone());
+        let Some(prev_idx) = dp_prev[cur_idx] else {
+            break;
+        };
+        cur_idx = prev_idx;
+    }
+    best_seq.reverse();
 
     let len = best_seq.len();
     let mut chapters = Vec::with_capacity(len);
@@ -642,7 +672,11 @@ fn classify_comment_demand(comment: &HotComment) -> Option<(DemandSignalKind, f6
         return None;
     }
 
-    let lower = collapsed.to_ascii_lowercase();
+    let lower: String = collapsed
+        .chars()
+        .map(crate::scoring::normalize_apostrophe)
+        .flat_map(char::to_lowercase)
+        .collect();
     if SPAM_QUESTION_MARKERS.iter().any(|m| lower.contains(m)) {
         return None;
     }

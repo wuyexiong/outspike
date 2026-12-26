@@ -115,8 +115,18 @@ pub fn serialize_outliers_json(outliers: &[Arc<VideoOutlier>]) -> CoreResult<Str
     Ok(payload)
 }
 
+fn is_csv_formula_trigger(cell: &str) -> bool {
+    let trimmed = cell.trim_start_matches(' ');
+    matches!(
+        trimmed.as_bytes().first().copied(),
+        Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r')
+    )
+}
+
 fn push_csv_cell(buf: &mut String, cell: &str) {
-    let needs_quotes = cell.contains(',')
+    let neutralize_formula = is_csv_formula_trigger(cell);
+    let needs_quotes = neutralize_formula
+        || cell.contains(',')
         || cell.contains('"')
         || cell.contains('\n')
         || cell.contains('\r')
@@ -124,6 +134,9 @@ fn push_csv_cell(buf: &mut String, cell: &str) {
         || cell.ends_with(' ');
     if needs_quotes {
         buf.push('"');
+        if neutralize_formula {
+            buf.push('\'');
+        }
         for ch in cell.chars() {
             if ch == '"' {
                 buf.push('"');
@@ -267,17 +280,33 @@ pub fn build_scoped_export_filename(scope: &str, extension: &str, timestamp_tag:
         }
     }
 
-    let clean_ext = extension
+    let clean_ext: String = extension
         .trim()
         .trim_start_matches('.')
-        .to_ascii_lowercase();
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(12)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
     let ext = if clean_ext.is_empty() {
         "txt"
     } else {
         clean_ext.as_str()
     };
 
-    format!("outspike-{clean_scope}-{timestamp_tag}.{ext}")
+    let clean_ts: String = timestamp_tag
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(32)
+        .collect();
+    let ts = if clean_ts.is_empty() {
+        "export"
+    } else {
+        clean_ts.as_str()
+    };
+
+    format!("outspike-{clean_scope}-{ts}.{ext}")
 }
 
 /// Builds a sanitized, collision-resistant filename for tabular outlier list exports.

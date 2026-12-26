@@ -241,7 +241,10 @@ pub fn compute_pacing_telemetry(segments: &[TranscriptSegment]) -> Option<Pacing
         numeric_evidence_count += count_numeric_evidence_tokens(&seg.text);
 
         if seg.start_sec < 15.0 {
-            opening_15s_units += units;
+            let dur = seg.duration_sec.max(1.0);
+            let within_15s = (15.0 - seg.start_sec).clamp(0.0, dur);
+            let ratio = (within_15s / dur).clamp(0.0, 1.0);
+            opening_15s_units += ((units as f64) * ratio).round() as usize;
             let trimmed = seg.text.trim();
             if !trimmed.is_empty() {
                 opening_15s_parts.push(trimmed);
@@ -264,7 +267,7 @@ pub fn compute_pacing_telemetry(segments: &[TranscriptSegment]) -> Option<Pacing
         .iter()
         .map(|s| s.start_sec + s.duration_sec.max(1.0))
         .fold(0.0_f64, f64::max);
-    let spoken_duration_sec = (last_end - first_start).max(1.0);
+    let spoken_duration_sec = (last_end - first_start).max(5.0);
     let total_units = hook_units + body_units;
 
     let hook_span = if hook_units > 0 && hook_end > hook_start {
@@ -524,8 +527,14 @@ pub fn fetch_watch_page_html_from_base(
     watch_base_url: &str,
     video_id: &str,
 ) -> CoreResult<String> {
+    let trimmed_id = video_id.trim();
+    if !crate::transcript::is_valid_youtube_video_id(trimmed_id) {
+        return Err(CoreError::InvalidInput(
+            "invalid YouTube video_id format".to_owned(),
+        ));
+    }
     let clean_base = watch_base_url.trim_end_matches('/');
-    let watch_url = format!("{clean_base}/watch?v={video_id}&hl=en");
+    let watch_url = format!("{clean_base}/watch?v={trimmed_id}&hl=en");
     let resp = agent
         .get(&watch_url)
         .header("Accept-Language", "en-US,en;q=0.9")

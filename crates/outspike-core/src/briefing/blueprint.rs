@@ -183,7 +183,7 @@ fn normalize_chapter_windows(
         .iter()
         .enumerate()
         .map(|(idx, ch)| {
-            let start = ch.start_sec;
+            let start = if idx == 0 { 0 } else { ch.start_sec };
             let end = ch
                 .end_sec
                 .or_else(|| chapters.get(idx + 1).map(|next| next.start_sec))
@@ -428,7 +428,7 @@ pub fn build_story_blueprint(report: &VideoInspectReport, locale: Locale) -> Sto
         outlier_multiplier: round2(v.outlier_multiplier),
         views_to_subs: round2(v.views_to_subs),
         total_duration_sec: total_dur,
-        total_duration_fmt: v.duration_fmt.clone(),
+        total_duration_fmt: format_duration(total_dur),
         act_derivation_mode: act_derivation_mode.to_owned(),
         packaging_hypothesis,
         production_hints: report.production_hints.clone(),

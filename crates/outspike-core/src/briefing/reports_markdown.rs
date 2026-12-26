@@ -59,7 +59,12 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
         "| ---: | :--- | :--- | ---: | ---: | ---: | ---: | :--- |"
     );
     for v in &brief.videos {
-        let safe_title = v.title.replace('|', "/");
+        let safe_title = v
+            .title
+            .replace(['|', '\r', '\n'], "/")
+            .replace('[', "(")
+            .replace(']', ")");
+        let safe_url = v.url.replace('|', "%7C");
         let mut sigs = Vec::new();
         if !v.chapters.is_empty() {
             sigs.push(format!("Ch:{}", v.chapters.len()));
@@ -83,8 +88,8 @@ pub fn render_comparison_brief_markdown(brief: &TopicComparisonBrief, locale: Lo
             "| {} | [{}]({}) | {} ({}) | {} | {:.2}x | {:.2}x | {} | {} |",
             v.index,
             safe_title,
-            v.url,
-            v.channel_title.replace('|', "/"),
+            safe_url,
+            v.channel_title.replace(['|', '\r', '\n'], "/"),
             format_compact_views(v.subs),
             format_compact_views(v.views),
             v.outlier_multiplier,

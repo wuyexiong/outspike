@@ -22,28 +22,6 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
-const TITLE_NEG_EN: &[&str] = &[
-    "stop", "never", "don't", "dont", "avoid", "mistake", "mistakes", "wrong", "worst", "killed",
-    "trap", "scam", "failed", "failing", "dead", "ruined", "warning", "regret", "quit", "broken",
-];
-
-const TITLE_NEG_ZH: &[&str] = &[
-    "别再",
-    "千万别",
-    "不要",
-    "避坑",
-    "误区",
-    "陷阱",
-    "失败",
-    "骗局",
-    "毁掉",
-    "后悔",
-    "踩坑",
-    "致命",
-    "别买",
-    "别做",
-];
-
 const TITLE_STOPWORDS_EN: &[&str] = &[
     "the", "and", "for", "with", "that", "this", "from", "your", "you", "how", "why", "what",
     "when", "are", "was", "were", "into", "about", "after", "before", "over", "under", "just",
@@ -53,29 +31,7 @@ const TITLE_STOPWORDS_EN: &[&str] = &[
 ];
 
 pub(super) fn analyze_title_signals(title: &str) -> TitlePackagingSignals {
-    let has_number = title.chars().any(|c| c.is_ascii_digit());
-    let has_question = title.contains('?') || title.contains('？');
-    let has_brackets = (title.contains('(') && title.contains(')'))
-        || (title.contains('[') && title.contains(']'))
-        || (title.contains('（') && title.contains('）'))
-        || (title.contains('【') && title.contains('】'));
-
-    let has_neg_zh = TITLE_NEG_ZH.iter().any(|kw| title.contains(kw));
-    let has_neg_en = !has_neg_zh && {
-        let lower = title.to_ascii_lowercase();
-        lower
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '\'')
-            .map(|w| w.trim_matches('\''))
-            .any(|w| TITLE_NEG_EN.contains(&w))
-    };
-
-    TitlePackagingSignals {
-        char_count: title.chars().count(),
-        has_number,
-        has_question,
-        has_negative_warning: has_neg_zh || has_neg_en,
-        has_brackets,
-    }
+    crate::creator_lab::analyze_title_packaging_signals(title)
 }
 
 fn is_cjk_ideograph(ch: char) -> bool {

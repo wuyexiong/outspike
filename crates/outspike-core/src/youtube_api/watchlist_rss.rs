@@ -39,16 +39,8 @@ pub struct RssChannelFailure {
     pub error: String,
 }
 
-fn decode_xml_entities(raw: &str) -> String {
-    let trimmed = raw
-        .trim()
-        .strip_prefix("<![CDATA[")
-        .and_then(|s| s.strip_suffix("]]>"))
-        .unwrap_or(raw)
-        .trim();
-
-    let mut out = String::with_capacity(trimmed.len());
-    let mut rest = trimmed;
+fn decode_xml_entity_span(span: &str, out: &mut String) {
+    let mut rest = span;
     while let Some(amp_idx) = rest.find('&') {
         out.push_str(&rest[..amp_idx]);
         let after_amp = &rest[amp_idx + 1..];
@@ -83,26 +75,89 @@ fn decode_xml_entities(raw: &str) -> String {
         rest = after_amp;
     }
     out.push_str(rest);
-    out
+}
+
+fn decode_xml_entities(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let mut out = String::with_capacity(trimmed.len());
+    let mut rest = trimmed;
+    while let Some(cdata_start) = rest.find("<![CDATA[") {
+        decode_xml_entity_span(&rest[..cdata_start], &mut out);
+        let after_open = &rest[cdata_start + "<![CDATA[".len()..];
+        if let Some(cdata_end) = after_open.find("]]>") {
+            // CDATA sections carry literal characters without XML entity expansion.
+            out.push_str(&after_open[..cdata_end]);
+            rest = &after_open[cdata_end + "]]>".len()..];
+        } else {
+            out.push_str(after_open);
+            return out.trim().to_owned();
+        }
+    }
+    decode_xml_entity_span(rest, &mut out);
+    out.trim().to_owned()
 }
 
 fn extract_xml_tag_text<'a>(block: &'a str, tag: &str) -> Option<&'a str> {
-    let open_exact = format!("<{tag}>");
-    let open_attr = format!("<{tag} ");
+    let open_prefix = format!("<{tag}");
     let close_tag = format!("</{tag}>");
+    let mut search = block;
+    let mut base_offset = 0usize;
 
-    let start_pos = block
-        .find(&open_exact)
-        .map(|idx| idx + open_exact.len())
-        .or_else(|| {
-            let idx = block.find(&open_attr)?;
-            let after = &block[idx + open_attr.len()..];
-            let gt = after.find('>')?;
-            Some(idx + open_attr.len() + gt + 1)
-        })?;
-    let rest = &block[start_pos..];
-    let end_rel = rest.find(&close_tag)?;
-    Some(rest[..end_rel].trim())
+    while let Some(rel_idx) = search.find(&open_prefix) {
+        let after_name = &search[rel_idx + open_prefix.len()..];
+        let next_ch = after_name.chars().next()?;
+        if next_ch == '>' {
+            let content_start = base_offset + rel_idx + open_prefix.len() + 1;
+            let rest = &block[content_start..];
+            let end_rel = rest.find(&close_tag)?;
+            return Some(rest[..end_rel].trim());
+        }
+        if next_ch == '/' && after_name.starts_with("/>") {
+            return Some("");
+        }
+        if next_ch.is_ascii_whitespace()
+            && let Some(gt_rel) = after_name.find('>')
+        {
+            if after_name[..gt_rel].trim_end().ends_with('/') {
+                return Some("");
+            }
+            let content_start = base_offset + rel_idx + open_prefix.len() + gt_rel + 1;
+            let rest = &block[content_start..];
+            let end_rel = rest.find(&close_tag)?;
+            return Some(rest[..end_rel].trim());
+        }
+        let advance = rel_idx + open_prefix.len();
+        base_offset += advance;
+        search = &search[advance..];
+    }
+    None
+}
+
+fn find_close_entry_outside_cdata(body: &str) -> Option<usize> {
+    let mut pos = 0usize;
+    while pos < body.len() {
+        let rest = &body[pos..];
+        let next_close = rest.find("</entry>")?;
+        if let Some(next_cdata) = rest.find("<![CDATA[")
+            && next_cdata < next_close
+        {
+            let after_open = pos + next_cdata + "<![CDATA[".len();
+            if let Some(end_rel) = body[after_open..].find("]]>") {
+                pos = after_open + end_rel + "]]>".len();
+                continue;
+            }
+        }
+        return Some(pos + next_close);
+    }
+    None
+}
+
+fn is_valid_rss_video_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Parses YouTube's official channel Atom RSS XML (`feeds/videos.xml`) into ordered video entries.
@@ -113,11 +168,20 @@ pub fn parse_channel_rss_xml(xml: &str, fallback_channel_id: &str) -> Vec<RssCha
 
     while let Some(open_idx) = cursor.find("<entry") {
         let after_open = &cursor[open_idx..];
+        let after_name = &after_open["<entry".len()..];
+        if !after_name
+            .chars()
+            .next()
+            .is_some_and(|c| c == '>' || c.is_ascii_whitespace())
+        {
+            cursor = after_name;
+            continue;
+        }
         let Some(tag_end) = after_open.find('>') else {
             break;
         };
         let body_start = &after_open[tag_end + 1..];
-        let Some(close_idx) = body_start.find("</entry>") else {
+        let Some(close_idx) = find_close_entry_outside_cdata(body_start) else {
             break;
         };
         let entry_xml = &body_start[..close_idx];
@@ -130,7 +194,7 @@ pub fn parse_channel_rss_xml(xml: &str, fallback_channel_id: &str) -> Vec<RssCha
             })
             .unwrap_or("")
             .trim();
-        if raw_vid.is_empty() || !seen_ids.insert(raw_vid.to_owned()) {
+        if !is_valid_rss_video_id(raw_vid) || !seen_ids.insert(raw_vid.to_owned()) {
             continue;
         }
 
@@ -414,12 +478,22 @@ pub fn fast_scan_watchlist_rss_with_client(
             format!("https://www.youtube.com/channel/{}", orig.channel_id)
         };
 
+        // Never persist a window-truncated (e.g. 24h 1-upload) RSS sample onto `WatchedChannel.median_views`,
+        // which would permanently poison future outlier multipliers for curated seeds (`median_views == 0`).
+        let persisted_median = if orig.median_views > 0 {
+            orig.median_views
+        } else if max_age_days.is_none() && recent_summaries.len() >= 5 {
+            rss_median
+        } else {
+            0
+        };
+
         updated_channels.push(WatchedChannel {
             channel_id: orig.channel_id.clone(),
             channel_title: resolved_title.clone(),
             channel_handle: resolved_handle.clone(),
             subs: orig.subs,
-            median_views: effective_median,
+            median_views: persisted_median,
             group_name: orig.group_name.clone(),
             added_at_unix: orig.added_at_unix,
         });

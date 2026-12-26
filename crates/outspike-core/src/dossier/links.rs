@@ -86,7 +86,7 @@ const SOCIAL_OR_VIDEO_DOMAINS: &[&str] = &[
     "beacons.ai",
 ];
 
-fn percent_decode_utf8(input: &str) -> String {
+fn percent_decode_url_target(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0usize;
@@ -95,12 +95,17 @@ fn percent_decode_utf8(input: &str) -> String {
             && i + 2 < bytes.len()
             && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
         {
-            out.push((hi << 4) | lo);
+            let byte = (hi << 4) | lo;
+            if byte == b' ' {
+                out.extend_from_slice(b"%20");
+            } else {
+                out.push(byte);
+            }
             i += 3;
             continue;
         }
-        if bytes[i] == b'+' {
-            out.push(b' ');
+        if bytes[i] == b' ' {
+            out.extend_from_slice(b"%20");
         } else {
             out.push(bytes[i]);
         }
@@ -166,17 +171,20 @@ fn trim_trailing_url_punctuation(raw: &str) -> &str {
 }
 
 fn unwrap_youtube_redirect(url: &str) -> Option<String> {
-    let lower = url.to_ascii_lowercase();
+    let normalized = url.replace("&amp;", "&");
+    let lower = normalized.to_ascii_lowercase();
     if !lower.contains("youtube.com/redirect") {
         return None;
     }
-    let query_start = url.find('?')?;
-    let query = &url[query_start + 1..];
+    let query_start = normalized.find('?')?;
+    let query = &normalized[query_start + 1..];
     for pair in query.split('&') {
         if let Some(val) = pair.strip_prefix("q=") {
-            let decoded = percent_decode_utf8(val);
+            let decoded = percent_decode_url_target(val);
             let trimmed = decoded.trim();
-            if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            if starts_with_ascii_ignore_case(trimmed, b"http://")
+                || starts_with_ascii_ignore_case(trimmed, b"https://")
+            {
                 return Some(trimmed.to_owned());
             }
         }
@@ -384,6 +392,26 @@ fn fallback_label_from_url(parsed: &CleanedUrl) -> String {
     parsed.domain.clone()
 }
 
+fn find_markdown_url_close_paren(slice: &str) -> Option<usize> {
+    let mut paren_depth = 0usize;
+    for (idx, ch) in slice.char_indices() {
+        if ch.is_whitespace() {
+            break;
+        }
+        match ch {
+            '(' => paren_depth += 1,
+            ')' => {
+                if paren_depth == 0 {
+                    return Some(idx);
+                }
+                paren_depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn extract_urls_on_line(line: &str) -> Vec<(Option<String>, String)> {
     let mut found: Vec<(Option<String>, String)> = Vec::new();
     let bytes = line.as_bytes();
@@ -391,26 +419,28 @@ fn extract_urls_on_line(line: &str) -> Vec<(Option<String>, String)> {
     let mut label_start = 0usize;
 
     while cursor < bytes.len() {
-        // 1. Markdown link `[label](url)`
+        // 1. Markdown link `[label](url)` (require non-nested label so `[02:15] https://a.com ... [Repo](...)` never swallows earlier URLs)
         if bytes[cursor] == b'['
             && let Some(rel_close_bracket) = line[cursor + 1..].find("](")
         {
             let label_slice = &line[cursor + 1..cursor + 1 + rel_close_bracket];
-            let url_start = cursor + 1 + rel_close_bracket + 2;
-            if let Some(rel_close_paren) = line[url_start..].find(')') {
-                let url_slice = &line[url_start..url_start + rel_close_paren];
-                let url_lower = url_slice.trim().to_ascii_lowercase();
-                if url_lower.starts_with("http://")
-                    || url_lower.starts_with("https://")
-                    || url_lower.starts_with("www.")
-                {
-                    found.push((
-                        clean_context_label(label_slice),
-                        url_slice.trim().to_owned(),
-                    ));
-                    cursor = url_start + rel_close_paren + 1;
-                    label_start = cursor;
-                    continue;
+            if !label_slice.contains(['[', ']']) {
+                let url_start = cursor + 1 + rel_close_bracket + 2;
+                if let Some(rel_close_paren) = find_markdown_url_close_paren(&line[url_start..]) {
+                    let url_slice = &line[url_start..url_start + rel_close_paren];
+                    let url_lower = url_slice.trim().to_ascii_lowercase();
+                    if url_lower.starts_with("http://")
+                        || url_lower.starts_with("https://")
+                        || url_lower.starts_with("www.")
+                    {
+                        found.push((
+                            clean_context_label(label_slice),
+                            url_slice.trim().to_owned(),
+                        ));
+                        cursor = url_start + rel_close_paren + 1;
+                        label_start = cursor;
+                        continue;
+                    }
                 }
             }
         }

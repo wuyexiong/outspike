@@ -1,0 +1,215 @@
+//! Optional local `yt-dlp` subtitle extraction fallback with strict `video_id` / language allowlists,
+//! PID-isolated RAII temp directories, bounded 30s subprocess timeouts, and deterministic track ranking.
+
+use super::{
+    YT_DLP_TIMEOUT, is_valid_youtube_video_id, parse_timedtext_json3, parse_webvtt,
+    sanitize_lang_tag,
+};
+use crate::{CoreError, CoreResult, models::TranscriptSegment};
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+static SUB_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Maps Outspike's `proxy_setting` into the `--proxy <val>` argument for `yt-dlp`:
+/// - `"none"` -> `Some("")` (explicitly disables OS/env proxy inside `yt-dlp`)
+/// - non-empty URI -> `Some(uri)` (explicit proxy)
+/// - empty -> `None` (omit `--proxy` so `yt-dlp` inherits env/OS proxy)
+pub fn resolve_yt_dlp_proxy_arg(proxy_setting: &str) -> Option<&str> {
+    let trimmed = proxy_setting.trim();
+    if trimmed.eq_ignore_ascii_case("none") {
+        Some("")
+    } else if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+fn run_command_with_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+) -> std::io::Result<std::process::Output> {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        if child.try_wait()?.is_some() {
+            return child.wait_with_output();
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "yt-dlp subprocess timed out",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// Checks if `yt-dlp` CLI is installed and executable on the host machine (cached per process).
+pub fn is_yt_dlp_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        let mut cmd = Command::new("yt-dlp");
+        crate::configure_hidden_command(&mut cmd);
+        cmd.arg("--version");
+        run_command_with_timeout(&mut cmd, Duration::from_secs(5))
+            .is_ok_and(|out| out.status.success())
+    })
+}
+
+pub(super) fn fetch_transcript_via_yt_dlp(
+    video_id: &str,
+    preferred_lang: &str,
+    proxy_setting: &str,
+) -> CoreResult<Vec<TranscriptSegment>> {
+    let clean_id = video_id.trim();
+    if !is_valid_youtube_video_id(clean_id) {
+        return Err(CoreError::InvalidInput(
+            "invalid YouTube video_id format".to_owned(),
+        ));
+    }
+    if !is_yt_dlp_available() {
+        return Err(CoreError::TranscriptUnavailable(
+            "Pure-Rust timedtext unavailable and yt-dlp is not installed on PATH".to_owned(),
+        ));
+    }
+
+    let seq = SUB_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp_dir = std::env::temp_dir().join(format!("outspike_sub_{}_{seq}", std::process::id()));
+    std::fs::create_dir_all(&temp_dir)?;
+    let _cleanup = TempDirGuard(temp_dir.clone());
+
+    run_yt_dlp_in_dir(&temp_dir, clean_id, preferred_lang, proxy_setting)
+}
+
+pub fn sort_subtitle_candidates(candidate_paths: &mut [PathBuf], pref_lower: &str) {
+    candidate_paths.sort_by(|a, b| {
+        let rank_path = |p: &Path| {
+            let name = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let ext = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let matches_pref = name.contains(&format!(".{pref_lower}"));
+            let matches_en = name.contains(".en");
+            let is_json3 = ext == "json3";
+            let is_not_orig_auto = !name.contains("auto") && !name.contains("-orig");
+            (
+                std::cmp::Reverse(matches_pref),
+                std::cmp::Reverse(matches_en),
+                std::cmp::Reverse(is_json3),
+                std::cmp::Reverse(is_not_orig_auto),
+                name,
+            )
+        };
+        rank_path(a).cmp(&rank_path(b))
+    });
+}
+
+fn run_yt_dlp_in_dir(
+    temp_dir: &Path,
+    video_id: &str,
+    preferred_lang: &str,
+    proxy_setting: &str,
+) -> CoreResult<Vec<TranscriptSegment>> {
+    let clean_pref = sanitize_lang_tag(preferred_lang);
+    let lang_pattern = match clean_pref {
+        Some(pref) => format!("{pref}.*,{pref},en.*,en"),
+        None => "en.*,en".to_owned(),
+    };
+    let out_tpl = temp_dir.join("sub.%(ext)s");
+    let url = format!("https://www.youtube.com/watch?v={video_id}");
+
+    let mut cmd = Command::new("yt-dlp");
+    crate::configure_hidden_command(&mut cmd);
+    cmd.args([
+        "--skip-download",
+        "--no-playlist",
+        "--socket-timeout",
+        "15",
+        "--retries",
+        "2",
+        "--write-subs",
+        "--write-auto-subs",
+        "--sub-langs",
+        &lang_pattern,
+        "--sub-format",
+        "json3/vtt",
+    ]);
+
+    if let Some(proxy_arg) = resolve_yt_dlp_proxy_arg(proxy_setting) {
+        cmd.args(["--proxy", proxy_arg]);
+    }
+
+    cmd.arg("-o").arg(&out_tpl).arg("--").arg(&url);
+    let output = run_command_with_timeout(&mut cmd, YT_DLP_TIMEOUT)?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(CoreError::TranscriptUnavailable(format!(
+            "yt-dlp subtitle extraction failed: {}",
+            stderr.chars().take(240).collect::<String>()
+        )));
+    }
+
+    let pref_lower = clean_pref.unwrap_or("en").to_ascii_lowercase();
+    let mut candidate_paths: Vec<PathBuf> = std::fs::read_dir(temp_dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().and_then(|s| s.to_str()).is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("json3")
+                    || ext.eq_ignore_ascii_case("vtt")
+                    || ext.eq_ignore_ascii_case("srt")
+            })
+        })
+        .collect();
+
+    sort_subtitle_candidates(&mut candidate_paths, &pref_lower);
+
+    for path in candidate_paths {
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if ext.eq_ignore_ascii_case("json3")
+            && let Ok(content) = std::fs::read_to_string(&path)
+            && let Ok(segs) = parse_timedtext_json3(&content)
+        {
+            return Ok(segs);
+        }
+        if (ext.eq_ignore_ascii_case("vtt") || ext.eq_ignore_ascii_case("srt"))
+            && let Ok(content) = std::fs::read_to_string(&path)
+            && let Ok(segs) = parse_webvtt(&content)
+        {
+            return Ok(segs);
+        }
+    }
+
+    Err(CoreError::TranscriptUnavailable(
+        "yt-dlp completed without producing subtitle files".to_owned(),
+    ))
+}

@@ -617,7 +617,13 @@ fn format_evidence_dossier(ctx: &PromptContext<'_>) -> String {
         );
     }
 
-    let comment_insights = extract_comment_insights(comments_slice, Some(v.duration_sec));
+    let comment_insights = if !comments_slice.is_empty() {
+        extract_comment_insights(comments_slice, Some(v.duration_sec))
+    } else if let Some(ext) = ctx.forensics {
+        ext.comment_insights.clone()
+    } else {
+        extract_comment_insights(comments_slice, Some(v.duration_sec))
+    };
 
     let retention_block = format_retention_and_reference_section(
         ctx.forensics,

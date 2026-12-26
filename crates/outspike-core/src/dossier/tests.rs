@@ -525,4 +525,24 @@ fn heading_above_url_unchaptered_transcript_and_discovery_reports_render_zero_em
         assert!(!contains_forbidden_emoji(&wl_md));
         assert!(!contains_forbidden_emoji(&sc_md));
     }
+
+    // Bracketed timestamp line + balanced-parenthesis Markdown link + HTML-escaped YouTube redirect
+    let desc_tricky = "[02:15] Check https://cursor.com/?utm_source=yt and [Rust Wiki](https://en.wikipedia.org/wiki/Rust_(programming_language)) plus https://www.youtube.com/redirect?event=video_description&amp;q=https%3A%2F%2Fgithub.com%2Foutspike%2Fcore%3Ftab%3Dreadme";
+    let tricky_refs = extract_description_references(desc_tricky);
+    assert_eq!(
+        tricky_refs.len(),
+        3,
+        "expected all 3 links extracted cleanly: {tricky_refs:?}"
+    );
+    assert!(tricky_refs.iter().any(|r| r.url == "https://cursor.com"));
+    assert!(
+        tricky_refs
+            .iter()
+            .any(|r| r.url == "https://en.wikipedia.org/wiki/Rust_(programming_language)")
+    );
+    assert!(
+        tricky_refs
+            .iter()
+            .any(|r| r.url == "https://github.com/outspike/core?tab=readme")
+    );
 }

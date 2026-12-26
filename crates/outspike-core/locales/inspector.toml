@@ -1654,3 +1654,101 @@ zh_cn = "恢复显示"
 zh_tw = "恢復顯示"
 ja = "復元"
 ko = "복원"
+
+[storyboard_chip_meta]
+en = "Storyboard {w}x{h} ({frames}f)"
+zh_cn = "雪碧图 {w}x{h} ({frames}帧)"
+zh_tw = "雪碧圖 {w}x{h} ({frames}幀)"
+ja = "ストーリーボード {w}x{h} ({frames}枚)"
+ko = "스토리보드 {w}x{h} ({frames}프레임)"
+
+[prefill_hook_title]
+en = "Opening Hook: {title}"
+zh_cn = "开场钩子：{title}"
+zh_tw = "開場鉤子：{title}"
+ja = "冒頭フック: {title}"
+ko = "오프닝 훅: {title}"
+
+[prefill_title_formula_body]
+en = "Original: {title} ({mult}x outlier · {views} views)"
+zh_cn = "原片标题：{title}（{mult}x 爆款 · {views} 播放）"
+zh_tw = "原片標題：{title}（{mult}x 爆款 · {views} 觀看）"
+ja = "元タイトル: {title}（{mult}x 異常値 · {views} 再生）"
+ko = "원본 제목: {title} ({mult}x 아웃라이어 · {views} 조회)"
+
+[prefill_cover_frame_title]
+en = "Cover Frame: {title}"
+zh_cn = "封面骨架：{title}"
+zh_tw = "封面骨架：{title}"
+ja = "サムネ構成: {title}"
+ko = "썸네일 프레임: {title}"
+
+[prefill_cover_frame_body]
+en = "180px legibility study · {mult}x outlier · {views} views"
+zh_cn = "180px 微缩可读性拆解 · {mult}x 爆款 · {views} 播放"
+zh_tw = "180px 微縮可讀性拆解 · {mult}x 爆款 · {views} 觀看"
+ja = "180px 視認性検証 · {mult}x 異常値 · {views} 再生"
+ko = "180px 가독성 분석 · {mult}x 아웃라이어 · {views} 조회"
+
+[prefill_peak_fallback_body]
+en = "Most Replayed Peak #{rank} [{range}] ({pct}%)"
+zh_cn = "最高回看波峰 #{rank} [{range}] ({pct}%)"
+zh_tw = "最高重播波峰 #{rank} [{range}] ({pct}%)"
+ja = "リプレイピーク #{rank} [{range}] ({pct}%)"
+ko = "최다 다시보기 피크 #{rank} [{range}] ({pct}%)"
+
+[prefill_peak_range_title]
+en = "Peak [{range}]: {title}"
+zh_cn = "波峰 [{range}]：{title}"
+zh_tw = "波峰 [{range}]：{title}"
+ja = "ピーク [{range}]: {title}"
+ko = "피크 [{range}]: {title}"
+
+[prefill_peak_ranked_title]
+en = "Peak #{rank} [{range}]: {title}"
+zh_cn = "波峰 #{rank} [{range}]：{title}"
+zh_tw = "波峰 #{rank} [{range}]：{title}"
+ja = "ピーク #{rank} [{range}]: {title}"
+ko = "피크 #{rank} [{range}]: {title}"
+
+[prefill_peak_intensity_note]
+en = "Most Replayed {pct}% intensity"
+zh_cn = "最高回看强度 {pct}%"
+zh_tw = "最高重播強度 {pct}%"
+ja = "リプレイ強度 {pct}%"
+ko = "최다 다시보기 강도 {pct}%"
+
+[prefill_key_clip_title]
+en = "Key Clip: {title}"
+zh_cn = "核心片段：{title}"
+zh_tw = "核心片段：{title}"
+ja = "重要クリップ: {title}"
+ko = "핵심 클립: {title}"
+
+[prefill_line_clip_title]
+en = "Line [{ts}]: {title}"
+zh_cn = "原话 [{ts}]：{title}"
+zh_tw = "原話 [{ts}]：{title}"
+ja = "セリフ [{ts}]: {title}"
+ko = "대사 [{ts}]: {title}"
+
+[prefill_strip_clip_title]
+en = "Clip [{ts}]: {title}"
+zh_cn = "拉片 [{ts}]：{title}"
+zh_tw = "拉片 [{ts}]：{title}"
+ja = "クリップ [{ts}]: {title}"
+ko = "클립 [{ts}]: {title}"
+
+[prefill_strip_note_intensity]
+en = "Film-study strip [{ts}] · {pct}% replay intensity"
+zh_cn = "40 槽拉片条 [{ts}] · {pct}% 回看强度"
+zh_tw = "40 槽拉片條 [{ts}] · {pct}% 重播強度"
+ja = "フィルム分析バー [{ts}] · リプレイ強度 {pct}%"
+ko = "필름 분석 스트립 [{ts}] · 다시보기 강도 {pct}%"
+
+[prefill_strip_note_plain]
+en = "Film-study strip [{ts}]"
+zh_cn = "40 槽拉片条 [{ts}]"
+zh_tw = "40 槽拉片條 [{ts}]"
+ja = "フィルム分析バー [{ts}]"
+ko = "필름 분석 스트립 [{ts}]"

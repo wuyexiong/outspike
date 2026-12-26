@@ -404,11 +404,14 @@ impl From<VideoOutlierWire> for VideoOutlier {
             .filter(|vm| vm.is_finite() && *vm > 0.0)
             .map_or_else(
                 || {
-                    let ref_now = crate::scoring::derive_snapshot_reference_utc(
-                        &wire.published_at,
-                        resolved_age_hours,
-                    )
-                    .unwrap_or_else(Utc::now);
+                    let ref_pub = wire
+                        .recent_uploads
+                        .iter()
+                        .find(|u| u.video_id == wire.video_id && !u.published_at.trim().is_empty())
+                        .map_or(wire.published_at.as_str(), |u| u.published_at.as_str());
+                    let ref_now =
+                        crate::scoring::derive_snapshot_reference_utc(ref_pub, resolved_age_hours)
+                            .unwrap_or_else(Utc::now);
                     crate::scoring::compute_velocity_multiplier(
                         &wire.video_id,
                         resolved_vph as f64,
@@ -504,7 +507,12 @@ impl VideoOutlier {
                 return 0.0;
             }
             let age_h = self.effective_age_hours();
-            let ref_now = crate::scoring::derive_snapshot_reference_utc(&self.published_at, age_h)
+            let ref_pub = self
+                .recent_uploads
+                .iter()
+                .find(|u| u.video_id == self.video_id && !u.published_at.trim().is_empty())
+                .map_or(self.published_at.as_str(), |u| u.published_at.as_str());
+            let ref_now = crate::scoring::derive_snapshot_reference_utc(ref_pub, age_h)
                 .unwrap_or_else(Utc::now);
             crate::scoring::compute_velocity_multiplier(
                 &self.video_id,

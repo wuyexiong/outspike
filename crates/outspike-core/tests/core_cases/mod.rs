@@ -5,4 +5,5 @@ mod forensics_retention;
 mod funnel_modes;
 mod prompts_models;
 mod scoring_presets;
+mod scoring_regressions;
 mod watchlist_creator;

@@ -306,12 +306,21 @@ pub(super) fn build_direct_upload_summaries(
             .and_then(|st| st.view_count.as_deref())
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0);
-        if dur >= min_duration_sec && views > 0 {
-            let title = item
-                .snippet
-                .as_ref()
-                .and_then(|sn| sn.title.clone())
-                .unwrap_or_default();
+        let likes = item
+            .statistics
+            .as_ref()
+            .and_then(|st| st.like_count.as_deref())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        let title = item
+            .snippet
+            .as_ref()
+            .and_then(|sn| sn.title.clone())
+            .unwrap_or_default();
+        let is_shorts_tagged =
+            min_duration_sec >= 180 && title.to_ascii_lowercase().contains("#shorts");
+        let is_paid_ad = likes > 0 && views >= 15_000 && (likes as f64 / views as f64) < 0.0015;
+        if dur >= min_duration_sec && views > 0 && !is_shorts_tagged && !is_paid_ad {
             let published_at = item
                 .snippet
                 .as_ref()

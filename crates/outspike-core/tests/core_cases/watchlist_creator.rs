@@ -727,3 +727,100 @@ fn step_5_2_watchlist_channel_health_diagnostics_cover_clean_empty_dormant_short
 
     Ok(())
 }
+
+#[test]
+fn rss_24h_fast_scan_never_poisons_zero_median_seed_channels_and_preserves_cdata_entities()
+-> TestResult {
+    use outspike_core::{
+        models::{WatchedChannel, WatchlistDurationMode},
+        youtube_api::{
+            MemoryApiCache, YouTubeApiClient, build_proxied_agent,
+            fast_scan_watchlist_rss_with_client, parse_channel_rss_xml,
+        },
+    };
+    use std::{
+        io::{Read as _, Write as _},
+        net::TcpListener,
+    };
+
+    let tricky_rss = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+  <entry>
+    <yt:videoId>bad,id</yt:videoId>
+    <title>Injected comma ID</title>
+  </entry>
+  <entry>
+    <yt:videoId>-Y7_valid01</yt:videoId>
+    <yt:channelId>UC_SEED_01</yt:channelId>
+    <title><![CDATA[Rust &amp; GPUI Guide]]></title>
+    <published>2026-12-22T10:00:00+00:00</published>
+    <media:group><media:description><![CDATA[Example tag </entry> inside CDATA]]></media:description></media:group>
+  </entry>
+</feed>"#;
+    let parsed = parse_channel_rss_xml(tricky_rss, "UC_SEED_01");
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed[0].video_id, "-Y7_valid01");
+    assert_eq!(parsed[0].title, "Rust &amp; GPUI Guide");
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    let now_rfc = Utc::now().to_rfc3339();
+    let rss_body = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"><entry><yt:videoId>vid_fresh_1h</yt:videoId><yt:channelId>UC_SEED_01</yt:channelId><title>Fresh Launch</title><published>{now_rfc}</published></entry></feed>"#
+    );
+    let videos_body = format!(
+        r#"{{"items":[{{"id":"vid_fresh_1h","snippet":{{"publishedAt":"{now_rfc}","channelId":"UC_SEED_01","title":"Fresh Launch","channelTitle":"Seed Lab"}},"contentDetails":{{"duration":"PT10M"}},"statistics":{{"viewCount":"1800","likeCount":"120","commentCount":"15"}}}}]}}"#
+    );
+
+    let server = std::thread::spawn(move || {
+        for idx in 0..2 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 2048];
+                let _ = stream.read(&mut buf);
+                let (ctype, body) = if idx == 0 {
+                    ("application/atom+xml", rss_body.as_str())
+                } else {
+                    ("application/json", videos_body.as_str())
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let base_url = format!("http://{addr}/youtube/v3");
+    let rss_url = format!("http://{addr}/feeds/videos.xml");
+    let client = YouTubeApiClient::new(&agent, "TEST_KEY")?.with_base_url(&base_url);
+    let mut cache = MemoryApiCache::default();
+    let seed = WatchedChannel {
+        channel_id: "UC_SEED_01".to_owned(),
+        channel_title: "Seed Lab".to_owned(),
+        channel_handle: "@seedlab".to_owned(),
+        subs: 40_000,
+        median_views: 0,
+        group_name: "AI & Agents".to_owned(),
+        added_at_unix: 1_766_000_000,
+    };
+    let (res, _) = fast_scan_watchlist_rss_with_client(
+        &client,
+        &agent,
+        &rss_url,
+        &[seed],
+        WatchlistDurationMode::LongformOnly,
+        Some(1),
+        Utc::now(),
+        &mut cache,
+    )?;
+    let _ = server.join();
+    assert_eq!(res.recent_outliers.len(), 1);
+    assert_eq!(
+        res.updated_channels[0].median_views, 0,
+        "1-day RSS sample must not permanently overwrite a seed channel's stored median_views"
+    );
+    Ok(())
+}

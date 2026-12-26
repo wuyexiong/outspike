@@ -15,6 +15,9 @@ use ureq::Agent;
 pub trait ApiCacheStore {
     fn get_cached(&mut self, cache_key: &str) -> Option<String>;
     fn put_cached(&mut self, cache_key: &str, endpoint: &str, response_json: &str);
+    /// Immediately records a live YouTube Data API v3 quota expenditure when backed by a persistent
+    /// ledger (setting `entry.persisted = true`) so partial multi-stage failures never drop spent units.
+    fn record_live_spend(&mut self, _entry: &mut QuotaSpendEntry) {}
 }
 
 /// No-op cache implementation when running statelessly without SQLite backing.
@@ -123,7 +126,21 @@ struct YtApiErrorDetail {
     reason: Option<String>,
 }
 
-fn parse_youtube_error(status: u16, body: &str) -> CoreError {
+fn redact_secret(text: &str, secret: &str) -> String {
+    let trimmed = secret.trim();
+    if trimmed.is_empty() {
+        return text.to_owned();
+    }
+    let encoded = percent_encode_query(trimmed);
+    let step1 = text.replace(trimmed, "[REDACTED]");
+    if encoded == trimmed {
+        step1
+    } else {
+        step1.replace(&encoded, "[REDACTED]")
+    }
+}
+
+fn parse_youtube_error(status: u16, body: &str, api_key: &str) -> CoreError {
     if let Ok(parsed) = serde_json::from_str::<YtApiErrorEnvelope>(body)
         && let Some(err) = parsed.error
     {
@@ -133,17 +150,19 @@ fn parse_youtube_error(status: u16, body: &str) -> CoreError {
             .and_then(|list| list.first())
             .and_then(|d| d.reason.clone())
             .unwrap_or_else(|| "youtube_api_error".to_owned());
-        let message = err.message.unwrap_or_else(|| body.to_owned());
+        let raw_msg = err.message.unwrap_or_else(|| body.to_owned());
+        let message = redact_secret(&raw_msg, api_key);
         return CoreError::YoutubeApi {
             status,
             reason,
             message,
         };
     }
+    let snippet: String = body.chars().take(300).collect();
     CoreError::YoutubeApi {
         status,
         reason: "http_error".to_owned(),
-        message: body.chars().take(300).collect(),
+        message: redact_secret(&snippet, api_key),
     }
 }
 
@@ -345,16 +364,18 @@ impl<'a> YouTubeApiClient<'a> {
         self
     }
 
-    fn get_json_raw(
+    fn get_json_typed<T: serde::de::DeserializeOwned>(
         &self,
         endpoint: &str,
         params: &[(&str, &str)],
         quota_cost: u32,
         cache: &mut dyn ApiCacheStore,
-    ) -> CoreResult<(String, Option<QuotaSpendEntry>)> {
+    ) -> CoreResult<(T, Option<QuotaSpendEntry>)> {
         let cache_key = build_api_cache_key(endpoint, params);
-        if let Some(cached_body) = cache.get_cached(&cache_key) {
-            return Ok((cached_body, None));
+        if let Some(cached_body) = cache.get_cached(&cache_key)
+            && let Ok(parsed) = serde_json::from_str::<T>(&cached_body)
+        {
+            return Ok((parsed, None));
         }
 
         let url = build_request_url(self.base_url, endpoint, params, self.api_key);
@@ -365,7 +386,7 @@ impl<'a> YouTubeApiClient<'a> {
             .call()
             .map_err(|e| CoreError::Http {
                 endpoint: endpoint.to_owned(),
-                message: e.to_string(),
+                message: redact_secret(&e.to_string(), self.api_key),
             })?;
 
         let status = resp.status().as_u16();
@@ -374,20 +395,30 @@ impl<'a> YouTubeApiClient<'a> {
             .read_to_string()
             .map_err(|e| CoreError::Http {
                 endpoint: endpoint.to_owned(),
-                message: e.to_string(),
+                message: redact_secret(&e.to_string(), self.api_key),
             })?;
 
         if !(200..300).contains(&status) {
-            return Err(parse_youtube_error(status, &body));
+            return Err(parse_youtube_error(status, &body, self.api_key));
         }
 
-        cache.put_cached(&cache_key, endpoint, &body);
-        let spend = QuotaSpendEntry {
+        if let Ok(env) = serde_json::from_str::<YtApiErrorEnvelope>(&body)
+            && env.error.is_some()
+        {
+            return Err(parse_youtube_error(status, &body, self.api_key));
+        }
+
+        let mut spend = QuotaSpendEntry {
             endpoint: endpoint.to_owned(),
             units: quota_cost,
             created_at_unix: Utc::now().timestamp(),
+            persisted: false,
         };
-        Ok((body, Some(spend)))
+        cache.record_live_spend(&mut spend);
+
+        let parsed: T = serde_json::from_str(&body)?;
+        cache.put_cached(&cache_key, endpoint, &body);
+        Ok((parsed, Some(spend)))
     }
 
     /// `search.list` (`part=id`, `maxResults<=50`, costs 100 units on cache miss).
@@ -424,8 +455,8 @@ impl<'a> YouTubeApiClient<'a> {
             ("order", search_order.as_api_param()),
         ];
 
-        let (raw, spend) = self.get_json_raw("search", &params, 100, cache)?;
-        let parsed: SearchListResponse = serde_json::from_str(&raw)?;
+        let (parsed, spend): (SearchListResponse, _) =
+            self.get_json_typed("search", &params, 100, cache)?;
         let ids = parsed
             .items
             .into_iter()
@@ -453,11 +484,11 @@ impl<'a> YouTubeApiClient<'a> {
                 ("part", "snippet,contentDetails,statistics"),
                 ("id", joined.as_str()),
             ];
-            let (raw, spend) = self.get_json_raw("videos", &params, 1, cache)?;
+            let (parsed, spend): (VideosListResponse, _) =
+                self.get_json_typed("videos", &params, 1, cache)?;
             if let Some(s) = spend {
                 spends.push(s);
             }
-            let parsed: VideosListResponse = serde_json::from_str(&raw)?;
             all_items.extend(parsed.items);
         }
 
@@ -482,11 +513,11 @@ impl<'a> YouTubeApiClient<'a> {
                 ("part", "snippet,statistics,contentDetails"),
                 ("id", joined.as_str()),
             ];
-            let (raw, spend) = self.get_json_raw("channels", &params, 1, cache)?;
+            let (parsed, spend): (ChannelsListResponse, _) =
+                self.get_json_typed("channels", &params, 1, cache)?;
             if let Some(s) = spend {
                 spends.push(s);
             }
-            let parsed: ChannelsListResponse = serde_json::from_str(&raw)?;
             all_items.extend(parsed.items);
         }
 
@@ -514,8 +545,8 @@ impl<'a> YouTubeApiClient<'a> {
             ("part", "snippet,statistics,contentDetails"),
             ("forHandle", normalized.as_str()),
         ];
-        let (raw, spend) = self.get_json_raw("channels", &params, 1, cache)?;
-        let parsed: ChannelsListResponse = serde_json::from_str(&raw)?;
+        let (parsed, spend): (ChannelsListResponse, _) =
+            self.get_json_typed("channels", &params, 1, cache)?;
         Ok((parsed.items.into_iter().next(), spend))
     }
 
@@ -535,25 +566,39 @@ impl<'a> YouTubeApiClient<'a> {
             ("playlistId", playlist_id),
             ("maxResults", capped.as_str()),
         ];
-        let (raw, spend) = match self.get_json_raw("playlistItems", &params, 1, cache) {
-            Ok(res) => res,
-            // Brand-new, empty, or restricted channels can advertise a `UU...` uploads playlist ID
-            // on `channels.list` whose `playlistItems.list` returns `HTTP 404 playlistNotFound`.
-            // Degrade cleanly to an empty upload list (recording the 1-unit call and caching the
-            // empty response) so batch funnel, Watchlist, and direct lookup scans never abort.
-            Err(CoreError::YoutubeApi { status: 404, .. }) => {
-                let cache_key = build_api_cache_key("playlistItems", &params);
-                cache.put_cached(&cache_key, "playlistItems", r#"{"items":[]}"#);
-                let spend = QuotaSpendEntry {
-                    endpoint: "playlistItems".to_owned(),
-                    units: 1,
-                    created_at_unix: Utc::now().timestamp(),
-                };
-                return Ok((Vec::new(), Some(spend)));
-            }
-            Err(err) => return Err(err),
-        };
-        let parsed: PlaylistItemsListResponse = serde_json::from_str(&raw)?;
+        let (parsed, spend): (PlaylistItemsListResponse, _) =
+            match self.get_json_typed("playlistItems", &params, 1, cache) {
+                Ok(res) => res,
+                // Brand-new, empty, or restricted channels can advertise a `UU...` uploads playlist ID
+                // on `channels.list` whose `playlistItems.list` returns `HTTP 404 playlistNotFound`
+                // (or `HTTP 403 playlistItemsNotAccessible` / `channelSuspended`).
+                // Degrade cleanly to an empty upload list while rejecting generic proxy `http_error`
+                // 404s and strictly propagating quota/key/IP-block 403 errors.
+                Err(CoreError::YoutubeApi {
+                    status, ref reason, ..
+                }) if (status == 404 && reason != "http_error")
+                    || (status == 403
+                        && matches!(
+                            reason.as_str(),
+                            "playlistItemsNotAccessible"
+                                | "channelSuspended"
+                                | "channelClosed"
+                                | "playlistForbidden"
+                        )) =>
+                {
+                    let cache_key = build_api_cache_key("playlistItems", &params);
+                    cache.put_cached(&cache_key, "playlistItems", r#"{"items":[]}"#);
+                    let mut spend = QuotaSpendEntry {
+                        endpoint: "playlistItems".to_owned(),
+                        units: 1,
+                        created_at_unix: Utc::now().timestamp(),
+                        persisted: false,
+                    };
+                    cache.record_live_spend(&mut spend);
+                    return Ok((Vec::new(), Some(spend)));
+                }
+                Err(err) => return Err(err),
+            };
         let ids = parsed
             .items
             .into_iter()
@@ -578,8 +623,25 @@ impl<'a> YouTubeApiClient<'a> {
             ("textFormat", "plainText"),
             ("maxResults", capped.as_str()),
         ];
-        let (raw, spend) = self.get_json_raw("commentThreads", &params, 1, cache)?;
-        let parsed: CommentThreadsListResponse = serde_json::from_str(&raw)?;
+        let (parsed, spend): (CommentThreadsListResponse, _) =
+            match self.get_json_typed("commentThreads", &params, 1, cache) {
+                Ok(res) => res,
+                Err(err @ CoreError::YoutubeApi { status: 403, .. }) => {
+                    if let CoreError::YoutubeApi { ref reason, .. } = err
+                        && reason == "commentsDisabled"
+                    {
+                        let mut live_spend = QuotaSpendEntry {
+                            endpoint: "commentThreads".to_owned(),
+                            units: 1,
+                            created_at_unix: Utc::now().timestamp(),
+                            persisted: false,
+                        };
+                        cache.record_live_spend(&mut live_spend);
+                    }
+                    return Err(err);
+                }
+                Err(err) => return Err(err),
+            };
 
         let mut comments = Vec::with_capacity(parsed.items.len());
         for item in parsed.items {

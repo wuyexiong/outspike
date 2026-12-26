@@ -666,3 +666,131 @@ fn lazy_forensics_http_fetcher_handles_full_signals_no_heatmap_and_network_degra
     assert_ne!(rep3.forensics.production_hints.len(), 0);
     Ok(())
 }
+
+#[test]
+fn transcript_srv3_cjk_rolling_vtt_timedtext_429_and_lis_chapters_regressions_pass() -> TestResult {
+    use outspike_core::{
+        CoreError,
+        forensics::parse_description_chapters,
+        transcript::{
+            decode_xml_caption_text, extract_caption_tracks_from_html,
+            fetch_video_transcript_with_watch_base, finalize_and_split_golden_hook,
+            is_valid_youtube_video_id, parse_webvtt, sort_subtitle_candidates,
+        },
+    };
+    use std::path::PathBuf;
+
+    // 1. SRV3 per-character `<s>` tags must NOT insert spaces between CJK characters
+    let srv3 = "<p t=\"1000\" d=\"2500\"><s>今</s><s t=\"180\">天</s><s>拆</s><s>解</s></p>";
+    assert_eq!(decode_xml_caption_text(srv3), "今天拆解");
+
+    // 2. Rolling 2-line YouTube auto-sub WebVTT deduplicates repeated karaoke lines
+    let rolling_vtt = "\
+WEBVTT
+
+00:00:01.000 --> 00:00:03.000
+This solo app makes fifty grand
+
+00:00:03.000 --> 00:00:05.500
+This solo app makes fifty grand
+with zero paid marketing
+
+00:00:05.500 --> 00:00:08.000
+with zero paid marketing
+and one SQLite file
+";
+    let vtt_segs = parse_webvtt(rolling_vtt)?;
+    assert_eq!(vtt_segs.len(), 3);
+    assert_eq!(vtt_segs[0].text, "This solo app makes fifty grand");
+    assert_eq!(vtt_segs[1].text, "with zero paid marketing");
+    assert_eq!(vtt_segs[2].text, "and one SQLite file");
+
+    // 3. Overlapping `timedtext` display durations straddling `45.0s` stay strictly monotonic
+    let split_segs = finalize_and_split_golden_hook(vec![
+        (42.0, 6.0, "first cue before forty four".to_owned()),
+        (
+            44.0,
+            4.0,
+            "second cue crossing forty five boundary".to_owned(),
+        ),
+    ]);
+    for pair in split_segs.windows(2) {
+        assert!(
+            pair[0].start_sec <= pair[1].start_sec,
+            "non-monotonic split timestamps: {split_segs:?}"
+        );
+    }
+
+    // 4. `extract_caption_tracks_from_html` skips earlier text mentions of `"captionTracks"`
+    let html_with_mention = r#"<html><title>Debugging "captionTracks" [2026]</title><script>var p={"captionTracks":[{"baseUrl":"/api/timedtext?v=dQw4w9WgXcQ","languageCode":"en"}]};</script></html>"#;
+    let tracks = extract_caption_tracks_from_html(html_with_mention)?;
+    assert_eq!(tracks.len(), 1);
+
+    // 5. LIS description chapter parser ignores an early out-of-order teaser timestamp
+    let desc = "\
+00:00 Hook
+19:30 Jump to final GitHub repo
+01:30 Problem Setup
+04:20 Architecture
+09:10 Live Benchmark
+15:00 Takeaways";
+    let chapters = parse_description_chapters(desc, Some(1_200));
+    assert_eq!(chapters.len(), 5);
+    assert_eq!(chapters[1].start_sec, 90);
+
+    // 6. `video_id` allowlist rejects traversal/template injection while accepting `-`-prefixed 11-char IDs
+    assert!(is_valid_youtube_video_id("-Y7_abc1234"));
+    assert!(!is_valid_youtube_video_id("../evil"));
+    assert!(!is_valid_youtube_video_id("abc%(ext)s"));
+
+    // 7. Subtitle candidate sorting deterministically prefers preferred-lang manual `.json3` over `.en.vtt`
+    let mut paths = vec![
+        PathBuf::from("/tmp/sub.en.vtt"),
+        PathBuf::from("/tmp/sub.zh-Hans.vtt"),
+        PathBuf::from("/tmp/sub.zh-Hans.json3"),
+    ];
+    sort_subtitle_candidates(&mut paths, "zh");
+    assert_eq!(
+        paths[0].file_name().and_then(|s| s.to_str()),
+        Some("sub.zh-Hans.json3")
+    );
+
+    // 8. HTTP 429 on `/api/timedtext` returns `CoreError::Http` (never `TranscriptUnavailable`)
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    let server = std::thread::spawn(move || {
+        for idx in 0..3 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 2048];
+                let _ = stream.read(&mut buf);
+                let (status, body) = if idx == 0 {
+                    (
+                        "200 OK",
+                        r#"<html><script>{"captionTracks":[{"baseUrl":"/api/timedtext?v=-Y7_abc1234","languageCode":"en"}]}</script></html>"#,
+                    )
+                } else {
+                    ("429 Too Many Requests", "<html>Too Many Requests</html>")
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+    let agent = build_proxied_agent("none")?;
+    let base = format!("http://{addr}");
+    let bundle =
+        fetch_video_transcript_with_watch_base(&agent, &base, "-Y7_abc1234", "en", "none", false);
+    let _ = server.join();
+    assert!(bundle.watch_html.is_some());
+    assert!(
+        matches!(bundle.transcript, Err(CoreError::Http { ref endpoint, .. }) if endpoint == "timedtext"),
+        "expected CoreError::Http on timedtext 429 so negative cache is not poisoned, got {:?}",
+        bundle.transcript
+    );
+
+    Ok(())
+}

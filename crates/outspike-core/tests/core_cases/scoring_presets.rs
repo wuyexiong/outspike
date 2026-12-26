@@ -561,7 +561,138 @@ fn export_serializers_and_custom_pack_helpers_enforce_zero_emoji_and_rfc4180() -
         build_export_filename("Indie SaaS: Blitz!", ExportFormat::Csv, "20261218-010000"),
         "outspike-indie_saas_blitz-20261218-010000.csv"
     );
+
+    // CSV formula neutralization (CWE-1236) & protection of valid `-`-prefixed YouTube video IDs
+    let mut dash_vid = (*sample_outlier(
+        "-Y7_abc1234",
+        "UC_DASH",
+        120_000,
+        5_000,
+        12.0,
+        24.0,
+        ContentStyle::Teardown,
+    ))
+    .clone();
+    dash_vid.title = "=HYPERLINK(\"https://evil.example\",\"Click\")".to_owned();
+    let dash_list = vec![Arc::new(dash_vid)];
+    let safe_csv = serialize_outliers_csv(&dash_list);
+    assert!(
+        safe_csv.contains("\"'-Y7_abc1234\""),
+        "leading `-` video_id must be escaped for Excel: {safe_csv}"
+    );
+    assert!(
+        safe_csv.contains("\"'=HYPERLINK("),
+        "leading `=` formula must be neutralized in CSV: {safe_csv}"
+    );
+    let lossless_json = serialize_outliers_json(&dash_list)?;
+    let lossless_rows: Vec<OutlierExportRow> = serde_json::from_str(&lossless_json)?;
+    assert_eq!(lossless_rows[0].video_id, "-Y7_abc1234");
+    assert!(lossless_rows[0].title.starts_with("=HYPERLINK"));
+
+    // Extension & timestamp sanitization in `build_scoped_export_filename`
+    assert_eq!(
+        outspike_core::export::build_scoped_export_filename(
+            "brief",
+            "\\..\\..\\payload.bat",
+            "2026:12:25T10:00:00Z"
+        ),
+        "outspike-brief-20261225T100000Z.payloadbat"
+    );
     Ok(())
+}
+
+#[test]
+fn multilingual_anchor_exemption_cjk_tokenization_and_single_track_thresholds_work() {
+    use outspike_core::{
+        models::{FilterSpec, RadarMode, ScanParams, SortBy},
+        niche_presets::{PACK_TECH_AI, builtin_niche_packs},
+        scoring::{
+            OutlierThresholds, apply_local_filters, check_on_topic_and_organic,
+            evaluate_outlier_metrics,
+        },
+    };
+
+    // 1. Non-English searches on built-in packs disable English-only domain anchor drops while still catching paid ads
+    let tech_pack = builtin_niche_packs()
+        .into_iter()
+        .find(|p| p.id == PACK_TECH_AI)
+        .unwrap_or_default();
+    let zh_params = ScanParams::for_pack_with_mode(
+        &tech_pack,
+        RadarMode::Outlier,
+        &FilterSpec::default(),
+        "zh",
+    );
+    assert!(zh_params.allow_non_en);
+    assert!(!zh_params.enforce_domain_anchor);
+
+    // 2. Mixed CJK+ASCII titles ("如何用Claude写代码") split ASCII tokens cleanly even when anchor enforcement is active
+    assert!(
+        check_on_topic_and_organic(
+            "如何用Claude写代码",
+            "",
+            "极客工坊",
+            50_000,
+            2_500,
+            PACK_TECH_AI,
+            true,
+        )
+        .is_ok()
+    );
+
+    // 3. Single-zero threshold disjunction: `min_multiplier = 5.0, min_views_to_subs = 0.0` must reject `2.0x`
+    assert!(
+        evaluate_outlier_metrics(
+            "v1",
+            20_000,
+            50_000,
+            ContentStyle::Teardown,
+            &[],
+            OutlierThresholds {
+                min_duration_sec: 180,
+                min_multiplier: 5.0,
+                min_views_to_subs: 0.0,
+            },
+        )
+        .is_none()
+    );
+
+    // 4. Hidden-subscriber channels (`subs == 0`) are excluded when `max_subs > 0` and rank after positive subs in `LowestSubs`
+    let hidden_sub = sample_outlier(
+        "v_hidden",
+        "UC_H",
+        90_000,
+        0,
+        8.0,
+        0.0,
+        ContentStyle::Teardown,
+    );
+    let real_small = sample_outlier(
+        "v_small",
+        "UC_S",
+        90_000,
+        1_200,
+        8.0,
+        75.0,
+        ContentStyle::Teardown,
+    );
+    let mut capped_spec = FilterSpec {
+        max_subs: 10_000,
+        min_views_to_subs: 0.0,
+        ..FilterSpec::default()
+    };
+    let capped = apply_local_filters(
+        &[Arc::clone(&hidden_sub), Arc::clone(&real_small)],
+        &capped_spec,
+    );
+    assert_eq!(capped.len(), 1);
+    assert_eq!(capped[0].video_id, "v_small");
+
+    capped_spec.max_subs = 0;
+    capped_spec.sort_by = SortBy::LowestSubs;
+    let sorted_low = apply_local_filters(&[hidden_sub, real_small], &capped_spec);
+    assert_eq!(sorted_low[0].video_id, "v_small");
+    assert_eq!(sorted_low[1].video_id, "v_hidden");
 }
 
 #[test]
@@ -628,164 +759,4 @@ fn vph_hourly_velocity_boundaries_and_sub_day_accuracy() -> TestResult {
     assert!(!item.is_fresh_hot_video());
 
     Ok(())
-}
-
-#[test]
-fn dual_mode_filters_vph_sorting_and_curated_ai_cs_app_startup_presets() {
-    use outspike_core::models::{RadarMode, UNLIMITED_MAX_SUBS};
-    use outspike_core::niche_presets::{
-        CURATED_PACK_ICONS, DEFAULT_PINNED_BUILTIN_PACKS, contains_forbidden_emoji,
-        fresh_breakout_queries_for_pack, is_default_pinned_builtin_pack, starter_niche_templates,
-    };
-
-    // 1. All SortBy variants (including ViewsPerHour and TotalViews) have bilingual zero-emoji labels
-    assert!(SortBy::ALL.contains(&SortBy::ViewsPerHour));
-    assert!(SortBy::ALL.contains(&SortBy::TotalViews));
-    for sort in SortBy::ALL {
-        let en = sort.label(Locale::En);
-        let zh = sort.label(Locale::ZhCn);
-        assert!(!en.is_empty() && !zh.is_empty() && en != zh);
-        assert!(!contains_forbidden_emoji(en));
-        assert!(!contains_forbidden_emoji(zh));
-    }
-
-    // 2. Dual-mode local filtering + ViewsPerHour / TotalViews / hour-precise Newest sorting
-    let mut v_fresh_big = (*sample_outlier(
-        "v_fresh_big",
-        "ch_big",
-        60_000,
-        240_000,
-        2.2,
-        0.25,
-        ContentStyle::Teardown,
-    ))
-    .clone();
-    v_fresh_big.age_hours = 4.0;
-    v_fresh_big.age_days = 0.17;
-    v_fresh_big.views_per_hour = 15_000;
-    v_fresh_big.views_per_day = 360_000;
-
-    let mut v_fresh_mid = (*sample_outlier(
-        "v_fresh_mid",
-        "ch_mid",
-        40_000,
-        85_000,
-        1.2,
-        0.47,
-        ContentStyle::Teardown,
-    ))
-    .clone();
-    v_fresh_mid.age_hours = 10.0;
-    v_fresh_mid.age_days = 0.42;
-    v_fresh_mid.views_per_hour = 4_000;
-    v_fresh_mid.views_per_day = 96_000;
-
-    let mut v_outlier_small = (*sample_outlier(
-        "v_outlier_small",
-        "ch_small",
-        420_000,
-        9_000,
-        55.0,
-        46.6,
-        ContentStyle::Teardown,
-    ))
-    .clone();
-    v_outlier_small.age_hours = 600.0; // 25 days
-    v_outlier_small.age_days = 25.0;
-    v_outlier_small.views_per_hour = 700;
-    v_outlier_small.views_per_day = 16_800;
-
-    let pool = vec![
-        Arc::new(v_fresh_big),
-        Arc::new(v_fresh_mid),
-        Arc::new(v_outlier_small),
-    ];
-
-    // Default Outlier mode keeps ONLY low-sub high-multiplier outlier
-    let outlier_hits = apply_local_filters(&pool, &RadarMode::Outlier.default_filter_spec());
-    assert_eq!(outlier_hits.len(), 1);
-    assert_eq!(outlier_hits[0].video_id, "v_outlier_small");
-
-    // Default Fresh Breakout mode (7d, unlimited subs, 0.0 unlimited mult, VPH sort) surfaces BOTH <7d fresh hits (including <1.5x cumulative v_fresh_mid!)
-    let fresh_hits = apply_local_filters(&pool, &RadarMode::FreshBreakout.default_filter_spec());
-    assert_eq!(fresh_hits.len(), 2);
-    assert_eq!(fresh_hits[0].video_id, "v_fresh_big");
-    assert_eq!(fresh_hits[1].video_id, "v_fresh_mid");
-
-    // Unlimited subs + unlimited mult + 24h window surfaces both <24h videos sorted by VPH
-    let open_24h = FilterSpec {
-        max_subs: UNLIMITED_MAX_SUBS,
-        min_views: 5_000,
-        min_multiplier: 0.0,
-        min_views_to_subs: 0.0,
-        max_age_days: 1,
-        sort_by: SortBy::ViewsPerHour,
-        ..FilterSpec::default()
-    };
-    let vph_sorted = apply_local_filters(&pool, &open_24h);
-    assert_eq!(vph_sorted.len(), 2);
-    assert_eq!(vph_sorted[0].video_id, "v_fresh_big");
-    assert_eq!(vph_sorted[1].video_id, "v_fresh_mid");
-
-    // <= 100K subs cap excludes 240K channel while keeping 85K & 9K channels
-    let cap_100k = FilterSpec {
-        max_subs: 100_000,
-        min_views: 5_000,
-        min_multiplier: 0.0,
-        min_views_to_subs: 0.0,
-        max_age_days: 30,
-        sort_by: SortBy::TotalViews,
-        ..FilterSpec::default()
-    };
-    let total_sorted = apply_local_filters(&pool, &cap_100k);
-    assert_eq!(total_sorted.len(), 2);
-    assert_eq!(total_sorted[0].video_id, "v_outlier_small");
-    assert_eq!(total_sorted[1].video_id, "v_fresh_mid");
-
-    // 3. Mode-aware Fresh Breakout queries, pinned pack single source of truth, and 8 starter templates
-    let builtins = builtin_niche_packs();
-    let pinned_builtin_ids: Vec<&str> = builtins
-        .iter()
-        .filter(|p| p.is_pinned)
-        .map(|p| p.id.as_str())
-        .collect();
-    assert_eq!(pinned_builtin_ids.as_slice(), DEFAULT_PINNED_BUILTIN_PACKS);
-    for pack in &builtins {
-        assert_eq!(pack.is_pinned, is_default_pinned_builtin_pack(&pack.id));
-        let fresh_qs = fresh_breakout_queries_for_pack(&pack.id);
-        assert!(
-            fresh_qs.is_some_and(|qs| !qs.is_empty()),
-            "missing Fresh Breakout queries for built-in pack {}",
-            pack.id
-        );
-        if let Some(qs) = fresh_qs {
-            for q in qs {
-                assert_ne!(q.trim(), "");
-                assert!(!contains_forbidden_emoji(q));
-            }
-        }
-    }
-
-    let templates = starter_niche_templates();
-    assert_eq!(templates.len(), 8);
-    for tpl in &templates {
-        assert!(
-            CURATED_PACK_ICONS.contains(&tpl.icon.as_str()),
-            "starter template {} icon `{}` must be registered in CURATED_PACK_ICONS",
-            tpl.id,
-            tpl.icon
-        );
-        for loc in Locale::ALL {
-            let localized = tpl.display_name(loc);
-            assert_ne!(localized, "");
-            assert!(!contains_forbidden_emoji(localized));
-        }
-        assert!(!contains_forbidden_emoji(&tpl.name_en));
-        assert!(!contains_forbidden_emoji(&tpl.name_zh));
-        assert_eq!(tpl.queries.len(), 5);
-        assert_eq!(tpl.fresh_queries.len(), 5);
-        for q in tpl.queries.iter().chain(tpl.fresh_queries.iter()) {
-            assert!(!contains_forbidden_emoji(q));
-        }
-    }
 }

@@ -1,11 +1,40 @@
+mod yt_dlp;
+
+use self::yt_dlp::fetch_transcript_via_yt_dlp;
+#[doc(hidden)]
+pub use self::yt_dlp::sort_subtitle_candidates;
+pub use self::yt_dlp::{is_yt_dlp_available, resolve_yt_dlp_proxy_arg};
+
 use crate::{CoreError, CoreResult, models::TranscriptSegment};
 use serde::Deserialize;
-use std::{
-    path::Path,
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::Duration;
 use ureq::Agent;
+
+const YT_DLP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Validates a YouTube video identifier (`[A-Za-z0-9_-]{1,32}`) before URL interpolation or subprocess execution.
+pub fn is_valid_youtube_video_id(video_id: &str) -> bool {
+    let b = video_id.as_bytes();
+    !b.is_empty()
+        && b.len() <= 32
+        && b.iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+}
+
+fn sanitize_lang_tag(preferred_lang: &str) -> Option<&str> {
+    let trimmed = preferred_lang.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("any")
+        || trimmed.len() > 16
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
 
 /// Metadata of a single YouTube public caption track embedded in watch page `captionTracks`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -43,64 +72,82 @@ struct Json3Seg {
 /// Extracts balanced JSON array slice following `"captionTracks":` from YouTube watch HTML or player JSON.
 pub fn extract_caption_tracks_from_html(html: &str) -> CoreResult<Vec<CaptionTrackMeta>> {
     let marker = "\"captionTracks\"";
-    let Some(marker_idx) = html.find(marker) else {
-        return Err(CoreError::TranscriptUnavailable(
-            "No captionTracks found in video player response".to_owned(),
-        ));
-    };
-    let after_marker = &html[marker_idx + marker.len()..];
-    let Some(open_rel) = after_marker.find('[') else {
-        return Err(CoreError::TranscriptUnavailable(
-            "Malformed captionTracks array start".to_owned(),
-        ));
-    };
+    let mut cursor = html;
+    let mut found_marker = false;
+    let mut saw_empty_array = false;
 
-    let slice = &after_marker[open_rel..];
-    let mut depth: usize = 0;
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut end_idx: Option<usize> = None;
+    while let Some(marker_idx) = cursor.find(marker) {
+        found_marker = true;
+        let after_marker = &cursor[marker_idx + marker.len()..];
+        cursor = after_marker;
 
-    for (idx, ch) in slice.char_indices() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_string = false;
-            }
+        let after_ws = after_marker.trim_start();
+        let Some(after_colon) = after_ws.strip_prefix(':') else {
+            continue;
+        };
+        let slice = after_colon.trim_start();
+        if !slice.starts_with('[') {
             continue;
         }
 
-        match ch {
-            '"' => in_string = true,
-            '[' => depth += 1,
-            ']' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    end_idx = Some(idx + ch.len_utf8());
-                    break;
+        let mut depth: usize = 0;
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut end_idx: Option<usize> = None;
+
+        for (idx, ch) in slice.char_indices() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_string = false;
                 }
+                continue;
             }
-            _ => {}
+
+            match ch {
+                '"' => in_string = true,
+                '[' => depth += 1,
+                ']' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        end_idx = Some(idx + ch.len_utf8());
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let Some(end) = end_idx else {
+            continue;
+        };
+
+        let raw_array = &slice[..end];
+        if let Ok(tracks) = serde_json::from_str::<Vec<CaptionTrackMeta>>(raw_array) {
+            if tracks.is_empty() {
+                saw_empty_array = true;
+                continue;
+            }
+            return Ok(tracks);
         }
     }
 
-    let Some(end) = end_idx else {
-        return Err(CoreError::TranscriptUnavailable(
-            "Unterminated captionTracks JSON array".to_owned(),
-        ));
-    };
-
-    let raw_array = &slice[..end];
-    let tracks: Vec<CaptionTrackMeta> = serde_json::from_str(raw_array)?;
-    if tracks.is_empty() {
-        return Err(CoreError::TranscriptUnavailable(
+    if saw_empty_array {
+        Err(CoreError::TranscriptUnavailable(
             "captionTracks array is empty".to_owned(),
-        ));
+        ))
+    } else if found_marker {
+        Err(CoreError::TranscriptUnavailable(
+            "Malformed captionTracks array start".to_owned(),
+        ))
+    } else {
+        Err(CoreError::TranscriptUnavailable(
+            "No captionTracks found in video player response".to_owned(),
+        ))
     }
-    Ok(tracks)
 }
 
 /// Chooses the highest-quality caption track matching `preferred_lang` (manual > ASR, preferred_lang > English > first).
@@ -163,21 +210,34 @@ fn normalize_caption_text(raw: &str) -> String {
     out.trim().to_owned()
 }
 
-/// Decodes XML / HTML entities (`&amp;`, `&#39;`, `&quot;`, `&lt;`, `&gt;`, `&#10;`, `&#x27;`) and strips inline tags.
+/// Decodes XML / HTML entities (`&amp;`, `&#39;`, `&quot;`, `&lt;`, `&gt;`, `&#10;`, `&#x27;`) and strips inline tags
+/// without inserting spaces between SRV3 per-character `<s>` / `<c>` / `<b>` tags on CJK text.
 pub fn decode_xml_caption_text(input: &str) -> String {
     let mut stripped = String::with_capacity(input.len());
     let mut in_tag = false;
+    let mut tag_buf = String::new();
     for ch in input.chars() {
         match ch {
             '<' => {
                 in_tag = true;
-                stripped.push(' ');
+                tag_buf.clear();
             }
-            '>' => {
+            '>' if in_tag => {
                 in_tag = false;
+                let tag_name = tag_buf
+                    .trim()
+                    .trim_start_matches('/')
+                    .trim_end_matches('/')
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("");
+                if matches!(tag_name.to_ascii_lowercase().as_str(), "br" | "p" | "div") {
+                    stripped.push(' ');
+                }
+                tag_buf.clear();
             }
-            _ if !in_tag => stripped.push(ch),
-            _ => {}
+            _ if in_tag => tag_buf.push(ch),
+            _ => stripped.push(ch),
         }
     }
 
@@ -222,18 +282,31 @@ pub fn decode_xml_caption_text(input: &str) -> String {
 
 /// Splits segments straddling the `45.0s` boundary and marks `is_golden_hook` for `00:00 - 00:45`.
 pub fn finalize_and_split_golden_hook(
-    raw_segments: Vec<(f64, f64, String)>,
+    mut raw_segments: Vec<(f64, f64, String)>,
 ) -> Vec<TranscriptSegment> {
+    raw_segments.sort_by(|a, b| a.0.total_cmp(&b.0));
     let boundary = TranscriptSegment::GOLDEN_HOOK_WINDOW_SEC;
     let mut output = Vec::with_capacity(raw_segments.len());
 
-    for (start_raw, dur_raw, text_raw) in raw_segments {
-        let text = normalize_caption_text(&text_raw);
+    for idx in 0..raw_segments.len() {
+        let (start_raw, dur_raw, ref text_raw) = raw_segments[idx];
+        let text = normalize_caption_text(text_raw);
         if text.is_empty() {
             continue;
         }
         let start = start_raw.max(0.0);
-        let dur = dur_raw.max(0.0);
+        let next_start = raw_segments
+            .get(idx + 1)
+            .map(|(ns, _, _)| ns.max(0.0))
+            .filter(|&ns| ns > start);
+        // YouTube `timedtext` linger durations often overlap the next cue's start; clamp before
+        // splitting across `45.0s` so pre-45s cues never push a `45.0s` fragment ahead of a `44.0s` cue.
+        let dur = match next_start {
+            Some(ns) if start < boundary && ns < boundary && start + dur_raw.max(0.0) > ns => {
+                (ns - start).max(0.0)
+            }
+            _ => dur_raw.max(0.0),
+        };
         let end = start + dur;
 
         if start < boundary && end > boundary && dur > 0.2 {
@@ -418,18 +491,56 @@ pub fn parse_webvtt(raw_vtt: &str) -> CoreResult<Vec<TranscriptSegment>> {
     let mut current_window: Option<(f64, f64)> = None;
     let mut current_lines: Vec<String> = Vec::new();
 
+    let flush_vtt_cue = |window: Option<(f64, f64)>,
+                         lines: &mut Vec<String>,
+                         prev_lines: &mut Vec<String>,
+                         raw_segments: &mut Vec<(f64, f64, String)>| {
+        if let Some((s, d)) = window
+            && !lines.is_empty()
+        {
+            let decoded_lines: Vec<String> = lines
+                .iter()
+                .map(|l| decode_xml_caption_text(l))
+                .filter(|l| !l.is_empty())
+                .collect();
+            lines.clear();
+            if decoded_lines.is_empty() {
+                return;
+            }
+            // Strip rolling WebVTT karaoke overlap where the top line(s) repeat the previous cue's tail.
+            let max_overlap = prev_lines.len().min(decoded_lines.len());
+            let mut overlap = 0usize;
+            for k in (1..=max_overlap).rev() {
+                if prev_lines[prev_lines.len() - k..] == decoded_lines[..k] {
+                    overlap = k;
+                    break;
+                }
+            }
+            let novel = &decoded_lines[overlap..];
+            prev_lines.clone_from(&decoded_lines);
+            if novel.is_empty() {
+                return;
+            }
+            let text = normalize_caption_text(&novel.join(" "));
+            if !text.is_empty() {
+                raw_segments.push((s, d, text));
+            }
+        } else {
+            lines.clear();
+        }
+    };
+
+    let mut prev_cue_lines: Vec<String> = Vec::new();
+
     for line in raw_vtt.lines() {
         let trimmed = line.trim();
         if let Some((lhs, rhs)) = trimmed.split_once("-->") {
-            if let Some((s, d)) = current_window.take()
-                && !current_lines.is_empty()
-            {
-                let text = decode_xml_caption_text(&current_lines.join(" "));
-                if !text.is_empty() {
-                    raw_segments.push((s, d, text));
-                }
-                current_lines.clear();
-            }
+            flush_vtt_cue(
+                current_window.take(),
+                &mut current_lines,
+                &mut prev_cue_lines,
+                &mut raw_segments,
+            );
             let rhs_time = rhs.split_whitespace().next().unwrap_or(rhs);
             if let (Some(start), Some(end)) =
                 (parse_vtt_timestamp(lhs), parse_vtt_timestamp(rhs_time))
@@ -437,30 +548,25 @@ pub fn parse_webvtt(raw_vtt: &str) -> CoreResult<Vec<TranscriptSegment>> {
                 current_window = Some((start, (end - start).max(0.0)));
             }
         } else if trimmed.is_empty() {
-            if let Some((s, d)) = current_window.take()
-                && !current_lines.is_empty()
-            {
-                let text = decode_xml_caption_text(&current_lines.join(" "));
-                if !text.is_empty() {
-                    raw_segments.push((s, d, text));
-                }
-                current_lines.clear();
-            }
+            flush_vtt_cue(
+                current_window.take(),
+                &mut current_lines,
+                &mut prev_cue_lines,
+                &mut raw_segments,
+            );
         } else if current_window.is_some() {
             current_lines.push(trimmed.to_owned());
         }
     }
 
-    if let Some((s, d)) = current_window.take()
-        && !current_lines.is_empty()
-    {
-        let text = decode_xml_caption_text(&current_lines.join(" "));
-        if !text.is_empty() {
-            raw_segments.push((s, d, text));
-        }
-    }
+    flush_vtt_cue(
+        current_window.take(),
+        &mut current_lines,
+        &mut prev_cue_lines,
+        &mut raw_segments,
+    );
 
-    // Deduplicate rolling WebVTT lines where consecutive cues repeat identical text
+    // Deduplicate consecutive identical spoken cues
     let mut deduped: Vec<(f64, f64, String)> = Vec::with_capacity(raw_segments.len());
     for (s, d, text) in raw_segments {
         if deduped.last().is_some_and(|(_, _, prev)| prev == &text) {
@@ -488,41 +594,93 @@ fn ensure_json3_url(base_url: &str) -> String {
     }
 }
 
-fn fetch_transcript_from_watch_html(
+fn resolve_timedtext_url(raw_base_url: &str, watch_base_url: &str) -> CoreResult<String> {
+    let trimmed = raw_base_url.trim().replace("\\u0026", "&");
+    if trimmed.starts_with('/') {
+        let base = watch_base_url.trim_end_matches('/');
+        return Ok(format!("{base}{trimmed}"));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err(CoreError::InvalidInput(
+            "captionTrack baseUrl has unsupported scheme".to_owned(),
+        ));
+    }
+    let after_scheme = trimmed.find("://").map_or("", |i| &trimmed[i + 3..]);
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let host = authority.split(':').next().unwrap_or("");
+    let watch_origin_matches = watch_base_url
+        .find("://")
+        .map(|i| &watch_base_url[i + 3..])
+        .and_then(|s| s.split(['/', '?', '#']).next())
+        .is_some_and(|orig| orig.eq_ignore_ascii_case(&authority));
+    let is_youtube_host = host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "googlevideo.com"
+        || host.ends_with(".googlevideo.com");
+    if !is_youtube_host && !watch_origin_matches {
+        return Err(CoreError::InvalidInput(format!(
+            "rejected untrusted captionTrack host '{host}'"
+        )));
+    }
+    Ok(trimmed)
+}
+
+fn fetch_transcript_from_watch_html_with_base(
     agent: &Agent,
     html: &str,
     preferred_lang: &str,
+    watch_base_url: &str,
 ) -> CoreResult<Vec<TranscriptSegment>> {
     let tracks = extract_caption_tracks_from_html(html)?;
     let chosen = choose_best_caption_track(&tracks, preferred_lang).ok_or_else(|| {
         CoreError::TranscriptUnavailable("No matching caption track available".to_owned())
     })?;
+    let resolved_base = resolve_timedtext_url(&chosen.base_url, watch_base_url)?;
 
     // Try JSON3 first, then fall back to raw XML baseUrl
-    let json3_url = ensure_json3_url(&chosen.base_url);
-    if let Ok(t_resp) = agent.get(&json3_url).call()
-        && let Ok(body) = t_resp.into_body().read_to_string()
-        && !body.trim().is_empty()
-    {
-        if body.trim_start().starts_with('{')
-            && let Ok(segs) = parse_timedtext_json3(&body)
-        {
-            return Ok(segs);
-        }
-        if body.trim_start().starts_with('<')
-            && let Ok(segs) = parse_timedtext_xml(&body)
-        {
-            return Ok(segs);
+    let json3_url = ensure_json3_url(&resolved_base);
+    let mut json3_http_err: Option<u16> = None;
+    if let Ok(t_resp) = agent.get(&json3_url).call() {
+        let t_status = t_resp.status().as_u16();
+        if (200..300).contains(&t_status) {
+            if let Ok(body) = t_resp.into_body().read_to_string()
+                && !body.trim().is_empty()
+            {
+                if body.trim_start().starts_with('{')
+                    && let Ok(segs) = parse_timedtext_json3(&body)
+                {
+                    return Ok(segs);
+                }
+                if body.trim_start().starts_with('<')
+                    && let Ok(segs) = parse_timedtext_xml(&body)
+                {
+                    return Ok(segs);
+                }
+            }
+        } else {
+            json3_http_err = Some(t_status);
         }
     }
 
     let xml_resp = agent
-        .get(&chosen.base_url)
+        .get(&resolved_base)
         .call()
         .map_err(|e| CoreError::Http {
             endpoint: "timedtext".to_owned(),
             message: e.to_string(),
         })?;
+    let xml_status = xml_resp.status().as_u16();
+    if !(200..300).contains(&xml_status) {
+        return Err(CoreError::Http {
+            endpoint: "timedtext".to_owned(),
+            message: format!("HTTP {xml_status}"),
+        });
+    }
     let xml_body = xml_resp
         .into_body()
         .read_to_string()
@@ -530,6 +688,16 @@ fn fetch_transcript_from_watch_html(
             endpoint: "timedtext".to_owned(),
             message: e.to_string(),
         })?;
+    if xml_body.trim().is_empty() {
+        // When `captionTracks` explicitly advertised a track, an empty 0-byte response indicates
+        // transient rate-limiting / token enforcement rather than a permanently captionless video.
+        let status_note =
+            json3_http_err.map_or_else(|| "empty body".to_owned(), |s| format!("HTTP {s} / empty"));
+        return Err(CoreError::Http {
+            endpoint: "timedtext".to_owned(),
+            message: format!("timedtext returned {status_note} despite active captionTracks"),
+        });
+    }
 
     if xml_body.trim_start().starts_with('{') {
         parse_timedtext_json3(&xml_body)
@@ -546,141 +714,35 @@ pub struct TranscriptWithWatchHtml {
     pub watch_page_error: Option<String>,
 }
 
-/// Maps Outspike's `proxy_setting` into the `--proxy <val>` argument for `yt-dlp`:
-/// - `"none"` -> `Some("")` (explicitly disables OS/env proxy inside `yt-dlp`)
-/// - non-empty URI -> `Some(uri)` (explicit proxy)
-/// - empty -> `None` (omit `--proxy` so `yt-dlp` inherits env/OS proxy)
-pub fn resolve_yt_dlp_proxy_arg(proxy_setting: &str) -> Option<&str> {
-    let trimmed = proxy_setting.trim();
-    if trimmed.eq_ignore_ascii_case("none") {
-        Some("")
-    } else if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
-    }
-}
-
-/// Checks if `yt-dlp` CLI is installed and executable on the host machine.
-pub fn is_yt_dlp_available() -> bool {
-    let mut cmd = Command::new("yt-dlp");
-    crate::configure_hidden_command(&mut cmd);
-    cmd.arg("--version")
-        .output()
-        .is_ok_and(|out| out.status.success())
-}
-
-fn fetch_transcript_via_yt_dlp(
-    video_id: &str,
-    preferred_lang: &str,
-    proxy_setting: &str,
-) -> CoreResult<Vec<TranscriptSegment>> {
-    if !is_yt_dlp_available() {
-        return Err(CoreError::TranscriptUnavailable(
-            "Pure-Rust timedtext unavailable and yt-dlp is not installed on PATH".to_owned(),
-        ));
-    }
-
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let temp_dir = std::env::temp_dir().join(format!(
-        "outspike_sub_{}_{}_{}",
-        std::process::id(),
-        video_id,
-        nonce
-    ));
-    std::fs::create_dir_all(&temp_dir)?;
-
-    let result = run_yt_dlp_in_dir(&temp_dir, video_id, preferred_lang, proxy_setting);
-    let _ = std::fs::remove_dir_all(&temp_dir);
-    result
-}
-
-fn run_yt_dlp_in_dir(
-    temp_dir: &Path,
-    video_id: &str,
-    preferred_lang: &str,
-    proxy_setting: &str,
-) -> CoreResult<Vec<TranscriptSegment>> {
-    let lang_pattern = if preferred_lang.trim().is_empty() || preferred_lang == "any" {
-        "en.*,en".to_owned()
-    } else {
-        format!("{0}.*,{0},en.*,en", preferred_lang.trim())
-    };
-    let out_tpl = temp_dir.join("sub.%(ext)s");
-    let url = format!("https://www.youtube.com/watch?v={video_id}");
-
-    let mut cmd = Command::new("yt-dlp");
-    crate::configure_hidden_command(&mut cmd);
-    cmd.args([
-        "--skip-download",
-        "--no-playlist",
-        "--write-subs",
-        "--write-auto-subs",
-        "--sub-langs",
-        &lang_pattern,
-        "--sub-format",
-        "json3/vtt",
-    ]);
-
-    if let Some(proxy_arg) = resolve_yt_dlp_proxy_arg(proxy_setting) {
-        cmd.args(["--proxy", proxy_arg]);
-    }
-
-    cmd.arg("-o").arg(&out_tpl).arg(&url);
-    let output = cmd.output()?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(CoreError::TranscriptUnavailable(format!(
-            "yt-dlp subtitle extraction failed: {}",
-            stderr.chars().take(240).collect::<String>()
-        )));
-    }
-
-    let entries = std::fs::read_dir(temp_dir)?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let ext = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default();
-        if ext.eq_ignore_ascii_case("json3")
-            && let Ok(content) = std::fs::read_to_string(&path)
-            && let Ok(segs) = parse_timedtext_json3(&content)
-        {
-            return Ok(segs);
-        }
-        if (ext.eq_ignore_ascii_case("vtt") || ext.eq_ignore_ascii_case("srt"))
-            && let Ok(content) = std::fs::read_to_string(&path)
-            && let Ok(segs) = parse_webvtt(&content)
-        {
-            return Ok(segs);
-        }
-    }
-
-    Err(CoreError::TranscriptUnavailable(
-        "yt-dlp completed without producing subtitle files".to_owned(),
-    ))
-}
-
-/// Zero-quota YouTube timeline transcript extractor that also returns the raw watch HTML
-/// when fetched so Step 2.2 retention/storyboard extraction avoids a duplicate YouTube HTTP request.
-pub fn fetch_video_transcript_with_watch_html(
+/// Zero-quota YouTube timeline transcript extractor using an explicit watch-page base URL
+/// (enabling deterministic local HTTP server tests without hitting live `youtube.com`).
+pub fn fetch_video_transcript_with_watch_base(
     agent: &Agent,
+    watch_base_url: &str,
     video_id: &str,
     preferred_lang: &str,
     proxy_setting: &str,
     allow_yt_dlp_fallback: bool,
 ) -> TranscriptWithWatchHtml {
+    let clean_id = video_id.trim();
+    if !is_valid_youtube_video_id(clean_id) {
+        let msg = "invalid YouTube video_id format".to_owned();
+        return TranscriptWithWatchHtml {
+            transcript: Err(CoreError::InvalidInput(msg.clone())),
+            watch_html: None,
+            watch_page_error: Some(msg),
+        };
+    }
+
     let (watch_html, watch_page_error, primary_res) =
-        match crate::retention::fetch_watch_page_html_from_base(
-            agent,
-            crate::retention::YOUTUBE_WATCH_BASE,
-            video_id,
-        ) {
+        match crate::retention::fetch_watch_page_html_from_base(agent, watch_base_url, clean_id) {
             Ok(html) => {
-                let parsed = fetch_transcript_from_watch_html(agent, &html, preferred_lang);
+                let parsed = fetch_transcript_from_watch_html_with_base(
+                    agent,
+                    &html,
+                    preferred_lang,
+                    watch_base_url,
+                );
                 (Some(html), None, parsed)
             }
             Err(err) => {
@@ -693,7 +755,7 @@ pub fn fetch_video_transcript_with_watch_html(
         Ok(segments) => Ok(segments),
         Err(primary_err) => {
             if allow_yt_dlp_fallback {
-                fetch_transcript_via_yt_dlp(video_id, preferred_lang, proxy_setting)
+                fetch_transcript_via_yt_dlp(clean_id, preferred_lang, proxy_setting)
                     .or(Err(primary_err))
             } else {
                 Err(primary_err)
@@ -706,6 +768,25 @@ pub fn fetch_video_transcript_with_watch_html(
         watch_html,
         watch_page_error,
     }
+}
+
+/// Zero-quota YouTube timeline transcript extractor that also returns the raw watch HTML
+/// when fetched so Step 2.2 retention/storyboard extraction avoids a duplicate YouTube HTTP request.
+pub fn fetch_video_transcript_with_watch_html(
+    agent: &Agent,
+    video_id: &str,
+    preferred_lang: &str,
+    proxy_setting: &str,
+    allow_yt_dlp_fallback: bool,
+) -> TranscriptWithWatchHtml {
+    fetch_video_transcript_with_watch_base(
+        agent,
+        crate::retention::YOUTUBE_WATCH_BASE,
+        video_id,
+        preferred_lang,
+        proxy_setting,
+        allow_yt_dlp_fallback,
+    )
 }
 
 /// Zero-quota YouTube timeline transcript extractor:

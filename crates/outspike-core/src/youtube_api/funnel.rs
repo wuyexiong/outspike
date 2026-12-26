@@ -374,6 +374,16 @@ pub fn run_four_stage_funnel_with_client_and_progress(
             SourceMode::Search,
         ) && rec.views >= params.min_views
             && rec.duration_sec >= params.min_duration_sec
+            && check_on_topic_and_organic(
+                &rec.title,
+                &rec.description,
+                &rec.channel_title,
+                rec.views,
+                rec.likes,
+                &pack.id,
+                params.enforce_domain_anchor,
+            )
+            .is_ok()
         {
             if seen_channel_ids.insert(rec.channel_id.clone()) {
                 channel_ids_vec.push(rec.channel_id.clone());
@@ -596,12 +606,20 @@ pub fn run_four_stage_funnel_with_client_and_progress(
                 .and_then(|st| st.view_count.as_deref())
                 .and_then(|s| s.parse::<u64>().ok())
                 .unwrap_or(0);
-            if dur >= params.min_duration_sec && views > 0 {
-                let title = b_item
-                    .snippet
-                    .as_ref()
-                    .and_then(|sn| sn.title.clone())
-                    .unwrap_or_default();
+            let likes = b_item
+                .statistics
+                .as_ref()
+                .and_then(|st| st.like_count.as_deref())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            let title = b_item
+                .snippet
+                .as_ref()
+                .and_then(|sn| sn.title.clone())
+                .unwrap_or_default();
+            let is_shorts_tagged = title.to_ascii_lowercase().contains("#shorts");
+            let is_paid_ad = likes > 0 && views >= 15_000 && (likes as f64 / views as f64) < 0.0015;
+            if dur >= params.min_duration_sec && views > 0 && !is_shorts_tagged && !is_paid_ad {
                 let published_at = b_item
                     .snippet
                     .as_ref()

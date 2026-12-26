@@ -165,13 +165,14 @@ fn render_single_fact_sheet_sections(
         );
         let _ = writeln!(out, "| :--- | :--- | :--- |");
         for r in &src.description_references {
-            let safe_label = r.label.replace('|', "/");
+            let safe_label = r.label.replace(['|', '\r', '\n'], "/");
+            let safe_url = r.url.replace('|', "%7C");
             let _ = writeln!(
                 out,
                 "| {} | {} | {} |",
                 r.kind.label(locale),
                 safe_label,
-                r.url
+                safe_url
             );
         }
     }
@@ -433,13 +434,19 @@ pub fn render_source_dossier_markdown(dossier: &SourceDossier, locale: Locale) -
                 );
                 for src in &dossier.sources {
                     let m = &src.metrics;
+                    let safe_title = src
+                        .title
+                        .replace(['|', '\r', '\n'], "/")
+                        .replace('[', "(")
+                        .replace(']', ")");
+                    let safe_url = src.url.replace('|', "%7C");
                     let _ = writeln!(
                         out,
                         "| {} | [{}]({}) | {} ({}) | {} | {}/h | {}/d | {:.2}x | {} | {} |",
                         src.index,
-                        src.title.replace('|', "/"),
-                        src.url,
-                        src.channel_title.replace('|', "/"),
+                        safe_title,
+                        safe_url,
+                        src.channel_title.replace(['|', '\r', '\n'], "/"),
                         format_compact_views(m.subs),
                         format_compact_views(m.views),
                         format_compact_views(m.views_per_hour),
@@ -486,8 +493,8 @@ pub fn render_source_dossier_markdown(dossier: &SourceDossier, locale: Locale) -
                             out,
                             "| {} | {} | {} | {} |",
                             r.kind.label(locale),
-                            r.label.replace('|', "/"),
-                            r.url,
+                            r.label.replace(['|', '\r', '\n'], "/"),
+                            r.url.replace('|', "%7C"),
                             r.source_video_ids.join(", ")
                         );
                     }

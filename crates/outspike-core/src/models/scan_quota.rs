@@ -48,7 +48,7 @@ impl Default for ScanParams {
 impl ScanParams {
     pub fn for_pack(pack: &NichePack) -> Self {
         let lang = pack.default_lang.trim().to_ascii_lowercase();
-        let allow_non_en = lang != "en";
+        let allow_non_en = !lang.is_empty() && lang != "en";
         Self {
             max_subs: pack.default_max_subs,
             lang: if lang.is_empty() {
@@ -57,14 +57,14 @@ impl ScanParams {
                 lang
             },
             allow_non_en,
-            enforce_domain_anchor: pack.is_builtin,
+            enforce_domain_anchor: pack.is_builtin && !allow_non_en,
             ..Self::default()
         }
     }
 
     pub fn for_custom_query(lang: &str) -> Self {
         let normalized = lang.trim().to_ascii_lowercase();
-        let allow_non_en = normalized != "en";
+        let allow_non_en = !normalized.is_empty() && normalized != "en";
         Self {
             lang: if normalized.is_empty() {
                 "en".to_owned()
@@ -102,6 +102,7 @@ impl ScanParams {
             if !clean_lang.is_empty() {
                 p.lang = clean_lang;
                 p.allow_non_en = !p.lang.eq_ignore_ascii_case("en");
+                p.enforce_domain_anchor = pack.is_builtin && !p.allow_non_en;
             }
             p
         };
@@ -126,7 +127,7 @@ impl ScanParams {
                 } else {
                     filters.max_subs.max(pack.default_max_subs)
                 };
-                params.min_views = filters.min_views;
+                params.min_views = filters.min_views.min(15_000);
                 params.min_multiplier = filters.min_multiplier.min(3.5);
                 params.min_views_to_subs = filters.min_views_to_subs.min(3.0);
                 params.search_order = SearchOrder::Relevance;
@@ -150,8 +151,8 @@ impl ScanParams {
 
     /// Computes the canonical SQLite `pack_outliers:*` cache key shared identically by the desktop
     /// workbench and `outspike-cli scan` so both share 24h/1h cached scan snapshots cleanly without
-    /// cross-contaminating `relevance` vs `viewCount`, `medium`-only vs `include_long`, or modified
-    /// active seed sets (`disabled_queries` are strictly excluded from the active-seed fingerprint).
+    /// cross-contaminating `relevance` vs `viewCount`, `medium`-only vs `include_long`, relaxed view /
+    /// ratio / mining thresholds, or modified active seed sets.
     pub fn pack_scan_cache_key(
         &self,
         pack: &NichePack,
@@ -177,9 +178,12 @@ impl ScanParams {
 
         let is_legacy_default_scan = mode == RadarMode::Outlier
             && self.days == 90
+            && self.mine_days == 180
+            && self.min_views == 15_000
             && self.max_subs == pack.default_max_subs
             && self.max_subs != UNLIMITED_MAX_SUBS
             && (self.min_multiplier - 3.5).abs() < 0.05
+            && (self.min_views_to_subs - 3.0).abs() < 0.05
             && self.search_order == SearchOrder::Relevance
             && !self.include_long
             && !include_query_fingerprint;
@@ -187,11 +191,14 @@ impl ScanParams {
             base_cache_key
         } else {
             let mult_tenths = (self.min_multiplier.max(0.0) * 10.0).round() as u32;
+            let v2s_tenths = (self.min_views_to_subs.max(0.0) * 10.0).round() as u32;
             let mut key = format!(
-                "{base_cache_key}:{}:{}d:s{}:m{mult_tenths}:o_{}",
+                "{base_cache_key}:{}:{}d:md{}:s{}:v{}:m{mult_tenths}:vs{v2s_tenths}:o_{}",
                 mode.as_code(),
                 self.days,
+                self.mine_days,
                 self.max_subs,
+                self.min_views,
                 self.search_order.as_api_param(),
             );
             if include_query_fingerprint {
@@ -450,6 +457,10 @@ pub struct QuotaSpendEntry {
     pub endpoint: String,
     pub units: u32,
     pub created_at_unix: i64,
+    /// Marks that an [`ApiCacheStore`] adapter (e.g. `SqliteApiCache`) already persisted this live
+    /// expenditure to `quota_ledger` so downstream batch committers never double-count it.
+    #[serde(default)]
+    pub persisted: bool,
 }
 
 /// Daily Pacific Time (`America/Los_Angeles`) YouTube API quota status.
