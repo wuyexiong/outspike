@@ -8,6 +8,31 @@ pub const APP_IDENTIFIER: &str = "com.outspike.app";
 pub const ENV_CONFIG_DIR_OVERRIDE: &str = "OUTSPIKE_CONFIG_DIR";
 pub const ENV_DISABLE_KEYCHAIN: &str = "OUTSPIKE_DISABLE_KEYCHAIN";
 
+/// Returns `true` when `OUTSPIKE_DISABLE_KEYCHAIN` is set to a truthy value (not `""`, `"0"`, or `"false"`).
+pub fn is_keychain_disabled_by_env() -> bool {
+    std::env::var(ENV_DISABLE_KEYCHAIN).is_ok_and(|raw| {
+        let trimmed = raw.trim();
+        !trimmed.is_empty() && trimmed != "0" && !trimmed.eq_ignore_ascii_case("false")
+    })
+}
+
+fn fallback_temp_user_tag() -> String {
+    for var in ["USERNAME", "USER", "LOGNAME"] {
+        if let Ok(val) = std::env::var(var) {
+            let clean: String = val
+                .trim()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .take(32)
+                .collect();
+            if !clean.is_empty() {
+                return clean.to_ascii_lowercase();
+            }
+        }
+    }
+    format!("pid{}", std::process::id())
+}
+
 /// Resolved filesystem layout for Outspike configuration, SQLite WAL database, logs, and thumbnail cache.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppPaths {
@@ -26,6 +51,12 @@ impl AppPaths {
             cache_dir,
             is_isolated: true,
         }
+    }
+
+    /// Returns `true` when secrets use the machine-bound `0600` local file vault instead of OS Keyring
+    /// (always true on macOS, when `is_isolated`, or when `OUTSPIKE_DISABLE_KEYCHAIN=1` is active).
+    pub fn uses_local_secret_file(&self) -> bool {
+        cfg!(target_os = "macos") || self.is_isolated || is_keychain_disabled_by_env()
     }
 
     /// Resolves paths using an explicit optional override value (testable without mutating process env).
@@ -50,18 +81,15 @@ impl AppPaths {
             };
         }
 
-        let fallback = std::env::temp_dir().join(APP_IDENTIFIER);
+        let fallback =
+            std::env::temp_dir().join(format!("{APP_IDENTIFIER}-{}", fallback_temp_user_tag()));
         Self::from_isolated_root(fallback)
     }
 
     /// Resolves paths honoring `OUTSPIKE_CONFIG_DIR` when set, or OS standard `directories::ProjectDirs`.
     pub fn resolve() -> Self {
         let override_val = std::env::var_os(ENV_CONFIG_DIR_OVERRIDE);
-        let mut paths = Self::resolve_with_override(override_val.as_deref());
-        if std::env::var_os(ENV_DISABLE_KEYCHAIN).is_some() {
-            paths.is_isolated = true;
-        }
-        paths
+        Self::resolve_with_override(override_val.as_deref())
     }
 
     pub fn sqlite_db_path(&self) -> PathBuf {
@@ -107,7 +135,16 @@ impl AppPaths {
     }
 
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
+        let config_existed = self.config_dir.exists();
         std::fs::create_dir_all(&self.config_dir)?;
+        #[cfg(unix)]
+        if !config_existed {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ =
+                std::fs::set_permissions(&self.config_dir, std::fs::Permissions::from_mode(0o700));
+        }
+        #[cfg(not(unix))]
+        let _ = config_existed;
         std::fs::create_dir_all(self.thumb_cache_dir())?;
         std::fs::create_dir_all(self.storyboard_cache_dir())?;
         std::fs::create_dir_all(self.logs_dir())?;
@@ -135,14 +172,31 @@ pub fn logs_dir() -> PathBuf {
     AppPaths::resolve().logs_dir()
 }
 
-/// Sanitizes an arbitrary video ID into a safe filename stem (`[A-Za-z0-9_-]+`).
+fn is_windows_reserved_device_stem(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (upper.len() == 4
+            && (upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper
+                .as_bytes()
+                .get(3)
+                .is_some_and(|d| (b'1'..=b'9').contains(d)))
+}
+
+/// Validates and sanitizes a video ID into a collision-free, cross-platform filename stem (`[A-Za-z0-9_-]{1,64}`).
+/// Rejects path separators, traversal sequences, control characters, and Windows reserved DOS device names.
 pub fn sanitize_video_id_filename(video_id: &str) -> Option<String> {
-    let clean: String = video_id
-        .trim()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
-    if clean.is_empty() { None } else { Some(clean) }
+    let trimmed = video_id.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        || is_windows_reserved_device_stem(trimmed)
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
 }
 
 pub fn thumb_file_path_in(thumb_dir: &Path, video_id: &str) -> Option<PathBuf> {

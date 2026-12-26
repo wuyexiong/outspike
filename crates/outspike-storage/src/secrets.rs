@@ -2,14 +2,19 @@ use crate::{
     StorageError, StorageResult,
     paths::{APP_IDENTIFIER, AppPaths},
 };
-use atomic_write_file::AtomicWriteFile;
 use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey},
     hkdf,
     rand::{SecureRandom as _, SystemRandom},
 };
 use base64::Engine as _;
-use std::{io::Write as _, path::Path, sync::OnceLock};
+use std::{
+    io::Write as _,
+    path::Path,
+    sync::{Mutex, OnceLock},
+};
+
+static VAULT_IO_LOCK: Mutex<()> = Mutex::new(());
 
 pub const KEYRING_SERVICE: &str = APP_IDENTIFIER;
 pub const YOUTUBE_API_KEY_ACCOUNT: &str = "youtube_api_key";
@@ -123,7 +128,11 @@ fn detect_hardware_machine_id() -> Option<String> {
         use outspike_core::configure_hidden_command;
         use std::process::Command;
 
-        let mut cmd = Command::new("reg");
+        let reg_bin = std::env::var_os("SystemRoot").map_or_else(
+            || std::path::PathBuf::from(r"C:\Windows\System32\reg.exe"),
+            |root| std::path::PathBuf::from(root).join(r"System32\reg.exe"),
+        );
+        let mut cmd = Command::new(reg_bin);
         cmd.args([
             "query",
             r"HKLM\SOFTWARE\Microsoft\Cryptography",
@@ -145,7 +154,44 @@ fn detect_hardware_machine_id() -> Option<String> {
     }
 }
 
-fn detect_local_user_identity() -> String {
+/// Environment-variable-agnostic user identity normalization so secrets saved in the desktop GUI
+/// decrypt identically under `cron`, `launchd`, `systemd`, or Git Bash / MSYS2 (`USER` vs `LOGNAME` vs `USERNAME`).
+fn detect_canonical_user_identity() -> String {
+    let vars: &[&str] = if cfg!(windows) {
+        &["USERNAME", "USER", "LOGNAME"]
+    } else {
+        &["USER", "LOGNAME", "USERNAME"]
+    };
+    for &var in vars {
+        if let Ok(val) = std::env::var(var) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return if cfg!(windows) {
+                    trimmed.to_ascii_lowercase()
+                } else {
+                    trimmed.to_owned()
+                };
+            }
+        }
+    }
+    for home_var in ["HOME", "USERPROFILE"] {
+        if let Ok(val) = std::env::var(home_var)
+            && let Some(name) = Path::new(val.trim()).file_name().and_then(|s| s.to_str())
+        {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                return if cfg!(windows) {
+                    trimmed.to_ascii_lowercase()
+                } else {
+                    trimmed.to_owned()
+                };
+            }
+        }
+    }
+    "default-user".to_owned()
+}
+
+fn detect_legacy_local_user_identity() -> String {
     for var in ["USER", "USERNAME", "LOGNAME", "HOME", "USERPROFILE"] {
         if let Ok(val) = std::env::var(var) {
             let trimmed = val.trim();
@@ -162,7 +208,22 @@ fn machine_binding_material() -> &'static [u8] {
     MATERIAL
         .get_or_init(|| {
             let hw = detect_hardware_machine_id().unwrap_or_else(|| "fallback-host".to_owned());
-            let user = detect_local_user_identity();
+            let user = detect_canonical_user_identity();
+            format!(
+                "outspike:ikm:v1|os={}|hw={hw}|user={user}",
+                std::env::consts::OS
+            )
+            .into_bytes()
+        })
+        .as_slice()
+}
+
+fn legacy_machine_binding_material() -> &'static [u8] {
+    static LEGACY_MATERIAL: OnceLock<Vec<u8>> = OnceLock::new();
+    LEGACY_MATERIAL
+        .get_or_init(|| {
+            let hw = detect_hardware_machine_id().unwrap_or_else(|| "fallback-host".to_owned());
+            let user = detect_legacy_local_user_identity();
             format!(
                 "outspike:ikm:v1|os={}|hw={hw}|user={user}",
                 std::env::consts::OS
@@ -254,12 +315,28 @@ fn write_encrypted_secret_file(path: &Path, secret: &str) -> StorageResult<()> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
+        let parent_existed = parent.exists();
         std::fs::create_dir_all(parent)?;
+        #[cfg(unix)]
+        if !parent_existed {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+        }
+        #[cfg(not(unix))]
+        let _ = parent_existed;
     }
 
     let envelope = encrypt_secret_with_key_material(secret.trim(), machine_binding_material())?;
 
-    let mut file = AtomicWriteFile::open(path)?;
+    let mut opts = atomic_write_file::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use atomic_write_file::unix::OpenOptionsExt as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+        opts.preserve_mode(false);
+    }
+    let mut file = opts.open(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -290,7 +367,25 @@ fn read_encrypted_secret_file(path: &Path) -> StorageResult<String> {
     }
 
     if trimmed.starts_with(VAULT_ENVELOPE_PREFIX) {
-        return decrypt_secret_with_key_material(trimmed, machine_binding_material());
+        if let Ok(secret) = decrypt_secret_with_key_material(trimmed, machine_binding_material()) {
+            return Ok(secret);
+        }
+        // Seamless one-time migration from pre-v0.2.2 `VAR=user` HKDF user binding to canonical user binding.
+        let legacy_secret =
+            decrypt_secret_with_key_material(trimmed, legacy_machine_binding_material())?;
+        let _ = write_encrypted_secret_file(path, &legacy_secret);
+        return Ok(legacy_secret);
+    }
+
+    if trimmed.starts_with("outspike-aead-") {
+        return Err(StorageError::Crypto(
+            "unsupported future secret vault envelope version".to_owned(),
+        ));
+    }
+    if trimmed.len() > 256 || !trimmed.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(StorageError::Crypto(
+            "unrecognized local secret vault file format".to_owned(),
+        ));
     }
 
     // Seamless one-time upgrade for legacy pre-v0.1.1 plaintext isolated `.youtube_api_key` files.
@@ -306,8 +401,8 @@ fn delete_encrypted_secret_file(path: &Path) -> StorageResult<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-const fn should_use_os_keyring(paths: &AppPaths) -> bool {
-    !paths.is_isolated
+fn should_use_os_keyring(paths: &AppPaths) -> bool {
+    !paths.uses_local_secret_file()
 }
 
 /// Writes the YouTube Data API v3 Key to:
@@ -322,6 +417,9 @@ pub fn write_youtube_api_key_with_paths(paths: &AppPaths, api_key: &str) -> Stor
         ));
     }
 
+    let _guard = VAULT_IO_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let fallback_path = paths.fallback_secret_file_path();
 
     #[cfg(not(target_os = "macos"))]
@@ -333,6 +431,7 @@ pub fn write_youtube_api_key_with_paths(paths: &AppPaths, api_key: &str) -> Stor
                     return Ok(());
                 }
                 Err(err) => {
+                    let _ = entry.delete_credential();
                     tracing::warn!(
                         error = %err,
                         "OS keyring unavailable; falling back to AES-256-GCM 0600 local secret vault"
@@ -356,22 +455,39 @@ pub fn write_youtube_api_key_with_paths(paths: &AppPaths, api_key: &str) -> Stor
 pub fn read_persisted_youtube_api_key_with_paths(
     paths: &AppPaths,
 ) -> StorageResult<(String, SecretSource)> {
+    let _guard = VAULT_IO_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let fallback_path = paths.fallback_secret_file_path();
 
     #[cfg(not(target_os = "macos"))]
-    if should_use_os_keyring(paths)
-        && let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, YOUTUBE_API_KEY_ACCOUNT)
-    {
-        match entry.get_password() {
-            Ok(secret) if !secret.trim().is_empty() => {
-                return Ok((secret.trim().to_owned(), SecretSource::OsKeyring));
+    if should_use_os_keyring(paths) {
+        // If a newer rotation landed in `fallback_path` while Secret Service was locked, prefer
+        // `fallback_path` and attempt a seamless migration back into `OsKeyring`.
+        if fallback_path.exists()
+            && let Ok(secret) = read_encrypted_secret_file(&fallback_path)
+        {
+            if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, YOUTUBE_API_KEY_ACCOUNT)
+                && entry.set_password(&secret).is_ok()
+            {
+                let _ = delete_encrypted_secret_file(&fallback_path);
+                return Ok((secret, SecretSource::OsKeyring));
             }
-            Ok(_) | Err(keyring::Error::NoEntry) => {}
-            Err(err) => {
-                tracing::warn!(
-                    error = %err,
-                    "OS keyring read failed; attempting AES-256-GCM 0600 local secret vault"
-                );
+            return Ok((secret, SecretSource::EncryptedLocalFile));
+        }
+
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, YOUTUBE_API_KEY_ACCOUNT) {
+            match entry.get_password() {
+                Ok(secret) if !secret.trim().is_empty() => {
+                    return Ok((secret.trim().to_owned(), SecretSource::OsKeyring));
+                }
+                Ok(_) | Err(keyring::Error::NoEntry) => {}
+                Err(err) => {
+                    tracing::warn!(
+                        error = %err,
+                        "OS keyring read failed; attempting AES-256-GCM 0600 local secret vault"
+                    );
+                }
             }
         }
     }
@@ -416,6 +532,9 @@ pub fn read_youtube_api_key_with_paths(paths: &AppPaths) -> StorageResult<String
 
 /// Deletes the persisted YouTube Data API v3 Key from OS Keyring (Windows/Linux) and/or the local encrypted vault file.
 pub fn delete_youtube_api_key_with_paths(paths: &AppPaths) -> StorageResult<()> {
+    let _guard = VAULT_IO_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let fallback_path = paths.fallback_secret_file_path();
 
     #[cfg(not(target_os = "macos"))]

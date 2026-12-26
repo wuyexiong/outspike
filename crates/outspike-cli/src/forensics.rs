@@ -8,8 +8,9 @@ use super::{
     },
     parse_channel_ref_arg, parse_video_id_arg,
 };
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use outspike_core::{
+    CoreError,
     briefing::{
         ChannelLabReport, CompareVideoInput, InspectDataSources, MAX_COMPARE_VIDEOS,
         MIN_COMPARE_VIDEOS, VideoInspectReport, build_story_blueprint,
@@ -25,16 +26,17 @@ use outspike_core::{
     },
     transcript::fetch_video_transcript_with_watch_html,
     youtube_api::{
-        ApiCacheStore, ChannelLookupRef, NoopApiCache, YouTubeApiClient, build_proxied_agent,
-        fetch_channel_dna_profile, inspect_single_video,
+        ChannelLookupRef, YouTubeApiClient, build_proxied_agent, fetch_channel_dna_profile,
+        inspect_single_video,
     },
 };
 use outspike_storage::{
     db::{
-        SqliteApiCache, find_channel_dna_profile_by_handle_or_id, get_cached_outlier_by_id,
-        get_self_channel_dna_profile, get_video_forensics_ext, get_video_study_note,
-        load_cached_teardown_record, open_db, record_quota_spend_at, save_cached_outlier,
-        save_hot_comments, save_transcript, upsert_channel_dna_profile, upsert_video_forensics_ext,
+        DEFAULT_CACHE_TTL_SECS, SqliteApiCache, find_channel_dna_profile_by_handle_or_id,
+        get_cached_outlier_by_id, get_self_channel_dna_profile, get_video_forensics_ext,
+        get_video_study_note, load_cached_teardown_record, open_db, record_quota_spend_entry_at,
+        save_cached_outlier, save_hot_comments, save_transcript, upsert_channel_dna_profile,
+        upsert_video_forensics_ext,
     },
     secrets::read_youtube_api_key_with_paths,
 };
@@ -96,20 +98,20 @@ fn resolve_video_inspect_report<WErr: Write>(
         })?;
         let agent = build_proxied_agent(&env.proxy_setting)
             .map_err(|e| CliError::Runtime(format!("proxy configuration failed: {e}")))?;
-        let mut sqlite_cache = SqliteApiCache::new(&conn);
-        let mut noop_cache = NoopApiCache;
-        let cache_ref: &mut dyn ApiCacheStore = if global.refresh {
-            &mut noop_cache
+        let ttl = if global.refresh {
+            0
         } else {
-            &mut sqlite_cache
+            DEFAULT_CACHE_TTL_SECS
         };
-        let (fetched, spends) = inspect_single_video(&agent, &api_key, video_id, cache_ref)
+        let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
+        let (fetched, spends) = inspect_single_video(&agent, &api_key, video_id, &mut sqlite_cache)
             .map_err(|e| CliError::Runtime(format!("failed to inspect video '{video_id}': {e}")))?;
         save_cached_outlier(&conn, &fetched)
             .map_err(|e| CliError::Runtime(format!("failed to cache outlier '{video_id}': {e}")))?;
         for spend in &spends {
-            let dt = DateTime::from_timestamp(spend.created_at_unix, 0).unwrap_or_else(Utc::now);
-            let _ = record_quota_spend_at(&conn, &spend.endpoint, spend.units, dt);
+            if let Err(err) = record_quota_spend_entry_at(&conn, spend, Utc::now()) {
+                let _ = writeln!(stderr, "note: quota ledger write warning: {err}");
+            }
         }
         "live_api".clone_into(&mut sources.video_source);
         (*fetched).clone()
@@ -159,10 +161,18 @@ fn resolve_video_inspect_report<WErr: Write>(
                         match fetched.transcript {
                             Ok(segments) => {
                                 transcript = segments;
-                                let _ = save_transcript(&conn, video_id, &transcript);
+                                if let Err(err) = save_transcript(&conn, video_id, &transcript) {
+                                    let _ =
+                                        writeln!(stderr, "note: transcript cache warning: {err}");
+                                }
                                 "live_zero_quota".clone_into(&mut sources.transcript_source);
                             }
                             Err(err) => {
+                                if matches!(err, CoreError::TranscriptUnavailable(_))
+                                    && captured_watch_html.is_some()
+                                {
+                                    let _ = save_transcript(&conn, video_id, &[]);
+                                }
                                 let _ = writeln!(
                                     stderr,
                                     "note: transcript unavailable for {video_id}: {err}"
@@ -176,26 +186,38 @@ fn resolve_video_inspect_report<WErr: Write>(
                         match read_youtube_api_key_with_paths(&env.paths) {
                             Ok(api_key) => {
                                 if let Ok(client) = YouTubeApiClient::new(&agent, &api_key) {
-                                    let mut sqlite_cache = SqliteApiCache::new(&conn);
-                                    let mut noop_cache = NoopApiCache;
-                                    let cache_ref: &mut dyn ApiCacheStore = if global.refresh {
-                                        &mut noop_cache
+                                    let ttl = if global.refresh {
+                                        0
                                     } else {
-                                        &mut sqlite_cache
+                                        DEFAULT_CACHE_TTL_SECS
                                     };
-                                    match client.comment_threads_list(video_id, 20, cache_ref) {
+                                    let mut sqlite_cache =
+                                        SqliteApiCache::new(&conn).with_ttl_secs(ttl);
+                                    match client.comment_threads_list(
+                                        video_id,
+                                        20,
+                                        &mut sqlite_cache,
+                                    ) {
                                         Ok((fetched_comments, spend_opt)) => {
                                             comments = fetched_comments;
-                                            let _ = save_hot_comments(&conn, video_id, &comments);
-                                            if let Some(sp) = spend_opt {
-                                                let dt =
-                                                    DateTime::from_timestamp(sp.created_at_unix, 0)
-                                                        .unwrap_or_else(Utc::now);
-                                                let _ = record_quota_spend_at(
+                                            if let Err(err) =
+                                                save_hot_comments(&conn, video_id, &comments)
+                                            {
+                                                let _ = writeln!(
+                                                    stderr,
+                                                    "note: hot comments cache warning: {err}"
+                                                );
+                                            }
+                                            if let Some(ref sp) = spend_opt
+                                                && let Err(err) = record_quota_spend_entry_at(
                                                     &conn,
-                                                    &sp.endpoint,
-                                                    sp.units,
-                                                    dt,
+                                                    sp,
+                                                    Utc::now(),
+                                                )
+                                            {
+                                                let _ = writeln!(
+                                                    stderr,
+                                                    "note: quota ledger write warning: {err}"
                                                 );
                                             }
                                             "live_api".clone_into(&mut sources.comments_source);
@@ -399,10 +421,11 @@ pub(super) fn run_blueprint<WOut: Write, WErr: Write>(
     write_story_blueprint(&blueprint, global.format, env.locale, stdout)
 }
 
-pub(super) fn run_channel<WOut: Write>(
+pub(super) fn run_channel<WOut: Write, WErr: Write>(
     global: &GlobalOptions,
     target: &str,
     stdout: &mut WOut,
+    stderr: &mut WErr,
 ) -> Result<(), CliError> {
     let env = RuntimeEnv::resolve(global)?;
     let channel_ref = parse_channel_ref_arg(target)?;
@@ -433,23 +456,26 @@ pub(super) fn run_channel<WOut: Write>(
         })?;
         let agent = build_proxied_agent(&env.proxy_setting)
             .map_err(|e| CliError::Runtime(format!("proxy configuration failed: {e}")))?;
-        let mut sqlite_cache = SqliteApiCache::new(&conn);
-        let mut noop_cache = NoopApiCache;
-        let cache_ref: &mut dyn ApiCacheStore = if global.refresh {
-            &mut noop_cache
+        let ttl = if global.refresh {
+            0
         } else {
-            &mut sqlite_cache
+            DEFAULT_CACHE_TTL_SECS
         };
-        let (fetched, spends) =
-            fetch_channel_dna_profile(&agent, &api_key, &channel_ref, preserve_self, cache_ref)
-                .map_err(|e| {
-                    CliError::Runtime(format!("failed to analyze channel '{lookup_key}': {e}"))
-                })?;
+        let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
+        let (fetched, spends) = fetch_channel_dna_profile(
+            &agent,
+            &api_key,
+            &channel_ref,
+            preserve_self,
+            &mut sqlite_cache,
+        )
+        .map_err(|e| CliError::Runtime(format!("failed to analyze channel '{lookup_key}': {e}")))?;
         upsert_channel_dna_profile(&conn, &fetched)
             .map_err(|e| CliError::Runtime(format!("failed to cache channel DNA profile: {e}")))?;
         for spend in &spends {
-            let dt = DateTime::from_timestamp(spend.created_at_unix, 0).unwrap_or_else(Utc::now);
-            let _ = record_quota_spend_at(&conn, &spend.endpoint, spend.units, dt);
+            if let Err(err) = record_quota_spend_entry_at(&conn, spend, Utc::now()) {
+                let _ = writeln!(stderr, "note: quota ledger write warning: {err}");
+            }
         }
         (fetched, false)
     };

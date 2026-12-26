@@ -3,10 +3,9 @@
 
 use super::{PACK_RESULT_CACHE_PREFIX, now_unix, sync_bookmark_flags};
 use crate::StorageResult;
-use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
-use chrono_tz::America::Los_Angeles;
+use chrono::{DateTime, Utc};
 use outspike_core::{
-    models::{QuotaStatus, VideoOutlier},
+    models::{QuotaSpendEntry, QuotaStatus, VideoOutlier},
     youtube_api::ApiCacheStore,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -18,12 +17,17 @@ pub const DEFAULT_CACHE_TTL_SECS: i64 = 86_400; // 24 hours
 // -- 24h API Cache (`api_cache`) --
 
 /// Reads a cached JSON response from `api_cache` if its age relative to `now_unix` is within `ttl_secs`.
+/// When `ttl_secs <= 0` (explicit `--refresh` / force-live mode) or `fetched_at > now_unix` (backward clock skew),
+/// always returns `Ok(None)`.
 pub fn get_api_cache_at(
     conn: &Connection,
     cache_key: &str,
     now_unix: i64,
     ttl_secs: i64,
 ) -> StorageResult<Option<String>> {
+    if ttl_secs <= 0 {
+        return Ok(None);
+    }
     let row: Option<(String, i64)> = conn
         .query_row(
             "SELECT response_json, fetched_at_unix FROM api_cache WHERE cache_key = ?1",
@@ -33,7 +37,8 @@ pub fn get_api_cache_at(
         .optional()?;
 
     if let Some((payload, fetched_at)) = row
-        && now_unix.saturating_sub(fetched_at) <= ttl_secs
+        && fetched_at <= now_unix
+        && (now_unix - fetched_at) <= ttl_secs
     {
         return Ok(Some(payload));
     }
@@ -102,7 +107,7 @@ pub fn list_pack_scan_cache_timestamps(conn: &Connection) -> StorageResult<HashM
     let mut stmt = conn.prepare(
         "SELECT cache_key, fetched_at_unix
          FROM api_cache
-         WHERE cache_key LIKE 'pack_outliers:%'",
+         WHERE cache_key >= 'pack_outliers:' AND cache_key < 'pack_outliers;'",
     )?;
     let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
     let mut out = HashMap::new();
@@ -175,39 +180,23 @@ impl ApiCacheStore for SqliteApiCache<'_> {
     fn put_cached(&mut self, cache_key: &str, endpoint: &str, response_json: &str) {
         let _ = put_api_cache_at(self.conn, cache_key, endpoint, response_json, now_unix());
     }
+
+    fn record_live_spend(&mut self, entry: &mut QuotaSpendEntry) {
+        if entry.persisted || entry.units == 0 {
+            return;
+        }
+        let dt = DateTime::from_timestamp(entry.created_at_unix, 0).unwrap_or_else(Utc::now);
+        if record_quota_spend_at(self.conn, &entry.endpoint, entry.units, dt).is_ok() {
+            entry.persisted = true;
+        }
+    }
 }
 
 // -- Pacific Time (`America/Los_Angeles`) Daily Quota Ledger (`quota_ledger`) --
 
 /// Computes the Pacific Time calendar date (`YYYY-MM-DD`) and seconds remaining until next PT midnight (`00:00:00 America/Los_Angeles`).
 pub fn pt_date_and_seconds_until_reset(now_utc: DateTime<Utc>) -> (String, u64) {
-    let now_pt = now_utc.with_timezone(&Los_Angeles);
-    let pt_date_str = now_pt.format("%Y-%m-%d").to_string();
-
-    let today_naive: NaiveDate = now_pt.date_naive();
-    let seconds_until_reset = today_naive
-        .succ_opt()
-        .and_then(|next_day| next_day.and_hms_opt(0, 0, 0))
-        .and_then(|naive_midnight| {
-            Los_Angeles
-                .from_local_datetime(&naive_midnight)
-                .earliest()
-                .or_else(|| Los_Angeles.from_local_datetime(&naive_midnight).latest())
-        })
-        .map_or_else(
-            || {
-                let elapsed_today = (now_pt.timestamp().rem_euclid(86_400)) as u64;
-                86_400_u64.saturating_sub(elapsed_today)
-            },
-            |next_midnight_pt| {
-                let diff = (next_midnight_pt.with_timezone(&Utc) - now_utc).num_seconds();
-                u64::try_from(diff.max(0)).unwrap_or(0)
-            },
-        );
-
-    // Explicitly reference Datelike methods to ensure clarity across DST boundaries
-    let _year = today_naive.year();
-    (pt_date_str, seconds_until_reset)
+    outspike_core::scoring::pacific_date_and_seconds_until_reset(now_utc)
 }
 
 /// Records a single API quota expenditure stamped with its Pacific Time date.
@@ -227,6 +216,19 @@ pub fn record_quota_spend_at(
         params![pt_date, endpoint, i64::from(units), at_utc.timestamp()],
     )?;
     Ok(())
+}
+
+/// Records a [`QuotaSpendEntry`] unless it was already persisted immediately by [`SqliteApiCache`].
+pub fn record_quota_spend_entry_at(
+    conn: &Connection,
+    entry: &QuotaSpendEntry,
+    fallback_utc: DateTime<Utc>,
+) -> StorageResult<()> {
+    if entry.persisted || entry.units == 0 {
+        return Ok(());
+    }
+    let dt = DateTime::from_timestamp(entry.created_at_unix, 0).unwrap_or(fallback_utc);
+    record_quota_spend_at(conn, &entry.endpoint, entry.units, dt)
 }
 
 /// Reads aggregated quota usage for the Pacific Time day containing `now_utc`.

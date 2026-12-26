@@ -43,7 +43,7 @@ COMMON OPTIONS:\n\
   --md, --markdown                      Emit clean Markdown to stdout\n\
   --offline                             Read local SQLite cache only (zero network calls)\n\
   --refresh                             Bypass local 24h cache and re-fetch live data\n\
-  --lang <en|zh>                        Override Markdown / blueprint language (default: settings.json)\n\
+  --lang <en|zh-CN|zh-TW|ja|ko>         Override Markdown / blueprint language (default: settings.json)\n\
   --config-dir <path>                   Override OUTSPIKE_CONFIG_DIR / default config directory\n\
   --proxy <url|none>                    Override settings.json proxy URL (\"none\" forces direct)\n\
   -h, --help                            Show this help text\n\
@@ -80,7 +80,14 @@ SUBCOMMAND OPTIONS:\n\
 }
 
 fn write_raw<WOut: Write>(stdout: &mut WOut, content: &str) -> Result<(), CliError> {
-    write!(stdout, "{content}").map_err(|e| CliError::Runtime(format!("stdout write failed: {e}")))
+    match stdout
+        .write_all(content.as_bytes())
+        .and_then(|()| stdout.flush())
+    {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(CliError::Runtime(format!("stdout write failed: {err}"))),
+    }
 }
 
 fn write_formatted<T, WOut, F>(
@@ -113,8 +120,8 @@ pub(super) fn write_help<WOut: Write>(stdout: &mut WOut) -> Result<(), CliError>
 }
 
 pub(super) fn write_version<WOut: Write>(stdout: &mut WOut) -> Result<(), CliError> {
-    writeln!(stdout, "outspike-cli {}", env!("CARGO_PKG_VERSION"))
-        .map_err(|e| CliError::Runtime(format!("stdout write failed: {e}")))
+    let line = format!("outspike-cli {}\n", env!("CARGO_PKG_VERSION"));
+    write_raw(stdout, &line)
 }
 
 pub(super) fn write_watchlist_hot<WOut: Write>(

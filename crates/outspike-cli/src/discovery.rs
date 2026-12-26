@@ -25,8 +25,9 @@ use outspike_storage::{
     db::{
         SqliteApiCache, commit_non_discovery_results, commit_scan_results_for_mode,
         list_all_cached_outliers, list_cached_outliers_for_mode, list_channel_dna_profiles,
-        list_niche_packs, list_watched_channels, load_cached_pack_outliers_at, open_db,
-        search_swipe_atoms, search_video_study_notes, sync_watched_channels_resolving_stubs,
+        list_hidden_video_ids, list_niche_packs, list_watched_channels,
+        load_cached_pack_outliers_at, open_db, search_swipe_atoms, search_video_study_notes,
+        sync_watched_channels_resolving_stubs,
     },
     secrets::read_youtube_api_key_with_paths,
 };
@@ -151,7 +152,11 @@ pub(super) fn run_watchlist_hot<WOut: Write, WErr: Write>(
         )
         .map_err(|e| CliError::Runtime(format!("Watchlist RSS fast scan failed: {e}")))?;
 
-        let _ = sync_watched_channels_resolving_stubs(&conn, &targets, &result.updated_channels);
+        if let Err(err) =
+            sync_watched_channels_resolving_stubs(&conn, &targets, &result.updated_channels)
+        {
+            let _ = writeln!(stderr, "note: watchlist stub sync warning: {err}");
+        }
         commit_non_discovery_results(
             &conn,
             "watchlist_rss_fast_radar",
@@ -198,7 +203,11 @@ pub(super) fn run_watchlist_hot<WOut: Write, WErr: Write>(
         )
         .map_err(|e| CliError::Runtime(format!("Watchlist deep refresh failed: {e}")))?;
 
-        let _ = sync_watched_channels_resolving_stubs(&conn, &targets, &result.updated_channels);
+        if let Err(err) =
+            sync_watched_channels_resolving_stubs(&conn, &targets, &result.updated_channels)
+        {
+            let _ = writeln!(stderr, "note: watchlist stub sync warning: {err}");
+        }
         commit_non_discovery_results(
             &conn,
             "watchlist_weekly_radar",
@@ -218,9 +227,14 @@ pub(super) fn run_watchlist_hot<WOut: Write, WErr: Write>(
         "cache".to_owned()
     };
 
+    let hidden_ids: HashSet<String> = list_hidden_video_ids(&conn)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
     let max_hours = f64::from(params.days) * 24.0;
     let mut filtered: Vec<Arc<VideoOutlier>> = by_video_id
         .into_values()
+        .filter(|v| !hidden_ids.contains(&v.video_id))
         .filter(|v| params.duration.matches_video(v.duration_sec, &v.title))
         .filter(|v| v.effective_age_hours() <= max_hours)
         .collect();
@@ -396,16 +410,22 @@ pub(super) fn run_scan<WOut: Write>(
         commit_scan_results_for_mode(&conn, &cache_pack_key, cmd.mode, &scanned, &spends)
             .map_err(|e| CliError::Runtime(format!("failed to persist scan results: {e}")))?;
         let spent_units: u32 = spends.iter().map(|s| s.units).sum();
-        let mut sorted = scanned;
-        sort_outliers(&mut sorted, filters.sort_by);
+        let filtered = apply_local_filters(&scanned, &filters);
         let src = if global.refresh {
             "live_refresh"
         } else {
             "live_api"
         };
-        (sorted, false, src.to_owned(), spent_units)
+        (filtered, false, src.to_owned(), spent_units)
     };
 
+    let hidden_ids: HashSet<String> = list_hidden_video_ids(&conn)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    if !hidden_ids.is_empty() {
+        result_arcs.retain(|v| !hidden_ids.contains(&v.video_id));
+    }
     result_arcs.truncate(cmd.limit);
     let videos: Vec<VideoOutlier> = result_arcs.into_iter().map(|a| (*a).clone()).collect();
     let report = ScanDiscoveryReport {
@@ -443,7 +463,12 @@ pub(super) fn run_atoms_search<WOut: Write>(
         None => AtomSearchScope::All,
     };
 
-    let (atoms, study_notes) = match scope {
+    let hidden_ids: HashSet<String> = list_hidden_video_ids(&conn)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+
+    let (mut atoms, mut study_notes) = match scope {
         AtomSearchScope::All => {
             let notes = search_video_study_notes(
                 &conn,
@@ -485,6 +510,15 @@ pub(super) fn run_atoms_search<WOut: Write>(
             (atoms, Vec::new())
         }
     };
+
+    if !hidden_ids.is_empty() {
+        study_notes.retain(|n| !hidden_ids.contains(&n.video_id));
+        atoms.retain(|a| {
+            a.source_video_id
+                .as_deref()
+                .is_none_or(|vid| !hidden_ids.contains(vid))
+        });
+    }
 
     let report = AtomSearchReport {
         platform: PLATFORM_YOUTUBE.to_owned(),

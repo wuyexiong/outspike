@@ -11,7 +11,7 @@ pub use cache_quota::{
     DEFAULT_CACHE_TTL_SECS, SqliteApiCache, clear_all_api_cache, get_api_cache, get_api_cache_at,
     list_pack_scan_cache_timestamps, load_cached_pack_outliers, load_cached_pack_outliers_at,
     pt_date_and_seconds_until_reset, purge_expired_api_cache, put_api_cache, put_api_cache_at,
-    read_pt_quota_at, read_today_pt_quota, record_quota_spend_at,
+    read_pt_quota_at, read_today_pt_quota, record_quota_spend_at, record_quota_spend_entry_at,
 };
 pub use forensics_creator::{
     CachedTeardownRecord, DEFAULT_RECENT_LOOKUPS_LIMIT, clear_recent_lookups, delete_recent_lookup,
@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS api_cache (
     response_json    TEXT NOT NULL,
     fetched_at_unix  INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_api_cache_fetched ON api_cache(fetched_at_unix);
 
 CREATE TABLE IF NOT EXISTS quota_ledger (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,6 +100,8 @@ CREATE TABLE IF NOT EXISTS saved_outliers (
     updated_at_unix  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_saved_outliers_bookmarked ON saved_outliers(is_bookmarked);
+CREATE INDEX IF NOT EXISTS idx_saved_outliers_channel ON saved_outliers(channel_id);
+CREATE INDEX IF NOT EXISTS idx_saved_outliers_updated ON saved_outliers(updated_at_unix DESC);
 
 CREATE TABLE IF NOT EXISTS watched_channels (
     channel_id       TEXT PRIMARY KEY,
@@ -210,20 +213,67 @@ pub fn open_in_memory_db() -> StorageResult<Connection> {
     Ok(conn)
 }
 
-/// Applies WAL/busy_timeout pragmas, initializes schema, runs idempotent column migrations,
-/// and idempotently seeds built-in packs.
+fn target_schema_user_version() -> i32 {
+    use std::sync::OnceLock;
+    static VERSION: OnceLock<i32> = OnceLock::new();
+    *VERSION.get_or_init(|| {
+        const SCHEMA_REV: u32 = 3;
+        let mut hash: u32 = 0x811c_9dc5;
+        for pack in outspike_core::niche_presets::builtin_niche_packs() {
+            for b in pack.id.bytes() {
+                hash ^= u32::from(b);
+                hash = hash.wrapping_mul(0x0100_0193);
+            }
+            for q in pack.queries.iter().chain(pack.fresh_queries.iter()) {
+                for b in q.bytes() {
+                    hash ^= u32::from(b);
+                    hash = hash.wrapping_mul(0x0100_0193);
+                }
+            }
+        }
+        let fingerprint20 = (hash & 0x000F_FFFF).max(1);
+        i32::try_from((SCHEMA_REV << 20) | fingerprint20).unwrap_or(1)
+    })
+}
+
+/// Applies `busy_timeout` BEFORE `journal_mode = WAL`, and gates DDL, idempotent column migrations,
+/// and built-in pack seeding behind `PRAGMA user_version` inside a single `BEGIN IMMEDIATE` transaction
+/// so subsequent `open_db()` calls across GUI workers and CLI execute zero write transactions.
 pub fn init_connection(conn: &Connection) -> StorageResult<()> {
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;
-         PRAGMA busy_timeout = 5000;
+        "PRAGMA busy_timeout = 5000;
          PRAGMA foreign_keys = ON;",
     )?;
-    conn.execute_batch(SCHEMA_SQL)?;
-    migrate_niche_packs_disabled_queries_column(conn)?;
-    migrate_saved_outliers_pool_columns(conn)?;
-    migrate_watched_channels_group_column(conn)?;
-    seed_builtin_niche_packs(conn)?;
+    // Set WAL mode after busy_timeout is active (ignore readonly errors if opening an already-initialized readonly DB).
+    let _ = conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = NORMAL;",
+    );
+
+    let target_ver = target_schema_user_version();
+    let current_ver: i32 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap_or(0);
+    let has_core_tables: bool = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('niche_packs', 'saved_outliers', 'hidden_videos')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .is_ok_and(|cnt| cnt == 3);
+
+    if current_ver == target_ver && has_core_tables {
+        return Ok(());
+    }
+
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(SCHEMA_SQL)?;
+    migrate_niche_packs_disabled_queries_column(&tx)?;
+    migrate_saved_outliers_pool_columns(&tx)?;
+    migrate_watched_channels_group_column(&tx)?;
+    seed_builtin_niche_packs(&tx)?;
+    tx.execute_batch(&format!("PRAGMA user_version = {target_ver};"))?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -356,6 +406,16 @@ pub(super) fn now_unix() -> i64 {
     Utc::now().timestamp()
 }
 
+pub(super) fn load_bookmarked_video_ids(conn: &Connection) -> StorageResult<HashSet<String>> {
+    let mut stmt = conn.prepare("SELECT video_id FROM saved_outliers WHERE is_bookmarked = 1")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut bookmarked_ids = HashSet::new();
+    for r in rows {
+        bookmarked_ids.insert(r?);
+    }
+    Ok(bookmarked_ids)
+}
+
 /// Hydrates `is_bookmarked` flags onto deserialized [`VideoOutlier`] items from `saved_outliers`.
 pub(super) fn sync_bookmark_flags(
     conn: &Connection,
@@ -364,12 +424,7 @@ pub(super) fn sync_bookmark_flags(
     if outliers.is_empty() {
         return Ok(());
     }
-    let mut stmt = conn.prepare("SELECT video_id FROM saved_outliers WHERE is_bookmarked = 1")?;
-    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-    let mut bookmarked_ids = HashSet::new();
-    for r in rows {
-        bookmarked_ids.insert(r?);
-    }
+    let bookmarked_ids = load_bookmarked_video_ids(conn)?;
     for item in outliers {
         item.is_bookmarked = bookmarked_ids.contains(&item.video_id);
     }

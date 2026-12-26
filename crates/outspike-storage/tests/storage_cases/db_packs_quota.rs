@@ -197,6 +197,7 @@ fn api_cache_ttl_bookmarks_watchlist_and_teardown_materials_persist() -> TestRes
         endpoint: "search".to_owned(),
         units: 100,
         created_at_unix: scan_dt.timestamp(),
+        persisted: false,
     }];
 
     commit_scan_results_at(

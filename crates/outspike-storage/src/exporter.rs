@@ -1,4 +1,5 @@
-use crate::{StorageResult, paths::AppPaths};
+use crate::{StorageError, StorageResult, paths::AppPaths};
+use atomic_write_file::AtomicWriteFile;
 use chrono::Local;
 use outspike_core::{
     export::{
@@ -7,7 +8,7 @@ use outspike_core::{
     models::VideoOutlier,
 };
 use std::{
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     io::{self, Write as _},
     path::{Path, PathBuf},
     sync::Arc,
@@ -24,7 +25,7 @@ pub fn serialize_outlier_export_body(
     }
 }
 
-/// Writes an arbitrary UTF-8 export payload directly to an explicit file path (such as a path chosen via Save Panel).
+/// Writes an arbitrary UTF-8 export payload atomically to an explicit file path (such as a path chosen via Save Panel).
 pub fn write_text_export_to_path(dest_path: &Path, body: &str) -> StorageResult<()> {
     if let Some(parent) = dest_path.parent()
         && !parent.as_os_str().is_empty()
@@ -32,9 +33,9 @@ pub fn write_text_export_to_path(dest_path: &Path, body: &str) -> StorageResult<
     {
         std::fs::create_dir_all(parent)?;
     }
-    let mut file = File::create(dest_path)?;
+    let mut file = AtomicWriteFile::open(dest_path)?;
     file.write_all(body.as_bytes())?;
-    file.sync_all()?;
+    file.commit()?;
     Ok(())
 }
 
@@ -51,10 +52,14 @@ pub fn write_text_export_file(
         std::fs::create_dir_all(&dir)?;
     }
 
-    let clean_ext = extension
+    let clean_ext: String = extension
         .trim()
         .trim_start_matches('.')
-        .to_ascii_lowercase();
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(12)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
     let ext = if clean_ext.is_empty() {
         "txt"
     } else {
@@ -73,6 +78,11 @@ pub fn write_text_export_file(
         } else {
             dir.join(format!("{stem}-{attempt}.{ext}"))
         };
+        if candidate.parent() != Some(dir.as_path()) {
+            return Err(StorageError::Validation(
+                "Resolved export filename escaped target downloads directory".to_owned(),
+            ));
+        }
 
         match OpenOptions::new()
             .write(true)
@@ -89,11 +99,13 @@ pub fn write_text_export_file(
         }
     }
 
-    // Fallback overwrite if 1,000 exports somehow occurred within the exact same second
     let fallback_path = dir.join(&base_filename);
-    let mut file = File::create(&fallback_path)?;
-    file.write_all(body.as_bytes())?;
-    file.sync_all()?;
+    if fallback_path.parent() != Some(dir.as_path()) {
+        return Err(StorageError::Validation(
+            "Resolved export filename escaped target downloads directory".to_owned(),
+        ));
+    }
+    write_text_export_to_path(&fallback_path, body)?;
     Ok(fallback_path)
 }
 

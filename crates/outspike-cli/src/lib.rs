@@ -306,7 +306,7 @@ fn execute_invocation<WOut: Write, WErr: Write>(
             stdout,
             stderr,
         ),
-        CliCommand::Channel { target } => run_channel(&inv.global, target, stdout),
+        CliCommand::Channel { target } => run_channel(&inv.global, target, stdout, stderr),
         CliCommand::Compare {
             targets,
             as_ai_prompt,

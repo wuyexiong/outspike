@@ -33,6 +33,16 @@ pub fn upsert_video_study_note(conn: &Connection, note: &VideoStudyNote) -> Stor
         .filter(|t| !t.is_empty())
         .collect();
 
+    if outspike_core::niche_presets::contains_forbidden_emoji(clean_note)
+        || clean_tags
+            .iter()
+            .any(|t| outspike_core::niche_presets::contains_forbidden_emoji(t))
+    {
+        return Err(StorageError::Validation(
+            "Study note text or tags must not contain Unicode emoji (Zero-Emoji policy)".to_owned(),
+        ));
+    }
+
     if note.workflow_status == StudyWorkflowStatus::ToStudy
         && clean_note.is_empty()
         && clean_tags.is_empty()
@@ -98,7 +108,7 @@ pub fn get_video_study_note(
     let Some((status_raw, takeaway_note, tags_raw, updated_at_unix)) = row else {
         return Ok(None);
     };
-    let tags: Vec<String> = serde_json::from_str(&tags_raw)?;
+    let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
     Ok(Some(VideoStudyNote {
         video_id: video_id.to_owned(),
         workflow_status: StudyWorkflowStatus::from_code(&status_raw),

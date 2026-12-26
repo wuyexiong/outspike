@@ -349,11 +349,14 @@ pub fn list_channel_dna_profiles(conn: &Connection) -> StorageResult<Vec<Channel
          FROM channel_dna_profiles
          ORDER BY is_self_channel DESC, updated_at_unix DESC, channel_id ASC",
     )?;
+    let bookmarked_ids = super::load_bookmarked_video_ids(conn)?;
     let rows = stmt.query_map([], map_channel_dna_row)?;
     let mut out = Vec::new();
     for r in rows {
         let mut prof = r?;
-        sync_bookmark_flags(conn, &mut prof.recent_uploads)?;
+        for item in &mut prof.recent_uploads {
+            item.is_bookmarked = bookmarked_ids.contains(&item.video_id);
+        }
         out.push(prof);
     }
     Ok(out)

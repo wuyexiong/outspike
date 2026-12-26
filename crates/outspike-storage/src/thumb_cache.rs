@@ -1,6 +1,6 @@
 use crate::{
     StorageError, StorageResult,
-    paths::{storyboard_sheet_path_in, thumb_file_path_in},
+    paths::{AppPaths, storyboard_sheet_path_in, thumb_file_path_in},
 };
 use atomic_write_file::AtomicWriteFile;
 use outspike_core::models::VideoOutlier;
@@ -13,6 +13,24 @@ use ureq::Agent;
 
 const MAX_THUMBNAIL_BYTES: usize = 10 * 1024 * 1024; // 10 MiB safety ceiling
 const DEFAULT_CONCURRENCY: usize = 6;
+
+fn validate_http_image_url(raw_url: &str, label: &str) -> StorageResult<()> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err(StorageError::Validation(format!(
+            "{label} URL must not be empty"
+        )));
+    }
+    let bytes = trimmed.as_bytes();
+    let is_http = (bytes.len() > 8 && bytes[..8].eq_ignore_ascii_case(b"https://"))
+        || (bytes.len() > 7 && bytes[..7].eq_ignore_ascii_case(b"http://"));
+    if !is_http {
+        return Err(StorageError::Validation(format!(
+            "{label} URL must use http:// or https://"
+        )));
+    }
+    Ok(())
+}
 
 /// Downloads a single video thumbnail through the proxied `ureq::Agent` and commits it atomically
 /// to `<thumb_dir>/<video_id>.jpg`, returning its local `PathBuf`.
@@ -36,11 +54,7 @@ pub fn fetch_or_cache_thumbnail(
         return Ok(dst);
     }
 
-    if thumbnail_url.trim().is_empty() {
-        return Err(StorageError::Validation(
-            "Thumbnail URL must not be empty".to_owned(),
-        ));
-    }
+    validate_http_image_url(thumbnail_url, "Thumbnail")?;
 
     std::fs::create_dir_all(thumb_dir)?;
 
@@ -104,11 +118,7 @@ pub fn fetch_or_cache_storyboard_sheet(
         return Ok(dst);
     }
 
-    if sheet_url.trim().is_empty() {
-        return Err(StorageError::Validation(
-            "Storyboard sheet URL must not be empty".to_owned(),
-        ));
-    }
+    validate_http_image_url(sheet_url, "Storyboard sheet")?;
 
     std::fs::create_dir_all(sb_dir)?;
 
@@ -250,7 +260,22 @@ pub fn hydrate_existing_local_thumbnails(thumb_dir: &Path, outliers: &mut [Arc<V
     }
 }
 
-/// Measures combined disk usage (in bytes) of the SQLite database (+ `-wal`/`-shm`) and thumbnail cache directory.
+fn sum_flat_dir_bytes(dir: &Path) -> u64 {
+    let mut bytes = 0u64;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if let Ok(meta) = entry.metadata()
+                && meta.is_file()
+            {
+                bytes = bytes.saturating_add(meta.len());
+            }
+        }
+    }
+    bytes
+}
+
+/// Measures combined disk usage (in bytes) of the SQLite database (+ `-wal`/`-shm`), thumbnail cache,
+/// and sibling storyboard cache directory.
 pub fn measure_local_cache_bytes(db_path: &Path, thumb_dir: &Path) -> u64 {
     let mut total: u64 = 0;
     for suffix in ["", "-wal", "-shm"] {
@@ -267,16 +292,19 @@ pub fn measure_local_cache_bytes(db_path: &Path, thumb_dir: &Path) -> u64 {
             total = total.saturating_add(meta.len());
         }
     }
-    if let Ok(entries) = std::fs::read_dir(thumb_dir) {
-        for entry in entries.flatten() {
-            if let Ok(meta) = entry.metadata()
-                && meta.is_file()
-            {
-                total = total.saturating_add(meta.len());
-            }
+    total = total.saturating_add(sum_flat_dir_bytes(thumb_dir));
+    if let Some(cache_parent) = thumb_dir.parent() {
+        let sb_dir = cache_parent.join("storyboards");
+        if sb_dir != thumb_dir {
+            total = total.saturating_add(sum_flat_dir_bytes(&sb_dir));
         }
     }
     total
+}
+
+/// Measures total local cache bytes across `sqlite_db_path()`, `thumb_cache_dir()`, and `storyboard_cache_dir()`.
+pub fn measure_app_cache_bytes(paths: &AppPaths) -> u64 {
+    measure_local_cache_bytes(&paths.sqlite_db_path(), &paths.thumb_cache_dir())
 }
 
 /// Removes all cached `.jpg` thumbnail files inside `thumb_dir`, returning the count of removed files.
