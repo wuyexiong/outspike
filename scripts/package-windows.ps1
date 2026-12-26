@@ -126,28 +126,35 @@ try {
 
     # 2. Static CRT release build (WIN-BC-07: zero external VCRUNTIME140.dll dependency)
     $env:RUSTFLAGS = "-C target-feature=+crt-static"
-    Invoke-Checked "cargo build --release --target $Target" {
-        cargo build --release --target $Target
+    Invoke-Checked "cargo build -p outspike -p outspike-cli --release --target $Target" {
+        cargo build -p outspike -p outspike-cli --release --target $Target
     }
 
     $exePath = Join-Path $repoRoot "target\$Target\release\outspike.exe"
+    $cliExePath = Join-Path $repoRoot "target\$Target\release\outspike-cli.exe"
     if (-not (Test-Path -LiteralPath $exePath)) {
         throw "Expected release executable was not produced: $exePath"
     }
+    if (-not (Test-Path -LiteralPath $cliExePath)) {
+        throw "Expected CLI release executable was not produced: $cliExePath"
+    }
     $sizeMb = [Math]::Round((Get-Item -LiteralPath $exePath).Length / 1MB, 2)
-    Write-Host "Built $exePath ($sizeMb MB)"
+    $cliSizeMb = [Math]::Round((Get-Item -LiteralPath $cliExePath).Length / 1MB, 2)
+    Write-Host "Built $exePath ($sizeMb MB) and $cliExePath ($cliSizeMb MB)"
 
     # Optional static CRT import check when dumpbin.exe is available in the developer shell
     $dumpbin = Get-Command dumpbin.exe -ErrorAction SilentlyContinue
     if ($null -ne $dumpbin) {
-        $imports = & $dumpbin.Source /nologo /dependents $exePath
-        if ($LASTEXITCODE -eq 0) {
-            $badDlls = $imports | Select-String -Pattern "VCRUNTIME140|MSVCP140" -SimpleMatch:$false
-            if ($null -ne $badDlls) {
-                throw "Static CRT violation: outspike.exe unexpectedly depends on dynamic VC++ runtime DLLs:`n$badDlls"
+        foreach ($binToCheck in @($exePath, $cliExePath)) {
+            $imports = & $dumpbin.Source /nologo /dependents $binToCheck
+            if ($LASTEXITCODE -eq 0) {
+                $badDlls = $imports | Select-String -Pattern "VCRUNTIME140|MSVCP140" -SimpleMatch:$false
+                if ($null -ne $badDlls) {
+                    throw "Static CRT violation: $binToCheck unexpectedly depends on dynamic VC++ runtime DLLs:`n$badDlls"
+                }
             }
-            Write-Host "Verified static CRT imports via dumpbin (zero VCRUNTIME140/MSVCP140 dependency)."
         }
+        Write-Host "Verified static CRT imports via dumpbin (zero VCRUNTIME140/MSVCP140 dependency)."
     }
 
     # 3. Deterministic first-frame GPU smoke check (WIN-BC-04)
@@ -190,6 +197,7 @@ try {
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
     Copy-Item -LiteralPath $exePath -Destination $stageDir
+    Copy-Item -LiteralPath $cliExePath -Destination $stageDir
     foreach ($doc in @("LICENSE-MIT", "LICENSE-APACHE", "README.md")) {
         $docPath = Join-Path $repoRoot $doc
         if (Test-Path -LiteralPath $docPath) {

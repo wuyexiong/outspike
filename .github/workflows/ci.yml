@@ -10,6 +10,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: "1.100.0"
@@ -65,12 +68,13 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          OUTSPIKE_CONFIG_DIR="$(mktemp -d)" cargo test --workspace
+          OUTSPIKE_DISABLE_KEYCHAIN=1 OUTSPIKE_CONFIG_DIR="$(mktemp -d)" cargo test --workspace
       - name: Workspace Unit & Headless UI Tests (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $tmp = Join-Path $env:RUNNER_TEMP "outspike-ci-test"
           New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $env:OUTSPIKE_DISABLE_KEYCHAIN = "1"
           $env:OUTSPIKE_CONFIG_DIR = $tmp
           cargo test --workspace

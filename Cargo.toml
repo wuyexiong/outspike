@@ -193,9 +193,10 @@ copyright = "Copyright (c) 2026 Outspike Contributors. MIT OR Apache-2.0."
 name = "outspike"
 section = "utility"
 priority = "optional"
-depends = "$auto, libxkbcommon-x11-0"
+depends = "$auto, libxkbcommon-x11-0, libvulkan1, ca-certificates"
 assets = [
     ["target/release/outspike", "usr/bin/", "755"],
+    ["target/release/outspike-cli", "usr/bin/", "755"],
     ["assets/outspike.desktop", "usr/share/applications/outspike.desktop", "644"],
     ["assets/icon.png", "usr/share/icons/hicolor/512x512/apps/outspike.png", "644"],
 ]

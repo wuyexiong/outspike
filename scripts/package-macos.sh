@@ -24,10 +24,14 @@ if ! command -v cargo-bundle >/dev/null 2>&1; then
   cargo install --locked cargo-bundle@0.11.0
 fi
 
-# 2. Build LTO-optimized macOS .app bundle
+# 2. Build LTO-optimized macOS .app bundle + companion headless outspike-cli binary
 cargo bundle --release --target "${TARGET}"
+cargo build -p outspike-cli --release --target "${TARGET}"
 APP_DIR="target/${TARGET}/release/bundle/osx/${APP_NAME}.app"
 test -d "${APP_DIR}"
+cp "target/${TARGET}/release/outspike-cli" "${APP_DIR}/Contents/MacOS/outspike-cli"
+chmod 755 "${APP_DIR}/Contents/MacOS/outspike-cli"
+
 plutil -replace NSDownloadsFolderUsageDescription -string \
   "Outspike exports filtered YouTube outlier CSV and JSON reports directly to your Downloads folder." \
   "${APP_DIR}/Contents/Info.plist"
@@ -41,18 +45,30 @@ cp assets/icons/*.icns "${APP_DIR}/Contents/Resources/Icons/"
 rm -rf "${APP_DIR}/Icon"$'\r'
 xattr -cr "${APP_DIR}"
 
-# 3. Run first-frame GPU smoke check in isolated temporary config directory
-if [ "${SKIP_SMOKE}" != "1" ]; then
+# 3. Run first-frame GPU smoke check when host architecture can execute TARGET natively
+HOST_ARCH="$(uname -m)"
+CAN_EXEC_TARGET="0"
+if [ "${HOST_ARCH}" = "arm64" ]; then
+  # Apple Silicon can execute arm64 natively (x86_64 requires Rosetta, so only force native match)
+  if [ "${TARGET}" = "aarch64-apple-darwin" ]; then
+    CAN_EXEC_TARGET="1"
+  fi
+elif [ "${HOST_ARCH}" = "x86_64" ] && [ "${TARGET}" = "x86_64-apple-darwin" ]; then
+  CAN_EXEC_TARGET="1"
+fi
+
+if [ "${SKIP_SMOKE}" != "1" ] && [ "${CAN_EXEC_TARGET}" = "1" ]; then
   SMOKE_TMP_DIR="$(mktemp -d)"
   trap 'rm -rf "${SMOKE_TMP_DIR}"' EXIT
   SMOKE_OUT="$(
     OUTSPIKE_SMOKE_TEST=1 \
+    OUTSPIKE_DISABLE_KEYCHAIN=1 \
     OUTSPIKE_CONFIG_DIR="${SMOKE_TMP_DIR}" \
       "target/${TARGET}/release/outspike"
   )"
   grep -q "OUTSPIKE_SMOKE_OK" <<<"${SMOKE_OUT}"
 else
-  echo "Skipping first-frame GPU smoke test (--skip-smoke / OUTSPIKE_SKIP_SMOKE=1)."
+  echo "Skipping first-frame GPU smoke test (skip=${SKIP_SMOKE}, host=${HOST_ARCH}, target=${TARGET})."
 fi
 
 # 4. Sign .app (Developer ID when MACOS_CERT_NAME is set, ad-hoc '-' locally)
@@ -89,6 +105,10 @@ if command -v create-dmg >/dev/null 2>&1; then
   create-dmg "${CREATE_DMG_ARGS[@]}" "${DMG_PATH}" "${APP_DIR}"
 else
   hdiutil create -volname "${APP_NAME}" -srcfolder "${APP_DIR}" -ov -format ULMO "${DMG_PATH}"
+fi
+
+if [ "${SIGN_ID}" != "-" ]; then
+  codesign --force --verbose --timestamp --sign "${SIGN_ID}" "${DMG_PATH}"
 fi
 
 (cd dist && shasum -a 256 "${DMG_BASENAME}" > "${DMG_BASENAME}.sha256")
