@@ -524,7 +524,24 @@ pub fn run_four_stage_funnel_with_client_and_progress(
         if ch_info.uploads_playlist.is_empty() {
             continue;
         }
-        let (vids, spend) = client.playlist_items_list(&ch_info.uploads_playlist, 15, cache)?;
+        let (vids, spend) = match client.playlist_items_list(&ch_info.uploads_playlist, 15, cache) {
+            Ok(res) => res,
+            Err(crate::CoreError::YoutubeApi {
+                status, ref reason, ..
+            }) if matches!(status, 400 | 403 | 404)
+                && !super::client::is_global_youtube_api_failure(status, reason) =>
+            {
+                let mut degraded_spend = QuotaSpendEntry {
+                    endpoint: "playlistItems".to_owned(),
+                    units: 1,
+                    created_at_unix: now_utc.timestamp(),
+                    persisted: false,
+                };
+                cache.record_live_spend(&mut degraded_spend);
+                (Vec::new(), Some(degraded_spend))
+            }
+            Err(err) => return Err(err),
+        };
         if let Some(s) = spend {
             spent_entries.push(s);
         }

@@ -301,3 +301,43 @@ fn study_notes_enforce_zero_emoji_and_watchlist_refresh_merge_never_resurrects_d
     assert_eq!(current[0].group_name, "Renamed Group");
     Ok(())
 }
+
+#[test]
+fn open_db_heals_stale_uncustomized_builtin_pack_seeds_even_when_user_version_matches() -> TestResult
+{
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+    paths.ensure_dirs()?;
+    let db_path = paths.sqlite_db_path();
+
+    {
+        let conn = open_db(&db_path)?;
+        // Customize `tech_ai` (`seeds_customized = 1`), while simulating an older v0.2.0 binary
+        // overwriting uncustomized `indie_saas` (`seeds_customized = 0`) without touching `PRAGMA user_version`.
+        conn.execute(
+            "UPDATE niche_packs
+             SET fresh_queries_json = '[\"custom_ai_seed\"]', seeds_customized = 1
+             WHERE id = 'tech_ai'",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE niche_packs
+             SET fresh_queries_json = '[\"stale_v020_seed\"]'
+             WHERE id = 'indie_saas' AND seeds_customized = 0",
+            [],
+        )?;
+    }
+
+    // Re-opening must detect stale uncustomized built-in seeds and heal `indie_saas` while preserving `tech_ai`.
+    let reopened = open_db(&db_path)?;
+    let indie = outspike_storage::db::get_niche_pack(&reopened, "indie_saas")?
+        .ok_or("indie_saas pack missing")?;
+    let expected_factory = outspike_core::niche_presets::find_builtin_pack("indie_saas")
+        .ok_or("factory indie_saas missing")?;
+    assert_eq!(indie.fresh_queries, expected_factory.fresh_queries);
+
+    let tech = outspike_storage::db::get_niche_pack(&reopened, "tech_ai")?
+        .ok_or("tech_ai pack missing")?;
+    assert_eq!(tech.fresh_queries, vec!["custom_ai_seed".to_owned()]);
+    Ok(())
+}

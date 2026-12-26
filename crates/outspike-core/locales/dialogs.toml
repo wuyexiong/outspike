@@ -410,6 +410,13 @@ zh_tw = "官方每日免費贈送 10,000 點額度（太平洋午夜重置），
 ja = "毎日 10,000 単位の無料枠（太平洋時間0時リセット）。{vault_name} に暗号化保存（{env_var} 環境変数も対応）。"
 ko = "매일 무료 10,000 할당량 유닛 제공(태평양 자정 초기화). {vault_name}에 암호화 보관({env_var} 환경 변수 지원)."
 
+[settings_vault_decrypt_banner]
+en = "Existing local encrypted API key could not be unlocked on this device. Paste your YouTube Data API v3 Key below and click Save to replace it."
+zh_cn = "检测到本地旧加密密钥无法在当前环境解锁，请在下方重新粘贴 YouTube Data API v3 密钥并点击保存以覆盖修复。"
+zh_tw = "偵測到本機舊加密金鑰無法在目前環境解鎖，請在下方重新貼上 YouTube Data API v3 金鑰並點擊儲存以覆蓋修復。"
+ja = "既存の暗号化 API キーをこの環境で復号できませんでした。下に YouTube Data API v3 キーを貼り付けて保存し、上書き修復してください。"
+ko = "기존 암호화된 API 키를 현재 환경에서 복호화할 수 없습니다. 아래에 YouTube Data API v3 키를 다시 붙여넣고 저장하여 복구하세요."
+
 [settings_proxy_desc]
 en = "Leave empty to auto-follow OS proxy (env vars & macOS/Windows manual system proxy; PAC scripts unsupported). Enter 'none' for direct connection."
 zh_cn = "留空自动跟随系统代理（支持环境变量与 macOS/Windows 系统手动代理，不含 PAC 脚本）；填入 none 强制直连。"

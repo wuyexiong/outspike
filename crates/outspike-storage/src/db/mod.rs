@@ -217,7 +217,7 @@ fn target_schema_user_version() -> i32 {
     use std::sync::OnceLock;
     static VERSION: OnceLock<i32> = OnceLock::new();
     *VERSION.get_or_init(|| {
-        const SCHEMA_REV: u32 = 3;
+        const SCHEMA_REV: u32 = 4;
         let mut hash: u32 = 0x811c_9dc5;
         for pack in outspike_core::niche_presets::builtin_niche_packs() {
             for b in pack.id.bytes() {
@@ -234,6 +234,57 @@ fn target_schema_user_version() -> i32 {
         let fingerprint20 = (hash & 0x000F_FFFF).max(1);
         i32::try_from((SCHEMA_REV << 20) | fingerprint20).unwrap_or(1)
     })
+}
+
+fn expected_indie_saas_seed_jsons() -> &'static (String, String) {
+    use std::sync::OnceLock;
+    static EXPECTED: OnceLock<(String, String)> = OnceLock::new();
+    EXPECTED.get_or_init(|| {
+        outspike_core::niche_presets::find_builtin_pack(
+            outspike_core::niche_presets::PACK_INDIE_SAAS,
+        )
+        .map_or_else(
+            || ("[]".to_owned(), "[]".to_owned()),
+            |p| {
+                (
+                    serde_json::to_string(&p.queries).unwrap_or_default(),
+                    serde_json::to_string(&p.fresh_queries).unwrap_or_default(),
+                )
+            },
+        )
+    })
+}
+
+/// Fast single-row primary-key check verifying uncustomized built-in dual-track seeds were not
+/// overwritten by an older binary sharing the SQLite file without resetting `PRAGMA user_version`.
+fn builtin_seeds_in_sync(conn: &Connection) -> bool {
+    use rusqlite::OptionalExtension as _;
+    let Ok(row) = conn
+        .query_row(
+            "SELECT queries_json, fresh_queries_json, seeds_customized
+             FROM niche_packs
+             WHERE id = ?1 AND is_builtin = 1",
+            [outspike_core::niche_presets::PACK_INDIE_SAAS],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
+        )
+        .optional()
+    else {
+        return false;
+    };
+    let Some((queries_json, fresh_json, customized)) = row else {
+        return false;
+    };
+    if customized != 0 {
+        return true;
+    }
+    let (exp_q, exp_f) = expected_indie_saas_seed_jsons();
+    queries_json == *exp_q && fresh_json == *exp_f
 }
 
 /// Applies `busy_timeout` BEFORE `journal_mode = WAL`, and gates DDL, idempotent column migrations,
@@ -262,7 +313,7 @@ pub fn init_connection(conn: &Connection) -> StorageResult<()> {
         )
         .is_ok_and(|cnt| cnt == 3);
 
-    if current_ver == target_ver && has_core_tables {
+    if current_ver == target_ver && has_core_tables && builtin_seeds_in_sync(conn) {
         return Ok(());
     }
 

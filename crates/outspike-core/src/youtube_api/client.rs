@@ -166,6 +166,33 @@ fn parse_youtube_error(status: u16, body: &str, api_key: &str) -> CoreError {
     }
 }
 
+/// Returns `true` when a YouTube Data API v3 failure reflects a global key, quota, rate-limit,
+/// proxy, or server error that must abort multi-channel scans immediately rather than degrading
+/// a single channel's `playlistItems.list` baseline.
+pub(super) fn is_global_youtube_api_failure(status: u16, reason: &str) -> bool {
+    status == 401
+        || status == 429
+        || status >= 500
+        || reason == "http_error"
+        || matches!(
+            reason,
+            "quotaExceeded"
+                | "dailyLimitExceeded"
+                | "dailyLimitExceededUnreg"
+                | "rateLimitExceeded"
+                | "userRateLimitExceeded"
+                | "concurrentLimitExceeded"
+                | "keyInvalid"
+                | "keyExpired"
+                | "accessNotConfigured"
+                | "ipRefererBlocked"
+                | "sslRequired"
+                | "authError"
+                | "unauthorized"
+                | "insufficientPermissions"
+        )
+}
+
 // ── Strongly-Typed YouTube Data API v3 Wire Payloads ──
 
 #[derive(Debug, Deserialize)]
@@ -438,10 +465,11 @@ impl<'a> YouTubeApiClient<'a> {
     ) -> CoreResult<(Vec<String>, Option<QuotaSpendEntry>)> {
         let capped = max_results.clamp(1, 50).to_string();
         let norm_lang = lang.trim().to_ascii_lowercase();
-        let rel_lang = if norm_lang.is_empty() || norm_lang == "any" {
-            ""
-        } else {
-            norm_lang.as_str()
+        let rel_lang = match norm_lang.as_str() {
+            "" | "any" => "",
+            "zh-cn" | "zh_cn" | "zh-sg" | "zh-hans" => "zh-Hans",
+            "zh-tw" | "zh_tw" | "zh-hk" | "zh-mo" | "zh-hant" => "zh-Hant",
+            other => other,
         };
 
         let params = [
@@ -577,12 +605,15 @@ impl<'a> YouTubeApiClient<'a> {
                 Err(CoreError::YoutubeApi {
                     status, ref reason, ..
                 }) if (status == 404 && reason != "http_error")
+                    || (status == 400 && reason == "playlistOperationUnsupported")
                     || (status == 403
                         && matches!(
                             reason.as_str(),
                             "playlistItemsNotAccessible"
                                 | "channelSuspended"
                                 | "channelClosed"
+                                | "accountSuspended"
+                                | "accountClosed"
                                 | "playlistForbidden"
                         )) =>
                 {

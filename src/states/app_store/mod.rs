@@ -614,6 +614,29 @@ impl AppStore {
         self.auto_network_fetch
     }
 
+    /// Translates background storage/API errors into localized UI copy and resets `has_api_key`
+    /// whenever the local encrypted vault fails AEAD decryption (`StorageError::Crypto`).
+    pub(super) fn resolve_background_job_error(
+        &mut self,
+        err: &anyhow::Error,
+        cred_epoch: u64,
+    ) -> SharedString {
+        if matches!(
+            err.downcast_ref::<outspike_storage::StorageError>(),
+            Some(outspike_storage::StorageError::Crypto(_))
+        ) {
+            if self.credentials_epoch == cred_epoch {
+                self.has_api_key = false;
+            }
+            return outspike_core::i18n::tr::radar::toast_vault_decrypt_failed(
+                self.locale,
+                outspike_core::i18n::PRIMARY_MOD,
+            )
+            .into();
+        }
+        format!("{err:#}").into()
+    }
+
     fn spawn_initial_hydration(
         paths: AppPaths,
         clear_epoch: u64,

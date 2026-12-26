@@ -510,9 +510,10 @@ impl AppStore {
                         });
                     }
                     Err(err) => {
+                        let message = store.resolve_background_job_error(&err, cred_epoch);
                         cx.emit(StoreEvent::Notify {
                             kind: NotificationType::Error,
-                            message: format!("{err:#}").into(),
+                            message,
                         });
                     }
                 }

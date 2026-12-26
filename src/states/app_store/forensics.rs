@@ -535,7 +535,8 @@ impl AppStore {
                         store.comments_state = CommentsLoadState::MissingApiKey;
                     }
                     Err(err) => {
-                        store.comments_state = CommentsLoadState::Failed(format!("{err:#}").into());
+                        let msg = store.resolve_background_job_error(&err, cred_epoch);
+                        store.comments_state = CommentsLoadState::Failed(msg);
                     }
                 }
                 cx.notify();

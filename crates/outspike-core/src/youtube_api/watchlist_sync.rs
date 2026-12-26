@@ -234,7 +234,24 @@ pub fn refresh_watchlist_channels_with_client(
             continue;
         }
         let (vids, pl_spend) =
-            client.playlist_items_list(&meta.uploads_playlist, capped_uploads, cache)?;
+            match client.playlist_items_list(&meta.uploads_playlist, capped_uploads, cache) {
+                Ok(res) => res,
+                Err(crate::CoreError::YoutubeApi {
+                    status, ref reason, ..
+                }) if matches!(status, 400 | 403 | 404)
+                    && !super::client::is_global_youtube_api_failure(status, reason) =>
+                {
+                    let mut degraded_spend = QuotaSpendEntry {
+                        endpoint: "playlistItems".to_owned(),
+                        units: 1,
+                        created_at_unix: now_utc.timestamp(),
+                        persisted: false,
+                    };
+                    cache.record_live_spend(&mut degraded_spend);
+                    (Vec::new(), Some(degraded_spend))
+                }
+                Err(err) => return Err(err),
+            };
         if let Some(s) = pl_spend {
             spends.push(s);
         }

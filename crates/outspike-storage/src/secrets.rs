@@ -154,41 +154,52 @@ fn detect_hardware_machine_id() -> Option<String> {
     }
 }
 
-/// Environment-variable-agnostic user identity normalization so secrets saved in the desktop GUI
-/// decrypt identically under `cron`, `launchd`, `systemd`, or Git Bash / MSYS2 (`USER` vs `LOGNAME` vs `USERNAME`).
-fn detect_canonical_user_identity() -> String {
-    let vars: &[&str] = if cfg!(windows) {
-        &["USERNAME", "USER", "LOGNAME"]
-    } else {
-        &["USER", "LOGNAME", "USERNAME"]
-    };
+/// Resolves the canonical OS account name across interactive shells, desktop LaunchServices/Explorer,
+/// `cron`/`launchd`/`systemd`, and Git Bash/MSYS2 (`USER` / `LOGNAME` / `USERNAME` / home dir basename).
+fn resolve_os_account_name(vars: &[&str], home_vars: &[&str]) -> Option<String> {
     for &var in vars {
         if let Ok(val) = std::env::var(var) {
             let trimmed = val.trim();
             if !trimmed.is_empty() {
-                return if cfg!(windows) {
-                    trimmed.to_ascii_lowercase()
-                } else {
-                    trimmed.to_owned()
-                };
+                return Some(trimmed.to_owned());
             }
         }
     }
-    for home_var in ["HOME", "USERPROFILE"] {
+    for &home_var in home_vars {
         if let Ok(val) = std::env::var(home_var)
             && let Some(name) = Path::new(val.trim()).file_name().and_then(|s| s.to_str())
         {
             let trimmed = name.trim();
             if !trimmed.is_empty() {
-                return if cfg!(windows) {
-                    trimmed.to_ascii_lowercase()
-                } else {
-                    trimmed.to_owned()
-                };
+                return Some(trimmed.to_owned());
             }
         }
     }
-    "default-user".to_owned()
+    None
+}
+
+fn format_canonical_user_identity_for_os(account: Option<&str>, is_windows: bool) -> String {
+    let Some(raw) = account.map(str::trim).filter(|s| !s.is_empty()) else {
+        return "default-user".to_owned();
+    };
+    if is_windows {
+        format!("USERNAME={raw}")
+    } else {
+        format!("USER={raw}")
+    }
+}
+
+/// Environment-variable-agnostic user identity normalization that remains 100% wire-compatible
+/// with v0.1.1--v0.2.1 desktop bundles (`USER=<name>` on Unix, `USERNAME=<name>` on Windows)
+/// while decrypting identically under `cron`, `launchd`, `systemd`, or Git Bash / MSYS2.
+fn detect_canonical_user_identity() -> String {
+    let (vars, home_vars): (&[&str], &[&str]) = if cfg!(windows) {
+        (&["USERNAME", "USER", "LOGNAME"], &["USERPROFILE", "HOME"])
+    } else {
+        (&["USER", "LOGNAME", "USERNAME"], &["HOME", "USERPROFILE"])
+    };
+    let account = resolve_os_account_name(vars, home_vars);
+    format_canonical_user_identity_for_os(account.as_deref(), cfg!(windows))
 }
 
 fn detect_legacy_local_user_identity() -> String {
@@ -203,32 +214,59 @@ fn detect_legacy_local_user_identity() -> String {
     "default-user".to_owned()
 }
 
+fn format_ikm_for_user_token(hw: &str, user_token: &str) -> Vec<u8> {
+    format!(
+        "outspike:ikm:v1|os={}|hw={hw}|user={user_token}",
+        std::env::consts::OS
+    )
+    .into_bytes()
+}
+
 fn machine_binding_material() -> &'static [u8] {
     static MATERIAL: OnceLock<Vec<u8>> = OnceLock::new();
     MATERIAL
         .get_or_init(|| {
             let hw = detect_hardware_machine_id().unwrap_or_else(|| "fallback-host".to_owned());
             let user = detect_canonical_user_identity();
-            format!(
-                "outspike:ikm:v1|os={}|hw={hw}|user={user}",
-                std::env::consts::OS
-            )
-            .into_bytes()
+            format_ikm_for_user_token(&hw, &user)
         })
         .as_slice()
 }
 
-fn legacy_machine_binding_material() -> &'static [u8] {
-    static LEGACY_MATERIAL: OnceLock<Vec<u8>> = OnceLock::new();
-    LEGACY_MATERIAL
+/// Fallback key-material candidates covering:
+/// 1. Transitional bare-account envelopes (`user=<account>` / `user=<account_lower>`),
+/// 2. Case-folded Windows `USERNAME=<account_lower>` envelopes,
+/// 3. Pre-v0.2.2 raw env-order envelopes (`{first_var}={val}`, e.g. Git Bash `USER=` or `HOME=`).
+fn fallback_machine_binding_materials() -> &'static [Vec<u8>] {
+    static FALLBACKS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+    FALLBACKS
         .get_or_init(|| {
             let hw = detect_hardware_machine_id().unwrap_or_else(|| "fallback-host".to_owned());
-            let user = detect_legacy_local_user_identity();
-            format!(
-                "outspike:ikm:v1|os={}|hw={hw}|user={user}",
-                std::env::consts::OS
-            )
-            .into_bytes()
+            let primary = machine_binding_material();
+            let (vars, home_vars): (&[&str], &[&str]) = if cfg!(windows) {
+                (&["USERNAME", "USER", "LOGNAME"], &["USERPROFILE", "HOME"])
+            } else {
+                (&["USER", "LOGNAME", "USERNAME"], &["HOME", "USERPROFILE"])
+            };
+
+            let mut candidates: Vec<Vec<u8>> = Vec::with_capacity(4);
+            let mut push_unique = |token: &str| {
+                let ikm = format_ikm_for_user_token(&hw, token);
+                if ikm.as_slice() != primary && !candidates.contains(&ikm) {
+                    candidates.push(ikm);
+                }
+            };
+
+            if let Some(account) = resolve_os_account_name(vars, home_vars) {
+                let lower = account.to_ascii_lowercase();
+                push_unique(&account);
+                push_unique(&lower);
+                let lower_prefixed =
+                    format_canonical_user_identity_for_os(Some(&lower), cfg!(windows));
+                push_unique(&lower_prefixed);
+            }
+            push_unique(&detect_legacy_local_user_identity());
+            candidates
         })
         .as_slice()
 }
@@ -367,14 +405,20 @@ fn read_encrypted_secret_file(path: &Path) -> StorageResult<String> {
     }
 
     if trimmed.starts_with(VAULT_ENVELOPE_PREFIX) {
-        if let Ok(secret) = decrypt_secret_with_key_material(trimmed, machine_binding_material()) {
-            return Ok(secret);
+        let primary_err =
+            match decrypt_secret_with_key_material(trimmed, machine_binding_material()) {
+                Ok(secret) => return Ok(secret),
+                Err(err) => err,
+            };
+        // Seamless auto-healing migration from transitional bare-user or pre-v0.2.2 env-order HKDF bindings
+        // back into the canonical v0.2.x-compatible `USER=<name>` / `USERNAME=<name>` envelope.
+        for candidate in fallback_machine_binding_materials() {
+            if let Ok(legacy_secret) = decrypt_secret_with_key_material(trimmed, candidate) {
+                let _ = write_encrypted_secret_file(path, &legacy_secret);
+                return Ok(legacy_secret);
+            }
         }
-        // Seamless one-time migration from pre-v0.2.2 `VAR=user` HKDF user binding to canonical user binding.
-        let legacy_secret =
-            decrypt_secret_with_key_material(trimmed, legacy_machine_binding_material())?;
-        let _ = write_encrypted_secret_file(path, &legacy_secret);
-        return Ok(legacy_secret);
+        return Err(primary_err);
     }
 
     if trimmed.starts_with("outspike-aead-") {
@@ -637,5 +681,58 @@ mod tests {
             Some("1a2b3c4d-5e6f-7890-abcd-ef1234567890")
         );
         assert_eq!(parse_windows_machine_guid("ERROR: not found"), None);
+    }
+
+    #[test]
+    fn canonical_user_identity_preserves_v02_prefix_and_heals_bare_account_envelopes() {
+        assert_eq!(
+            format_canonical_user_identity_for_os(Some("alice"), false),
+            "USER=alice"
+        );
+        assert_eq!(
+            format_canonical_user_identity_for_os(Some("Alice"), true),
+            "USERNAME=Alice"
+        );
+        assert_eq!(
+            format_canonical_user_identity_for_os(Some("   "), false),
+            "default-user"
+        );
+        assert_eq!(
+            format_canonical_user_identity_for_os(None, true),
+            "default-user"
+        );
+
+        // Simulate a `.youtube_api_key` written by the transitional bare-account IKM (`user=<account>`)
+        // and verify `read_encrypted_secret_file` decrypts it and re-seals with canonical `USER=`/`USERNAME=`.
+        let (vars, home_vars): (&[&str], &[&str]) = if cfg!(windows) {
+            (&["USERNAME", "USER", "LOGNAME"], &["USERPROFILE", "HOME"])
+        } else {
+            (&["USER", "LOGNAME", "USERNAME"], &["HOME", "USERPROFILE"])
+        };
+        if let Some(account) = resolve_os_account_name(vars, home_vars) {
+            let hw = detect_hardware_machine_id().unwrap_or_else(|| "fallback-host".to_owned());
+            let bare_ikm = format_ikm_for_user_token(&hw, &account);
+            let temp = tempfile::TempDir::new().unwrap_or_else(|e| panic!("tempdir: {e}"));
+            let secret_path = temp.path().join(".youtube_api_key");
+            let transitional_env =
+                encrypt_secret_with_key_material("AIzaSyBareHealTest77", &bare_ikm)
+                    .unwrap_or_else(|e| panic!("seal bare ikm: {e}"));
+            std::fs::write(&secret_path, format!("{transitional_env}\n"))
+                .unwrap_or_else(|e| panic!("write transitional secret: {e}"));
+
+            let recovered = read_encrypted_secret_file(&secret_path)
+                .unwrap_or_else(|e| panic!("auto-heal read failed: {e}"));
+            assert_eq!(recovered, "AIzaSyBareHealTest77");
+
+            // After auto-healing, primary v0.2.x-compatible `machine_binding_material()` must open directly!
+            let healed_disk = std::fs::read_to_string(&secret_path)
+                .unwrap_or_else(|e| panic!("read healed file: {e}"));
+            let direct_open =
+                decrypt_secret_with_key_material(healed_disk.trim(), machine_binding_material())
+                    .unwrap_or_else(|e| {
+                        panic!("healed file must open with canonical v0.2 key: {e}")
+                    });
+            assert_eq!(direct_open, "AIzaSyBareHealTest77");
+        }
     }
 }

@@ -91,18 +91,20 @@ impl SettingsFormView {
         let paths = self.paths.clone();
         let env_key_active = self.env_key_active;
         cx.spawn_in(window, async move |this, cx| {
-            let (existing_key, measured_bytes) = cx
+            let (existing_key, vault_decrypt_failed, measured_bytes) = cx
                 .background_executor()
                 .spawn(async move {
-                    let secret = if env_key_active {
-                        None
+                    let (secret, decrypt_failed) = if env_key_active {
+                        (None, false)
                     } else {
-                        read_persisted_youtube_api_key_with_paths(&paths)
-                            .ok()
-                            .map(|(k, _)| k)
+                        match read_persisted_youtube_api_key_with_paths(&paths) {
+                            Ok((k, _)) => (Some(k), false),
+                            Err(outspike_storage::StorageError::Crypto(_)) => (None, true),
+                            Err(_) => (None, false),
+                        }
                     };
                     let bytes = measure_app_cache_bytes(&paths);
-                    (secret, bytes)
+                    (secret, decrypt_failed, bytes)
                 })
                 .await;
 
@@ -117,6 +119,13 @@ impl SettingsFormView {
                         input_handle.update(cx, |state, cx| {
                             state.set_value(secret, window, cx);
                         });
+                    }
+                } else if vault_decrypt_failed {
+                    form.had_stored_key = true;
+                    if form.save_error.is_none() && input_handle.read(cx).value().trim().is_empty()
+                    {
+                        form.save_error =
+                            Some(tr::dialogs::settings_vault_decrypt_banner(form.locale).into());
                     }
                 }
                 cx.notify();

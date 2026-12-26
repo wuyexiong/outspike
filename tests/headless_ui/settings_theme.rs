@@ -693,3 +693,111 @@ fn settings_dual_page_appearance_125_scale_and_six_exit_rollback_work(cx: &mut T
     #[cfg(target_os = "macos")]
     assert_eq!(persisted.app_icon, AppIcon::Obsidian);
 }
+
+#[gpui_kit::test]
+fn undecryptable_vault_surfaces_localized_recovery_in_scan_and_settings_dialog(
+    cx: &mut TestAppContext,
+) {
+    let _locale_guard = GLOBAL_LOCALE_LOCK
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_temp, paths, window, _ws) = mount_isolated_workspace(cx);
+
+    // Seed an undecryptable AEAD envelope (simulating cross-device copy or corrupted vault)
+    std::fs::write(
+        paths.fallback_secret_file_path(),
+        "outspike-aead-v1:AAAAcorrupted_payload_bytes!!!\n",
+    )
+    .unwrap_or_else(|e| panic!("seed corrupted vault: {e}"));
+
+    // 1. Switch to ZhCn + `最新热门` (`FreshBreakouts`), select a pack pill, and trigger live scan to hit vault decryption
+    let notifications: std::rc::Rc<std::cell::RefCell<Vec<String>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let notes_sink = std::rc::Rc::clone(&notifications);
+    let trigger_scan = cx.update_window(window.into(), |_, window, cx| {
+        let store_entity = cx.global::<GlobalStore>().entity();
+        cx.subscribe(
+            &store_entity,
+            move |_, ev: &outspike::states::StoreEvent, _| {
+                if let outspike::states::StoreEvent::Notify { message, .. } = ev {
+                    notes_sink.borrow_mut().push(message.to_string());
+                }
+            },
+        )
+        .detach();
+
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_locale(Locale::ZhCn, cx);
+            store.apply_saved_settings(&"none".into(), true, cx);
+        });
+        window.render_frame(cx);
+        window.click("sidebar-nav-fresh", cx);
+        window.render_frame(cx);
+        window.click("scope-pill-indie_saas", cx);
+        window.render_frame(cx);
+
+        GlobalStore::get(cx).update(cx, |store, cx| {
+            store.set_auto_network_fetch(true);
+            store.scout_active_pack(true, cx);
+        });
+    });
+    assert!(trigger_scan.is_ok());
+
+    cx.run_until_parked();
+
+    // Verify localized Chinese vault-recovery toast fired and `has_api_key` reset to false
+    let captured = notifications.borrow().clone();
+    assert!(
+        captured
+            .iter()
+            .any(|msg| msg.contains("本地加密 API 密钥库无法解锁")),
+        "expected localized vault recovery toast, got: {captured:?}"
+    );
+
+    // 2. Open SettingsDialog: verify `settings-save-error` banner prompts re-saving key and Save heals vault
+    let open_res = cx.update_window(window.into(), |_, window, cx| {
+        assert!(!cx.global::<GlobalStore>().read(cx).has_api_key);
+        GlobalStore::get(cx).update(cx, |store, _| store.set_auto_network_fetch(false));
+        let handle = open_settings_dialog_with_handle(window, cx);
+        window.render_frame(cx);
+        handle
+    });
+    let _form_entity = open_res.unwrap_or_else(|e| panic!("open settings: {e}"));
+    cx.run_until_parked();
+
+    let type_res = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("settings-save-error").is_some(),
+            "SettingsDialog must display recovery banner when local vault cannot be decrypted"
+        );
+
+        // Paste fresh valid key -> InputEvent::Change clears recovery banner
+        window.click("settings-api-key", cx);
+        window.input("AIzaSyHealedVaultKey888999", cx);
+    });
+    assert!(type_res.is_ok());
+    cx.run_until_parked();
+
+    let heal_res = cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("settings-save-error").is_none(),
+            "typing a new API key must clear the vault recovery error banner"
+        );
+
+        window.click("save-settings", cx);
+        window.render_frame(cx);
+        assert!(!window.has_active_dialog(cx));
+    });
+    assert!(heal_res.is_ok());
+    cx.run_until_parked();
+
+    let healed_key =
+        outspike::storage::secrets::read_youtube_api_key_with_paths_and_env(&paths, None)
+            .unwrap_or_else(|e| panic!("healed vault must decrypt cleanly: {e}"));
+    assert_eq!(healed_key, "AIzaSyHealedVaultKey888999");
+
+    // Restore global English locale for subsequent tests
+    cx.update(|cx| outspike::sync_runtime_ui_locale(Locale::En, cx));
+}

@@ -707,3 +707,113 @@ fn socks5_remote_dns_upgrade_proxy_credential_redaction_and_playlist_403_safety_
     let _ = server.join();
     Ok(())
 }
+
+#[test]
+fn fresh_breakout_stage4_degrades_per_channel_private_playlist_but_propagates_quota_errors()
+-> TestResult {
+    use outspike_core::{
+        CoreError,
+        models::{NichePack, RadarMode, ScanParams},
+        youtube_api::run_four_stage_funnel_with_client,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+
+    // Run 1: Stage 1 (zh-CN -> zh-Hans normalized) + Stage 2 + Stage 3 + Stage 4 (403 forbidden private uploads playlist)
+    // Run 2: Stage 4 hits global 403 quotaExceeded -> must propagate immediately!
+    let server = std::thread::spawn(move || {
+        for idx in 0..8 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+
+                let (status, body) = if first_line.contains("/search?") {
+                    assert!(
+                        first_line.contains("order=viewCount"),
+                        "FreshBreakout 7d must request order=viewCount: {first_line}"
+                    );
+                    assert!(
+                        first_line.contains("relevanceLanguage=zh-Hans"),
+                        "zh-CN must normalize to relevanceLanguage=zh-Hans: {first_line}"
+                    );
+                    ("200 OK", r#"{"items":[{"id":{"videoId":"vid_fresh_01"}}]}"#)
+                } else if first_line.contains("/videos?") {
+                    (
+                        "200 OK",
+                        r#"{"items":[{"id":"vid_fresh_01","snippet":{"publishedAt":"2026-12-19T10:00:00Z","channelId":"UC_PRIV_PL_01","title":"Claude Code Agent Workflow","description":"Full breakdown","channelTitle":"Big Tech Studio"},"contentDetails":{"duration":"PT12M30S"},"statistics":{"viewCount":"85000","likeCount":"4200","commentCount":"310"}}]}"#,
+                    )
+                } else if first_line.contains("/channels?") {
+                    (
+                        "200 OK",
+                        r#"{"items":[{"id":"UC_PRIV_PL_01","snippet":{"title":"Big Tech Studio","customUrl":"@bigtechstudio"},"statistics":{"subscriberCount":"240000","hiddenSubscriberCount":false,"videoCount":"120"},"contentDetails":{"relatedPlaylists":{"uploads":"UU_PRIV_PL_01"}}}]}"#,
+                    )
+                } else if idx < 4 {
+                    (
+                        "403 Forbidden",
+                        r#"{"error":{"code":403,"message":"The caller does not have permission to access private uploads playlist.","errors":[{"reason":"forbidden"}]}}"#,
+                    )
+                } else {
+                    (
+                        "403 Forbidden",
+                        r#"{"error":{"code":403,"message":"The request cannot be completed because you have exceeded your quota.","errors":[{"reason":"quotaExceeded"}]}}"#,
+                    )
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+
+    let agent = build_proxied_agent("none")?;
+    let base_url = format!("http://{addr}/youtube/v3");
+    let client = YouTubeApiClient::new(&agent, "TEST_KEY")?.with_base_url(&base_url);
+    let now_utc = chrono::DateTime::parse_from_rfc3339("2026-12-20T12:00:00Z")?.with_timezone(&Utc);
+
+    let pack = NichePack {
+        id: "user_fresh_test".to_owned(),
+        name_en: "Fresh AI".to_owned(),
+        name_zh: "热门 AI".to_owned(),
+        icon: "Cpu".to_owned(),
+        queries: vec!["claude code".to_owned()],
+        fresh_queries: vec!["claude code".to_owned()],
+        default_lang: "zh-CN".to_owned(),
+        default_max_subs: 50_000,
+        is_builtin: false,
+        is_pinned: true,
+        sort_order: 100,
+        ..NichePack::default()
+    };
+    let filters = RadarMode::FreshBreakout.default_filter_spec();
+    let params = ScanParams::for_pack_with_mode(&pack, RadarMode::FreshBreakout, &filters, "zh-CN");
+
+    // 1. Per-channel 403 `forbidden` on `playlistItems.list` in Stage 4 degrades cleanly without aborting FreshBreakout scan
+    let mut cache_ok = MemoryApiCache::default();
+    let (outliers, spends) =
+        run_four_stage_funnel_with_client(&client, &pack, &params, now_utc, &mut cache_ok)?;
+    assert_eq!(outliers.len(), 1);
+    assert_eq!(outliers[0].video_id, "vid_fresh_01");
+    assert_eq!(spends.iter().map(|s| s.units).sum::<u32>(), 103);
+
+    // 2. Global 403 `quotaExceeded` in Stage 4 MUST still abort and propagate immediately
+    let mut cache_quota = MemoryApiCache::default();
+    let quota_res =
+        run_four_stage_funnel_with_client(&client, &pack, &params, now_utc, &mut cache_quota);
+    let _ = server.join();
+    assert!(matches!(
+        quota_res,
+        Err(CoreError::YoutubeApi {
+            status: 403,
+            ref reason,
+            ..
+        }) if reason == "quotaExceeded"
+    ));
+    Ok(())
+}

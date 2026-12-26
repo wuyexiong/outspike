@@ -1408,3 +1408,10 @@ zh_cn = "已恢复 {count} 个隐藏视频"
 zh_tw = "已恢復 {count} 部隱藏影片"
 ja = "非表示の動画 {count} 件を復元しました"
 ko = "숨겨진 동영상 {count}개를 복원했습니다"
+
+[toast_vault_decrypt_failed]
+en = "Unable to unlock local API key vault (device changed or vault corrupted). Press {mod_key}+, to re-save your YouTube API Key."
+zh_cn = "本地加密 API 密钥库无法解锁（可能跨设备迁移或文件损坏），请按 {mod_key}+, 打开设置重新粘贴并保存密钥。"
+zh_tw = "本機加密 API 金鑰庫無法解鎖（可能跨裝置遷移或檔案損毀），請按 {mod_key}+, 開啟設定重新貼上並儲存金鑰。"
+ja = "ローカルの暗号化 API キー保管庫を復号できません（端末変更または破損）。{mod_key}+, で設定を開きキーを再保存してください。"
+ko = "로컬 암호화 API 키 보관함을 잠금 해제할 수 없습니다(기기 변경 또는 파일 손상). {mod_key}+, 키로 설정을 열어 API 키를 다시 저장하세요."
