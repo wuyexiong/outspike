@@ -286,11 +286,8 @@ impl InspectorView {
             return;
         };
 
-        // Instant zero-alloc disk hit if this exact tile was already cropped earlier.
-        if let Ok(meta) = std::fs::metadata(&frame_path)
-            && meta.is_file()
-            && meta.len() > 0
-        {
+        // Instant zero-syscall RAM hit if this exact tile was already cropped in the current session.
+        if self.known_cropped_frames.contains(&frame_path) {
             self.strip_preview_video_id = Some(video_id);
             self.strip_preview_frame_key = Some(frame_key);
             self.strip_preview_frame_path = Some(frame_path);
@@ -313,6 +310,9 @@ impl InspectorView {
             let outcome: Result<Option<PathBuf>, String> = cx
                 .background_executor()
                 .spawn(async move {
+                    if std::fs::metadata(&frame_path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+                        return Ok(Some(frame_path));
+                    }
                     let local_sheet = if std::fs::metadata(&sheet_path)
                         .is_ok_and(|m| m.is_file() && m.len() > 0)
                     {
@@ -339,6 +339,9 @@ impl InspectorView {
                 .await;
 
             let _ = this.update(cx, |view, cx| {
+                if let Ok(Some(ref path)) = outcome {
+                    view.known_cropped_frames.insert(path.clone());
+                }
                 if view.storyboard_generation != request_gen {
                     return;
                 }
@@ -393,8 +396,23 @@ impl InspectorView {
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
 
-        let bins =
-            build_film_study_strip_bins(video.duration_sec, heatmap, chapters, comment_insights);
+        let cached_bins = self
+            .cached_script_forensics
+            .as_ref()
+            .filter(|c| c.key.0 == video.video_id)
+            .map(|c| std::sync::Arc::clone(&c.film_strip_bins));
+        let owned_bins;
+        let bins: &[FilmStudyBin] = if let Some(ref arc_bins) = cached_bins {
+            arc_bins
+        } else {
+            owned_bins = build_film_study_strip_bins(
+                video.duration_sec,
+                heatmap,
+                chapters,
+                comment_insights,
+            );
+            &owned_bins
+        };
 
         // Choose active hovered/pinned bin, or default highlight the highest replay bin for instant glanceability
         let default_peak_idx = bins
@@ -767,7 +785,8 @@ impl InspectorView {
                                                         }),
                                                 )
                                                 .child({
-                                                    let vid_for_strip = video.clone();
+                                                    let vid_for_strip =
+                                                        std::sync::Arc::clone(snap.video_arc);
                                                     let strip_title =
                                                         inspector::prefill_strip_clip_title(
                                                             locale,

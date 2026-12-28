@@ -44,12 +44,23 @@ pub fn filter_transcript_segments<'a>(
     segments: &'a [TranscriptSegment],
     keyword: &str,
 ) -> (Vec<&'a TranscriptSegment>, Vec<&'a TranscriptSegment>) {
-    let needle = keyword.trim().to_lowercase();
+    let trimmed = keyword.trim();
+    if trimmed.is_empty() {
+        let hook = segments.iter().filter(|s| s.is_golden_hook).collect();
+        let full = segments.iter().collect();
+        return (hook, full);
+    }
+
+    let needle = if trimmed.is_ascii() {
+        trimmed.to_ascii_lowercase()
+    } else {
+        trimmed.to_lowercase()
+    };
     let ts_window_target = parse_timestamp_token(needle.trim_matches(['[', ']']));
+    let needle_looks_like_ts = needle
+        .bytes()
+        .any(|b| b.is_ascii_digit() || b == b':' || b == b'[' || b == b']');
     let matches_kw = |seg: &&TranscriptSegment| {
-        if needle.is_empty() {
-            return true;
-        }
         if let Some(target_sec) = ts_window_target {
             let target = f64::from(target_sec);
             let seg_end = seg.start_sec + seg.duration_sec.max(2.0);
@@ -57,7 +68,8 @@ pub fn filter_transcript_segments<'a>(
                 return true;
             }
         }
-        seg.text.to_lowercase().contains(&needle) || seg.timestamp_label().contains(&needle)
+        outspike_core::scoring::contains_case_insensitive_fast(&seg.text, &needle)
+            || (needle_looks_like_ts && seg.timestamp_label().contains(&needle))
     };
 
     let hook = segments
@@ -72,12 +84,70 @@ pub fn filter_transcript_segments<'a>(
 impl InspectorView {
     // ── Tab 3 · Retention, StoryBlueprint & Timeline Script (0-Quota) ──
 
+    fn ensure_cached_script_forensics(
+        &mut self,
+        snap: &InspectorVideoSnapshot<'_>,
+    ) -> (
+        std::sync::Arc<[outspike_core::forensics::VideoChapter]>,
+        std::sync::Arc<outspike_core::forensics::CommentInsights>,
+        std::sync::Arc<[super::FilmStudyBin]>,
+    ) {
+        let video = snap.video;
+        let forensics_ts = snap.forensics.map(|f| f.fetched_at_unix);
+        let key = (
+            video.video_id.clone(),
+            snap.materials_revision,
+            forensics_ts,
+        );
+        if let Some(ref cached) = self.cached_script_forensics
+            && cached.key == key
+        {
+            return (
+                std::sync::Arc::clone(&cached.chapters),
+                std::sync::Arc::clone(&cached.comment_insights),
+                std::sync::Arc::clone(&cached.film_strip_bins),
+            );
+        }
+
+        let chapters_vec = {
+            let parsed = parse_description_chapters(&video.description, Some(video.duration_sec));
+            if parsed.is_empty() {
+                snap.forensics.map_or_else(Vec::new, |f| f.chapters.clone())
+            } else {
+                parsed
+            }
+        };
+        let comments_slice: &[HotComment] = snap.materials.map_or(&[], |m| m.comments.as_slice());
+        let insights = extract_comment_insights(comments_slice, Some(video.duration_sec));
+        let heatmap = snap.forensics.and_then(|f| f.heatmap.as_ref());
+        let bins = super::build_film_study_strip_bins(
+            video.duration_sec,
+            heatmap,
+            &chapters_vec,
+            &insights,
+        );
+
+        let chapters: std::sync::Arc<[outspike_core::forensics::VideoChapter]> =
+            std::sync::Arc::from(chapters_vec);
+        let comment_insights = std::sync::Arc::new(insights);
+        let film_strip_bins: std::sync::Arc<[super::FilmStudyBin]> = std::sync::Arc::from(bins);
+
+        self.cached_script_forensics = Some(super::CachedScriptForensics {
+            key,
+            chapters: std::sync::Arc::clone(&chapters),
+            comment_insights: std::sync::Arc::clone(&comment_insights),
+            film_strip_bins: std::sync::Arc::clone(&film_strip_bins),
+        });
+        (chapters, comment_insights, film_strip_bins)
+    }
+
     fn render_transcript_row(
-        video: &VideoOutlier,
+        video_arc: &std::sync::Arc<VideoOutlier>,
         seg: &TranscriptSegment,
         row_id: SharedString,
         rt: &InspectorRenderTheme<'_>,
     ) -> impl IntoElement {
+        let video = video_arc.as_ref();
         let locale = rt.locale;
         let pal = rt.pal;
         let ts_label = seg.timestamp_label();
@@ -88,7 +158,7 @@ impl InspectorView {
         let line_to_copy = format!("[{ts_label}] {}", seg.text);
         let toast_label = inspector::toast_copied_transcript_line(locale, &ts_label);
 
-        let vid_for_clip = video.clone();
+        let vid_for_clip = std::sync::Arc::clone(video_arc);
         let clip_kind = if seg.is_golden_hook {
             SwipeAtomKind::Hook
         } else {
@@ -188,31 +258,30 @@ impl InspectorView {
     }
 
     pub(super) fn render_script_tab(
-        &self,
+        &mut self,
         snap: &InspectorVideoSnapshot<'_>,
         rt: &InspectorRenderTheme<'_>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let video = snap.video;
+        let video_arc = snap.video_arc;
         let transcript_state = snap.transcript_state;
         let materials = snap.materials;
         let forensics = snap.forensics;
         let locale = rt.locale;
         let mono_font = rt.mono_font.clone();
         let pal = rt.pal;
-        let chapters = {
-            let parsed = parse_description_chapters(&video.description, Some(video.duration_sec));
-            if parsed.is_empty() {
-                forensics.map_or_else(Vec::new, |f| f.chapters.clone())
-            } else {
-                parsed
-            }
-        };
-        let comments_slice: &[HotComment] = materials.map_or(&[], |m| m.comments.as_slice());
-        let comment_insights = extract_comment_insights(comments_slice, Some(video.duration_sec));
+        let (chapters, comment_insights, _) = self.ensure_cached_script_forensics(snap);
         let transcript_slice: &[TranscriptSegment] =
             materials.map_or(&[], |m| m.transcript.as_slice());
         let is_loaded = matches!(transcript_state, TranscriptLoadState::Loaded { .. });
+        let filtered_pair = is_loaded.then(|| {
+            let filter_kw = self.transcript_filter_input.read(cx).value();
+            filter_transcript_segments(transcript_slice, filter_kw.as_ref())
+        });
+        let filtered_full_count = filtered_pair
+            .as_ref()
+            .map_or(0, |(_, full_segs)| full_segs.len());
 
         let right_transcript_column: gpui_kit::AnyElement = match transcript_state {
             TranscriptLoadState::Extracting => h_flex()
@@ -342,9 +411,7 @@ impl InspectorView {
 
             TranscriptLoadState::Loaded { .. } => {
                 let segments: &[TranscriptSegment] = transcript_slice;
-                let filter_kw = self.transcript_filter_input.read(cx).value();
-                let (hook_segs, full_segs) =
-                    filter_transcript_segments(segments, filter_kw.as_ref());
+                let (hook_segs, full_segs) = filtered_pair.unwrap_or_default();
                 let hook_only_raw: String = segments
                     .iter()
                     .filter(|seg| seg.is_golden_hook)
@@ -409,7 +476,7 @@ impl InspectorView {
                                                     }),
                                             )
                                             .when(!hook_only_raw.is_empty(), |el| {
-                                                let vid_for_hook = video.clone();
+                                                let vid_for_hook = std::sync::Arc::clone(video_arc);
                                                 let hook_body_clip = hook_only_raw.clone();
                                                 let hook_title_clip = inspector::prefill_hook_title(
                                                     locale,
@@ -476,7 +543,7 @@ impl InspectorView {
                             })
                             .children(hook_segs.iter().enumerate().map(|(ix, seg)| {
                                 Self::render_transcript_row(
-                                    video,
+                                    video_arc,
                                     seg,
                                     SharedString::from(format!(
                                         "hook-seg-{}-{ix}",
@@ -520,7 +587,7 @@ impl InspectorView {
                             })
                             .children(full_segs.iter().enumerate().map(|(ix, seg)| {
                                 Self::render_transcript_row(
-                                    video,
+                                    video_arc,
                                     seg,
                                     SharedString::from(format!(
                                         "full-seg-{}-{ix}",
@@ -572,10 +639,7 @@ impl InspectorView {
                             _ => None,
                         },
                         |card, from_cache| {
-                            let filter_kw = self.transcript_filter_input.read(cx).value();
-                            let (_, full_segs) =
-                                filter_transcript_segments(transcript_slice, filter_kw.as_ref());
-                            let raw_all = format_raw_transcript(transcript_slice);
+                            let mats_for_copy = snap.materials_arc.cloned();
 
                             card.child(
                                 v_flex()
@@ -643,10 +707,13 @@ impl InspectorView {
                                                         locale,
                                                     ))
                                                     .on_click(move |_, window, cx| {
+                                                        let raw_all = mats_for_copy
+                                                            .as_deref()
+                                                            .map_or_else(String::new, |m| {
+                                                                format_raw_transcript(&m.transcript)
+                                                            });
                                                         cx.write_to_clipboard(
-                                                            ClipboardItem::new_string(
-                                                                raw_all.clone(),
-                                                            ),
+                                                            ClipboardItem::new_string(raw_all),
                                                         );
                                                         window.push_notification(
                                                             (
@@ -671,7 +738,7 @@ impl InspectorView {
                                             .text_color(pal.text_muted)
                                             .child(format!(
                                                 "{} / {} {} · {}",
-                                                full_segs.len(),
+                                                filtered_full_count,
                                                 transcript_slice.len(),
                                                 inspector::transcript_timeline_lines_unit(locale),
                                                 inspector::transcript_row_actions_hint(locale),

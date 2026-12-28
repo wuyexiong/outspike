@@ -18,8 +18,8 @@ use self::filter_bar::{
     build_sort_options, build_style_options, build_window_options,
 };
 use self::scope_bar::ScopeBarProps;
-use self::shadowbox_bar::{GridSlot, GridSlotRenderCtx, mix_shadowbox_slots};
-use self::watchlist_banner::{WatchlistBannerProps, build_watched_lookup_sets};
+use self::shadowbox_bar::{GridSlot, GridSlotRenderCtx};
+use self::watchlist_banner::WatchlistBannerProps;
 use self::watchlist_roster::{
     WATCHLIST_ROSTER_NARROW_WIDTH, WATCHLIST_ROSTER_WIDTH, WatchlistRosterProps,
     WatchlistRosterState,
@@ -43,7 +43,7 @@ use gpui_kit::{
     point, px, size,
 };
 use outspike_core::models::{
-    ContentStyle, FilterSpec, RadarMode, RadarViewMode, SortBy, StudyWorkflowStatus, VideoOutlier,
+    ContentStyle, FilterSpec, RadarMode, RadarViewMode, SortBy, StudyWorkflowStatus,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -54,6 +54,9 @@ const MIN_CARD_WIDTH: f32 = 252.0;
 pub(super) const SHADOWBOX_180PX_CARD_WIDTH: f32 = 180.0;
 pub(super) const GRID_GAP: Pixels = px(14.0);
 const GRID_PAD_X: f32 = 32.0;
+
+pub(super) type StudyBadgesMap = HashMap<String, (StudyWorkflowStatus, bool)>;
+pub(super) type WatchedLookupPair = (Arc<HashSet<String>>, Arc<HashSet<String>>);
 
 pub struct RadarGridView {
     scroll_handle: VirtualListScrollHandle,
@@ -66,6 +69,9 @@ pub struct RadarGridView {
     cached_table_shape: (usize, i32, i32),
     cached_table_layout: TableLayoutMetrics,
     table_row_sizes: Rc<Vec<Size<Pixels>>>,
+    cached_study_badges: Option<(u64, Arc<StudyBadgesMap>)>,
+    cached_watched_sets: Option<WatchedLookupPair>,
+    cached_plain_grid_slots: Option<(u64, Arc<Vec<GridSlot>>)>,
     max_subs_select: Entity<SelectState<Vec<FilterOption<u64>>>>,
     min_mult_select: Entity<SelectState<Vec<FilterOption<u32>>>>,
     lang_select: Entity<SelectState<Vec<FilterOption<SharedString>>>>,
@@ -222,12 +228,15 @@ impl RadarGridView {
                 }
                 StoreEvent::CachesCleared => {
                     this.wl_roster.health_dirty = true;
+                    this.cached_watched_sets = None;
+                    this.cached_plain_grid_slots = None;
                     this.thumb_cache
                         .update(cx, |cache, cx| cache.clear(window, cx));
                     cx.notify();
                 }
                 StoreEvent::OutliersUpdated | StoreEvent::CreatorLabUpdated => {
                     this.wl_roster.health_dirty = true;
+                    this.cached_watched_sets = None;
                     let next_wl_scope = {
                         let s = cx.global::<GlobalStore>().read(cx);
                         (
@@ -301,6 +310,9 @@ impl RadarGridView {
             cached_table_shape: (0, 0, 100),
             cached_table_layout: TableLayoutMetrics::for_viewport_width(px(780.0), 1.0),
             table_row_sizes: Rc::new(Vec::new()),
+            cached_study_badges: None,
+            cached_watched_sets: None,
+            cached_plain_grid_slots: None,
             max_subs_select,
             min_mult_select,
             lang_select,
@@ -423,7 +435,8 @@ impl Render for RadarGridView {
             include_long,
             max_age_days,
             active_sort_by,
-            outliers,
+            outliers_arc,
+            visible_revision,
             selected_id,
             list_nav,
             watched_channels,
@@ -455,6 +468,9 @@ impl Render for RadarGridView {
             sidebar_w,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
+            let eff_nav = store.effective_list_nav().clone();
+            let on_watchlist = matches!(eff_nav, NavTarget::ChannelWatchlist);
+            let on_saved = matches!(eff_nav, NavTarget::SavedBookmarks);
             let sb_w = if store.settings.window.left_sidebar_collapsed {
                 px(0.0)
             } else {
@@ -466,27 +482,16 @@ impl Render for RadarGridView {
                 }
                 _ => false,
             };
-            let badges: HashMap<String, (StudyWorkflowStatus, bool)> = store
-                .study_notes
-                .iter()
-                .map(|(vid, note)| {
-                    (
-                        vid.clone(),
-                        (
-                            note.workflow_status,
-                            !note.takeaway_note.trim().is_empty() || !note.tags.is_empty(),
-                        ),
-                    )
-                })
-                .collect();
+            let badges_arc = self.ensure_study_badges(store);
             let cmp_videos = store.compare_selected_videos();
             let cmp_set: HashSet<String> = store.compare_selected_ids.iter().cloned().collect();
-            let (wl_named_groups, wl_ungrouped_cnt) = store.watchlist_groups_summary();
-            let (wl_id_set, wl_handle_set) = build_watched_lookup_sets(&store.watched_channels);
-            let eff_nav = store.effective_list_nav().clone();
-            let wl_health_map = self
-                .wl_roster
-                .ensure_health_cache(store, matches!(eff_nav, NavTarget::ChannelWatchlist));
+            let (wl_named_groups, wl_ungrouped_cnt) = if on_watchlist {
+                store.watchlist_groups_summary()
+            } else {
+                (Vec::new(), 0)
+            };
+            let (wl_id_set, wl_handle_set) = self.ensure_watched_sets(store);
+            let wl_health_map = self.wl_roster.ensure_health_cache(store, on_watchlist);
             (
                 store.locale,
                 store.radar_mode,
@@ -500,19 +505,28 @@ impl Render for RadarGridView {
                 store.filters.include_long,
                 store.filters.max_age_days,
                 store.filters.sort_by,
-                store.visible_outliers.clone(), // O(1) imbl::Vector snapshot clone
+                Arc::clone(&store.visible_outliers_arc),
+                store.visible_revision,
                 store
                     .selected_video
                     .as_ref()
                     .map(|v| SharedString::from(v.video_id.clone())),
                 eff_nav,
-                store.watched_channels.clone(),
+                if on_watchlist {
+                    store.watched_channels.clone()
+                } else {
+                    Vec::new()
+                },
                 wl_id_set,
                 wl_handle_set,
                 wl_health_map,
                 store.watchlist_group_filter.clone(),
                 store.watchlist_focused_channel_id.clone(),
-                store.watchlist_focused_channel().cloned(),
+                if on_watchlist {
+                    store.watchlist_focused_channel().cloned()
+                } else {
+                    None
+                },
                 store.is_watchlist_roster_collapsed(),
                 wl_named_groups,
                 wl_ungrouped_cnt,
@@ -526,8 +540,12 @@ impl Render for RadarGridView {
                 direct_watched,
                 Self::has_non_default_filters(store.radar_mode, &store.filters),
                 store.saved_status_filter,
-                store.saved_status_counts(),
-                Arc::new(badges),
+                if on_saved {
+                    store.saved_status_counts()
+                } else {
+                    (0, 0, 0, 0)
+                },
+                badges_arc,
                 cmp_videos,
                 Arc::new(cmp_set),
                 store.visible_hidden_count(),
@@ -562,13 +580,9 @@ impl Render for RadarGridView {
 
         let shadowbox_drafts = self.build_shadowbox_drafts(locale, cx);
         let compact_180px = self.shadowbox_open && self.shadowbox_180px_mode;
-        let real_outliers_vec: Vec<Arc<VideoOutlier>> = outliers.iter().cloned().collect();
-        let grid_slots: Arc<Vec<GridSlot>> = Arc::new(mix_shadowbox_slots(
-            &real_outliers_vec,
-            &shadowbox_drafts,
-            self.shadowbox_shuffle_seed,
-        ));
-        let real_count = real_outliers_vec.len();
+        let real_count = outliers_arc.len();
+        let grid_slots =
+            self.resolve_grid_slots(&outliers_arc, visible_revision, &shadowbox_drafts);
 
         let center_est_w = (window.viewport_size().width - sidebar_w).max(px(320.0));
         let scale_factor = ui_scale_factor(cx);
@@ -640,7 +654,7 @@ impl Render for RadarGridView {
                 Self::render_empty_state(&pal, cx).into_any_element()
             } else if is_table_view {
                 let table_props = CompactTableRenderProps {
-                    rows: Arc::new(real_outliers_vec),
+                    rows: outliers_arc,
                     selected_id,
                     compare_selected_set,
                     study_badges,

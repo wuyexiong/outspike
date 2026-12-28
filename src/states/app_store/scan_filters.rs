@@ -667,8 +667,13 @@ impl AppStore {
         spec: &FilterSpec,
         study_notes: &HashMap<String, VideoStudyNote>,
     ) -> Vec<Arc<VideoOutlier>> {
-        let kw = spec.keyword.trim().to_lowercase();
-        let tag_needle = kw.trim_start_matches('#').trim();
+        let kw = spec.keyword.trim();
+        let kw_lower = if kw.is_ascii() {
+            kw.to_ascii_lowercase()
+        } else {
+            kw.to_lowercase()
+        };
+        let tag_needle = kw_lower.trim_start_matches('#').trim();
         let mut items: Vec<Arc<VideoOutlier>> = pool
             .iter()
             .filter(|item| {
@@ -677,15 +682,29 @@ impl AppStore {
                 {
                     return false;
                 }
-                if !kw.is_empty() {
-                    let title_match = item.title.to_lowercase().contains(&kw);
-                    let ch_match = item.channel_title.to_lowercase().contains(&kw);
-                    let note_match = study_notes.get(&item.video_id).is_some_and(|n| {
-                        n.takeaway_note.to_lowercase().contains(&kw)
-                            || (!tag_needle.is_empty()
-                                && n.tags.iter().any(|t| t.to_lowercase().contains(tag_needle)))
-                    });
-                    if !(title_match || ch_match || note_match) {
+                if !kw_lower.is_empty() {
+                    let title_match = outspike_core::scoring::contains_case_insensitive_fast(
+                        &item.title,
+                        &kw_lower,
+                    );
+                    let ch_match = title_match
+                        || outspike_core::scoring::contains_case_insensitive_fast(
+                            &item.channel_title,
+                            &kw_lower,
+                        );
+                    let note_match = ch_match
+                        || study_notes.get(&item.video_id).is_some_and(|n| {
+                            outspike_core::scoring::contains_case_insensitive_fast(
+                                &n.takeaway_note,
+                                &kw_lower,
+                            ) || (!tag_needle.is_empty()
+                                && n.tags.iter().any(|t| {
+                                    outspike_core::scoring::contains_case_insensitive_fast(
+                                        t, tag_needle,
+                                    )
+                                }))
+                        });
+                    if !note_match {
                         return false;
                     }
                 }
@@ -728,6 +747,14 @@ impl AppStore {
         }
     }
 
+    fn commit_visible_items(&mut self, items: Vec<Arc<VideoOutlier>>) {
+        let unique_channels: HashSet<&str> = items.iter().map(|v| v.channel_id.as_str()).collect();
+        self.visible_channel_count = unique_channels.len();
+        self.visible_outliers = Vector::from(items.clone());
+        self.visible_outliers_arc = Arc::new(items);
+        self.visible_revision = self.visible_revision.wrapping_add(1);
+    }
+
     pub(super) fn recompute_visible_snapshot(&mut self) {
         let mut effective_spec = self.filters.clone();
         effective_spec.pack_id = None;
@@ -755,10 +782,7 @@ impl AppStore {
             } else {
                 self.apply_hidden_partition(direct_items)
             };
-            let unique_channels: HashSet<&str> =
-                direct_items.iter().map(|v| v.channel_id.as_str()).collect();
-            self.visible_channel_count = unique_channels.len();
-            self.visible_outliers = Vector::from(direct_items);
+            self.commit_visible_items(direct_items);
             return;
         }
 
@@ -780,10 +804,7 @@ impl AppStore {
                 &self.study_notes,
             );
             let saved_items = self.apply_hidden_partition(saved_items);
-            let unique_channels: HashSet<&str> =
-                saved_items.iter().map(|v| v.channel_id.as_str()).collect();
-            self.visible_channel_count = unique_channels.len();
-            self.visible_outliers = Vector::from(saved_items);
+            self.commit_visible_items(saved_items);
             return;
         }
 
@@ -793,10 +814,7 @@ impl AppStore {
         if matches!(list_nav, NavTarget::ChannelWatchlist) {
             let wl_items = self.compute_watchlist_visible_outliers(&effective_spec);
             let wl_items = self.apply_hidden_partition(wl_items);
-            let unique_channels: HashSet<&str> =
-                wl_items.iter().map(|v| v.channel_id.as_str()).collect();
-            self.visible_channel_count = unique_channels.len();
-            self.visible_outliers = Vector::from(wl_items);
+            self.commit_visible_items(wl_items);
             return;
         }
 
@@ -872,9 +890,6 @@ impl AppStore {
                 apply_local_filters(&normal_source, &effective_spec)
             }
         };
-        let unique_channels: HashSet<&str> =
-            filtered.iter().map(|v| v.channel_id.as_str()).collect();
-        self.visible_channel_count = unique_channels.len();
-        self.visible_outliers = Vector::from(filtered);
+        self.commit_visible_items(filtered);
     }
 }

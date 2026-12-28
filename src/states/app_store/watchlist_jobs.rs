@@ -16,14 +16,13 @@ use outspike_storage::{
     StorageError,
     db::{
         DEFAULT_CACHE_TTL_SECS, SqliteApiCache, apply_watchlist_batch_with_stub_cleanup,
-        commit_non_discovery_results, load_cached_pack_outliers, open_db, read_today_pt_quota,
-        record_quota_spend_entry_at, remove_watched_channel, remove_watched_channels_batch,
-        rename_watchlist_group, update_watched_channel_group, upsert_watched_channel,
-        upsert_watched_channels_batch,
+        commit_non_discovery_results, open_db, read_today_pt_quota, record_quota_spend_entry_at,
+        remove_watched_channel, remove_watched_channels_batch, rename_watchlist_group,
+        update_watched_channel_group, upsert_watched_channel, upsert_watched_channels_batch,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
-    thumb_cache::{hydrate_existing_local_thumbnails, populate_outlier_thumbnails},
+    thumb_cache::populate_outlier_thumbnails,
     watchlist_io::{WatchlistImportEntry, plan_watchlist_import_merge},
 };
 use std::{collections::VecDeque, sync::Arc};
@@ -656,10 +655,7 @@ fn execute_watchlist_refresh_job(
 
     if !result.recent_outliers.is_empty() {
         let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut result.recent_outliers);
-        if let Some(mut synced) = load_cached_pack_outliers(&conn, "watchlist_weekly_radar")? {
-            hydrate_existing_local_thumbnails(&thumb_dir, &mut synced);
-            result.recent_outliers = synced;
-        }
+        outspike_storage::db::sync_bookmark_flags_arcs(&conn, &mut result.recent_outliers)?;
     }
 
     let quota = read_today_pt_quota(&conn)?;
@@ -712,10 +708,7 @@ fn execute_watchlist_rss_job(
 
     if !result.recent_outliers.is_empty() {
         let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut result.recent_outliers);
-        if let Some(mut synced) = load_cached_pack_outliers(&conn, "watchlist_rss_fast_radar")? {
-            hydrate_existing_local_thumbnails(&thumb_dir, &mut synced);
-            result.recent_outliers = synced;
-        }
+        outspike_storage::db::sync_bookmark_flags_arcs(&conn, &mut result.recent_outliers)?;
     }
 
     let quota = read_today_pt_quota(&conn)?;

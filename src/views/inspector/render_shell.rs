@@ -29,12 +29,15 @@ use outspike_core::{
 const DETAIL_MAX_WIDTH: Pixels = px(1080.0);
 
 pub(super) struct InspectorVideoSnapshot<'a> {
+    pub(super) video_arc: &'a std::sync::Arc<VideoOutlier>,
     pub(super) video: &'a VideoOutlier,
+    pub(super) materials_arc: Option<&'a std::sync::Arc<TeardownMaterials>>,
     pub(super) materials: Option<&'a TeardownMaterials>,
     pub(super) forensics: Option<&'a VideoForensicsExt>,
     pub(super) comments_state: &'a CommentsLoadState,
     pub(super) transcript_state: &'a TranscriptLoadState,
     pub(super) forensics_state: &'a ForensicsLoadState,
+    pub(super) materials_revision: u64,
 }
 
 pub(super) struct InspectorRenderTheme<'a> {
@@ -529,6 +532,7 @@ impl Render for InspectorView {
             can_next,
             in_compare,
             compare_cnt,
+            materials_revision,
         ) = {
             let store = cx.global::<GlobalStore>().read(cx);
             let sel = store.selected_video.clone();
@@ -561,6 +565,7 @@ impl Render for InspectorView {
                 store.can_step_detail_next(),
                 in_cmp,
                 store.compare_selected_count(),
+                store.materials_revision,
             )
         };
         let hot_tab_label: SharedString = match &comments_state {
@@ -647,9 +652,10 @@ impl Render for InspectorView {
                         ),
                 ),
                 Some(video) => {
-                    let mats_for_vid = active_materials
-                        .as_deref()
+                    let mats_arc_for_vid = active_materials
+                        .as_ref()
                         .filter(|m| m.video_id == video.video_id);
+                    let mats_for_vid = mats_arc_for_vid.map(std::sync::Arc::as_ref);
                     let forensics_for_vid = active_forensics
                         .as_deref()
                         .filter(|f| f.video_id == video.video_id);
@@ -664,12 +670,15 @@ impl Render for InspectorView {
                     };
 
                     let snap = InspectorVideoSnapshot {
+                        video_arc: &video,
                         video: &video,
+                        materials_arc: mats_arc_for_vid,
                         materials: mats_for_vid,
                         forensics: forensics_for_vid,
                         comments_state: &comments_state,
                         transcript_state: &transcript_state,
                         forensics_state: &forensics_state,
+                        materials_revision,
                     };
 
                     let active_tab_body = match self.active_tab {

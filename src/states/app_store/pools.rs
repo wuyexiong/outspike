@@ -419,50 +419,58 @@ impl AppStore {
     }
 
     fn sync_bookmarked_and_selected_from_fresh(&mut self, fresh: &[Arc<VideoOutlier>]) {
-        for item in fresh {
-            for slot in &mut self.bookmarked_outliers {
-                if slot.video_id == item.video_id {
-                    let mut updated = (**item).clone();
-                    updated.is_bookmarked = true;
-                    if updated.local_thumb_path.is_none() {
-                        updated.local_thumb_path.clone_from(&slot.local_thumb_path);
-                    }
-                    *slot = Arc::new(updated);
-                }
-            }
-            if let Some(ref sel) = self.selected_video
-                && sel.video_id == item.video_id
-            {
-                let mut updated = (**item).clone();
-                if sel.is_bookmarked {
-                    updated.is_bookmarked = true;
-                }
+        if fresh.is_empty() {
+            return;
+        }
+        let fresh_by_id: HashMap<&str, &Arc<VideoOutlier>> = fresh
+            .iter()
+            .map(|item| (item.video_id.as_str(), item))
+            .collect();
+
+        for slot in &mut self.bookmarked_outliers {
+            if let Some(item) = fresh_by_id.get(slot.video_id.as_str()) {
+                let mut updated = (***item).clone();
+                updated.is_bookmarked = true;
                 if updated.local_thumb_path.is_none() {
-                    updated.local_thumb_path.clone_from(&sel.local_thumb_path);
+                    updated.local_thumb_path.clone_from(&slot.local_thumb_path);
                 }
-                self.selected_video = Some(Arc::new(updated));
+                *slot = Arc::new(updated);
             }
+        }
+        if let Some(ref sel) = self.selected_video
+            && let Some(item) = fresh_by_id.get(sel.video_id.as_str())
+        {
+            let mut updated = (***item).clone();
+            if sel.is_bookmarked {
+                updated.is_bookmarked = true;
+            }
+            if updated.local_thumb_path.is_none() {
+                updated.local_thumb_path.clone_from(&sel.local_thumb_path);
+            }
+            self.selected_video = Some(Arc::new(updated));
         }
     }
 
     /// Merges non-discovery videos (Watchlist RSS/deep sync, Creator Lab uploads, Direct `Cmd+K`
     /// video/channel inspect) into `known_outliers` without polluting `outlier_pool` or `fresh_pool`,
-    /// while refreshing any existing entry if that video ID already belonged to a discovery pool.
+    /// while refreshing any existing entry in `O(F + P)` if that video ID already belonged to a discovery pool.
     pub(super) fn merge_known_outliers(&mut self, fresh: &[Arc<VideoOutlier>]) {
         if fresh.is_empty() {
             return;
         }
         merge_outlier_vec(&mut self.known_outliers, fresh);
-        for item in fresh {
-            for slot in &mut self.outlier_pool {
-                if slot.video_id == item.video_id {
-                    *slot = Arc::clone(item);
-                }
+        let fresh_by_id: HashMap<&str, &Arc<VideoOutlier>> = fresh
+            .iter()
+            .map(|item| (item.video_id.as_str(), item))
+            .collect();
+        for slot in &mut self.outlier_pool {
+            if let Some(item) = fresh_by_id.get(slot.video_id.as_str()) {
+                *slot = Arc::clone(item);
             }
-            for slot in &mut self.fresh_pool {
-                if slot.video_id == item.video_id {
-                    *slot = Arc::clone(item);
-                }
+        }
+        for slot in &mut self.fresh_pool {
+            if let Some(item) = fresh_by_id.get(slot.video_id.as_str()) {
+                *slot = Arc::clone(item);
             }
         }
         self.sync_bookmarked_and_selected_from_fresh(fresh);

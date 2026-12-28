@@ -77,6 +77,13 @@ impl InspectorTab {
 /// Full-width Focused Video Detail Studio (`V1` Hero Stage + 4 Wide Tabs).
 pub type VideoDetailView = InspectorView;
 
+pub(super) struct CachedScriptForensics {
+    pub(super) key: (String, u64, Option<i64>),
+    pub(super) chapters: std::sync::Arc<[outspike_core::forensics::VideoChapter]>,
+    pub(super) comment_insights: std::sync::Arc<outspike_core::forensics::CommentInsights>,
+    pub(super) film_strip_bins: std::sync::Arc<[FilmStudyBin]>,
+}
+
 /// Focused Video Detail Studio & Forensic Teardown Workbench.
 pub struct InspectorView {
     scroll_handle: ScrollHandle,
@@ -99,6 +106,8 @@ pub struct InspectorView {
     target_niche_input: Entity<InputState>,
     prompt_preview_state: Entity<TextareaState>,
     last_prompt_sig: Option<PromptSyncSignature>,
+    cached_script_forensics: Option<CachedScriptForensics>,
+    known_cropped_frames: std::collections::HashSet<PathBuf>,
     // Step 3.2: Progressive Film-Study Strip & Storyboard Hover State
     strip_active_bin: Option<usize>,
     strip_pinned_bin: Option<usize>,
@@ -159,46 +168,71 @@ impl InspectorView {
         subscriptions.push(cx.subscribe_in(
             &store_entity,
             window,
-            |this, _store, event: &StoreEvent, window, cx| match event {
-                StoreEvent::VideoSelected(_) => {
-                    this.reconcile_selected_video(window, cx);
-                    this.sync_prompt_preview(window, cx);
-                    cx.notify();
-                }
-                StoreEvent::CachesCleared => {
-                    this.thumb_cache
-                        .update(cx, |cache, cx| cache.clear(window, cx));
-                    this.reset_film_study_strip(window, cx);
-                    cx.notify();
-                }
-                StoreEvent::StudyNoteUpdated { .. } => {
-                    this.sync_study_note_input(false, window, cx);
-                    this.sync_prompt_preview(window, cx);
-                    cx.notify();
-                }
-                StoreEvent::MaterialsLoaded { .. } => {
-                    this.sync_prompt_preview(window, cx);
-                    if this.active_tab == InspectorTab::Script {
-                        Self::maybe_auto_fetch_forensics_async(cx);
+            |this, store_ent, event: &StoreEvent, window, cx| {
+                let detail_open = store_ent.read(cx).is_video_detail_open();
+                match event {
+                    StoreEvent::VideoSelected(_) => {
+                        this.cached_script_forensics = None;
+                        if detail_open {
+                            this.reconcile_selected_video(window, cx);
+                            this.sync_prompt_preview(window, cx);
+                            cx.notify();
+                        }
                     }
-                    cx.notify();
+                    StoreEvent::CachesCleared => {
+                        this.cached_script_forensics = None;
+                        this.known_cropped_frames.clear();
+                        this.thumb_cache
+                            .update(cx, |cache, cx| cache.clear(window, cx));
+                        this.reset_film_study_strip(window, cx);
+                        if detail_open {
+                            cx.notify();
+                        }
+                    }
+                    StoreEvent::StudyNoteUpdated { .. } => {
+                        this.sync_study_note_input(false, window, cx);
+                        if detail_open {
+                            this.sync_prompt_preview(window, cx);
+                            cx.notify();
+                        }
+                    }
+                    StoreEvent::MaterialsLoaded { .. } => {
+                        this.cached_script_forensics = None;
+                        if detail_open {
+                            this.sync_prompt_preview(window, cx);
+                            if this.active_tab == InspectorTab::Script {
+                                Self::maybe_auto_fetch_forensics_async(cx);
+                            }
+                            cx.notify();
+                        }
+                    }
+                    StoreEvent::ForensicsLoaded { .. } => {
+                        this.cached_script_forensics = None;
+                        if detail_open {
+                            this.sync_prompt_preview(window, cx);
+                            cx.notify();
+                        }
+                    }
+                    StoreEvent::SwipeAtomsUpdated
+                    | StoreEvent::CompareSelectionChanged
+                    | StoreEvent::OutliersUpdated
+                    | StoreEvent::QuotaUpdated(_)
+                    | StoreEvent::ThemeChanged(_)
+                    | StoreEvent::SettingsUpdated => {
+                        if detail_open {
+                            this.sync_prompt_preview(window, cx);
+                            cx.notify();
+                        }
+                    }
+                    StoreEvent::LocaleChanged(locale) => {
+                        this.refresh_localized_controls(*locale, window, cx);
+                        if detail_open {
+                            this.sync_prompt_preview(window, cx);
+                            cx.notify();
+                        }
+                    }
+                    _ => {}
                 }
-                StoreEvent::ForensicsLoaded { .. }
-                | StoreEvent::SwipeAtomsUpdated
-                | StoreEvent::CompareSelectionChanged
-                | StoreEvent::OutliersUpdated
-                | StoreEvent::QuotaUpdated(_)
-                | StoreEvent::ThemeChanged(_)
-                | StoreEvent::SettingsUpdated => {
-                    this.sync_prompt_preview(window, cx);
-                    cx.notify();
-                }
-                StoreEvent::LocaleChanged(locale) => {
-                    this.refresh_localized_controls(*locale, window, cx);
-                    this.sync_prompt_preview(window, cx);
-                    cx.notify();
-                }
-                _ => {}
             },
         ));
 
@@ -283,6 +317,8 @@ impl InspectorView {
             target_niche_input,
             prompt_preview_state,
             last_prompt_sig: None,
+            cached_script_forensics: None,
+            known_cropped_frames: std::collections::HashSet::new(),
             strip_active_bin: None,
             strip_pinned_bin: None,
             strip_preview_video_id: None,

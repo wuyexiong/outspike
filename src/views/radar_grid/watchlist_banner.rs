@@ -1,7 +1,7 @@
-use super::RadarGridView;
+use super::{RadarGridView, StudyBadgesMap, WatchedLookupPair};
 use crate::assets::parse_pack_icon;
 use crate::dialogs::{open_watchlist_group_dialog, open_watchlist_import_dialog};
-use crate::states::GlobalStore;
+use crate::states::{AppStore, GlobalStore};
 use crate::theme::{
     FILTER_CONTROL_HEIGHT, OutspikePalette, TOPBAR_CONTROL_HEIGHT, control_radius, pill_radius,
     scaled_f32, scaled_px,
@@ -76,6 +76,42 @@ pub(super) fn build_watched_lookup_sets(
         }
     }
     (Arc::new(wl_id_set), Arc::new(wl_handle_set))
+}
+
+impl RadarGridView {
+    pub(super) fn ensure_study_badges(&mut self, store: &AppStore) -> Arc<StudyBadgesMap> {
+        let notes_rev = store.study_notes_revision;
+        if let Some((rev, arc)) = &self.cached_study_badges
+            && *rev == notes_rev
+        {
+            return Arc::clone(arc);
+        }
+        let built: StudyBadgesMap = store
+            .study_notes
+            .iter()
+            .map(|(vid, note)| {
+                (
+                    vid.clone(),
+                    (
+                        note.workflow_status,
+                        !note.takeaway_note.trim().is_empty() || !note.tags.is_empty(),
+                    ),
+                )
+            })
+            .collect();
+        let arc = Arc::new(built);
+        self.cached_study_badges = Some((notes_rev, Arc::clone(&arc)));
+        arc
+    }
+
+    pub(super) fn ensure_watched_sets(&mut self, store: &AppStore) -> WatchedLookupPair {
+        if let Some((ids, handles)) = &self.cached_watched_sets {
+            return (Arc::clone(ids), Arc::clone(handles));
+        }
+        let built = build_watched_lookup_sets(&store.watched_channels);
+        self.cached_watched_sets = Some((Arc::clone(&built.0), Arc::clone(&built.1)));
+        built
+    }
 }
 
 fn resolve_watchlist_group_icon(group_name: &str) -> IconName {

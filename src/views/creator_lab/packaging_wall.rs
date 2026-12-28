@@ -258,15 +258,17 @@ impl CreatorLabView {
         mono_font: &SharedString,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let hidden_ids_snapshot = cx.global::<GlobalStore>().read(cx).hidden_video_ids.clone();
         let mut visible_uploads: Vec<VideoOutlier> =
             Vec::with_capacity(profile.recent_uploads.len());
         let mut hidden_uploads: Vec<VideoOutlier> = Vec::new();
-        for upload in &profile.recent_uploads {
-            if hidden_ids_snapshot.contains(&upload.video_id) {
-                hidden_uploads.push(upload.clone());
-            } else {
-                visible_uploads.push(upload.clone());
+        {
+            let hidden_ids = &cx.global::<GlobalStore>().read(cx).hidden_video_ids;
+            for upload in &profile.recent_uploads {
+                if hidden_ids.contains(&upload.video_id) {
+                    hidden_uploads.push(upload.clone());
+                } else {
+                    visible_uploads.push(upload.clone());
+                }
             }
         }
         let hidden_in_channel_ids: Vec<String> =

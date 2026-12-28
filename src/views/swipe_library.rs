@@ -29,8 +29,9 @@ use outspike_core::{
         tr::{common, radar, swipe_notes},
     },
     models::{PLATFORM_YOUTUBE, SwipeAtom, SwipeAtomKind},
+    scoring::contains_case_insensitive_fast,
 };
-use std::{cmp::Reverse, collections::HashMap, fmt::Write as _};
+use std::{cmp::Reverse, collections::HashMap, fmt::Write as _, sync::Arc};
 
 fn build_swipe_tag_element_id(tag: &str) -> ElementId {
     if !tag.is_empty()
@@ -73,7 +74,8 @@ impl SwipeLibraryView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store_entity = cx.global::<GlobalStore>().entity();
         let initial_locale = store_entity.read(cx).locale;
-        let thumb_cache = BoundedImageCache::new(BoundedImageCacheConfig::grid_thumbnails(), cx);
+        let thumb_cache =
+            BoundedImageCache::new(BoundedImageCacheConfig::wall_and_swipe_thumbnails(), cx);
 
         let search_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -150,25 +152,30 @@ impl SwipeLibraryView {
         {
             return false;
         }
-        if let Some(req_tag) = tag_filter {
-            let needle = req_tag.to_lowercase();
-            if !atom.tags.iter().any(|t| t.to_lowercase() == needle) {
-                return false;
-            }
+        if let Some(req_tag) = tag_filter
+            && !atom.tags.iter().any(|t| {
+                t.eq_ignore_ascii_case(req_tag)
+                    || (!req_tag.is_ascii() && t.to_lowercase() == req_tag.to_lowercase())
+            })
+        {
+            return false;
         }
         if let Some(q) = query_lower {
-            let hit = atom.title_or_template.to_lowercase().contains(q)
-                || atom.content_body.to_lowercase().contains(q)
-                || atom.takeaway_note.to_lowercase().contains(q)
+            let hit = contains_case_insensitive_fast(&atom.title_or_template, q)
+                || contains_case_insensitive_fast(&atom.content_body, q)
+                || contains_case_insensitive_fast(&atom.takeaway_note, q)
                 || atom
                     .source_video_id
                     .as_deref()
-                    .is_some_and(|v| v.to_lowercase().contains(q))
+                    .is_some_and(|v| contains_case_insensitive_fast(v, q))
                 || atom
                     .source_channel
                     .as_deref()
-                    .is_some_and(|c| c.to_lowercase().contains(q))
-                || atom.tags.iter().any(|t| t.to_lowercase().contains(q));
+                    .is_some_and(|c| contains_case_insensitive_fast(c, q))
+                || atom
+                    .tags
+                    .iter()
+                    .any(|t| contains_case_insensitive_fast(t, q));
             if !hit {
                 return false;
             }
@@ -385,8 +392,10 @@ impl Render for SwipeLibraryView {
             ),
         ];
 
-        let export_atoms_md = filtered.clone();
-        let export_atoms_json = filtered.clone();
+        let filtered_arc = Arc::new(filtered);
+        let filtered_empty = filtered_arc.is_empty();
+        let export_atoms_md = Arc::clone(&filtered_arc);
+        let export_atoms_json = Arc::clone(&filtered_arc);
         let kind_for_md = self.kind_filter;
         let tag_for_md = self.tag_filter.clone();
         let query_for_md = (!raw_query.trim().is_empty()).then(|| raw_query.trim().to_owned());
@@ -479,11 +488,11 @@ impl Render for SwipeLibraryView {
                                     .outline()
                                     .h(ctrl_h)
                                     .px(px(10.0))
-                                    .disabled(filtered.is_empty())
+                                    .disabled(filtered_empty)
                                     .icon(IconName::FileText)
                                     .label(radar::btn_export_md(locale))
                                     .on_click(move |_, _, cx| {
-                                        let atoms = export_atoms_md.clone();
+                                        let atoms = (*export_atoms_md).clone();
                                         let tag = tag_for_md.clone();
                                         let query = query_for_md.clone();
                                         GlobalStore::get(cx).update(cx, |store, cx| {
@@ -503,11 +512,11 @@ impl Render for SwipeLibraryView {
                                     .outline()
                                     .h(ctrl_h)
                                     .px(px(10.0))
-                                    .disabled(filtered.is_empty())
+                                    .disabled(filtered_empty)
                                     .icon(IconName::Code)
                                     .label(radar::btn_export_json(locale))
                                     .on_click(move |_, _, cx| {
-                                        let atoms = export_atoms_json.clone();
+                                        let atoms = (*export_atoms_json).clone();
                                         let tag = tag_for_json.clone();
                                         let query = query_for_json.clone();
                                         GlobalStore::get(cx).update(cx, |store, cx| {
@@ -645,7 +654,7 @@ impl Render for SwipeLibraryView {
                         )
                     }),
             )
-            .child(if filtered.is_empty() {
+            .child(if filtered_empty {
                 v_flex()
                     .flex_1()
                     .size_full()
@@ -709,8 +718,8 @@ impl Render for SwipeLibraryView {
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll_handle)
                             .p_4()
-                            .child(v_flex().w_full().gap_3().children(filtered.into_iter().map(
-                                |atom| {
+                            .child(v_flex().w_full().gap_3().children(
+                                filtered_arc.iter().cloned().map(|atom| {
                                     Self::render_swipe_atom_card(
                                         atom,
                                         &thumb_dir,
@@ -720,8 +729,8 @@ impl Render for SwipeLibraryView {
                                         &pal,
                                         cx,
                                     )
-                                },
-                            ))),
+                                }),
+                            )),
                     )
                     .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical)
                     .into_any_element()

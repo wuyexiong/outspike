@@ -184,12 +184,19 @@ impl AppStore {
 
     pub(super) fn resolve_cached_video_by_id(&self, video_id: &str) -> Option<Arc<VideoOutlier>> {
         if let Some(v) = self
-            .visible_outliers
+            .visible_outliers_arc
             .iter()
             .find(|v| v.video_id == video_id)
             .or_else(|| self.known_outliers.iter().find(|v| v.video_id == video_id))
+            .or_else(|| self.outlier_pool.iter().find(|v| v.video_id == video_id))
+            .or_else(|| self.fresh_pool.iter().find(|v| v.video_id == video_id))
             .or_else(|| {
                 self.bookmarked_outliers
+                    .iter()
+                    .find(|v| v.video_id == video_id)
+            })
+            .or_else(|| {
+                self.current_pack_outliers
                     .iter()
                     .find(|v| v.video_id == video_id)
             })
@@ -200,6 +207,12 @@ impl AppStore {
             if let Some(found) = prof.recent_uploads.iter().find(|u| u.video_id == video_id) {
                 return Some(Arc::new(found.clone()));
             }
+        }
+        // Once cold-start hydration has loaded `saved_outliers` and `channel_dna_profiles` into
+        // memory in non-isolated desktop runtime, RAM is a complete superset of SQLite, avoiding
+        // synchronous main-thread `open_db()` / table scans on baseline bar clicks.
+        if self.cold_start_hydrated && !self.paths.is_isolated {
+            return None;
         }
         let conn = open_db(&self.paths.sqlite_db_path()).ok()?;
         let item = get_cached_outlier_by_id(&conn, video_id).ok()??;

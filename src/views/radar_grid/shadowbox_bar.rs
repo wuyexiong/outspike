@@ -119,6 +119,38 @@ pub(super) fn mix_shadowbox_slots(
     mixed
 }
 
+impl RadarGridView {
+    pub(super) fn resolve_grid_slots(
+        &mut self,
+        outliers_arc: &Arc<Vec<Arc<VideoOutlier>>>,
+        visible_revision: u64,
+        shadowbox_drafts: &[ShadowBoxDraft],
+    ) -> Arc<Vec<GridSlot>> {
+        if shadowbox_drafts.is_empty() {
+            if let Some((rev, slots)) = &self.cached_plain_grid_slots
+                && *rev == visible_revision
+            {
+                return Arc::clone(slots);
+            }
+            let built = Arc::new(
+                outliers_arc
+                    .iter()
+                    .cloned()
+                    .map(GridSlot::Real)
+                    .collect::<Vec<_>>(),
+            );
+            self.cached_plain_grid_slots = Some((visible_revision, Arc::clone(&built)));
+            built
+        } else {
+            Arc::new(mix_shadowbox_slots(
+                outliers_arc,
+                shadowbox_drafts,
+                self.shadowbox_shuffle_seed,
+            ))
+        }
+    }
+}
+
 fn is_supported_draft_image(path: &Path) -> bool {
     path.is_file()
         && path

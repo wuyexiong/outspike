@@ -605,17 +605,7 @@ fn execute_scan_job(
             *guard = radar::stage_5_caching_thumbs(locale, outliers.len()).into();
         }
         let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut outliers);
-    }
-
-    // Re-load from SQLite pack cache so existing bookmark flags on previously saved videos are preserved.
-    if let Some(mut synced) = load_cached_pack_outliers_at(
-        &conn,
-        &cache_pack_key,
-        Utc::now().timestamp(),
-        cache_ttl_secs,
-    )? {
-        hydrate_existing_local_thumbnails(&thumb_dir, &mut synced);
-        outliers = synced;
+        outspike_storage::db::sync_bookmark_flags_arcs(&conn, &mut outliers)?;
     }
 
     let quota = read_today_pt_quota(&conn)?;

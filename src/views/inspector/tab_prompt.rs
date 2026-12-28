@@ -147,6 +147,14 @@ impl InspectorView {
     }
 
     pub(super) fn sync_prompt_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Skip generating & shaping 50-150 KB full-transcript Markdown into the 2,000-line
+        // `TextareaState` while `InspectorView` is hidden or another tab is active; `switch_tab`
+        // and `InspectorView::render` invoke `sync_prompt_preview` immediately when Tab 4 opens.
+        if self.active_tab != super::InspectorTab::Prompt
+            || !cx.global::<GlobalStore>().read(cx).is_video_detail_open()
+        {
+            return;
+        }
         let (opt_vid, materials_revision, study_notes_revision, locale) = {
             let store = cx.global::<GlobalStore>().read(cx);
             (

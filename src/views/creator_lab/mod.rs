@@ -67,7 +67,8 @@ impl CreatorLabView {
             let store = store_entity.read(cx);
             (store.locale, store.settings.my_channel_handle.clone())
         };
-        let thumb_cache = BoundedImageCache::new(BoundedImageCacheConfig::grid_thumbnails(), cx);
+        let thumb_cache =
+            BoundedImageCache::new(BoundedImageCacheConfig::wall_and_swipe_thumbnails(), cx);
 
         let my_channel_input = cx.new(|cx| {
             InputState::new(window, cx)

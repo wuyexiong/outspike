@@ -314,14 +314,49 @@ impl AppStore {
     }
 
     pub(super) fn persist_preferences_async(&self, cx: &mut Context<Self>) {
-        let snapshot = self.settings.clone();
+        let should_spawn = {
+            let mut q = self
+                .settings_save_queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            q.pending = Some(self.settings.clone());
+            if q.draining {
+                false
+            } else {
+                q.draining = true;
+                true
+            }
+        };
+        if !should_spawn {
+            return;
+        }
+        let queue = std::sync::Arc::clone(&self.settings_save_queue);
         let path = self.paths.settings_file_path();
         cx.background_executor()
             .spawn(async move {
-                let _ = save_settings_to(&path, &snapshot);
+                loop {
+                    let next_snapshot = {
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if let Some(snap) = q.pending.take() {
+                            snap
+                        } else {
+                            q.draining = false;
+                            break;
+                        }
+                    };
+                    let _ = save_settings_to(&path, &next_snapshot);
+                }
             })
             .detach();
     }
+}
+
+#[derive(Default)]
+pub(super) struct SettingsSaveQueue {
+    pending: Option<outspike_storage::settings::AppSettings>,
+    draining: bool,
 }
 
 /// Clears local API cache + unbookmarked scan hits + `.jpg` thumbnail files on background executor.

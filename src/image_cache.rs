@@ -26,18 +26,25 @@ use std::{
     fs,
     io::{self, Cursor, Read as _},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, LazyLock, Mutex},
 };
 
 /// Upper bound on local thumbnail file size read into memory before decoding (16 MiB).
 const MAX_LOCAL_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Default entry cap for the virtualized center Radar Grid (~20-30 cards visible + overscan).
-pub const GRID_THUMB_MAX_ENTRIES: usize = 48;
-/// Default decoded BGRA CPU memory cap for the virtualized center Radar Grid (48 MiB).
-pub const GRID_THUMB_MAX_BYTES: usize = 48 * 1024 * 1024;
+/// Default entry cap for the virtualized center Radar Grid & Compact Table (~40-80 items + overscan on 4K).
+pub const GRID_THUMB_MAX_ENTRIES: usize = 96;
+/// Default decoded BGRA CPU memory cap for the virtualized center Radar Grid (96 MiB).
+pub const GRID_THUMB_MAX_BYTES: usize = 96 * 1024 * 1024;
 /// Default max decode dimensions for grid cards (640x360 for 16:9 -> 0.88 MiB vs 3.52 MiB at 720p).
 pub const GRID_THUMB_MAX_DECODE_DIMS: (u32, u32) = (640, 480);
+
+/// Entry cap for dense multi-card Creator Lab Packaging Wall (up to 50 tiles) & Swipe Library thumbnails.
+pub const WALL_SWIPE_THUMB_MAX_ENTRIES: usize = 128;
+/// Decoded BGRA CPU memory cap for Packaging Wall & Swipe Library thumbnails (36 MiB).
+pub const WALL_SWIPE_THUMB_MAX_BYTES: usize = 36 * 1024 * 1024;
+/// Max decode dimensions for Packaging Wall (108px tall) & Swipe Library (160x90) thumbnails.
+pub const WALL_SWIPE_THUMB_MAX_DECODE_DIMS: (u32, u32) = (360, 202);
 
 /// Default entry cap for the right-hand Inspector preview (active video + 3 recent hops).
 pub const INSPECTOR_THUMB_MAX_ENTRIES: usize = 4;
@@ -90,6 +97,15 @@ impl BoundedImageCacheConfig {
             max_entries: STORYBOARD_FRAME_MAX_ENTRIES,
             max_bytes: STORYBOARD_FRAME_MAX_BYTES,
             max_decode_dims: Some(STORYBOARD_FRAME_MAX_DECODE_DIMS),
+        }
+    }
+
+    /// Preset for Creator Lab 50-upload Packaging Wall & Swipe Library (`128` entries, `36 MiB`, `360x202` cap).
+    pub const fn wall_and_swipe_thumbnails() -> Self {
+        Self {
+            max_entries: WALL_SWIPE_THUMB_MAX_ENTRIES,
+            max_bytes: WALL_SWIPE_THUMB_MAX_BYTES,
+            max_decode_dims: Some(WALL_SWIPE_THUMB_MAX_DECODE_DIMS),
         }
     }
 
@@ -493,6 +509,44 @@ fn decode_bytes_bounded(
     ))))
 }
 
+type StoryboardSheetEntry = (PathBuf, u64, Arc<DynamicImage>);
+
+static STORYBOARD_SHEET_CACHE: LazyLock<Mutex<VecDeque<StoryboardSheetEntry>>> =
+    LazyLock::new(|| Mutex::new(VecDeque::with_capacity(2)));
+
+fn load_or_decode_storyboard_sheet(
+    sheet_path: &Path,
+) -> Result<Arc<DynamicImage>, ImageCacheError> {
+    let file_len = fs::metadata(sheet_path)?.len();
+    {
+        let guard = STORYBOARD_SHEET_CACHE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, cached_len, img)) = guard.iter().find(|(p, _, _)| p == sheet_path)
+            && *cached_len == file_len
+        {
+            return Ok(Arc::clone(img));
+        }
+    }
+
+    let bytes = read_local_image_capped(sheet_path, MAX_LOCAL_IMAGE_BYTES)?;
+    let mut reader = ImageReader::new(Cursor::new(&bytes))
+        .with_guessed_format()
+        .map_err(ImageCacheError::from)?;
+    reader.limits(strict_image_limits());
+    let decoded = Arc::new(reader.decode()?);
+
+    let mut guard = STORYBOARD_SHEET_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.retain(|(p, _, _)| p != sheet_path);
+    if guard.len() >= 2 {
+        guard.pop_front();
+    }
+    guard.push_back((sheet_path.to_path_buf(), file_len, Arc::clone(&decoded)));
+    Ok(decoded)
+}
+
 /// Crops a single tile defined by [`StoryboardFrameRef`] out of a locally cached sprite sheet
 /// on a background thread and commits it atomically to `dst_frame_path`.
 /// Returns immediately without decoding if `dst_frame_path` already exists and is non-empty.
@@ -508,12 +562,7 @@ pub fn crop_storyboard_frame_to_disk(
         return Ok(dst_frame_path.to_path_buf());
     }
 
-    let bytes = read_local_image_capped(sheet_path, MAX_LOCAL_IMAGE_BYTES)?;
-    let mut reader = ImageReader::new(Cursor::new(&bytes))
-        .with_guessed_format()
-        .map_err(ImageCacheError::from)?;
-    reader.limits(strict_image_limits());
-    let dynamic = reader.decode()?;
+    let dynamic = load_or_decode_storyboard_sheet(sheet_path)?;
     let sheet_w = dynamic.width();
     let sheet_h = dynamic.height();
     if sheet_w == 0 || sheet_h == 0 || frame.frame_width == 0 || frame.frame_height == 0 {

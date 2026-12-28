@@ -27,6 +27,7 @@ use gpui_kit::{
 use outspike_core::{
     i18n::{Locale, tr::watchlist},
     models::WatchedChannel,
+    scoring::contains_case_insensitive_fast,
     watchlist::{ChannelHealthReport, ChannelHealthSignal},
 };
 use std::cmp::Ordering;
@@ -248,8 +249,9 @@ fn compare_channels(
 
     let title_tie = || {
         a.channel_title
-            .to_ascii_lowercase()
-            .cmp(&b.channel_title.to_ascii_lowercase())
+            .bytes()
+            .map(|ch| ch.to_ascii_lowercase())
+            .cmp(b.channel_title.bytes().map(|ch| ch.to_ascii_lowercase()))
             .then_with(|| a.channel_title.cmp(&b.channel_title))
             .then_with(|| a.channel_id.cmp(&b.channel_id))
     };
@@ -403,14 +405,13 @@ impl RadarGridView {
         let mut filtered: Vec<WatchedChannel> = group_scoped
             .iter()
             .filter(|ch| {
-                if !query.is_empty() {
-                    let match_title = ch.channel_title.to_lowercase().contains(&query);
-                    let match_handle = ch.channel_handle.to_lowercase().contains(&query);
-                    let match_id = ch.channel_id.to_lowercase().contains(&query);
-                    let match_grp = ch.group_name.to_lowercase().contains(&query);
-                    if !(match_title || match_handle || match_id || match_grp) {
-                        return false;
-                    }
+                let query_hit = query.is_empty()
+                    || contains_case_insensitive_fast(&ch.channel_title, &query)
+                    || contains_case_insensitive_fast(&ch.channel_handle, &query)
+                    || contains_case_insensitive_fast(&ch.channel_id, &query)
+                    || contains_case_insensitive_fast(&ch.group_name, &query);
+                if !query_hit {
+                    return false;
                 }
                 let rep = props.health_map.get(&ch.channel_id);
                 match active_hf {
