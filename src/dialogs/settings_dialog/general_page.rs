@@ -265,7 +265,7 @@ impl SettingsFormView {
                     Ok(remaining_bytes) => {
                         form.cache_bytes = remaining_bytes;
                         GlobalStore::get(cx).update(cx, |store, cx| {
-                            store.clear_local_caches_adopted(cx);
+                            store.finish_cache_clear_adopted(cx);
                         });
                         let msg = tr::dialogs::settings_toast_cache_cleared(form.locale);
                         window.push_notification((NotificationType::Success, msg), cx);

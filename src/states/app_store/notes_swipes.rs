@@ -200,6 +200,9 @@ impl AppStore {
         let db_path = self.paths.sqlite_db_path();
         let thumb_dir = self.paths.thumb_cache_dir();
         let target_id = video_id.to_owned();
+        let clear_epoch = self.current_cache_clear_epoch();
+        let expected_gen = self.materials_generation;
+        let expected_nav = self.active_nav.clone();
         cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_executor()
@@ -213,6 +216,12 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
+                if store.current_cache_clear_epoch() != clear_epoch
+                    || store.materials_generation != expected_gen
+                    || store.active_nav != expected_nav
+                {
+                    return;
+                }
                 if let Some(video) = loaded {
                     if !store
                         .known_outliers

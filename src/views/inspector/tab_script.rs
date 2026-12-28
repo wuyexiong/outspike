@@ -585,17 +585,64 @@ impl InspectorView {
                                         .child(inspector::transcript_filter_no_matches(locale)),
                                 )
                             })
-                            .children(full_segs.iter().enumerate().map(|(ix, seg)| {
-                                Self::render_transcript_row(
-                                    video_arc,
-                                    seg,
-                                    SharedString::from(format!(
-                                        "full-seg-{}-{ix}",
-                                        video.video_id
-                                    )),
-                                    rt,
+                            .children(
+                                full_segs
+                                    .iter()
+                                    .take(self.transcript_visible_limit)
+                                    .enumerate()
+                                    .map(|(ix, seg)| {
+                                        Self::render_transcript_row(
+                                            video_arc,
+                                            seg,
+                                            SharedString::from(format!(
+                                                "full-seg-{}-{ix}",
+                                                video.video_id
+                                            )),
+                                            rt,
+                                        )
+                                    }),
+                            )
+                            .when(full_segs.len() > self.transcript_visible_limit, |el| {
+                                let remaining =
+                                    full_segs.len().saturating_sub(self.transcript_visible_limit);
+                                let step_cnt = remaining.min(super::TRANSCRIPT_WINDOW_STEP);
+                                el.child(
+                                    h_flex()
+                                        .w_full()
+                                        .pt_2()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("btn-transcript-show-more")
+                                                .outline()
+                                                .xsmall()
+                                                .label(format!(
+                                                    "+{step_cnt} ({}/{})",
+                                                    self.transcript_visible_limit,
+                                                    full_segs.len()
+                                                ))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.transcript_visible_limit = this
+                                                        .transcript_visible_limit
+                                                        .saturating_add(
+                                                            super::TRANSCRIPT_WINDOW_STEP,
+                                                        );
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("btn-transcript-show-all")
+                                                .ghost()
+                                                .xsmall()
+                                                .label(format!("{}", full_segs.len()))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.transcript_visible_limit = usize::MAX;
+                                                    cx.notify();
+                                                })),
+                                        ),
                                 )
-                            })),
+                            }),
                     )
                     .into_any_element()
             }

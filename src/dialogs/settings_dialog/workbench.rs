@@ -517,22 +517,27 @@ pub fn open_settings_dialog_with_handle(
                                     false
                                 };
 
-                                if paths_for_save.uses_local_secret_file() {
-                                    let vault_res = if should_write_key {
-                                        write_youtube_api_key_with_paths(&paths_for_save, &raw_key)
-                                    } else if should_delete_key {
-                                        delete_youtube_api_key_with_paths(&paths_for_save)
-                                    } else {
-                                        Ok(())
-                                    };
-                                    if let Err(err) = vault_res {
-                                        form_for_save.update(cx, |form, cx| {
-                                            form.save_error = Some(err.to_string().into());
-                                            cx.notify();
-                                        });
-                                        return;
-                                    }
-                                } else if should_write_key || should_delete_key {
+                                committed_for_save.set(true);
+                                // WIN-BC-06: Preserve empty string "" for OS system proxy auto-detection
+                                next_settings.proxy_url = raw_proxy;
+                                next_settings.my_channel_handle = raw_my_channel;
+                                let icon_changed = next_settings.app_icon != initial_icon;
+                                let next_icon = next_settings.app_icon;
+                                let next_locale = next_settings.locale;
+                                let fallback_has_key = store_had_api_key || env_key_active;
+
+                                let saved_cred_epoch =
+                                    GlobalStore::get(cx).update(cx, |store, cx| {
+                                        store.commit_all_settings(
+                                            next_settings,
+                                            has_key_after,
+                                            Some(window),
+                                            cx,
+                                        );
+                                        store.credentials_epoch()
+                                    });
+
+                                if should_write_key || should_delete_key {
                                     let paths_bg = paths_for_save.clone();
                                     let key_bg = raw_key.clone();
                                     cx.spawn(async move |cx| {
@@ -551,6 +556,11 @@ pub fn open_settings_dialog_with_handle(
                                         if let Err(err) = res {
                                             cx.update(|cx| {
                                                 GlobalStore::get(cx).update(cx, |store, cx| {
+                                                    store.revert_failed_api_key_commit(
+                                                        saved_cred_epoch,
+                                                        fallback_has_key,
+                                                        cx,
+                                                    );
                                                     cx.emit(StoreEvent::Notify {
                                                         kind: NotificationType::Error,
                                                         message: format!(
@@ -558,30 +568,12 @@ pub fn open_settings_dialog_with_handle(
                                                         )
                                                         .into(),
                                                     });
-                                                    let _ = store;
                                                 });
                                             });
                                         }
                                     })
                                     .detach();
                                 }
-
-                                committed_for_save.set(true);
-                                // WIN-BC-06: Preserve empty string "" for OS system proxy auto-detection
-                                next_settings.proxy_url = raw_proxy;
-                                next_settings.my_channel_handle = raw_my_channel;
-                                let icon_changed = next_settings.app_icon != initial_icon;
-                                let next_icon = next_settings.app_icon;
-                                let next_locale = next_settings.locale;
-
-                                GlobalStore::get(cx).update(cx, |store, cx| {
-                                    store.commit_all_settings(
-                                        next_settings,
-                                        has_key_after,
-                                        Some(window),
-                                        cx,
-                                    );
-                                });
 
                                 if icon_changed {
                                     // TI-BC-07: Channel 1 + Channel 2 only on Save when icon changed

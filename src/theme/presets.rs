@@ -495,21 +495,27 @@ pub fn register_builtin_themes(paths: &AppPaths, cx: &mut App) {
     }
 
     if !paths.is_isolated {
+        const MAX_USER_THEME_FILES: usize = 64;
+        const MAX_USER_THEME_JSON_BYTES: u64 = 512 * 1024;
         let user_themes_dir = paths.themes_dir();
         if let Ok(entries) = std::fs::read_dir(&user_themes_dir) {
             let mut json_files: Vec<_> = entries
                 .filter_map(Result::ok)
+                .filter(|entry| {
+                    entry.file_type().is_ok_and(|ft| ft.is_file())
+                        && entry
+                            .metadata()
+                            .is_ok_and(|m| m.len() <= MAX_USER_THEME_JSON_BYTES)
+                })
                 .map(|entry| entry.path())
                 .filter(|path| {
-                    path.is_file()
-                        && path
-                            .extension()
-                            .and_then(|ext| ext.to_str())
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+                    path.extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
                 })
                 .collect();
             json_files.sort();
-            for path in json_files {
+            for path in json_files.into_iter().take(MAX_USER_THEME_FILES) {
                 match std::fs::read_to_string(&path) {
                     Ok(content) => {
                         if let Err(err) = registry.load_themes_from_str(&content) {

@@ -57,11 +57,15 @@ fn build_swipe_tag_element_id(tag: &str) -> ElementId {
 /// - Browse, search, filter by kind (`hook | title_formula | thumbnail_frame | peak_clip`) and tags
 /// - Create new atoms, edit clipped atoms, copy snippets, jump back to source videos at 0 quota
 /// - One-way clean `.md` / `.json` Downloads export sharing the same SQLite `swipe_atoms` table as `outspike-cli`
+const SWIPE_INITIAL_PAGE: usize = 80;
+const SWIPE_PAGE_STEP: usize = 80;
+
 pub struct SwipeLibraryView {
     scroll_handle: ScrollHandle,
     thumb_cache: Entity<BoundedImageCache>,
     kind_filter: Option<SwipeAtomKind>,
     tag_filter: Option<String>,
+    visible_cap: usize,
     search_input: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
@@ -87,7 +91,7 @@ impl SwipeLibraryView {
         subs.push(cx.subscribe_in(
             &store_entity,
             window,
-            |this, _store, event: &StoreEvent, window, cx| match event {
+            |this, store, event: &StoreEvent, window, cx| match event {
                 StoreEvent::LocaleChanged(locale) => {
                     this.search_input.update(cx, |s, cx| {
                         s.set_placeholder(Self::search_placeholder(*locale), window, cx);
@@ -99,7 +103,22 @@ impl SwipeLibraryView {
                         .update(cx, |cache, cx| cache.clear(window, cx));
                     cx.notify();
                 }
-                StoreEvent::SwipeAtomsUpdated | StoreEvent::ThemeChanged(_) => {
+                StoreEvent::SwipeAtomsUpdated => {
+                    if let Some(ref active_tag) = this.tag_filter {
+                        let active_lower = active_tag.to_lowercase();
+                        let still_exists = store.read(cx).swipe_atoms.iter().any(|atom| {
+                            atom.tags
+                                .iter()
+                                .any(|t| t.trim().to_lowercase() == active_lower)
+                        });
+                        if !still_exists {
+                            this.tag_filter = None;
+                            this.visible_cap = SWIPE_INITIAL_PAGE;
+                        }
+                    }
+                    cx.notify();
+                }
+                StoreEvent::ThemeChanged(_) => {
                     cx.notify();
                 }
                 _ => {}
@@ -108,8 +127,9 @@ impl SwipeLibraryView {
         subs.push(cx.subscribe_in(
             &search_input,
             window,
-            |_this, _state, ev: &InputEvent, _window, cx| {
+            |this, _state, ev: &InputEvent, _window, cx| {
                 if matches!(ev, InputEvent::Change) {
+                    this.visible_cap = SWIPE_INITIAL_PAGE;
                     cx.notify();
                 }
             },
@@ -120,6 +140,7 @@ impl SwipeLibraryView {
             thumb_cache,
             kind_filter: None,
             tag_filter: None,
+            visible_cap: SWIPE_INITIAL_PAGE,
             search_input,
             _subscriptions: subs,
         }
@@ -287,12 +308,18 @@ impl Render for SwipeLibraryView {
             }
         }
 
-        // Auto-clear orphaned tag_filter if the last atom carrying it was deleted
-        if let Some(ref active_tag) = self.tag_filter {
-            let active_key = active_tag.to_lowercase();
-            if !tag_counts_by_lower.contains_key(&active_key) {
-                self.tag_filter = None;
-            }
+        // Auto-clear orphaned tag_filter synchronously if its last backing atom was deleted
+        let effective_tag_filter = self
+            .tag_filter
+            .as_deref()
+            .filter(|active_tag| {
+                let active_key = active_tag.to_lowercase();
+                tag_counts_by_lower.contains_key(&active_key)
+            })
+            .map(str::to_owned);
+        if self.tag_filter.is_some() && effective_tag_filter.is_none() {
+            self.tag_filter = None;
+            self.visible_cap = SWIPE_INITIAL_PAGE;
         }
 
         let mut all_ranked_tags: Vec<(String, String, usize)> = tag_counts_by_lower
@@ -301,7 +328,7 @@ impl Render for SwipeLibraryView {
             .collect();
         all_ranked_tags.sort_by(|a, b| (Reverse(a.2), &a.0).cmp(&(Reverse(b.2), &b.0)));
 
-        let active_tag_lower = self.tag_filter.as_ref().map(|t| t.to_lowercase());
+        let active_tag_lower = effective_tag_filter.as_deref().map(str::to_lowercase);
         let mut sorted_tags: Vec<(String, usize)> = all_ranked_tags
             .iter()
             .take(24)
@@ -328,7 +355,7 @@ impl Render for SwipeLibraryView {
                 Self::atom_matches(
                     atom,
                     self.kind_filter,
-                    self.tag_filter.as_deref(),
+                    effective_tag_filter.as_deref(),
                     query_opt,
                 )
             })
@@ -713,24 +740,56 @@ impl Render for SwipeLibraryView {
                     .w_full()
                     .child(
                         div()
+                            .image_cache(self.thumb_cache.clone())
                             .id("swipe-library-scroll-area")
                             .size_full()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll_handle)
                             .p_4()
-                            .child(v_flex().w_full().gap_3().children(
-                                filtered_arc.iter().cloned().map(|atom| {
-                                    Self::render_swipe_atom_card(
-                                        atom,
-                                        &thumb_dir,
-                                        &thumb_cache,
-                                        locale,
-                                        &mono_font,
-                                        &pal,
-                                        cx,
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .gap_3()
+                                    .children(
+                                        filtered_arc.iter().take(self.visible_cap).cloned().map(
+                                            |atom| {
+                                                Self::render_swipe_atom_card(
+                                                    atom,
+                                                    &thumb_dir,
+                                                    &thumb_cache,
+                                                    locale,
+                                                    &mono_font,
+                                                    &pal,
+                                                    cx,
+                                                )
+                                            },
+                                        ),
                                     )
-                                }),
-                            )),
+                                    .when(filtered_arc.len() > self.visible_cap, |el| {
+                                        let remaining =
+                                            filtered_arc.len().saturating_sub(self.visible_cap);
+                                        let step_cnt = remaining.min(SWIPE_PAGE_STEP);
+                                        el.child(
+                                            h_flex().w_full().pt_2().justify_center().child(
+                                                Button::new("btn-swipe-load-more")
+                                                    .outline()
+                                                    .h(ctrl_h)
+                                                    .px(px(12.0))
+                                                    .label(format!(
+                                                        "+{step_cnt} ({}/{})",
+                                                        self.visible_cap,
+                                                        filtered_arc.len()
+                                                    ))
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.visible_cap = this
+                                                            .visible_cap
+                                                            .saturating_add(SWIPE_PAGE_STEP);
+                                                        cx.notify();
+                                                    })),
+                                            ),
+                                        )
+                                    }),
+                            ),
                     )
                     .scrollbar(&self.scroll_handle, ScrollbarAxis::Vertical)
                     .into_any_element()

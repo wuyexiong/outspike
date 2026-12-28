@@ -182,7 +182,10 @@ impl AppStore {
         total > 1 && pos > 0 && pos < total
     }
 
-    pub(super) fn resolve_cached_video_by_id(&self, video_id: &str) -> Option<Arc<VideoOutlier>> {
+    pub(super) fn resolve_in_memory_video_by_id(
+        &self,
+        video_id: &str,
+    ) -> Option<Arc<VideoOutlier>> {
         if let Some(v) = self
             .visible_outliers_arc
             .iter()
@@ -208,17 +211,50 @@ impl AppStore {
                 return Some(Arc::new(found.clone()));
             }
         }
-        // Once cold-start hydration has loaded `saved_outliers` and `channel_dna_profiles` into
-        // memory in non-isolated desktop runtime, RAM is a complete superset of SQLite, avoiding
-        // synchronous main-thread `open_db()` / table scans on baseline bar clicks.
-        if self.cold_start_hydrated && !self.paths.is_isolated {
-            return None;
-        }
-        let conn = open_db(&self.paths.sqlite_db_path()).ok()?;
-        let item = get_cached_outlier_by_id(&conn, video_id).ok()??;
-        let mut one = vec![item];
-        hydrate_existing_local_thumbnails(&self.paths.thumb_cache_dir(), &mut one);
-        one.into_iter().next()
+        None
+    }
+
+    fn spawn_sqlite_detail_fallback(
+        &mut self,
+        target_id: String,
+        keep_detail_open: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let db_path = self.paths.sqlite_db_path();
+        let thumb_dir = self.paths.thumb_cache_dir();
+        let clear_epoch = self.current_cache_clear_epoch();
+        let expected_gen = self.materials_generation;
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    let conn = open_db(&db_path).ok()?;
+                    let item = get_cached_outlier_by_id(&conn, &target_id).ok()??;
+                    let mut one = vec![item];
+                    hydrate_existing_local_thumbnails(&thumb_dir, &mut one);
+                    one.into_iter().next()
+                })
+                .await;
+
+            let _ = this.update(cx, |store, cx| {
+                if store.current_cache_clear_epoch() != clear_epoch
+                    || store.materials_generation != expected_gen
+                {
+                    return;
+                }
+                if let Some(target_video) = loaded {
+                    store.merge_known_outliers(std::slice::from_ref(&target_video));
+                    store.apply_selected_video(Some(Arc::clone(&target_video)), cx);
+                    if keep_detail_open && store.is_video_detail_open() {
+                        let next_nav = NavTarget::VideoDetail(target_video.video_id.clone().into());
+                        store.active_nav = next_nav.clone();
+                        cx.emit(StoreEvent::NavChanged(next_nav));
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Steps backward (`delta = -1`, `K`) or forward (`delta = 1`, `J`) across `detail_context_ids`
@@ -240,8 +276,10 @@ impl AppStore {
         let Some(target_id) = self.detail_context_ids.get(next_ix).cloned() else {
             return false;
         };
-        let Some(target_video) = self.resolve_cached_video_by_id(&target_id) else {
-            return false;
+        let Some(target_video) = self.resolve_in_memory_video_by_id(&target_id) else {
+            let keep_open = self.is_video_detail_open();
+            self.spawn_sqlite_detail_fallback(target_id, keep_open, cx);
+            return true;
         };
 
         self.apply_selected_video(Some(Arc::clone(&target_video)), cx);
@@ -269,8 +307,8 @@ impl AppStore {
             return false;
         }
 
-        // 1. 0-quota local memory / SQLite hit
-        if let Some(cached) = self.resolve_cached_video_by_id(target_id) {
+        // 1. 0-quota instant RAM hit (zero foreground SQLite I/O)
+        if let Some(cached) = self.resolve_in_memory_video_by_id(target_id) {
             self.open_video_detail(cached, cx);
             return true;
         }

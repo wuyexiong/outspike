@@ -1,6 +1,7 @@
 mod compare_export;
 mod creator_lab;
 mod forensics;
+mod forensics_workers;
 mod notes_swipes;
 mod packs_settings;
 mod pools;
@@ -368,6 +369,8 @@ pub struct AppStore {
     packs_mutation_epoch: u64,
     /// Monotonic counter incremented whenever credentials change so background tasks never overwrite newer API key state.
     pub(super) credentials_epoch: u64,
+    /// Monotonic sequence counter ordering async clipboard assembly tasks so slower earlier tasks never clobber newer copies.
+    pub(super) clipboard_copy_seq: u64,
     /// Shared atomic epoch incremented at the start of Clear Caches so in-flight background jobs discard stale writes.
     pub(super) cache_clear_epoch: Arc<AtomicU64>,
     /// Enabled in desktop runtime; disabled in smoke tests and synthetic headless unit tests.
@@ -518,6 +521,7 @@ impl AppStore {
             creator_lab_generation: 0,
             packs_mutation_epoch: 0,
             credentials_epoch: 0,
+            clipboard_copy_seq: 0,
             cache_clear_epoch: Arc::clone(&cache_clear_epoch),
             auto_network_fetch,
         };

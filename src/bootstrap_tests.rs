@@ -10,7 +10,37 @@ use gpui_kit::test::TestWindowExt as _;
 use outspike_storage::settings::AppSettings;
 use std::sync::Mutex;
 
-static UNIT_LOCALE_LOCK: Mutex<()> = Mutex::new(());
+struct UnitLocaleLock(Mutex<()>);
+
+struct UnitLocaleGuard<'a>(
+    #[expect(
+        dead_code,
+        reason = "Held strictly for RAII lifetime scoping until Drop restores Locale::En"
+    )]
+    std::sync::MutexGuard<'a, ()>,
+);
+
+impl Drop for UnitLocaleGuard<'_> {
+    fn drop(&mut self) {
+        outspike_core::i18n::set_active_ui_locale(Locale::En);
+        gpui_kit::component::set_locale(Locale::En.gpui_code());
+    }
+}
+
+impl UnitLocaleLock {
+    const fn new() -> Self {
+        Self(Mutex::new(()))
+    }
+
+    fn lock(&self) -> std::sync::LockResult<UnitLocaleGuard<'_>> {
+        self.0
+            .lock()
+            .map(UnitLocaleGuard)
+            .map_err(|e| std::sync::PoisonError::new(UnitLocaleGuard(e.into_inner())))
+    }
+}
+
+static UNIT_LOCALE_LOCK: UnitLocaleLock = UnitLocaleLock::new();
 
 #[test]
 fn bootstrap_helpers_format_tabular_metrics_cleanly() -> anyhow::Result<()> {

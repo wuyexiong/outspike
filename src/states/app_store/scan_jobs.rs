@@ -1,22 +1,12 @@
-use super::forensics::{
-    ForensicsJobOutcome, TranscriptJobOutcome, reconcile_forensics_with_materials,
-};
 use super::{AppStore, NavTarget, PoolScanProvenance, StoreEvent};
 use chrono::Utc;
 use gpui_kit::{Context, SharedString, component::notification::NotificationType};
 use outspike_core::{
-    CoreError,
     i18n::{Locale, PRIMARY_MOD, tr::radar},
     models::{
-        FilterSpec, HotComment, NichePack, QuotaStatus, RadarMode, RecentLookup, ScanParams,
-        TranscriptSegment, VideoOutlier,
+        FilterSpec, NichePack, QuotaStatus, RadarMode, RecentLookup, ScanParams, VideoOutlier,
     },
     niche_presets::effective_pack_for_mode,
-    retention::{
-        build_video_forensics_ext, extract_watch_page_signals_from_html, fetch_sponsor_segments,
-        fetch_video_forensics_ext,
-    },
-    transcript::fetch_video_transcript_with_watch_html,
     youtube_api::{
         ChannelLookupRef, ChannelScoutResult, ScanStage, build_proxied_agent, inspect_single_video,
         run_four_stage_funnel_with_progress, scout_channel_uploads,
@@ -26,9 +16,8 @@ use outspike_storage::{
     StorageError,
     db::{
         SqliteApiCache, commit_non_discovery_results, commit_scan_results_for_mode,
-        get_video_forensics_ext, list_pack_scan_cache_timestamps, load_cached_pack_outliers,
-        load_cached_pack_outliers_at, load_cached_teardown_record, open_db, read_today_pt_quota,
-        save_transcript, upsert_video_forensics_ext,
+        list_pack_scan_cache_timestamps, load_cached_pack_outliers, load_cached_pack_outliers_at,
+        open_db, read_today_pt_quota,
     },
     paths::AppPaths,
     secrets::read_youtube_api_key_with_paths,
@@ -91,8 +80,6 @@ impl AppStore {
         ) {
             self.detail_return_nav = self.active_nav.clone();
         }
-        self.filters.keyword.clear();
-        self.active_custom_query = None;
 
         self.scan_generation = self.scan_generation.wrapping_add(1);
         let generation = self.scan_generation;
@@ -360,11 +347,20 @@ impl AppStore {
 
         let scanned_pack_id = pack.id.clone();
         let is_custom_blitz = scanned_pack_id.starts_with("custom:");
+        let clear_epoch_ref = Arc::clone(&self.cache_clear_epoch);
         cx.spawn(async move |this, cx| {
+            struct FinishFlagGuard(Arc<AtomicBool>);
+            impl Drop for FinishFlagGuard {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Release);
+                }
+            }
+
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let res = execute_scan_job(
+                    let _finish_guard = FinishFlagGuard(finished_writer);
+                    execute_scan_job(
                         &paths,
                         &pack,
                         &proxy_uri,
@@ -375,9 +371,9 @@ impl AppStore {
                         allow_network,
                         locale,
                         &progress_writer,
-                    );
-                    finished_writer.store(true, Ordering::Release);
-                    res
+                        &clear_epoch_ref,
+                        clear_epoch,
+                    )
                 })
                 .await;
 
@@ -516,6 +512,8 @@ fn execute_scan_job(
     allow_network: bool,
     locale: Locale,
     progress_slot: &Arc<Mutex<SharedString>>,
+    clear_epoch_ref: &Arc<std::sync::atomic::AtomicU64>,
+    expected_clear_epoch: u64,
 ) -> anyhow::Result<ScanOutcome> {
     paths.ensure_dirs()?;
     let db_path = paths.sqlite_db_path();
@@ -592,6 +590,10 @@ fn execute_scan_job(
         },
     )?;
 
+    if clear_epoch_ref.load(Ordering::Acquire) != expected_clear_epoch {
+        anyhow::bail!("Scan cancelled by concurrent cache clear");
+    }
+
     commit_scan_results_for_mode(
         &conn,
         &cache_pack_key,
@@ -600,7 +602,7 @@ fn execute_scan_job(
         &spent_entries,
     )?;
 
-    if !outliers.is_empty() {
+    if !outliers.is_empty() && clear_epoch_ref.load(Ordering::Acquire) == expected_clear_epoch {
         if let Ok(mut guard) = progress_slot.lock() {
             *guard = radar::stage_5_caching_thumbs(locale, outliers.len()).into();
         }
@@ -630,6 +632,21 @@ fn execute_direct_video_job(
     let db_path = paths.sqlite_db_path();
     let thumb_dir = paths.thumb_cache_dir();
     let conn = open_db(&db_path)?;
+    let cache_key = format!("direct_video:{video_id}");
+    if !force_refresh
+        && let Ok(Some(cached)) = outspike_storage::db::get_cached_outlier_by_id(&conn, video_id)
+    {
+        let mut arr = vec![cached];
+        hydrate_existing_local_thumbnails(&thumb_dir, &mut arr);
+        if let Some(hit) = arr.into_iter().next() {
+            let quota = read_today_pt_quota(&conn)?;
+            return Ok(DirectVideoOutcome::Loaded {
+                outlier: hit,
+                quota,
+                from_cache: true,
+            });
+        }
+    }
 
     let api_key = match read_youtube_api_key_with_paths(paths) {
         Ok(key) => key,
@@ -643,7 +660,6 @@ fn execute_direct_video_job(
 
     let (outlier, spends) = inspect_single_video(&agent, &api_key, video_id, &mut sqlite_cache)?;
     let from_cache = spends.is_empty();
-    let cache_key = format!("direct_video:{video_id}");
     let mut list = vec![outlier];
     commit_non_discovery_results(&conn, &cache_key, &list, &spends)?;
     let _ = populate_outlier_thumbnails(&agent, &thumb_dir, &mut list);
@@ -707,165 +723,4 @@ fn execute_direct_channel_job(
         quota,
         from_cache,
     })
-}
-
-pub(super) fn execute_transcript_job(
-    paths: &AppPaths,
-    video: &VideoOutlier,
-    comments: &[HotComment],
-    preferred_lang: &str,
-    proxy_uri: &str,
-    force_refresh: bool,
-    also_extract_forensics: bool,
-) -> anyhow::Result<TranscriptJobOutcome> {
-    paths.ensure_dirs()?;
-    let db_path = paths.sqlite_db_path();
-    let conn = open_db(&db_path)?;
-
-    if !force_refresh
-        && let Some(rec) = load_cached_teardown_record(&conn, &video.video_id)?
-        && let Some(cached_transcript) = rec.transcript
-    {
-        let cached_forensics = if also_extract_forensics {
-            get_video_forensics_ext(&conn, &video.video_id)?.map(|mut ext| {
-                reconcile_forensics_with_materials(&mut ext, video, comments, &cached_transcript);
-                ForensicsJobOutcome::Loaded {
-                    forensics: Box::new(ext),
-                    from_cache: true,
-                }
-            })
-        } else {
-            None
-        };
-        if cached_transcript.is_empty() {
-            return Ok(TranscriptJobOutcome::Unavailable {
-                reason: "No public captions (SQLite cached · click Retry Extract to re-check)"
-                    .to_owned(),
-                forensics: cached_forensics,
-            });
-        }
-        return Ok(TranscriptJobOutcome::Loaded {
-            segments: cached_transcript,
-            from_cache: true,
-            forensics: cached_forensics,
-        });
-    }
-
-    let agent = build_proxied_agent(proxy_uri)?;
-    let bundle = fetch_video_transcript_with_watch_html(
-        &agent,
-        &video.video_id,
-        preferred_lang,
-        proxy_uri,
-        true,
-    );
-
-    let resolved_segments = match &bundle.transcript {
-        Ok(segs) if !segs.is_empty() => {
-            save_transcript(&conn, &video.video_id, segs)?;
-            segs.as_slice()
-        }
-        Ok(_) | Err(CoreError::TranscriptUnavailable(_)) if bundle.watch_html.is_some() => {
-            // Negative-cache confirmed captionless uploads when YouTube watch page was reachable
-            // so switching back to this video never loops on repeated network requests.
-            save_transcript(&conn, &video.video_id, &[])?;
-            &[]
-        }
-        _ => &[],
-    };
-
-    let forensics_outcome = if also_extract_forensics {
-        if let Some(ref html) = bundle.watch_html {
-            let signals = extract_watch_page_signals_from_html(html, Some(video.duration_sec));
-            let sponsor_segments = fetch_sponsor_segments(&agent, &video.video_id);
-            let ext = build_video_forensics_ext(
-                video,
-                comments,
-                resolved_segments,
-                Some(signals),
-                sponsor_segments,
-                Utc::now().timestamp(),
-            );
-            upsert_video_forensics_ext(&conn, &ext)?;
-            Some(ForensicsJobOutcome::Loaded {
-                forensics: Box::new(ext),
-                from_cache: false,
-            })
-        } else {
-            let offline = build_video_forensics_ext(
-                video,
-                comments,
-                resolved_segments,
-                None,
-                Vec::new(),
-                Utc::now().timestamp(),
-            );
-            Some(ForensicsJobOutcome::Degraded {
-                offline_forensics: Box::new(offline),
-                reason: bundle
-                    .watch_page_error
-                    .unwrap_or_else(|| "Watch page unavailable".to_owned()),
-            })
-        }
-    } else {
-        None
-    };
-
-    match bundle.transcript {
-        Ok(segments) if !segments.is_empty() => Ok(TranscriptJobOutcome::Loaded {
-            segments,
-            from_cache: false,
-            forensics: forensics_outcome,
-        }),
-        Ok(_) => Ok(TranscriptJobOutcome::Unavailable {
-            reason: "Video caption track contained zero spoken lines.".to_owned(),
-            forensics: forensics_outcome,
-        }),
-        Err(CoreError::TranscriptUnavailable(msg)) => Ok(TranscriptJobOutcome::Unavailable {
-            reason: msg,
-            forensics: forensics_outcome,
-        }),
-        Err(err) => Ok(TranscriptJobOutcome::Unavailable {
-            reason: err.to_string(),
-            forensics: forensics_outcome,
-        }),
-    }
-}
-
-pub(super) fn execute_forensics_job(
-    paths: &AppPaths,
-    video: &VideoOutlier,
-    comments: &[HotComment],
-    transcript: &[TranscriptSegment],
-    proxy_uri: &str,
-    force_refresh: bool,
-) -> anyhow::Result<ForensicsJobOutcome> {
-    paths.ensure_dirs()?;
-    let db_path = paths.sqlite_db_path();
-    let conn = open_db(&db_path)?;
-
-    if !force_refresh && let Some(mut cached) = get_video_forensics_ext(&conn, &video.video_id)? {
-        reconcile_forensics_with_materials(&mut cached, video, comments, transcript);
-        return Ok(ForensicsJobOutcome::Loaded {
-            forensics: Box::new(cached),
-            from_cache: true,
-        });
-    }
-
-    let agent = build_proxied_agent(proxy_uri)?;
-    let report = fetch_video_forensics_ext(&agent, video, comments, transcript);
-    if report.watch_page_fetched {
-        upsert_video_forensics_ext(&conn, &report.forensics)?;
-        Ok(ForensicsJobOutcome::Loaded {
-            forensics: Box::new(report.forensics),
-            from_cache: false,
-        })
-    } else {
-        Ok(ForensicsJobOutcome::Degraded {
-            offline_forensics: Box::new(report.forensics),
-            reason: report
-                .watch_page_error
-                .unwrap_or_else(|| "Watch page unavailable".to_owned()),
-        })
-    }
 }

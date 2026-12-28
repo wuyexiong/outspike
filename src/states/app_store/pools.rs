@@ -111,7 +111,20 @@ impl AppStore {
         let db_path = self.paths.sqlite_db_path();
         cx.background_executor()
             .spawn(async move {
-                let conn_opt = open_db(&db_path).ok();
+                let conn = match open_db(&db_path) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        tracing::warn!(
+                            error = %err,
+                            "HiddenVideoDbQueue failed to open SQLite; retaining queued mutations"
+                        );
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        q.draining = false;
+                        return;
+                    }
+                };
                 loop {
                     let next_op = {
                         let mut q = queue
@@ -124,20 +137,18 @@ impl AppStore {
                             break;
                         }
                     };
-                    if let Some(ref conn) = conn_opt {
-                        match next_op {
-                            HiddenVideoDbOp::Hide(vid) => {
-                                let _ = db_hide_video(conn, &vid);
-                            }
-                            HiddenVideoDbOp::Unhide(vid) => {
-                                let _ = db_unhide_video(conn, &vid);
-                            }
-                            HiddenVideoDbOp::UnhideBatch(vids) => {
-                                let _ = db_unhide_videos_batch(conn, &vids);
-                            }
-                            HiddenVideoDbOp::ClearAll => {
-                                let _ = clear_hidden_videos(conn);
-                            }
+                    match next_op {
+                        HiddenVideoDbOp::Hide(vid) => {
+                            let _ = db_hide_video(&conn, &vid);
+                        }
+                        HiddenVideoDbOp::Unhide(vid) => {
+                            let _ = db_unhide_video(&conn, &vid);
+                        }
+                        HiddenVideoDbOp::UnhideBatch(vids) => {
+                            let _ = db_unhide_videos_batch(&conn, &vids);
+                        }
+                        HiddenVideoDbOp::ClearAll => {
+                            let _ = clear_hidden_videos(&conn);
                         }
                     }
                 }
@@ -238,7 +249,7 @@ impl AppStore {
                 });
             self.detail_context_ids.retain(|id| id != &clean_id);
             if let Some(next_id) = next_sibling_id
-                && let Some(next_video) = self.resolve_cached_video_by_id(&next_id)
+                && let Some(next_video) = self.resolve_in_memory_video_by_id(&next_id)
             {
                 self.apply_selected_video(Some(Arc::clone(&next_video)), cx);
                 let next_nav = NavTarget::VideoDetail(next_video.video_id.clone().into());

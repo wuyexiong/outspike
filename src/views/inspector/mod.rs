@@ -84,12 +84,14 @@ pub(super) struct CachedScriptForensics {
     pub(super) film_strip_bins: std::sync::Arc<[FilmStudyBin]>,
 }
 
+pub(super) const TRANSCRIPT_INITIAL_WINDOW: usize = 160;
+pub(super) const TRANSCRIPT_WINDOW_STEP: usize = 240;
+
 /// Focused Video Detail Studio & Forensic Teardown Workbench.
 pub struct InspectorView {
     scroll_handle: ScrollHandle,
     thumb_cache: Entity<BoundedImageCache>,
     storyboard_cache: Entity<BoundedImageCache>,
-    measured_width: Option<Pixels>,
     active_tab: InspectorTab,
     displayed_video_id: Option<String>,
     feed_180px_mode: bool,
@@ -101,6 +103,7 @@ pub struct InspectorView {
     tag_input: Entity<InputState>,
     clipped_drawer_open: bool,
     raw_description_open: bool,
+    pub(super) transcript_visible_limit: usize,
     transcript_filter_input: Entity<InputState>,
     prompt_template_select: Entity<SelectState<Vec<TemplateSelectOption>>>,
     target_niche_input: Entity<InputState>,
@@ -259,8 +262,9 @@ impl InspectorView {
         subscriptions.push(cx.subscribe_in(
             &transcript_filter_input,
             window,
-            |_this, _state, event: &InputEvent, _window, cx| {
+            |this, _state, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Change) {
+                    this.transcript_visible_limit = TRANSCRIPT_INITIAL_WINDOW;
                     cx.notify();
                 }
             },
@@ -300,7 +304,6 @@ impl InspectorView {
             scroll_handle: ScrollHandle::new(),
             thumb_cache,
             storyboard_cache,
-            measured_width: None,
             active_tab: InspectorTab::Math,
             displayed_video_id: initial_displayed_id,
             feed_180px_mode: false,
@@ -312,6 +315,7 @@ impl InspectorView {
             tag_input,
             clipped_drawer_open: false,
             raw_description_open: false,
+            transcript_visible_limit: TRANSCRIPT_INITIAL_WINDOW,
             transcript_filter_input,
             prompt_template_select,
             target_niche_input,
@@ -431,6 +435,7 @@ impl InspectorView {
         if switched_video {
             self.scroll_handle.set_offset(point(px(0.0), px(0.0)));
             self.raw_description_open = false;
+            self.transcript_visible_limit = TRANSCRIPT_INITIAL_WINDOW;
             self.reset_film_study_strip(window, cx);
             self.sync_study_note_input(true, window, cx);
             if self.active_tab == InspectorTab::HotComments {

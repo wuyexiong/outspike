@@ -577,22 +577,15 @@ impl Render for InspectorView {
         };
 
         let entity_for_measure = cx.entity();
-        let prev_width_bucket = self.measured_width.map_or(0, |w| w.as_f32().round() as i32);
         let rendered_pinned = self.is_tab_bar_pinned();
         let width_sensor = gpui_kit::canvas(
-            move |bounds, window, cx| {
-                let next_w = bounds.size.width;
-                let next_bucket = next_w.as_f32().round() as i32;
-                let width_changed = next_w > px(160.0) && next_bucket != prev_width_bucket;
+            move |_bounds, window, cx| {
                 let pinned_changed =
                     entity_for_measure.read(cx).is_tab_bar_pinned() != rendered_pinned;
-                if width_changed || pinned_changed {
+                if pinned_changed {
                     let entity_next = entity_for_measure.clone();
                     window.on_next_frame(move |_window, cx| {
-                        entity_next.update(cx, |this, cx| {
-                            if width_changed {
-                                this.measured_width = Some(next_w);
-                            }
+                        entity_next.update(cx, |_, cx| {
                             cx.notify();
                         });
                     });

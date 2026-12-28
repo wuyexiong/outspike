@@ -543,10 +543,15 @@ impl AppStore {
             .remove(&(RadarMode::Outlier, pack_id.to_owned()));
         self.pool_provenance_by_mode_pack
             .remove(&(RadarMode::FreshBreakout, pack_id.to_owned()));
+        let raw_colon = format!("{pack_id}:");
         let snapshot_prefix_exact = format!("pack_outliers:{pack_id}");
         let snapshot_prefix_colon = format!("pack_outliers:{pack_id}:");
-        self.pack_scan_snapshots
-            .retain(|k, _| k != &snapshot_prefix_exact && !k.starts_with(&snapshot_prefix_colon));
+        self.pack_scan_snapshots.retain(|k, _| {
+            k != pack_id
+                && !k.starts_with(&raw_colon)
+                && k != &snapshot_prefix_exact
+                && !k.starts_with(&snapshot_prefix_colon)
+        });
         let active_ids: HashSet<&str> = self
             .known_outliers
             .iter()

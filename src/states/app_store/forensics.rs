@@ -1,4 +1,8 @@
-use super::scan_jobs::{execute_forensics_job, execute_transcript_job};
+use super::forensics_workers::{
+    ForensicsJobOutcome, HotCommentsJobOutcome, TranscriptJobOutcome, execute_forensics_job,
+    execute_hot_comments_job, execute_transcript_job, read_cached_teardown_and_forensics_blocking,
+    reconcile_forensics_with_materials,
+};
 use super::{
     AppStore, CommentsLoadState, ForensicsLoadState, MAX_SESSION_INSPECTION_CACHE,
     SessionInspectionSnapshot, StoreEvent, TranscriptLoadState,
@@ -6,60 +10,16 @@ use super::{
 use chrono::Utc;
 use gpui_kit::{Context, SharedString};
 use outspike_core::{
-    CoreError,
-    forensics::{extract_comment_insights, parse_description_chapters},
     i18n::tr::radar,
-    models::{HotComment, QuotaStatus, TeardownMaterials, TranscriptSegment, VideoOutlier},
-    retention::{
-        VideoForensicsExt, bind_retention_peaks, compute_pacing_telemetry, extract_production_hints,
-    },
-    youtube_api::{YouTubeApiClient, build_proxied_agent},
+    models::{TeardownMaterials, VideoOutlier},
+    retention::VideoForensicsExt,
+    youtube_api::build_proxied_agent,
 };
 use outspike_storage::{
-    StorageError,
-    db::{
-        CachedTeardownRecord, DEFAULT_CACHE_TTL_SECS, SqliteApiCache, get_video_forensics_ext,
-        load_cached_teardown_record, open_db, read_today_pt_quota, record_quota_spend_entry_at,
-        save_hot_comments, upsert_video_forensics_ext,
-    },
-    paths::AppPaths,
-    secrets::read_youtube_api_key_with_paths,
+    db::{open_db, upsert_video_forensics_ext},
     thumb_cache::fetch_or_cache_thumbnail,
 };
 use std::sync::Arc;
-
-enum HotCommentsJobOutcome {
-    Loaded {
-        comments: Vec<HotComment>,
-        quota: QuotaStatus,
-        from_cache: bool,
-    },
-    DisabledByCreator,
-    MissingApiKey,
-}
-
-pub(super) enum ForensicsJobOutcome {
-    Loaded {
-        forensics: Box<VideoForensicsExt>,
-        from_cache: bool,
-    },
-    Degraded {
-        offline_forensics: Box<VideoForensicsExt>,
-        reason: String,
-    },
-}
-
-pub(super) enum TranscriptJobOutcome {
-    Loaded {
-        segments: Vec<TranscriptSegment>,
-        from_cache: bool,
-        forensics: Option<ForensicsJobOutcome>,
-    },
-    Unavailable {
-        reason: String,
-        forensics: Option<ForensicsJobOutcome>,
-    },
-}
 
 impl AppStore {
     pub(super) fn cache_active_inspection_snapshot(&mut self) {
@@ -281,39 +241,49 @@ impl AppStore {
                 };
                 let current_vid = current_video.video_id.clone();
 
-                let mut comments = Vec::new();
-                let mut transcript = Vec::new();
+                let mut comments = store
+                    .active_materials
+                    .as_ref()
+                    .filter(|m| m.video_id == current_vid)
+                    .map_or_else(Vec::new, |m| m.comments.clone());
+                let mut transcript = store
+                    .active_materials
+                    .as_ref()
+                    .filter(|m| m.video_id == current_vid)
+                    .map_or_else(Vec::new, |m| m.transcript.clone());
                 let mut fetched_at_unix = Utc::now().timestamp();
                 let mut has_cached_transcript_record = false;
-                let mut has_non_empty_transcript = false;
+                let mut materials_changed = false;
 
                 if let Some(rec) = cached_rec {
                     fetched_at_unix = rec.fetched_at_unix;
-                    if let Some(cached_comments) = rec.comments {
+                    if let Some(cached_comments) = rec.comments
+                        && matches!(store.comments_state, CommentsLoadState::NotLoaded)
+                    {
                         comments = cached_comments;
                         store.comments_state = CommentsLoadState::Loaded { from_cache: true };
+                        materials_changed = true;
                     }
                     if let Some(cached_transcript) = rec.transcript {
                         has_cached_transcript_record = true;
-                        if cached_transcript.is_empty() {
-                            // Negative cache hit: watch page previously confirmed no public captions.
-                            store.transcript_state = TranscriptLoadState::Unavailable {
-                                reason: SharedString::new_static(radar::no_public_captions_cached(
-                                    store.locale,
-                                )),
-                            };
-                        } else {
-                            transcript = cached_transcript;
-                            has_non_empty_transcript = true;
-                            store.transcript_state =
-                                TranscriptLoadState::Loaded { from_cache: true };
+                        if matches!(store.transcript_state, TranscriptLoadState::NotLoaded) {
+                            if cached_transcript.is_empty() {
+                                store.transcript_state = TranscriptLoadState::Unavailable {
+                                    reason: SharedString::new_static(
+                                        radar::no_public_captions_cached(store.locale),
+                                    ),
+                                };
+                            } else {
+                                transcript = cached_transcript;
+                                store.transcript_state =
+                                    TranscriptLoadState::Loaded { from_cache: true };
+                                materials_changed = true;
+                            }
                         }
                     }
                 }
 
-                if matches!(store.comments_state, CommentsLoadState::Loaded { .. })
-                    || has_non_empty_transcript
-                {
+                if materials_changed {
                     store.active_materials = Some(Arc::new(TeardownMaterials {
                         video_id: current_vid.clone(),
                         comments: comments.clone(),
@@ -327,7 +297,9 @@ impl AppStore {
                 }
 
                 let has_cached_forensics = cached_forensics.is_some();
-                if let Some(mut ext) = cached_forensics {
+                if let Some(mut ext) = cached_forensics
+                    && matches!(store.forensics_state, ForensicsLoadState::NotLoaded)
+                {
                     reconcile_forensics_with_materials(
                         &mut ext,
                         &current_video,
@@ -340,9 +312,9 @@ impl AppStore {
                         from_cache: true,
                         has_heatmap,
                     };
-                    if !has_cached_transcript_record {
-                        // Watch page was already fetched earlier (saving forensics) without finding captions;
-                        // avoid infinite re-fetch loops on revisit (user can still click Retry Extract).
+                    if !has_cached_transcript_record
+                        && matches!(store.transcript_state, TranscriptLoadState::NotLoaded)
+                    {
                         store.transcript_state = TranscriptLoadState::Unavailable {
                             reason: SharedString::new_static(radar::no_public_captions_prev_fetch(
                                 store.locale,
@@ -551,22 +523,58 @@ impl AppStore {
         outcome: ForensicsJobOutcome,
         cx: &mut Context<Self>,
     ) {
+        let reconcile_live = |store: &Self, ext: &mut VideoForensicsExt| -> bool {
+            if let Some(ref current_video) = store.selected_video
+                && current_video.video_id == video_id
+                && let Some(ref mats) = store.active_materials
+                && mats.video_id == video_id
+            {
+                let had_comments = !mats.comments.is_empty();
+                reconcile_forensics_with_materials(
+                    ext,
+                    current_video,
+                    &mats.comments,
+                    &mats.transcript,
+                );
+                return had_comments;
+            }
+            false
+        };
+
         match outcome {
             ForensicsJobOutcome::Loaded {
-                forensics,
+                mut forensics,
                 from_cache,
             } => {
+                let reconciled_comments = reconcile_live(self, &mut forensics);
                 let has_heatmap = forensics.heatmap.is_some();
                 self.forensics_state = ForensicsLoadState::Loaded {
                     from_cache,
                     has_heatmap,
                 };
+                if reconciled_comments {
+                    let ext_for_disk = (*forensics).clone();
+                    let paths_bg = self.paths.clone();
+                    let epoch_ref = Arc::clone(&self.cache_clear_epoch);
+                    let expected_epoch = self.current_cache_clear_epoch();
+                    cx.background_executor()
+                        .spawn(async move {
+                            if epoch_ref.load(std::sync::atomic::Ordering::Acquire)
+                                == expected_epoch
+                                && let Ok(conn) = open_db(&paths_bg.sqlite_db_path())
+                            {
+                                let _ = upsert_video_forensics_ext(&conn, &ext_for_disk);
+                            }
+                        })
+                        .detach();
+                }
                 self.active_forensics = Some(Arc::new(*forensics));
             }
             ForensicsJobOutcome::Degraded {
-                offline_forensics,
+                mut offline_forensics,
                 reason,
             } => {
+                let _ = reconcile_live(self, &mut offline_forensics);
                 self.forensics_state = ForensicsLoadState::Degraded {
                     reason: reason.into(),
                 };
@@ -596,6 +604,8 @@ impl AppStore {
 
         let paths = self.paths.clone();
         let generation = self.materials_generation;
+        let clear_epoch = self.current_cache_clear_epoch();
+        let clear_epoch_ref = Arc::clone(&self.cache_clear_epoch);
         let proxy_uri = self.proxy_uri.to_string();
         let preferred_lang = self.search_lang.to_string();
         let existing_comments = self
@@ -627,12 +637,16 @@ impl AppStore {
                         &proxy_uri,
                         force_refresh,
                         also_extract_forensics,
+                        &clear_epoch_ref,
+                        clear_epoch,
                     )
                 })
                 .await;
 
             let _ = this.update(cx, |store, cx| {
-                if store.materials_generation != generation {
+                if store.materials_generation != generation
+                    || store.current_cache_clear_epoch() != clear_epoch
+                {
                     return;
                 }
                 let Some(current_vid) = store.selected_video.as_ref().map(|v| v.video_id.clone())
@@ -711,6 +725,8 @@ impl AppStore {
 
         let paths = self.paths.clone();
         let generation = self.materials_generation;
+        let clear_epoch = self.current_cache_clear_epoch();
+        let clear_epoch_ref = Arc::clone(&self.cache_clear_epoch);
         let proxy_uri = self.proxy_uri.to_string();
         let (comments, transcript) = self
             .active_materials
@@ -735,12 +751,16 @@ impl AppStore {
                         &transcript,
                         &proxy_uri,
                         force_refresh,
+                        &clear_epoch_ref,
+                        clear_epoch,
                     )
                 })
                 .await;
 
             let _ = this.update(cx, |store, cx| {
-                if store.materials_generation != generation {
+                if store.materials_generation != generation
+                    || store.current_cache_clear_epoch() != clear_epoch
+                {
                     return;
                 }
                 let Some(current_vid) = store.selected_video.as_ref().map(|v| v.video_id.clone())
@@ -762,102 +782,5 @@ impl AppStore {
             });
         })
         .detach();
-    }
-}
-
-pub(super) fn reconcile_forensics_with_materials(
-    ext: &mut VideoForensicsExt,
-    video: &VideoOutlier,
-    comments: &[HotComment],
-    transcript: &[TranscriptSegment],
-) {
-    if ext.chapters.is_empty() {
-        ext.chapters = parse_description_chapters(&video.description, Some(video.duration_sec));
-    }
-    if !comments.is_empty() {
-        ext.comment_insights = extract_comment_insights(comments, Some(video.duration_sec));
-    }
-    if !transcript.is_empty() {
-        ext.pacing = compute_pacing_telemetry(transcript);
-    }
-    if ext.production_hints.is_empty() {
-        ext.production_hints = extract_production_hints(video, &ext.chapters, transcript);
-    }
-    if let Some(ref mut curve) = ext.heatmap {
-        bind_retention_peaks(curve, transcript, &ext.chapters, &ext.comment_insights);
-    }
-}
-
-fn read_cached_teardown_and_forensics_blocking(
-    paths: &AppPaths,
-    video_id: &str,
-) -> anyhow::Result<(Option<CachedTeardownRecord>, Option<VideoForensicsExt>)> {
-    let db_path = paths.sqlite_db_path();
-    if !db_path.exists() {
-        return Ok((None, None));
-    }
-    let conn = open_db(&db_path)?;
-    let rec = load_cached_teardown_record(&conn, video_id)?;
-    let forensics = get_video_forensics_ext(&conn, video_id)?;
-    Ok((rec, forensics))
-}
-
-fn execute_hot_comments_job(
-    paths: &AppPaths,
-    video_id: &str,
-    proxy_uri: &str,
-    force_refresh: bool,
-) -> anyhow::Result<HotCommentsJobOutcome> {
-    paths.ensure_dirs()?;
-    let db_path = paths.sqlite_db_path();
-    let conn = open_db(&db_path)?;
-
-    if !force_refresh
-        && let Some(rec) = load_cached_teardown_record(&conn, video_id)?
-        && let Some(cached_comments) = rec.comments
-    {
-        let quota = read_today_pt_quota(&conn)?;
-        return Ok(HotCommentsJobOutcome::Loaded {
-            comments: cached_comments,
-            quota,
-            from_cache: true,
-        });
-    }
-
-    let api_key = match read_youtube_api_key_with_paths(paths) {
-        Ok(key) => key,
-        Err(StorageError::SecretNotFound) => return Ok(HotCommentsJobOutcome::MissingApiKey),
-        Err(err) => return Err(err.into()),
-    };
-
-    let agent = build_proxied_agent(proxy_uri)?;
-    let client = YouTubeApiClient::new(&agent, &api_key)?;
-    let ttl = if force_refresh {
-        0
-    } else {
-        DEFAULT_CACHE_TTL_SECS
-    };
-    let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
-    let api_res = client.comment_threads_list(video_id, 20, &mut sqlite_cache);
-
-    match api_res {
-        Ok((comments, spend)) => {
-            if let Some(entry) = spend {
-                record_quota_spend_entry_at(&conn, &entry, Utc::now())?;
-            }
-            save_hot_comments(&conn, video_id, &comments)?;
-            let quota = read_today_pt_quota(&conn)?;
-            Ok(HotCommentsJobOutcome::Loaded {
-                comments,
-                quota,
-                from_cache: false,
-            })
-        }
-        Err(CoreError::YoutubeApi { ref reason, .. })
-            if reason.eq_ignore_ascii_case("commentsDisabled") =>
-        {
-            Ok(HotCommentsJobOutcome::DisabledByCreator)
-        }
-        Err(err) => Err(err.into()),
     }
 }

@@ -144,6 +144,9 @@ fn bind_workspace_global_actions_with_slot(slot: &WorkspaceHandleSlot, cx: &mut 
         cx.on_action(move |_: &actions::RefreshRadar, cx: &mut App| {
             let s_inner = Rc::clone(&s);
             cx.defer(move |cx| {
+                if cx.windows().is_empty() {
+                    return;
+                }
                 let blocked_by_dialog = resolve_target(&s_inner, cx)
                     .and_then(|(win_handle, _)| {
                         win_handle
@@ -217,6 +220,9 @@ fn bind_workspace_global_actions_with_slot(slot: &WorkspaceHandleSlot, cx: &mut 
         cx.on_action(move |_: &actions::ToggleLocale, cx: &mut App| {
             let s_inner = Rc::clone(&s);
             cx.defer(move |cx| {
+                if cx.windows().is_empty() {
+                    return;
+                }
                 let blocked_by_dialog = resolve_target(&s_inner, cx)
                     .and_then(|(win_handle, _)| {
                         win_handle
@@ -236,6 +242,9 @@ fn bind_workspace_global_actions_with_slot(slot: &WorkspaceHandleSlot, cx: &mut 
         cx.on_action(move |_: &actions::ToggleTheme, cx: &mut App| {
             let s_inner = Rc::clone(&s);
             cx.defer(move |cx| {
+                if cx.windows().is_empty() {
+                    return;
+                }
                 let blocked_by_dialog = resolve_target(&s_inner, cx)
                     .and_then(|(win_handle, _)| {
                         win_handle
@@ -271,6 +280,9 @@ fn bind_workspace_global_actions_with_slot(slot: &WorkspaceHandleSlot, cx: &mut 
         cx.on_action(move |_: &actions::ExportJson, cx: &mut App| {
             let s_inner = Rc::clone(&s);
             cx.defer(move |cx| {
+                if cx.windows().is_empty() {
+                    return;
+                }
                 let blocked_by_dialog = resolve_target(&s_inner, cx)
                     .and_then(|(win_handle, _)| {
                         win_handle
@@ -293,6 +305,9 @@ fn bind_workspace_global_actions_with_slot(slot: &WorkspaceHandleSlot, cx: &mut 
         cx.on_action(move |_: &actions::ExportCsv, cx: &mut App| {
             let s_inner = Rc::clone(&s);
             cx.defer(move |cx| {
+                if cx.windows().is_empty() {
+                    return;
+                }
                 let blocked_by_dialog = resolve_target(&s_inner, cx)
                     .and_then(|(win_handle, _)| {
                         win_handle
@@ -366,8 +381,10 @@ fn bind_workspace_global_actions_with_slot(slot: &WorkspaceHandleSlot, cx: &mut 
             let s_inner = Rc::clone(&s);
             cx.defer(move |cx| {
                 if let Some((win_handle, _)) = resolve_target(&s_inner, cx) {
-                    let _ = win_handle.update(cx, |_, window, _cx| {
-                        window.remove_window();
+                    let _ = win_handle.update(cx, |_, window, cx| {
+                        if !window.has_active_dialog(cx) {
+                            window.remove_window();
+                        }
                     });
                 }
             });

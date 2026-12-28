@@ -15,9 +15,43 @@ use outspike::{actions, bind_workspace_global_actions, theme};
 use std::sync::{Arc, RwLock};
 use tempfile::TempDir;
 
+pub(crate) struct GlobalLocaleLock(RwLock<()>);
+
+pub(crate) struct LocaleWriteGuard<'a>(
+    #[expect(
+        dead_code,
+        reason = "Held strictly for RAII lifetime scoping until Drop restores Locale::En"
+    )]
+    std::sync::RwLockWriteGuard<'a, ()>,
+);
+
+impl Drop for LocaleWriteGuard<'_> {
+    fn drop(&mut self) {
+        outspike::core::i18n::set_active_ui_locale(outspike::core::i18n::Locale::En);
+        gpui_kit::component::set_locale(outspike::core::i18n::Locale::En.gpui_code());
+    }
+}
+
+impl GlobalLocaleLock {
+    pub const fn new() -> Self {
+        Self(RwLock::new(()))
+    }
+
+    pub fn read(&self) -> std::sync::LockResult<std::sync::RwLockReadGuard<'_, ()>> {
+        self.0.read()
+    }
+
+    pub fn write(&self) -> std::sync::LockResult<LocaleWriteGuard<'_>> {
+        self.0
+            .write()
+            .map(LocaleWriteGuard)
+            .map_err(|e| std::sync::PoisonError::new(LocaleWriteGuard(e.into_inner())))
+    }
+}
+
 /// Serializes tests that mutate process-global `gpui_kit::component::set_locale(...)` (`rust_i18n`)
-/// so parallel test threads never race on the active component locale string.
-pub(crate) static GLOBAL_LOCALE_LOCK: RwLock<()> = RwLock::new(());
+/// and automatically restores `Locale::En` on drop before releasing any `.write()` guard.
+pub(crate) static GLOBAL_LOCALE_LOCK: GlobalLocaleLock = GlobalLocaleLock::new();
 
 pub(crate) fn mount_isolated_workspace_with_size(
     cx: &mut TestAppContext,
@@ -31,7 +65,11 @@ pub(crate) fn mount_isolated_workspace_with_size(
         gpui_kit::init(cx);
         theme::register_builtin_themes(&paths_for_store, cx);
         actions::register_keybindings(cx);
-        outspike::sync_runtime_ui_locale(outspike::core::i18n::Locale::En, cx);
+        if outspike::core::i18n::active_ui_locale() == outspike::core::i18n::Locale::En {
+            cx.set_menus(actions::build_app_menus(outspike::core::i18n::Locale::En));
+        } else {
+            outspike::sync_runtime_ui_locale(outspike::core::i18n::Locale::En, cx);
+        }
         let store = cx.new(|cx| {
             let mut s = AppStore::new_with_paths(AppSettings::default(), paths_for_store, cx);
             s.set_auto_network_fetch(false);

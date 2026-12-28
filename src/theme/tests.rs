@@ -396,6 +396,12 @@ fn all_registered_themes_pass_contrast_radius_reset_and_registry_flush_barrier(
                 contrast_ratio(pal.overlay_cyan_fg, overlay_dark_chip) >= 4.5,
                 "{name}: overlay_cyan_fg on 0x0a0c10 < 4.5"
             );
+            assert_not_green_hue(&format!("{name}.cyan"), pal.cyan.h, pal.cyan.s);
+            assert_not_green_hue(
+                &format!("{name}.status_ok"),
+                pal.status_ok.h,
+                pal.status_ok.s,
+            );
 
             // TI-BC-03: photo thumbnail overlay remains dark high-contrast even on Light themes
             assert!(

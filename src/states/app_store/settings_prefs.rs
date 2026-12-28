@@ -205,6 +205,25 @@ impl AppStore {
         cx.refresh_windows();
     }
 
+    pub const fn credentials_epoch(&self) -> u64 {
+        self.credentials_epoch
+    }
+
+    /// Reverts optimistic `has_api_key` state if an asynchronous credential vault write/delete
+    /// failed without any newer user credential edit intervening.
+    pub fn revert_failed_api_key_commit(
+        &mut self,
+        expected_epoch: u64,
+        fallback_has_key: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.credentials_epoch == expected_epoch && self.has_api_key != fallback_has_key {
+            self.has_api_key = fallback_has_key;
+            cx.emit(StoreEvent::SettingsUpdated);
+            cx.notify();
+        }
+    }
+
     /// Updates proxy URI & API key presence after `SettingsDialog` save.
     pub fn apply_saved_settings(
         &mut self,
@@ -233,6 +252,8 @@ impl AppStore {
         self.pack_scanning = false;
         self.watchlist_refreshing = false;
         self.watchlist_rss_refreshing = false;
+        self.watchlist_importing = false;
+        self.pending_watchlist_resolves.clear();
         self.creator_lab_loading = false;
         self.creator_lab_status = SharedString::default();
         self.sync_scanning_flag();
@@ -250,6 +271,12 @@ impl AppStore {
     /// Clears transient 24h API cache, unbookmarked scan hits, and local `.jpg` thumbnails while keeping Saved Bookmarks.
     pub fn clear_local_caches_adopted(&mut self, cx: &mut Context<Self>) {
         let _ = self.begin_cache_clear(cx);
+        self.finish_cache_clear_adopted(cx);
+    }
+
+    /// Adopts completed background disk cache clear into `AppStore` RAM without double-bumping
+    /// `cache_clear_epoch` (preserving any user actions initiated while `VACUUM` was running).
+    pub fn finish_cache_clear_adopted(&mut self, cx: &mut Context<Self>) {
         self.outlier_pool.retain(|v| v.is_bookmarked);
         self.fresh_pool.retain(|v| v.is_bookmarked);
         self.current_pack_outliers.retain(|v| v.is_bookmarked);
@@ -309,17 +336,22 @@ impl AppStore {
         self.settings.window.width = clamped_w;
         self.settings.window.height = clamped_h;
         if !self.paths.is_isolated {
-            self.persist_preferences_async(cx);
+            self.persist_preferences_with_debounce(true, cx);
         }
     }
 
     pub(super) fn persist_preferences_async(&self, cx: &mut Context<Self>) {
+        self.persist_preferences_with_debounce(false, cx);
+    }
+
+    fn persist_preferences_with_debounce(&self, debounce_resize: bool, cx: &mut Context<Self>) {
         let should_spawn = {
             let mut q = self
                 .settings_save_queue
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             q.pending = Some(self.settings.clone());
+            q.debounce_next |= debounce_resize;
             if q.draining {
                 false
             } else {
@@ -332,9 +364,21 @@ impl AppStore {
         }
         let queue = std::sync::Arc::clone(&self.settings_save_queue);
         let path = self.paths.settings_file_path();
+        let bg_exec = cx.background_executor().clone();
         cx.background_executor()
             .spawn(async move {
                 loop {
+                    let wait_debounce = {
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let wait = q.debounce_next;
+                        q.debounce_next = false;
+                        wait
+                    };
+                    if wait_debounce {
+                        bg_exec.timer(std::time::Duration::from_millis(180)).await;
+                    }
                     let next_snapshot = {
                         let mut q = queue
                             .lock()
@@ -356,6 +400,7 @@ impl AppStore {
 #[derive(Default)]
 pub(super) struct SettingsSaveQueue {
     pending: Option<outspike_storage::settings::AppSettings>,
+    debounce_next: bool,
     draining: bool,
 }
 

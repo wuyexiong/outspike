@@ -362,6 +362,8 @@ impl AppStore {
             });
             return;
         };
+        self.clipboard_copy_seq = self.clipboard_copy_seq.wrapping_add(1);
+        let copy_seq = self.clipboard_copy_seq;
         let paths = self.paths.clone();
         let study_note = self.study_notes.get(&video.video_id).cloned();
         let active_mats = self.active_materials.clone();
@@ -408,6 +410,9 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
+                if store.clipboard_copy_seq != copy_seq {
+                    return;
+                }
                 cx.write_to_clipboard(ClipboardItem::new_string(markdown));
                 cx.emit(StoreEvent::Notify {
                     kind: NotificationType::Success,
@@ -483,6 +488,8 @@ impl AppStore {
         if !(MIN_DOSSIER_VIDEOS..=MAX_DOSSIER_VIDEOS).contains(&count) {
             return;
         }
+        self.clipboard_copy_seq = self.clipboard_copy_seq.wrapping_add(1);
+        let copy_seq = self.clipboard_copy_seq;
         let paths = self.paths.clone();
         let notes = self.study_notes.clone();
         let active_mats = self.active_materials.clone();
@@ -510,25 +517,30 @@ impl AppStore {
                 })
                 .await;
 
-            let _ = this.update(cx, |store, cx| match result {
-                Ok(text) => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    let fmt = if as_json { "JSON" } else { "Markdown" };
-                    let msg: SharedString = if count == 1 {
-                        radar::toast_copied_single_dossier(store.locale, fmt).into()
-                    } else {
-                        radar::toast_copied_multi_dossier(store.locale, count, fmt).into()
-                    };
-                    cx.emit(StoreEvent::Notify {
-                        kind: NotificationType::Success,
-                        message: msg,
-                    });
+            let _ = this.update(cx, |store, cx| {
+                if store.clipboard_copy_seq != copy_seq {
+                    return;
                 }
-                Err(err) => {
-                    cx.emit(StoreEvent::Notify {
-                        kind: NotificationType::Error,
-                        message: format!("Source Dossier failed: {err:#}").into(),
-                    });
+                match result {
+                    Ok(text) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        let fmt = if as_json { "JSON" } else { "Markdown" };
+                        let msg: SharedString = if count == 1 {
+                            radar::toast_copied_single_dossier(store.locale, fmt).into()
+                        } else {
+                            radar::toast_copied_multi_dossier(store.locale, count, fmt).into()
+                        };
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Success,
+                            message: msg,
+                        });
+                    }
+                    Err(err) => {
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Error,
+                            message: format!("Source Dossier failed: {err:#}").into(),
+                        });
+                    }
                 }
             });
         })
@@ -700,6 +712,8 @@ impl AppStore {
         let Some(videos) = self.prepare_compare_snapshot(cx) else {
             return;
         };
+        self.clipboard_copy_seq = self.clipboard_copy_seq.wrapping_add(1);
+        let copy_seq = self.clipboard_copy_seq;
         let count = videos.len();
         let paths = self.paths.clone();
         let notes = self.study_notes.clone();
@@ -728,24 +742,29 @@ impl AppStore {
                 })
                 .await;
 
-            let _ = this.update(cx, |store, cx| match result {
-                Ok(text) => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    let msg: SharedString = if as_ai_prompt {
-                        radar::toast_copied_compare_ai_prompt(store.locale, count).into()
-                    } else {
-                        radar::toast_copied_compare_brief_md(store.locale, count).into()
-                    };
-                    cx.emit(StoreEvent::Notify {
-                        kind: NotificationType::Success,
-                        message: msg,
-                    });
+            let _ = this.update(cx, |store, cx| {
+                if store.clipboard_copy_seq != copy_seq {
+                    return;
                 }
-                Err(err) => {
-                    cx.emit(StoreEvent::Notify {
-                        kind: NotificationType::Error,
-                        message: format!("Compare brief failed: {err:#}").into(),
-                    });
+                match result {
+                    Ok(text) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        let msg: SharedString = if as_ai_prompt {
+                            radar::toast_copied_compare_ai_prompt(store.locale, count).into()
+                        } else {
+                            radar::toast_copied_compare_brief_md(store.locale, count).into()
+                        };
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Success,
+                            message: msg,
+                        });
+                    }
+                    Err(err) => {
+                        cx.emit(StoreEvent::Notify {
+                            kind: NotificationType::Error,
+                            message: format!("Compare brief failed: {err:#}").into(),
+                        });
+                    }
                 }
             });
         })

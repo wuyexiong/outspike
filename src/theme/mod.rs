@@ -143,7 +143,7 @@ impl OutspikePalette {
             if (raw_group.l - bg_app.l).abs() >= 0.015 {
                 raw_group
             } else {
-                shift_lightness(bg_app, if is_dark { 0.025 } else { 0.03 })
+                shift_lightness(bg_app, if is_dark { 0.025 } else { -0.025 })
             }
         } else {
             raw_popover
@@ -213,8 +213,24 @@ impl OutspikePalette {
         let spike_badge_bg = accent;
         let spike_badge_ink = best_fg_on(spike_badge_bg, accent_fg);
 
-        let cyan = legible_tint(composite_over(t.cyan, bg_app), bg_app, bg_elevated);
-        let status_ok = legible_tint(composite_over(t.success, bg_app), bg_app, bg_elevated);
+        let raw_cyan = composite_over(t.cyan, bg_app);
+        let safe_cyan = if raw_cyan.s > 0.08 && (0.18..=0.47).contains(&raw_cyan.h) {
+            rgb(if is_dark { 0x0038_bdf8 } else { 0x0002_84c7 }).into()
+        } else {
+            raw_cyan
+        };
+        let cyan = legible_tint(safe_cyan, bg_app, bg_elevated);
+        let raw_ok = composite_over(t.success, bg_app);
+        let status_ok = if raw_ok.s > 0.08 && (0.18..=0.47).contains(&raw_ok.h) {
+            cyan
+        } else {
+            let tinted = legible_tint(raw_ok, bg_app, bg_elevated);
+            if tinted.s > 0.08 && (0.18..=0.47).contains(&tinted.h) {
+                cyan
+            } else {
+                tinted
+            }
+        };
         let hot_badge_fg = best_fg_on(hot, white);
         let cyan_badge_fg = best_fg_on(cyan, white);
         let overlay_chip_bg: Hsla = rgb(THUMB_OVERLAY_CHIP_BASE_HEX).into();

@@ -94,7 +94,20 @@ impl AppStore {
         let db_path = self.paths.sqlite_db_path();
         cx.background_executor()
             .spawn(async move {
-                let conn_opt = open_db(&db_path).ok();
+                let conn = match open_db(&db_path) {
+                    Ok(c) => c,
+                    Err(err) => {
+                        tracing::warn!(
+                            error = %err,
+                            "WatchlistDbQueue failed to open SQLite; retaining queued mutations"
+                        );
+                        let mut q = queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        q.draining = false;
+                        return;
+                    }
+                };
                 loop {
                     let next_op = {
                         let mut q = queue
@@ -107,45 +120,42 @@ impl AppStore {
                             break;
                         }
                     };
-                    if let Some(ref conn) = conn_opt {
-                        match next_op {
-                            WatchlistDbOp::UpsertOne(entry) => {
-                                let _ = upsert_watched_channel(conn, &entry);
-                            }
-                            WatchlistDbOp::UpsertBatch(batch) => {
-                                let _ = upsert_watched_channels_batch(conn, &batch);
-                            }
-                            WatchlistDbOp::ApplyBatchWithStubCleanup {
-                                obsolete_stubs,
-                                channels,
+                    match next_op {
+                        WatchlistDbOp::UpsertOne(entry) => {
+                            let _ = upsert_watched_channel(&conn, &entry);
+                        }
+                        WatchlistDbOp::UpsertBatch(batch) => {
+                            let _ = upsert_watched_channels_batch(&conn, &batch);
+                        }
+                        WatchlistDbOp::ApplyBatchWithStubCleanup {
+                            obsolete_stubs,
+                            channels,
+                            overwrite_group,
+                        } => {
+                            let _ = apply_watchlist_batch_with_stub_cleanup(
+                                &conn,
+                                &obsolete_stubs,
+                                &channels,
                                 overwrite_group,
-                            } => {
-                                let _ = apply_watchlist_batch_with_stub_cleanup(
-                                    conn,
-                                    &obsolete_stubs,
-                                    &channels,
-                                    overwrite_group,
-                                );
-                            }
-                            WatchlistDbOp::UpdateGroup {
-                                channel_id,
-                                group_name,
-                            } => {
-                                let _ =
-                                    update_watched_channel_group(conn, &channel_id, &group_name);
-                            }
-                            WatchlistDbOp::RenameGroup {
-                                old_group,
-                                new_group,
-                            } => {
-                                let _ = rename_watchlist_group(conn, &old_group, &new_group);
-                            }
-                            WatchlistDbOp::RemoveOne(cid) => {
-                                let _ = remove_watched_channel(conn, &cid);
-                            }
-                            WatchlistDbOp::RemoveBatch(ids) => {
-                                let _ = remove_watched_channels_batch(conn, &ids);
-                            }
+                            );
+                        }
+                        WatchlistDbOp::UpdateGroup {
+                            channel_id,
+                            group_name,
+                        } => {
+                            let _ = update_watched_channel_group(&conn, &channel_id, &group_name);
+                        }
+                        WatchlistDbOp::RenameGroup {
+                            old_group,
+                            new_group,
+                        } => {
+                            let _ = rename_watchlist_group(&conn, &old_group, &new_group);
+                        }
+                        WatchlistDbOp::RemoveOne(cid) => {
+                            let _ = remove_watched_channel(&conn, &cid);
+                        }
+                        WatchlistDbOp::RemoveBatch(ids) => {
+                            let _ = remove_watched_channels_batch(&conn, &ids);
                         }
                     }
                 }
@@ -529,6 +539,7 @@ impl AppStore {
         let paths = self.paths.clone();
         let proxy_uri = self.proxy_uri.to_string();
         let cred_epoch = self.credentials_epoch;
+        let clear_epoch = self.current_cache_clear_epoch();
         let pending_cnt = to_resolve.len();
         cx.emit(StoreEvent::Notify {
             kind: NotificationType::Info,
@@ -545,6 +556,9 @@ impl AppStore {
                 .await;
 
             let _ = this.update(cx, |store, cx| {
+                if store.current_cache_clear_epoch() != clear_epoch {
+                    return;
+                }
                 store.watchlist_importing = false;
                 match outcome {
                     Ok(WatchlistImportResolveOutcome::Resolved { result, quota }) => {

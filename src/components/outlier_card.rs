@@ -620,7 +620,7 @@ impl RenderOnce for OutlierCard {
                                             (pal.accent, pal.accent_fg, st.label(self.locale))
                                         }
                                         StudyWorkflowStatus::Produced => {
-                                            (pal.cyan, pal.spike_badge_fg, st.label(self.locale))
+                                            (pal.cyan, pal.cyan_badge_fg, st.label(self.locale))
                                         }
                                         StudyWorkflowStatus::ToStudy => (
                                             rgba(0x0a0c_10cc).into(),

@@ -613,6 +613,7 @@ impl Render for CreatorLabView {
                     .w_full()
                     .child(
                         div()
+                            .image_cache(self.thumb_cache.clone())
                             .id("creator-lab-scroll")
                             .test_support()
                             .size_full()
