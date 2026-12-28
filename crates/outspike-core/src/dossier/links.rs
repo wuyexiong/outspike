@@ -302,7 +302,6 @@ pub(super) fn clean_and_parse_url(raw_candidate: &str) -> Option<CleanedUrl> {
         dedup_key.push('?');
         dedup_key.push_str(q);
     }
-    let dedup_key = dedup_key.to_ascii_lowercase();
 
     Some(CleanedUrl {
         clean_url,

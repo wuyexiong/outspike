@@ -3,7 +3,9 @@ mod yt_dlp;
 use self::yt_dlp::fetch_transcript_via_yt_dlp;
 #[doc(hidden)]
 pub use self::yt_dlp::sort_subtitle_candidates;
-pub use self::yt_dlp::{is_yt_dlp_available, resolve_yt_dlp_proxy_arg};
+pub use self::yt_dlp::{
+    is_yt_dlp_available, resolve_effective_yt_dlp_proxy_arg, resolve_yt_dlp_proxy_arg,
+};
 
 use crate::{CoreError, CoreResult, models::TranscriptSegment};
 use serde::Deserialize;
@@ -594,30 +596,106 @@ fn ensure_json3_url(base_url: &str) -> String {
     }
 }
 
-fn resolve_timedtext_url(raw_base_url: &str, watch_base_url: &str) -> CoreResult<String> {
-    let trimmed = raw_base_url.trim().replace("\\u0026", "&");
-    if trimmed.starts_with('/') {
-        let base = watch_base_url.trim_end_matches('/');
-        return Ok(format!("{base}{trimmed}"));
+/// Strictly extracts `(authority_lower, host_lower)` from an `http://` or `https://` URL,
+/// rejecting protocol-relative URLs, RFC 3986 `userinfo@` authority confusion, control bytes,
+/// and invalid port suffixes.
+pub(crate) fn extract_strict_http_authority_and_host(
+    raw_url: &str,
+) -> Result<(String, String), &'static str> {
+    let trimmed = raw_url.trim();
+    if trimmed.starts_with("//") {
+        return Err("protocol-relative URLs are not permitted");
     }
     let lower = trimmed.to_ascii_lowercase();
-    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+    let after_scheme = if let Some(rest) = lower.strip_prefix("https://") {
+        rest
+    } else if let Some(rest) = lower.strip_prefix("http://") {
+        rest
+    } else {
+        return Err("unsupported URL scheme");
+    };
+
+    let authority = after_scheme
+        .split(['/', '?', '#', '\\'])
+        .next()
+        .unwrap_or("");
+    if authority.is_empty() {
+        return Err("URL authority is empty");
+    }
+    if authority.contains('@') {
+        return Err("URL userinfo '@' authority is forbidden");
+    }
+    if authority
+        .bytes()
+        .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return Err("URL authority contains whitespace or control bytes");
+    }
+
+    let host = if let Some(after_open) = authority.strip_prefix('[') {
+        let Some((ipv6_host, suffix)) = after_open.split_once(']') else {
+            return Err("unclosed IPv6 host bracket");
+        };
+        if ipv6_host.is_empty() {
+            return Err("empty IPv6 host");
+        }
+        if let Some(port) = suffix.strip_prefix(':') {
+            if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+                return Err("invalid URL port");
+            }
+        } else if !suffix.is_empty() {
+            return Err("unexpected trailing characters after IPv6 host");
+        }
+        format!("[{ipv6_host}]")
+    } else if let Some((h, port)) = authority.split_once(':') {
+        if h.is_empty() || port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid host:port authority");
+        }
+        h.to_owned()
+    } else {
+        authority.to_owned()
+    };
+
+    Ok((authority.to_owned(), host))
+}
+
+pub(crate) fn is_trusted_youtube_media_host(host_lower: &str) -> bool {
+    const ALLOWED_ROOTS: &[&str] = &[
+        "youtube.com",
+        "googlevideo.com",
+        "ytimg.com",
+        "ggpht.com",
+        "googleusercontent.com",
+    ];
+    ALLOWED_ROOTS.iter().any(|root| {
+        host_lower == *root
+            || (host_lower.len() > root.len()
+                && host_lower.ends_with(root)
+                && host_lower.as_bytes()[host_lower.len() - root.len() - 1] == b'.')
+    })
+}
+
+fn resolve_timedtext_url(raw_base_url: &str, watch_base_url: &str) -> CoreResult<String> {
+    let trimmed = raw_base_url.trim().replace("\\u0026", "&");
+    if trimmed.starts_with("//") {
         return Err(CoreError::InvalidInput(
-            "captionTrack baseUrl has unsupported scheme".to_owned(),
+            "protocol-relative captionTrack baseUrl is forbidden".to_owned(),
         ));
     }
-    let after_scheme = trimmed.find("://").map_or("", |i| &trimmed[i + 3..]);
-    let authority = after_scheme
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let host = authority.split(':').next().unwrap_or("");
-    let watch_origin_matches = watch_base_url
-        .find("://")
-        .map(|i| &watch_base_url[i + 3..])
-        .and_then(|s| s.split(['/', '?', '#']).next())
-        .is_some_and(|orig| orig.eq_ignore_ascii_case(&authority));
+    if trimmed.starts_with('/') {
+        let base = watch_base_url.trim_end_matches('/');
+        let _ = extract_strict_http_authority_and_host(base).map_err(|reason| {
+            CoreError::InvalidInput(format!("invalid watch_base_url '{base}': {reason}"))
+        })?;
+        return Ok(format!("{base}{trimmed}"));
+    }
+
+    let (authority, host) = extract_strict_http_authority_and_host(&trimmed).map_err(|reason| {
+        CoreError::InvalidInput(format!("rejected captionTrack baseUrl: {reason}"))
+    })?;
+
+    let watch_origin_matches = extract_strict_http_authority_and_host(watch_base_url)
+        .is_ok_and(|(watch_auth, _)| watch_auth == authority);
     let is_youtube_host = host == "youtube.com"
         || host.ends_with(".youtube.com")
         || host == "googlevideo.com"

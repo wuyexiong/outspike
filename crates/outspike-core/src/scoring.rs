@@ -332,6 +332,10 @@ pub fn parse_published_datetime_utc(raw: &str) -> Option<chrono::DateTime<chrono
     Some(date.and_hms_opt(0, 0, 0)?.and_utc())
 }
 
+/// Upper ceiling on finite `age_hours` accepted from wire/JSON snapshots (100 years)
+/// so `chrono::TimeDelta` conversions can never overflow or panic under `panic = "abort"`.
+pub const MAX_SAFE_AGE_HOURS: f64 = 24.0 * 365.0 * 100.0;
+
 /// Reconstructs the snapshot reference clock (`published_at + age_hours`) for legacy cached
 /// `VideoOutlier` records so sibling upload velocities remain deterministic across wall-clock drift.
 pub fn derive_snapshot_reference_utc(
@@ -340,12 +344,13 @@ pub fn derive_snapshot_reference_utc(
 ) -> Option<chrono::DateTime<chrono::Utc>> {
     let pub_dt = parse_published_datetime_utc(published_at)?;
     let safe_hours = if age_hours.is_finite() && age_hours > 0.0 {
-        age_hours
+        age_hours.min(MAX_SAFE_AGE_HOURS)
     } else {
         24.0
     };
     let delta_secs = (safe_hours * 3_600.0).round() as i64;
-    Some(pub_dt + chrono::Duration::seconds(delta_secs.max(900)))
+    let delta = chrono::TimeDelta::try_seconds(delta_secs.max(900))?;
+    pub_dt.checked_add_signed(delta)
 }
 
 /// Computes a single upload's hourly velocity (`VPH`, or daily-converted hourly run-rate when

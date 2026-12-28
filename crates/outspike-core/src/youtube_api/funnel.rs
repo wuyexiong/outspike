@@ -265,8 +265,10 @@ pub fn run_four_stage_funnel_with_client(
 /// - For multi-day windows (`5d / 7d / 14d / 30d / 90d / 180d / 365d`), snaps to UTC midnight
 ///   (`YYYY-MM-DDT00:00:00Z`) to maximize same-day 24h SQLite cache reuse.
 pub fn build_published_after_rfc3339(now_utc: DateTime<Utc>, days: u32) -> String {
-    let clamped_days = days.max(1);
-    let cutoff = now_utc - ChronoDuration::days(i64::from(clamped_days));
+    let clamped_days = days.clamp(1, 36_500);
+    let cutoff = ChronoDuration::try_days(i64::from(clamped_days))
+        .and_then(|d| now_utc.checked_sub_signed(d))
+        .unwrap_or(now_utc);
     if clamped_days == 1 {
         cutoff.format("%Y-%m-%dT%H:00:00Z").to_string()
     } else {

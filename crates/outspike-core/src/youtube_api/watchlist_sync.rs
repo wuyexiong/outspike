@@ -35,18 +35,50 @@ pub struct BatchResolveChannelsResult {
     pub failed_inputs: Vec<(String, String)>,
 }
 
+pub(super) struct HandleStubResolution {
+    pub normalized: Vec<WatchedChannel>,
+    pub failures: Vec<RssChannelFailure>,
+    pub fatal_error: Option<crate::CoreError>,
+}
+
+fn clone_fatal_handle_error(err: &crate::CoreError) -> Option<crate::CoreError> {
+    match err {
+        crate::CoreError::YoutubeApi {
+            status,
+            reason,
+            message,
+        } if super::client::is_global_youtube_api_failure(*status, reason) => {
+            Some(crate::CoreError::YoutubeApi {
+                status: *status,
+                reason: reason.clone(),
+                message: message.clone(),
+            })
+        }
+        crate::CoreError::Http { endpoint, message } => Some(crate::CoreError::Http {
+            endpoint: endpoint.clone(),
+            message: message.clone(),
+        }),
+        _ => None,
+    }
+}
+
 pub(super) fn resolve_pending_handle_stubs_in_watchlist(
     client: &YouTubeApiClient<'_>,
     watched: &[WatchedChannel],
     cache: &mut dyn ApiCacheStore,
     spends: &mut Vec<QuotaSpendEntry>,
-) -> (Vec<WatchedChannel>, Vec<RssChannelFailure>) {
+) -> HandleStubResolution {
     if !watched.iter().any(WatchedChannel::is_handle_stub) {
-        return (watched.to_vec(), Vec::new());
+        return HandleStubResolution {
+            normalized: watched.to_vec(),
+            failures: Vec::new(),
+            fatal_error: None,
+        };
     }
 
     let mut normalized = Vec::with_capacity(watched.len());
     let mut failures = Vec::new();
+    let mut fatal_error: Option<crate::CoreError> = None;
     let stub_handles: Vec<String> = watched
         .iter()
         .filter(|ch| ch.is_handle_stub())
@@ -99,6 +131,9 @@ pub(super) fn resolve_pending_handle_stubs_in_watchlist(
                 normalized.push(ch.clone());
             }
             Some(Err(err)) => {
+                if fatal_error.is_none() {
+                    fatal_error = clone_fatal_handle_error(err);
+                }
                 failures.push(RssChannelFailure {
                     channel_id: ch.channel_id.clone(),
                     channel_title: ch.channel_title.clone(),
@@ -136,7 +171,11 @@ pub(super) fn resolve_pending_handle_stubs_in_watchlist(
         }
     }
 
-    (deduped, failures)
+    HandleStubResolution {
+        normalized: deduped,
+        failures,
+        fatal_error,
+    }
 }
 
 /// Actively refreshes tracked Watchlist channels in batched quota-saving calls
@@ -184,8 +223,14 @@ pub fn refresh_watchlist_channels_with_client(
     }
 
     let mut spends = Vec::new();
-    let (normalized_watched, _) =
-        resolve_pending_handle_stubs_in_watchlist(client, watched, cache, &mut spends);
+    let HandleStubResolution {
+        normalized: normalized_watched,
+        failures: stub_failures,
+        fatal_error: stub_fatal_error,
+    } = resolve_pending_handle_stubs_in_watchlist(client, watched, cache, &mut spends);
+    if let Some(err) = stub_fatal_error {
+        return Err(err);
+    }
     let mut channel_ids: Vec<String> = Vec::with_capacity(normalized_watched.len());
     let mut seen_cids: HashSet<String> = HashSet::with_capacity(normalized_watched.len());
     for ch in &normalized_watched {
@@ -273,6 +318,7 @@ pub fn refresh_watchlist_channels_with_client(
         let all_views: Vec<u64> = recent_summaries.iter().map(|u| u.views).collect();
         let fresh_median =
             crate::scoring::compute_median_u64(&all_views).unwrap_or(orig.median_views);
+        let baseline_15: Vec<_> = recent_summaries.into_iter().take(15).collect();
 
         updated_channels.push(WatchedChannel {
             channel_id: meta.channel_id.clone(),
@@ -321,7 +367,7 @@ pub fn refresh_watchlist_channels_with_client(
             recent_outliers.push(assemble_direct_outlier(
                 cand,
                 meta,
-                recent_summaries.clone(),
+                baseline_15.clone(),
                 min_baseline_dur,
                 now_utc,
             ));
@@ -334,7 +380,7 @@ pub fn refresh_watchlist_channels_with_client(
             updated_channels,
             recent_outliers,
             rss_probed_channels: 0,
-            rss_failed_channels: Vec::new(),
+            rss_failed_channels: stub_failures,
         },
         spends,
     ))
@@ -418,6 +464,7 @@ pub fn resolve_channels_for_watchlist_with_client(
         let (handle_outcomes, h_spends) =
             client.channels_list_by_handles_batch(&raw_handles, cache);
         spends.extend(h_spends);
+        let mut fatal_handle_err: Option<crate::CoreError> = None;
         for (handle, group_name) in handle_requests {
             let trimmed = handle.trim();
             let normalized = if trimmed.starts_with('@') {
@@ -444,9 +491,17 @@ pub fn resolve_channels_for_watchlist_with_client(
                     failed_inputs.push((handle, "YouTube channel handle not found".to_owned()));
                 }
                 Some(Err(err)) => {
+                    if fatal_handle_err.is_none() {
+                        fatal_handle_err = clone_fatal_handle_error(err);
+                    }
                     failed_inputs.push((handle, err.to_string()));
                 }
             }
+        }
+        if resolved.is_empty()
+            && let Some(err) = fatal_handle_err
+        {
+            return Err(err);
         }
     }
 

@@ -174,12 +174,13 @@ struct RawStoryboardSpecRenderer {
     spec: Option<String>,
 }
 
-/// Parses YouTube's `playerStoryboardSpecRenderer.spec` string (`base_url|level0|level1|...`).
+/// Parses YouTube's `playerStoryboardSpecRenderer.spec` string (`base_url|level0|level1|...`),
+/// strictly rejecting `@` userinfo authority confusion and non-YouTube/ytimg CDN hosts.
 pub fn parse_storyboard_spec_string(spec: &str) -> Option<StoryboardSpec> {
     let mut parts = spec.split('|');
     let base_url = parts.next()?.trim();
-    if base_url.is_empty() || !(base_url.starts_with("http://") || base_url.starts_with("https://"))
-    {
+    let (_, host) = crate::transcript::extract_strict_http_authority_and_host(base_url).ok()?;
+    if !crate::transcript::is_trusted_youtube_media_host(&host) {
         return None;
     }
 

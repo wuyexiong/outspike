@@ -3,7 +3,9 @@ use super::{
     client::{ApiCacheStore, YouTubeApiClient, YtVideoItem, percent_encode_query},
     direct_lookup::build_direct_upload_summaries,
     funnel::build_candidate_record_inner,
-    watchlist_sync::{WatchlistRefreshResult, resolve_pending_handle_stubs_in_watchlist},
+    watchlist_sync::{
+        HandleStubResolution, WatchlistRefreshResult, resolve_pending_handle_stubs_in_watchlist,
+    },
 };
 use crate::{
     CoreError, CoreResult,
@@ -334,8 +336,11 @@ pub fn fast_scan_watchlist_rss_with_client(
     }
 
     let mut spends = Vec::new();
-    let (normalized_watched, mut rss_failed_channels) =
-        resolve_pending_handle_stubs_in_watchlist(client, watched, cache, &mut spends);
+    let HandleStubResolution {
+        normalized: normalized_watched,
+        failures: mut rss_failed_channels,
+        fatal_error: stub_fatal_error,
+    } = resolve_pending_handle_stubs_in_watchlist(client, watched, cache, &mut spends);
 
     let mut unique_channels: Vec<&WatchedChannel> = Vec::with_capacity(normalized_watched.len());
     let mut seen_cids: HashSet<&str> = HashSet::with_capacity(normalized_watched.len());
@@ -344,6 +349,11 @@ pub fn fast_scan_watchlist_rss_with_client(
         if !cid.is_empty() && !ch.is_handle_stub() && seen_cids.insert(cid) {
             unique_channels.push(ch);
         }
+    }
+    if unique_channels.is_empty()
+        && let Some(err) = stub_fatal_error
+    {
+        return Err(err);
     }
 
     let worker_count = unique_channels.len().clamp(1, 8);

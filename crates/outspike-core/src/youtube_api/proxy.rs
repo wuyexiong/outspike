@@ -78,6 +78,74 @@ pub fn redact_proxy_uri(uri: &str) -> String {
     )
 }
 
+/// Redacts any embedded `scheme://user:password@host` proxy credentials inside arbitrary
+/// subprocess stderr or diagnostic error messages before logging or returning to callers.
+pub fn redact_proxy_credentials_in_text(text: &str) -> String {
+    if !text.contains("://") || !text.contains('@') {
+        return text.to_owned();
+    }
+    text.split_whitespace()
+        .map(|tok| {
+            let trimmed_punct = tok.trim_matches(['\'', '"', ',', ';', '(', ')', '[', ']']);
+            if trimmed_punct.contains("://") && trimmed_punct.contains('@') {
+                tok.replace(trimmed_punct, &redact_proxy_uri(trimmed_punct))
+            } else {
+                tok.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn run_probe_command_with_timeout(
+    cmd: &mut std::process::Command,
+    timeout: Duration,
+) -> Option<std::process::Output> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+
+    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout_pipe = child.stdout.take();
+
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(ref mut pipe) = stdout_pipe {
+                let _ = pipe.take(64 * 1024).read_to_end(&mut buf);
+            }
+            buf
+        });
+
+        let deadline = Instant::now() + timeout;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(st)) => break st,
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return None;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+            }
+        };
+        let stdout = reader.join().ok()?;
+        Some(std::process::Output {
+            status,
+            stdout,
+            stderr: Vec::new(),
+        })
+    })
+}
+
 /// Parses `scutil --proxy` dictionary output into a proxy URI (`http://...` or `socks5h://...`).
 pub fn parse_scutil_proxy_output(output: &str) -> Option<String> {
     let mut map: HashMap<&str, &str> = HashMap::new();
@@ -235,9 +303,8 @@ pub fn parse_windows_reg_proxy_output(output: &str) -> Option<String> {
 fn probe_os_system_proxy() -> Option<(&'static str, String)> {
     let mut cmd = std::process::Command::new("/usr/sbin/scutil");
     crate::configure_hidden_command(&mut cmd);
-    cmd.arg("--proxy")
-        .output()
-        .ok()
+    cmd.arg("--proxy");
+    run_probe_command_with_timeout(&mut cmd, Duration::from_secs(3))
         .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .and_then(|text| parse_scutil_proxy_output(&text))
@@ -256,8 +323,7 @@ fn probe_os_system_proxy() -> Option<(&'static str, String)> {
         "query",
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
     ]);
-    cmd.output()
-        .ok()
+    run_probe_command_with_timeout(&mut cmd, Duration::from_secs(3))
         .filter(|out| out.status.success())
         .and_then(|out| {
             let text = String::from_utf8_lossy(&out.stdout);
@@ -300,9 +366,9 @@ fn detect_system_proxy() -> Option<(&'static str, String)> {
     detected
 }
 
-fn resolve_proxy_setting_internal(
-    proxy_setting: &str,
-) -> CoreResult<(Option<Proxy>, String, String, bool)> {
+type ResolvedProxyConfig = (Option<Proxy>, String, String, bool, Option<String>);
+
+fn resolve_proxy_setting_internal(proxy_setting: &str) -> CoreResult<ResolvedProxyConfig> {
     let trimmed = proxy_setting.trim();
     if trimmed.eq_ignore_ascii_case("none") {
         return Ok((
@@ -310,6 +376,7 @@ fn resolve_proxy_setting_internal(
             "direct (forced)".to_owned(),
             "direct:forced".to_owned(),
             false,
+            Some(String::new()),
         ));
     }
     if !trimmed.is_empty() {
@@ -322,6 +389,7 @@ fn resolve_proxy_setting_internal(
             format!("config ({redacted})"),
             format!("config:{effective}"),
             false,
+            Some(effective),
         ));
     }
     for env_key in [
@@ -342,6 +410,7 @@ fn resolve_proxy_setting_internal(
                         "environment".to_owned(),
                         format!("env:{effective}"),
                         true,
+                        Some(effective),
                     ));
                 }
             }
@@ -353,6 +422,7 @@ fn resolve_proxy_setting_internal(
             "environment".to_owned(),
             "env:ureq_auto".to_owned(),
             true,
+            None,
         ));
     }
     if let Some((source, sys_uri)) = detect_system_proxy() {
@@ -365,9 +435,24 @@ fn resolve_proxy_setting_internal(
             format!("{source} ({redacted})"),
             format!("sys:{source}:{effective}"),
             true,
+            Some(effective),
         ));
     }
-    Ok((None, "direct".to_owned(), "direct:auto".to_owned(), true))
+    Ok((
+        None,
+        "direct".to_owned(),
+        "direct:auto".to_owned(),
+        true,
+        None,
+    ))
+}
+
+/// Resolves the effective CLI `--proxy` URI across all 3 Outspike proxy tiers (explicit setting,
+/// environment variables, and macOS `scutil` / Windows WinINET system proxy) with `socks5h://`
+/// remote-DNS upgrade so external subprocesses (`yt-dlp`) share 1:1 proxy parity with `ureq`.
+pub fn resolve_effective_proxy_uri(proxy_setting: &str) -> CoreResult<Option<String>> {
+    let (_, _, _, _, effective_uri) = resolve_proxy_setting_internal(proxy_setting)?;
+    Ok(effective_uri)
 }
 
 /// Resolves proxy across 3 priority tiers:
@@ -375,14 +460,14 @@ fn resolve_proxy_setting_internal(
 /// 2. Environment variables (`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`)
 /// 3. OS system proxy fallback with 60s TTL cache (macOS `scutil --proxy` / Windows WinINET registry)
 pub fn resolve_proxy_setting(proxy_setting: &str) -> CoreResult<(Option<Proxy>, String)> {
-    let (proxy, source, _, _) = resolve_proxy_setting_internal(proxy_setting)?;
+    let (proxy, source, _, _, _) = resolve_proxy_setting_internal(proxy_setting)?;
     Ok((proxy, source))
 }
 
 /// Returns a process-shared `ureq 3` keep-alive connection pool `Agent` with `PlatformVerifier` TLS
 /// and 3-tier proxy fallback, preserving warm TCP/TLS sockets across background jobs and CLI stages.
 pub fn build_proxied_agent(proxy_setting: &str) -> CoreResult<Agent> {
-    let (proxy, source, pool_key, is_dynamic) = resolve_proxy_setting_internal(proxy_setting)?;
+    let (proxy, source, pool_key, is_dynamic, _) = resolve_proxy_setting_internal(proxy_setting)?;
     let now = Instant::now();
     {
         let pool = SHARED_AGENT_POOL

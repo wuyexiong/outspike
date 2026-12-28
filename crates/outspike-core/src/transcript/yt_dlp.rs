@@ -18,6 +18,9 @@ use std::{
 
 static SUB_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// Maximum subtitle file size accepted from `yt-dlp` scratch output (16 MiB).
+const MAX_SUBTITLE_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
 struct TempDirGuard(PathBuf);
 
 impl Drop for TempDirGuard {
@@ -26,10 +29,44 @@ impl Drop for TempDirGuard {
     }
 }
 
-/// Maps Outspike's `proxy_setting` into the `--proxy <val>` argument for `yt-dlp`:
+fn create_exclusive_sub_temp_dir() -> std::io::Result<PathBuf> {
+    let base = std::env::temp_dir();
+    let pid = std::process::id();
+    for attempt in 0..16_u64 {
+        let seq = SUB_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let nonce = (nanos as u64)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .rotate_left(17)
+            ^ seq.wrapping_add(attempt);
+        let candidate = base.join(format!("outspike_sub_{pid}_{nonce:016x}"));
+        #[cfg(unix)]
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt as _;
+            let mut b = std::fs::DirBuilder::new();
+            b.mode(0o700);
+            b
+        };
+        #[cfg(not(unix))]
+        let builder = std::fs::DirBuilder::new();
+        match builder.create(&candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "failed to allocate exclusive yt-dlp subtitle scratch directory",
+    ))
+}
+
+/// Maps Outspike's raw `proxy_setting` string into a direct `--proxy <val>` override:
 /// - `"none"` -> `Some("")` (explicitly disables OS/env proxy inside `yt-dlp`)
 /// - non-empty URI -> `Some(uri)` (explicit proxy)
-/// - empty -> `None` (omit `--proxy` so `yt-dlp` inherits env/OS proxy)
+/// - empty -> `None`
 pub fn resolve_yt_dlp_proxy_arg(proxy_setting: &str) -> Option<&str> {
     let trimmed = proxy_setting.trim();
     if trimmed.eq_ignore_ascii_case("none") {
@@ -39,6 +76,13 @@ pub fn resolve_yt_dlp_proxy_arg(proxy_setting: &str) -> Option<&str> {
     } else {
         Some(trimmed)
     }
+}
+
+/// Resolves the effective `--proxy <val>` argument for `yt-dlp` across all 3 Outspike proxy tiers
+/// (explicit setting, environment variables, and macOS `scutil` / Windows WinINET system proxy),
+/// upgrading `socks5://` / `socks://` to `socks5h://` remote-DNS resolution for 1:1 parity with `ureq`.
+pub fn resolve_effective_yt_dlp_proxy_arg(proxy_setting: &str) -> CoreResult<Option<String>> {
+    crate::youtube_api::resolve_effective_proxy_uri(proxy_setting)
 }
 
 fn run_command_with_timeout_opts(
@@ -139,9 +183,7 @@ pub(super) fn fetch_transcript_via_yt_dlp(
         ));
     }
 
-    let seq = SUB_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let temp_dir = std::env::temp_dir().join(format!("outspike_sub_{}_{seq}", std::process::id()));
-    std::fs::create_dir_all(&temp_dir)?;
+    let temp_dir = create_exclusive_sub_temp_dir()?;
     let _cleanup = TempDirGuard(temp_dir.clone());
 
     run_yt_dlp_in_dir(&temp_dir, clean_id, preferred_lang, proxy_setting)
@@ -193,6 +235,7 @@ fn run_yt_dlp_in_dir(
     let mut cmd = Command::new("yt-dlp");
     crate::configure_hidden_command(&mut cmd);
     cmd.args([
+        "--ignore-config",
         "--skip-download",
         "--no-playlist",
         "--no-progress",
@@ -209,23 +252,30 @@ fn run_yt_dlp_in_dir(
         "json3/vtt",
     ]);
 
-    if let Some(proxy_arg) = resolve_yt_dlp_proxy_arg(proxy_setting) {
-        cmd.args(["--proxy", proxy_arg]);
+    if let Some(proxy_arg) = resolve_effective_yt_dlp_proxy_arg(proxy_setting)? {
+        cmd.args(["--proxy", &proxy_arg]);
     }
 
     cmd.arg("-o").arg(&out_tpl).arg("--").arg(&url);
     let output = run_command_with_timeout_opts(&mut cmd, YT_DLP_TIMEOUT, false)?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let raw_stderr = String::from_utf8_lossy(&output.stderr);
+        let redacted = crate::youtube_api::redact_proxy_credentials_in_text(&raw_stderr);
         return Err(CoreError::TranscriptUnavailable(format!(
             "yt-dlp subtitle extraction failed: {}",
-            stderr.chars().take(240).collect::<String>()
+            redacted.chars().take(240).collect::<String>()
         )));
     }
 
     let pref_lower = clean_pref.unwrap_or("en").to_ascii_lowercase();
     let mut candidate_paths: Vec<PathBuf> = std::fs::read_dir(temp_dir)?
         .flatten()
+        .filter(|entry| {
+            entry.file_type().is_ok_and(|ft| ft.is_file())
+                && entry
+                    .metadata()
+                    .is_ok_and(|m| m.len() <= MAX_SUBTITLE_FILE_BYTES)
+        })
         .map(|e| e.path())
         .filter(|p| {
             p.extension().and_then(|s| s.to_str()).is_some_and(|ext| {

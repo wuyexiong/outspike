@@ -729,19 +729,7 @@ impl<'a> YouTubeApiClient<'a> {
                 // 404s and strictly propagating quota/key/IP-block 403 errors.
                 Err(CoreError::YoutubeApi {
                     status, ref reason, ..
-                }) if (status == 404 && reason != "http_error")
-                    || (status == 400 && reason == "playlistOperationUnsupported")
-                    || (status == 403
-                        && matches!(
-                            reason.as_str(),
-                            "playlistItemsNotAccessible"
-                                | "channelSuspended"
-                                | "channelClosed"
-                                | "accountSuspended"
-                                | "accountClosed"
-                                | "playlistForbidden"
-                        )) =>
-                {
+                }) if super::batch::is_cacheable_empty_playlist_status(status, reason) => {
                     let cache_key = build_api_cache_key("playlistItems", &params);
                     cache.put_cached(&cache_key, "playlistItems", r#"{"items":[]}"#);
                     let mut spend = QuotaSpendEntry {

@@ -510,6 +510,7 @@ impl YouTubeApiClient<'_> {
 
         let mut live_bodies: Vec<Option<CoreResult<String>>> =
             (0..unique_handles.len()).map(|_| None).collect();
+        let abort_err_slot: Mutex<Option<CoreError>> = Mutex::new(None);
 
         if unique_handles.len() == 1 {
             let (_, ref normalized, _) = unique_handles[0];
@@ -521,6 +522,8 @@ impl YouTubeApiClient<'_> {
         } else {
             let worker_count = unique_handles.len().min(MAX_HANDLE_WORKERS);
             let next_idx = AtomicUsize::new(0);
+            let abort_flag = AtomicBool::new(false);
+            let consecutive_transport_errs = AtomicUsize::new(0);
             let out_mutex: Mutex<Vec<(usize, CoreResult<String>)>> =
                 Mutex::new(Vec::with_capacity(unique_handles.len()));
             let slice_ref = unique_handles.as_slice();
@@ -528,9 +531,15 @@ impl YouTubeApiClient<'_> {
             std::thread::scope(|scope| {
                 for _ in 0..worker_count {
                     let next_ref = &next_idx;
+                    let abort_ref = &abort_flag;
+                    let transport_err_ref = &consecutive_transport_errs;
+                    let abort_slot_ref = &abort_err_slot;
                     let out_ref = &out_mutex;
                     scope.spawn(move || {
                         loop {
+                            if abort_ref.load(Ordering::Relaxed) {
+                                break;
+                            }
                             let idx = next_ref.fetch_add(1, Ordering::Relaxed);
                             let Some((_, normalized, _)) = slice_ref.get(idx) else {
                                 break;
@@ -540,6 +549,48 @@ impl YouTubeApiClient<'_> {
                                 ("forHandle", normalized.as_str()),
                             ];
                             let res = self.fetch_raw_validated("channels", &params);
+                            match &res {
+                                Ok(_) => {
+                                    transport_err_ref.store(0, Ordering::Relaxed);
+                                }
+                                Err(CoreError::YoutubeApi {
+                                    status,
+                                    reason,
+                                    message,
+                                }) => {
+                                    transport_err_ref.store(0, Ordering::Relaxed);
+                                    if is_global_youtube_api_failure(*status, reason) {
+                                        let mut slot = abort_slot_ref
+                                            .lock()
+                                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        if slot.is_none() {
+                                            *slot = Some(CoreError::YoutubeApi {
+                                                status: *status,
+                                                reason: reason.clone(),
+                                                message: message.clone(),
+                                            });
+                                        }
+                                        abort_ref.store(true, Ordering::Relaxed);
+                                    }
+                                }
+                                Err(CoreError::Http { endpoint, message }) => {
+                                    let streak =
+                                        transport_err_ref.fetch_add(1, Ordering::Relaxed) + 1;
+                                    if streak >= 4 {
+                                        let mut slot = abort_slot_ref
+                                            .lock()
+                                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                        if slot.is_none() {
+                                            *slot = Some(CoreError::Http {
+                                                endpoint: endpoint.clone(),
+                                                message: message.clone(),
+                                            });
+                                        }
+                                        abort_ref.store(true, Ordering::Relaxed);
+                                    }
+                                }
+                                Err(_) => {}
+                            }
                             let mut guard = out_ref
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -557,9 +608,16 @@ impl YouTubeApiClient<'_> {
             }
         }
 
+        let captured_abort = abort_err_slot
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
         let now_unix = Utc::now().timestamp();
         for (idx, (lower, _, cache_key)) in unique_handles.into_iter().enumerate() {
             let Some(outcome) = live_bodies[idx].take() else {
+                if let Some(ref abort_err) = captured_abort {
+                    results_by_lower.insert(lower, Err(clone_abort_core_error(abort_err)));
+                }
                 continue;
             };
             match outcome {
@@ -604,19 +662,32 @@ impl YouTubeApiClient<'_> {
     }
 }
 
+fn clone_abort_core_error(err: &CoreError) -> CoreError {
+    match err {
+        CoreError::YoutubeApi {
+            status,
+            reason,
+            message,
+        } => CoreError::YoutubeApi {
+            status: *status,
+            reason: reason.clone(),
+            message: message.clone(),
+        },
+        CoreError::Http { endpoint, message } => CoreError::Http {
+            endpoint: endpoint.clone(),
+            message: message.clone(),
+        },
+        other => CoreError::Http {
+            endpoint: "channels".to_owned(),
+            message: other.to_string(),
+        },
+    }
+}
+
 pub(super) fn is_cacheable_empty_playlist_status(status: u16, reason: &str) -> bool {
     (status == 404 && reason != "http_error")
         || (status == 400 && reason == "playlistOperationUnsupported")
-        || (status == 403
-            && matches!(
-                reason,
-                "playlistItemsNotAccessible"
-                    | "channelSuspended"
-                    | "channelClosed"
-                    | "accountSuspended"
-                    | "accountClosed"
-                    | "playlistForbidden"
-            ))
+        || (status == 403 && !is_global_youtube_api_failure(status, reason))
 }
 
 fn is_fatal_playlist_error(err: &CoreError) -> bool {

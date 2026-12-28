@@ -414,8 +414,13 @@ pub fn analyze_channel_dna(input: ChannelDnaInput, now_utc: DateTime<Utc>) -> Ch
         .map(|v| {
             let precise_pub = if v.published_at.trim().len() <= 10 && v.effective_age_hours() > 0.0
             {
-                let secs = (v.effective_age_hours() * 3_600.0).round() as i64;
-                (now_utc - chrono::Duration::seconds(secs.max(0))).to_rfc3339()
+                let clamped_h = v
+                    .effective_age_hours()
+                    .clamp(0.0, crate::scoring::MAX_SAFE_AGE_HOURS);
+                let secs = (clamped_h * 3_600.0).round() as i64;
+                chrono::TimeDelta::try_seconds(secs.max(0))
+                    .and_then(|d| now_utc.checked_sub_signed(d))
+                    .map_or_else(|| v.published_at.clone(), |dt| dt.to_rfc3339())
             } else {
                 v.published_at.clone()
             };

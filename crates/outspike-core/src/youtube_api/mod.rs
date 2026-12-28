@@ -39,7 +39,8 @@ pub use self::{
     },
     proxy::{
         build_proxied_agent, parse_scutil_proxy_output, parse_windows_reg_proxy_output,
-        parse_wininet_proxy_server, ping_youtube_proxy, resolve_proxy_setting,
+        parse_wininet_proxy_server, ping_youtube_proxy, redact_proxy_credentials_in_text,
+        redact_proxy_uri, resolve_effective_proxy_uri, resolve_proxy_setting,
     },
     watchlist_rss::{
         RssChannelFailure, RssChannelVideoEntry, fast_scan_watchlist_rss,

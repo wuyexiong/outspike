@@ -628,10 +628,11 @@ pub fn scout_channel_uploads_with_client(
 
     let all_views: Vec<u64> = recent_uploads.iter().map(|u| u.views).collect();
     let median_views = crate::scoring::compute_median_u64(&all_views).unwrap_or(0);
+    let baseline_15: Vec<_> = recent_uploads.into_iter().take(15).collect();
     let pack_id = format!("channel:{}", ch_meta.channel_id);
     let matched_query = format!("channel:{}", ch_meta.handle);
 
-    let mut outliers = Vec::with_capacity(recent_uploads.len());
+    let mut outliers = Vec::with_capacity(baseline_15.len());
     for vid in &recent_vids {
         let Some(item) = video_pool.get(vid) else {
             continue;
@@ -654,7 +655,7 @@ pub fn scout_channel_uploads_with_client(
         outliers.push(assemble_direct_outlier(
             cand,
             &ch_meta,
-            recent_uploads.clone(),
+            baseline_15.clone(),
             min_dur,
             now_utc,
         ));

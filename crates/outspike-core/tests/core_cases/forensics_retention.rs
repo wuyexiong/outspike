@@ -792,5 +792,69 @@ and one SQLite file
         bundle.transcript
     );
 
+    // 9. SSRF host-allowlist guard rejects RFC 3986 `userinfo@` confusion, protocol-relative URLs, and untrusted storyboard hosts
+    let ssrf_listener = TcpListener::bind("127.0.0.1:0")?;
+    let ssrf_addr = ssrf_listener.local_addr()?;
+    let ssrf_server = std::thread::spawn(move || {
+        for idx in 0..2 {
+            if let Ok((mut stream, _)) = ssrf_listener.accept() {
+                let mut buf = [0_u8; 2048];
+                let _ = stream.read(&mut buf);
+                let body = if idx == 0 {
+                    r#"<html><script>{"captionTracks":[{"baseUrl":"http://youtube.com:80@127.0.0.1:9/secret","languageCode":"en"}]}</script></html>"#
+                } else {
+                    r#"<html><script>{"captionTracks":[{"baseUrl":"//evil.example/timedtext","languageCode":"en"}]}</script></html>"#
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        }
+    });
+    let ssrf_base = format!("http://{ssrf_addr}");
+    let userinfo_bundle = fetch_video_transcript_with_watch_base(
+        &agent,
+        &ssrf_base,
+        "-Y7_abc1234",
+        "en",
+        "none",
+        false,
+    );
+    assert!(matches!(
+        userinfo_bundle.transcript,
+        Err(CoreError::InvalidInput(_))
+    ));
+    let proto_rel_bundle = fetch_video_transcript_with_watch_base(
+        &agent,
+        &ssrf_base,
+        "-Y7_abc1234",
+        "en",
+        "none",
+        false,
+    );
+    let _ = ssrf_server.join();
+    assert!(matches!(
+        proto_rel_bundle.transcript,
+        Err(CoreError::InvalidInput(_))
+    ));
+
+    assert!(
+        outspike_core::retention::parse_storyboard_spec_string(
+            "https://ytimg.com:443@127.0.0.1:9000/sb/v1/L$L/$N.jpg|160#90#20#5#4#30000#M$M#rs$SIG"
+        )
+        .is_none(),
+        "storyboard spec must reject userinfo@ authority confusion"
+    );
+    assert!(
+        outspike_core::retention::parse_storyboard_spec_string(
+            "https://evil.example/sb/v1/L$L/$N.jpg|160#90#20#5#4#30000#M$M#rs$SIG"
+        )
+        .is_none(),
+        "storyboard spec must reject untrusted CDN hosts"
+    );
+
     Ok(())
 }

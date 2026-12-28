@@ -5,7 +5,8 @@ use crate::TestResult;
 use chrono::Utc;
 use outspike_core::{
     i18n::{Locale, PRIMARY_MOD, os_credential_vault_name},
-    transcript::resolve_yt_dlp_proxy_arg,
+    transcript::{resolve_effective_yt_dlp_proxy_arg, resolve_yt_dlp_proxy_arg},
+    youtube_api::redact_proxy_credentials_in_text,
     youtube_api::{
         MemoryApiCache, YouTubeApiClient, build_proxied_agent, parse_scutil_proxy_output,
         parse_windows_reg_proxy_output, parse_wininet_proxy_server, resolve_proxy_setting,
@@ -145,6 +146,20 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
     );
     assert_eq!(resolve_yt_dlp_proxy_arg(""), None);
     assert_eq!(resolve_yt_dlp_proxy_arg("   "), None);
+    assert_eq!(
+        resolve_effective_yt_dlp_proxy_arg("none").ok(),
+        Some(Some(String::new()))
+    );
+    assert_eq!(
+        resolve_effective_yt_dlp_proxy_arg(" socks5://127.0.0.1:1080 ").ok(),
+        Some(Some("socks5h://127.0.0.1:1080".to_owned()))
+    );
+    assert_eq!(
+        redact_proxy_credentials_in_text(
+            "ERROR: proxy 'socks5h://alice:s3cr3t@127.0.0.1:1080' refused connection"
+        ),
+        "ERROR: proxy 'socks5h://[REDACTED]@127.0.0.1:1080' refused connection"
+    );
 
     // 10. Cross-platform modifier, 5-locale BCP-47 negotiation, built-in packs, & vault helpers
     let expected_mod = if cfg!(target_os = "macos") {
