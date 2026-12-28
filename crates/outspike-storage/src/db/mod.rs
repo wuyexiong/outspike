@@ -7,19 +7,22 @@ mod notes_swipes;
 mod outliers_packs;
 mod watchlist_db;
 
+pub use rusqlite::Connection as DbConnection;
+
 pub use cache_quota::{
     DEFAULT_CACHE_TTL_SECS, SqliteApiCache, clear_all_api_cache, get_api_cache, get_api_cache_at,
     list_pack_scan_cache_timestamps, load_cached_pack_outliers, load_cached_pack_outliers_at,
-    pt_date_and_seconds_until_reset, purge_expired_api_cache, put_api_cache, put_api_cache_at,
-    read_pt_quota_at, read_today_pt_quota, record_quota_spend_at, record_quota_spend_entry_at,
+    pt_date_and_seconds_until_reset, purge_expired_api_cache, purge_stale_quota_ledger,
+    put_api_cache, put_api_cache_at, read_pt_quota_at, read_today_pt_quota, record_quota_spend_at,
+    record_quota_spend_entry_at,
 };
 pub use forensics_creator::{
     CachedTeardownRecord, DEFAULT_RECENT_LOOKUPS_LIMIT, clear_recent_lookups, delete_recent_lookup,
     delete_video_forensics_ext, find_channel_dna_profile_by_handle_or_id, get_channel_dna_profile,
     get_self_channel_dna_profile, get_video_forensics_ext, list_channel_dna_profiles,
-    list_recent_lookups, load_cached_teardown_record, load_teardown_materials, save_hot_comments,
-    save_transcript, set_self_channel_dna_flag, upsert_channel_dna_profile, upsert_recent_lookup,
-    upsert_video_forensics_ext,
+    list_channel_dna_uploads_for_channels, list_recent_lookups, load_cached_teardown_record,
+    load_teardown_materials, save_hot_comments, save_transcript, set_self_channel_dna_flag,
+    upsert_channel_dna_profile, upsert_recent_lookup, upsert_video_forensics_ext,
 };
 pub use hidden_videos::{
     clear_hidden_videos, hide_video, is_video_hidden, list_hidden_video_ids, unhide_video,
@@ -34,10 +37,11 @@ pub use outliers_packs::{
     commit_non_discovery_results, commit_scan_results, commit_scan_results_at,
     commit_scan_results_for_mode, commit_scan_results_for_mode_at, delete_custom_niche_pack,
     get_cached_outlier_by_id, get_niche_pack, is_outlier_bookmarked, list_all_cached_outliers,
-    list_bookmarked_outliers, list_cached_outliers_for_mode, list_niche_packs,
-    list_persisted_outlier_entries, reset_builtin_niche_packs, reset_single_builtin_niche_pack,
-    save_cached_outlier, seed_builtin_niche_packs, set_niche_pack_pinned, set_outlier_bookmarked,
-    update_builtin_niche_pack_config, upsert_custom_niche_pack,
+    list_bookmarked_outliers, list_cached_outliers_for_channels, list_cached_outliers_for_mode,
+    list_niche_packs, list_persisted_outlier_entries, reset_builtin_niche_packs,
+    reset_single_builtin_niche_pack, save_cached_outlier, seed_builtin_niche_packs,
+    set_niche_pack_pinned, set_outlier_bookmarked, update_builtin_niche_pack_config,
+    upsert_custom_niche_pack,
 };
 pub use watchlist_db::{
     apply_watchlist_batch_with_stub_cleanup, is_channel_watched, list_watched_channels,
@@ -49,8 +53,15 @@ pub use watchlist_db::{
 use crate::StorageResult;
 use chrono::Utc;
 use outspike_core::models::VideoOutlier;
-use rusqlite::Connection;
-use std::{collections::HashSet, path::Path};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+use std::{collections::HashSet, path::Path, sync::Arc};
+
+pub(super) fn begin_immediate_tx(conn: &Connection) -> StorageResult<Transaction<'_>> {
+    Ok(Transaction::new_unchecked(
+        conn,
+        TransactionBehavior::Immediate,
+    )?)
+}
 
 pub(super) const PACK_RESULT_CACHE_PREFIX: &str = "pack_outliers:";
 
@@ -79,6 +90,8 @@ CREATE TABLE IF NOT EXISTS api_cache (
     fetched_at_unix  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_api_cache_fetched ON api_cache(fetched_at_unix);
+CREATE INDEX IF NOT EXISTS idx_api_cache_pack_ts ON api_cache(cache_key, fetched_at_unix)
+    WHERE cache_key >= 'pack_outliers:' AND cache_key < 'pack_outliers;';
 
 CREATE TABLE IF NOT EXISTS quota_ledger (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -87,7 +100,7 @@ CREATE TABLE IF NOT EXISTS quota_ledger (
     units            INTEGER NOT NULL,
     created_at_unix  INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_quota_ledger_pt_date ON quota_ledger(pt_date);
+CREATE INDEX IF NOT EXISTS idx_quota_ledger_pt_date ON quota_ledger(pt_date, units);
 
 CREATE TABLE IF NOT EXISTS saved_outliers (
     video_id         TEXT PRIMARY KEY,
@@ -99,7 +112,10 @@ CREATE TABLE IF NOT EXISTS saved_outliers (
     in_fresh_pool    INTEGER NOT NULL DEFAULT 0,
     updated_at_unix  INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_saved_outliers_bookmarked ON saved_outliers(is_bookmarked);
+CREATE INDEX IF NOT EXISTS idx_saved_outliers_bm_partial
+    ON saved_outliers(updated_at_unix DESC, video_id ASC) WHERE is_bookmarked = 1;
+CREATE INDEX IF NOT EXISTS idx_saved_outliers_pack
+    ON saved_outliers(last_pack_id) WHERE is_bookmarked = 0;
 CREATE INDEX IF NOT EXISTS idx_saved_outliers_channel ON saved_outliers(channel_id);
 CREATE INDEX IF NOT EXISTS idx_saved_outliers_updated ON saved_outliers(updated_at_unix DESC);
 
@@ -112,6 +128,8 @@ CREATE TABLE IF NOT EXISTS watched_channels (
     group_name       TEXT NOT NULL DEFAULT '',
     added_at_unix    INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_watched_channels_added
+    ON watched_channels(added_at_unix DESC, channel_id ASC);
 
 CREATE TABLE IF NOT EXISTS teardown_materials (
     video_id         TEXT PRIMARY KEY,
@@ -128,6 +146,7 @@ CREATE TABLE IF NOT EXISTS video_study_notes (
     updated_at_unix  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_study_notes_status ON video_study_notes(workflow_status, updated_at_unix DESC);
+CREATE INDEX IF NOT EXISTS idx_study_notes_updated ON video_study_notes(updated_at_unix DESC, video_id ASC);
 
 CREATE TABLE IF NOT EXISTS video_forensics_ext (
     video_id            TEXT PRIMARY KEY,
@@ -156,7 +175,10 @@ CREATE TABLE IF NOT EXISTS channel_dna_profiles (
     last_synced_unix    INTEGER NOT NULL,
     updated_at_unix     INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_channel_dna_self ON channel_dna_profiles(is_self_channel);
+CREATE INDEX IF NOT EXISTS idx_channel_dna_self
+    ON channel_dna_profiles(is_self_channel DESC, updated_at_unix DESC, channel_id ASC);
+CREATE INDEX IF NOT EXISTS idx_channel_dna_handle_lower
+    ON channel_dna_profiles(LOWER(channel_handle));
 
 CREATE TABLE IF NOT EXISTS recent_lookups (
     lookup_key          TEXT PRIMARY KEY,
@@ -185,6 +207,7 @@ CREATE TABLE IF NOT EXISTS swipe_atoms (
     created_at_unix     INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_swipe_atoms_kind ON swipe_atoms(atom_kind, created_at_unix DESC);
+CREATE INDEX IF NOT EXISTS idx_swipe_atoms_created ON swipe_atoms(created_at_unix DESC, id ASC);
 
 CREATE TABLE IF NOT EXISTS hidden_videos (
     video_id            TEXT PRIMARY KEY,
@@ -198,6 +221,7 @@ CREATE INDEX IF NOT EXISTS idx_hidden_videos_at ON hidden_videos(hidden_at_unix 
 pub fn open_db(db_path: &Path) -> StorageResult<Connection> {
     if let Some(parent) = db_path.parent()
         && !parent.as_os_str().is_empty()
+        && !parent.exists()
     {
         std::fs::create_dir_all(parent)?;
     }
@@ -217,9 +241,9 @@ fn target_schema_user_version() -> i32 {
     use std::sync::OnceLock;
     static VERSION: OnceLock<i32> = OnceLock::new();
     *VERSION.get_or_init(|| {
-        const SCHEMA_REV: u32 = 4;
+        const SCHEMA_REV: u32 = 5;
         let mut hash: u32 = 0x811c_9dc5;
-        for pack in outspike_core::niche_presets::builtin_niche_packs() {
+        for pack in outspike_core::niche_presets::builtin_niche_packs_slice() {
             for b in pack.id.bytes() {
                 hash ^= u32::from(b);
                 hash = hash.wrapping_mul(0x0100_0193);
@@ -259,46 +283,37 @@ fn expected_indie_saas_seed_jsons() -> &'static (String, String) {
 /// overwritten by an older binary sharing the SQLite file without resetting `PRAGMA user_version`.
 fn builtin_seeds_in_sync(conn: &Connection) -> bool {
     use rusqlite::OptionalExtension as _;
-    let Ok(row) = conn
-        .query_row(
-            "SELECT queries_json, fresh_queries_json, seeds_customized
-             FROM niche_packs
-             WHERE id = ?1 AND is_builtin = 1",
-            [outspike_core::niche_presets::PACK_INDIE_SAAS],
-            |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, i64>(2)?,
-                ))
-            },
-        )
-        .optional()
-    else {
-        return false;
-    };
-    let Some((queries_json, fresh_json, customized)) = row else {
-        return false;
-    };
-    if customized != 0 {
-        return true;
-    }
     let (exp_q, exp_f) = expected_indie_saas_seed_jsons();
-    queries_json == *exp_q && fresh_json == *exp_f
+    conn.query_row(
+        "SELECT (seeds_customized != 0 OR (queries_json = ?2 AND fresh_queries_json = ?3))
+         FROM niche_packs
+         WHERE id = ?1 AND is_builtin = 1",
+        rusqlite::params![outspike_core::niche_presets::PACK_INDIE_SAAS, exp_q, exp_f],
+        |r| r.get::<_, i64>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some_and(|ok| ok != 0)
 }
 
-/// Applies `busy_timeout` BEFORE `journal_mode = WAL`, and gates DDL, idempotent column migrations,
-/// and built-in pack seeding behind `PRAGMA user_version` inside a single `BEGIN IMMEDIATE` transaction
-/// so subsequent `open_db()` calls across GUI workers and CLI execute zero write transactions.
+/// Applies `busy_timeout` BEFORE `journal_mode = WAL`, enables zero-copy `mmap_size` and in-memory
+/// `temp_store`, and gates DDL, idempotent column migrations, and built-in pack seeding behind
+/// `PRAGMA user_version` inside a single `BEGIN IMMEDIATE` transaction so subsequent `open_db()`
+/// calls across GUI workers and CLI execute zero write transactions.
 pub fn init_connection(conn: &Connection) -> StorageResult<()> {
     conn.execute_batch(
         "PRAGMA busy_timeout = 5000;
-         PRAGMA foreign_keys = ON;",
+         PRAGMA foreign_keys = ON;
+         PRAGMA temp_store = MEMORY;",
     )?;
-    // Set WAL mode after busy_timeout is active (ignore readonly errors if opening an already-initialized readonly DB).
+    // Set WAL mode, synchronous, cache_size, and 64 MiB mmap_size after busy_timeout is active
+    // (ignore readonly/in-memory errors cleanly).
     let _ = conn.execute_batch(
         "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;",
+         PRAGMA synchronous = NORMAL;
+         PRAGMA cache_size = -8000;
+         PRAGMA mmap_size = 67108864;",
     );
 
     let target_ver = target_schema_user_version();
@@ -317,11 +332,21 @@ pub fn init_connection(conn: &Connection) -> StorageResult<()> {
         return Ok(());
     }
 
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_immediate_tx(conn)?;
+    // Drop legacy low-selectivity index replaced by partial covering indexes in SCHEMA_REV 5.
+    let _ = tx.execute_batch("DROP INDEX IF EXISTS idx_saved_outliers_bookmarked;");
     tx.execute_batch(SCHEMA_SQL)?;
-    migrate_niche_packs_disabled_queries_column(&tx)?;
     migrate_saved_outliers_pool_columns(&tx)?;
+    migrate_niche_packs_disabled_queries_column(&tx)?;
     migrate_watched_channels_group_column(&tx)?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_saved_outliers_outlier_pool
+             ON saved_outliers(updated_at_unix DESC, video_id ASC) WHERE in_outlier_pool = 1;
+         CREATE INDEX IF NOT EXISTS idx_saved_outliers_fresh_pool
+             ON saved_outliers(updated_at_unix DESC, video_id ASC) WHERE in_fresh_pool = 1;
+         CREATE INDEX IF NOT EXISTS idx_watched_channels_group
+             ON watched_channels(group_name, added_at_unix DESC);",
+    )?;
     seed_builtin_niche_packs(&tx)?;
     tx.execute_batch(&format!("PRAGMA user_version = {target_ver};"))?;
     tx.commit()?;
@@ -458,7 +483,8 @@ pub(super) fn now_unix() -> i64 {
 }
 
 pub(super) fn load_bookmarked_video_ids(conn: &Connection) -> StorageResult<HashSet<String>> {
-    let mut stmt = conn.prepare("SELECT video_id FROM saved_outliers WHERE is_bookmarked = 1")?;
+    let mut stmt =
+        conn.prepare_cached("SELECT video_id FROM saved_outliers WHERE is_bookmarked = 1")?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
     let mut bookmarked_ids = HashSet::new();
     for r in rows {
@@ -476,8 +502,33 @@ pub(super) fn sync_bookmark_flags(
         return Ok(());
     }
     let bookmarked_ids = load_bookmarked_video_ids(conn)?;
+    if bookmarked_ids.is_empty() {
+        for item in outliers {
+            item.is_bookmarked = false;
+        }
+        return Ok(());
+    }
     for item in outliers {
         item.is_bookmarked = bookmarked_ids.contains(&item.video_id);
+    }
+    Ok(())
+}
+
+/// Hydrates `is_bookmarked` flags in-place onto `[Arc<VideoOutlier>]` using the partial covering
+/// index `idx_saved_outliers_bm_partial` without re-reading or re-parsing `api_cache` JSON blobs.
+pub fn sync_bookmark_flags_arcs(
+    conn: &Connection,
+    outliers: &mut [Arc<VideoOutlier>],
+) -> StorageResult<()> {
+    if outliers.is_empty() {
+        return Ok(());
+    }
+    let bookmarked_ids = load_bookmarked_video_ids(conn)?;
+    for slot in outliers {
+        let wanted = bookmarked_ids.contains(&slot.video_id);
+        if slot.is_bookmarked != wanted {
+            Arc::make_mut(slot).is_bookmarked = wanted;
+        }
     }
     Ok(())
 }

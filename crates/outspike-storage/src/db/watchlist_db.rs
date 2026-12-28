@@ -36,7 +36,7 @@ pub fn upsert_watched_channel(conn: &Connection, channel: &WatchedChannel) -> St
         ));
     }
     let clean_group = validate_watchlist_group_name(&channel.group_name)?;
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "INSERT INTO watched_channels (
             channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -47,16 +47,16 @@ pub fn upsert_watched_channel(conn: &Connection, channel: &WatchedChannel) -> St
             median_views = excluded.median_views,
             group_name = excluded.group_name,
             added_at_unix = excluded.added_at_unix",
-        params![
-            channel.channel_id,
-            channel.channel_title,
-            channel.channel_handle,
-            i64::try_from(channel.subs).unwrap_or(i64::MAX),
-            i64::try_from(channel.median_views).unwrap_or(i64::MAX),
-            clean_group,
-            channel.added_at_unix,
-        ],
     )?;
+    stmt.execute(params![
+        channel.channel_id,
+        channel.channel_title,
+        channel.channel_handle,
+        i64::try_from(channel.subs).unwrap_or(i64::MAX),
+        i64::try_from(channel.median_views).unwrap_or(i64::MAX),
+        clean_group,
+        channel.added_at_unix,
+    ])?;
     Ok(())
 }
 
@@ -72,6 +72,34 @@ pub fn upsert_watched_channels_batch(
     conn.execute_batch("SAVEPOINT sp_watchlist_batch;")?;
     let mut written = 0usize;
     let res: StorageResult<()> = (|| {
+        let mut stmt = conn.prepare_cached(
+            "INSERT INTO watched_channels (
+                channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(channel_id) DO UPDATE SET
+                channel_title = CASE
+                    WHEN excluded.channel_title != '' AND excluded.channel_title != excluded.channel_id
+                    THEN excluded.channel_title
+                    ELSE watched_channels.channel_title
+                END,
+                channel_handle = CASE
+                    WHEN excluded.channel_handle != '' AND excluded.channel_handle != excluded.channel_id
+                    THEN excluded.channel_handle
+                    ELSE watched_channels.channel_handle
+                END,
+                subs = CASE
+                    WHEN excluded.subs > 0 THEN excluded.subs
+                    ELSE watched_channels.subs
+                END,
+                median_views = CASE
+                    WHEN excluded.median_views > 0 THEN excluded.median_views
+                    ELSE watched_channels.median_views
+                END,
+                group_name = CASE
+                    WHEN watched_channels.group_name != '' THEN watched_channels.group_name
+                    ELSE excluded.group_name
+                END",
+        )?;
         for channel in channels {
             if channel.channel_id.trim().is_empty() {
                 return Err(StorageError::Validation(
@@ -79,43 +107,15 @@ pub fn upsert_watched_channels_batch(
                 ));
             }
             let clean_group = validate_watchlist_group_name(&channel.group_name)?;
-            conn.execute(
-                "INSERT INTO watched_channels (
-                    channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(channel_id) DO UPDATE SET
-                    channel_title = CASE
-                        WHEN excluded.channel_title != '' AND excluded.channel_title != excluded.channel_id
-                        THEN excluded.channel_title
-                        ELSE watched_channels.channel_title
-                    END,
-                    channel_handle = CASE
-                        WHEN excluded.channel_handle != '' AND excluded.channel_handle != excluded.channel_id
-                        THEN excluded.channel_handle
-                        ELSE watched_channels.channel_handle
-                    END,
-                    subs = CASE
-                        WHEN excluded.subs > 0 THEN excluded.subs
-                        ELSE watched_channels.subs
-                    END,
-                    median_views = CASE
-                        WHEN excluded.median_views > 0 THEN excluded.median_views
-                        ELSE watched_channels.median_views
-                    END,
-                    group_name = CASE
-                        WHEN watched_channels.group_name != '' THEN watched_channels.group_name
-                        ELSE excluded.group_name
-                    END",
-                params![
-                    channel.channel_id,
-                    channel.channel_title,
-                    channel.channel_handle,
-                    i64::try_from(channel.subs).unwrap_or(i64::MAX),
-                    i64::try_from(channel.median_views).unwrap_or(i64::MAX),
-                    clean_group,
-                    channel.added_at_unix,
-                ],
-            )?;
+            stmt.execute(params![
+                channel.channel_id,
+                channel.channel_title,
+                channel.channel_handle,
+                i64::try_from(channel.subs).unwrap_or(i64::MAX),
+                i64::try_from(channel.median_views).unwrap_or(i64::MAX),
+                clean_group,
+                channel.added_at_unix,
+            ])?;
             written += 1;
         }
         Ok(())
@@ -151,15 +151,42 @@ pub fn apply_watchlist_batch_with_stub_cleanup(
     conn.execute_batch("SAVEPOINT sp_watchlist_stub_cleanup;")?;
     let mut written = 0usize;
     let res: StorageResult<()> = (|| {
+        let mut del_stmt =
+            conn.prepare_cached("DELETE FROM watched_channels WHERE channel_id = ?1")?;
         for stub_id in obsolete_stub_ids {
             let clean_stub = stub_id.trim();
             if !clean_stub.is_empty() {
-                conn.execute(
-                    "DELETE FROM watched_channels WHERE channel_id = ?1",
-                    params![clean_stub],
-                )?;
+                del_stmt.execute(params![clean_stub])?;
             }
         }
+        let mut keep_group_stmt = conn.prepare_cached(
+            "INSERT INTO watched_channels (
+                channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(channel_id) DO UPDATE SET
+                channel_title = CASE
+                    WHEN excluded.channel_title != '' AND excluded.channel_title != excluded.channel_id
+                    THEN excluded.channel_title
+                    ELSE watched_channels.channel_title
+                END,
+                channel_handle = CASE
+                    WHEN excluded.channel_handle != '' AND excluded.channel_handle != excluded.channel_id
+                    THEN excluded.channel_handle
+                    ELSE watched_channels.channel_handle
+                END,
+                subs = CASE
+                    WHEN excluded.subs > 0 THEN excluded.subs
+                    ELSE watched_channels.subs
+                END,
+                median_views = CASE
+                    WHEN excluded.median_views > 0 THEN excluded.median_views
+                    ELSE watched_channels.median_views
+                END,
+                group_name = CASE
+                    WHEN watched_channels.group_name != '' THEN watched_channels.group_name
+                    ELSE excluded.group_name
+                END",
+        )?;
         for channel in channels {
             if channel.channel_id.trim().is_empty() {
                 return Err(StorageError::Validation(
@@ -170,43 +197,15 @@ pub fn apply_watchlist_batch_with_stub_cleanup(
                 upsert_watched_channel(conn, channel)?;
             } else {
                 let clean_group = validate_watchlist_group_name(&channel.group_name)?;
-                conn.execute(
-                    "INSERT INTO watched_channels (
-                        channel_id, channel_title, channel_handle, subs, median_views, group_name, added_at_unix
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                     ON CONFLICT(channel_id) DO UPDATE SET
-                        channel_title = CASE
-                            WHEN excluded.channel_title != '' AND excluded.channel_title != excluded.channel_id
-                            THEN excluded.channel_title
-                            ELSE watched_channels.channel_title
-                        END,
-                        channel_handle = CASE
-                            WHEN excluded.channel_handle != '' AND excluded.channel_handle != excluded.channel_id
-                            THEN excluded.channel_handle
-                            ELSE watched_channels.channel_handle
-                        END,
-                        subs = CASE
-                            WHEN excluded.subs > 0 THEN excluded.subs
-                            ELSE watched_channels.subs
-                        END,
-                        median_views = CASE
-                            WHEN excluded.median_views > 0 THEN excluded.median_views
-                            ELSE watched_channels.median_views
-                        END,
-                        group_name = CASE
-                            WHEN watched_channels.group_name != '' THEN watched_channels.group_name
-                            ELSE excluded.group_name
-                        END",
-                    params![
-                        channel.channel_id,
-                        channel.channel_title,
-                        channel.channel_handle,
-                        i64::try_from(channel.subs).unwrap_or(i64::MAX),
-                        i64::try_from(channel.median_views).unwrap_or(i64::MAX),
-                        clean_group,
-                        channel.added_at_unix,
-                    ],
-                )?;
+                keep_group_stmt.execute(params![
+                    channel.channel_id,
+                    channel.channel_title,
+                    channel.channel_handle,
+                    i64::try_from(channel.subs).unwrap_or(i64::MAX),
+                    i64::try_from(channel.median_views).unwrap_or(i64::MAX),
+                    clean_group,
+                    channel.added_at_unix,
+                ])?;
             }
             written += 1;
         }

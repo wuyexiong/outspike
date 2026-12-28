@@ -234,7 +234,7 @@ pub fn upsert_channel_dna_profile(
         now_ts
     };
 
-    let tx = conn.unchecked_transaction()?;
+    let tx = super::begin_immediate_tx(conn)?;
     if profile.is_self_channel {
         tx.execute(
             "UPDATE channel_dna_profiles SET is_self_channel = 0 WHERE channel_id != ?1",
@@ -325,7 +325,7 @@ pub fn get_self_channel_dna_profile(conn: &Connection) -> StorageResult<Option<C
 
 /// Updates which cached channel (or `None` to unbind) is flagged as `My Channel`.
 pub fn set_self_channel_dna_flag(conn: &Connection, channel_id: Option<&str>) -> StorageResult<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = super::begin_immediate_tx(conn)?;
     tx.execute("UPDATE channel_dna_profiles SET is_self_channel = 0", [])?;
     if let Some(cid) = channel_id
         && !cid.trim().is_empty()
@@ -362,6 +362,41 @@ pub fn list_channel_dna_profiles(conn: &Connection) -> StorageResult<Vec<Channel
     Ok(out)
 }
 
+/// Loads only `recent_uploads_json` for a specific set of `channel_id`s by PRIMARY KEY,
+/// avoiding full-table `channel_dna_profiles` deserialization in `watchlist hot`.
+pub fn list_channel_dna_uploads_for_channels(
+    conn: &Connection,
+    channel_ids: &[String],
+) -> StorageResult<Vec<outspike_core::models::VideoOutlier>> {
+    if channel_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bookmarked_ids = super::load_bookmarked_video_ids(conn)?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT recent_uploads_json FROM channel_dna_profiles WHERE channel_id = ?1",
+    )?;
+    let mut out = Vec::new();
+    let mut seen_cids = std::collections::HashSet::with_capacity(channel_ids.len());
+    for raw_cid in channel_ids {
+        let cid = raw_cid.trim();
+        if cid.is_empty() || !seen_cids.insert(cid) {
+            continue;
+        }
+        if let Some(raw_uploads) = stmt
+            .query_row(params![cid], |r| r.get::<_, String>(0))
+            .optional()?
+            && let Ok(mut uploads) =
+                serde_json::from_str::<Vec<outspike_core::models::VideoOutlier>>(&raw_uploads)
+        {
+            for item in &mut uploads {
+                item.is_bookmarked = bookmarked_ids.contains(&item.video_id);
+            }
+            out.extend(uploads);
+        }
+    }
+    Ok(out)
+}
+
 /// Finds a cached Creator Lab [`ChannelDnaProfile`] by exact `channel_id` or case-insensitive `@handle`.
 pub fn find_channel_dna_profile_by_handle_or_id(
     conn: &Connection,
@@ -380,21 +415,32 @@ pub fn find_channel_dna_profile_by_handle_or_id(
     } else {
         format!("@{}", trimmed.to_ascii_lowercase())
     };
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT channel_id, channel_handle, channel_title, is_self_channel,
                 subs, sample_count, median_views,
                 contrast_json, series_clusters, inflection_video_id, recent_uploads_json,
                 last_synced_unix, updated_at_unix
          FROM channel_dna_profiles
-         WHERE LOWER(channel_handle) = ?1 OR LOWER(channel_id) = ?2
+         WHERE LOWER(channel_handle) = ?1
          LIMIT 1",
     )?;
     let mut found = stmt
-        .query_row(
-            params![handle_norm, trimmed.to_ascii_lowercase()],
-            map_channel_dna_row,
-        )
+        .query_row(params![handle_norm], map_channel_dna_row)
         .optional()?;
+    if found.is_none() {
+        let mut id_stmt = conn.prepare_cached(
+            "SELECT channel_id, channel_handle, channel_title, is_self_channel,
+                    subs, sample_count, median_views,
+                    contrast_json, series_clusters, inflection_video_id, recent_uploads_json,
+                    last_synced_unix, updated_at_unix
+             FROM channel_dna_profiles
+             WHERE channel_id = ?1 COLLATE NOCASE
+             LIMIT 1",
+        )?;
+        found = id_stmt
+            .query_row(params![trimmed], map_channel_dna_row)
+            .optional()?;
+    }
     if let Some(ref mut prof) = found {
         sync_bookmark_flags(conn, &mut prof.recent_uploads)?;
     }
@@ -422,7 +468,7 @@ pub fn upsert_recent_lookup(
     };
     let cap = i64::try_from(max_keep.max(1)).unwrap_or(20);
 
-    let tx = conn.unchecked_transaction()?;
+    let tx = super::begin_immediate_tx(conn)?;
     tx.execute(
         "INSERT INTO recent_lookups (
             lookup_key, lookup_kind, target_value, display_label, meta_subtitle, last_used_unix

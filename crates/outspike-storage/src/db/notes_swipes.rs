@@ -4,10 +4,7 @@ use super::now_unix;
 use crate::{StorageError, StorageResult};
 use outspike_core::{
     briefing::StudyNoteSearchHit,
-    models::{
-        PLATFORM_YOUTUBE, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, VideoOutlier,
-        VideoStudyNote,
-    },
+    models::{PLATFORM_YOUTUBE, StudyWorkflowStatus, SwipeAtom, SwipeAtomKind, VideoStudyNote},
     niche_presets::contains_forbidden_emoji,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -253,7 +250,29 @@ fn matches_tag_filter(tags: &[String], needle: Option<&str>) -> bool {
 }
 
 fn contains_ci(haystack: &str, needle_lower: &str) -> bool {
-    haystack.to_lowercase().contains(needle_lower)
+    outspike_core::scoring::contains_case_insensitive_fast(haystack, needle_lower)
+}
+
+fn map_swipe_atom_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SwipeAtom> {
+    let kind_raw: String = r.get(2)?;
+    let tags_raw: String = r.get(11)?;
+    let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+    Ok(SwipeAtom {
+        id: r.get(0)?,
+        platform: r.get(1)?,
+        atom_kind: SwipeAtomKind::try_from_code(&kind_raw).unwrap_or(SwipeAtomKind::Hook),
+        source_video_id: r.get(3)?,
+        source_channel: r.get(4)?,
+        niche_pack_id: r.get(5)?,
+        start_sec: r.get(6)?,
+        end_sec: r.get(7)?,
+        title_or_template: r.get(8)?,
+        content_body: r.get(9)?,
+        takeaway_note: r.get(10)?,
+        tags,
+        outlier_multiplier: r.get(12)?,
+        created_at_unix: r.get(13)?,
+    })
 }
 
 /// Searches local `swipe_atoms` by optional `kind`, exact case-insensitive `tag`, and free-text `query`.
@@ -265,44 +284,42 @@ pub fn search_swipe_atoms(
     limit: usize,
 ) -> StorageResult<Vec<SwipeAtom>> {
     let cap = limit.max(1);
-    let mut stmt = conn.prepare(
-        "SELECT id, platform, atom_kind, source_video_id, source_channel, niche_pack_id,
-                start_sec, end_sec, title_or_template, content_body, takeaway_note,
-                tags_json, outlier_multiplier, created_at_unix
-         FROM swipe_atoms
-         WHERE (?1 IS NULL OR atom_kind = ?1)
-         ORDER BY created_at_unix DESC, id ASC",
-    )?;
-    let kind_param: Option<&str> = kind.map(SwipeAtomKind::as_code);
-    let rows = stmt.query_map(params![kind_param], |r| {
-        let kind_raw: String = r.get(2)?;
-        let tags_raw: String = r.get(11)?;
-        let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
-        Ok(SwipeAtom {
-            id: r.get(0)?,
-            platform: r.get(1)?,
-            atom_kind: SwipeAtomKind::try_from_code(&kind_raw).unwrap_or(SwipeAtomKind::Hook),
-            source_video_id: r.get(3)?,
-            source_channel: r.get(4)?,
-            niche_pack_id: r.get(5)?,
-            start_sec: r.get(6)?,
-            end_sec: r.get(7)?,
-            title_or_template: r.get(8)?,
-            content_body: r.get(9)?,
-            takeaway_note: r.get(10)?,
-            tags,
-            outlier_multiplier: r.get(12)?,
-            created_at_unix: r.get(13)?,
-        })
-    })?;
+    let query_lower = query.map(str::trim).filter(|s| !s.is_empty()).map(|s| {
+        if s.is_ascii() {
+            s.to_ascii_lowercase()
+        } else {
+            s.to_lowercase()
+        }
+    });
 
-    let query_lower = query
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase);
+    let mut stmt = if kind.is_some() {
+        conn.prepare_cached(
+            "SELECT id, platform, atom_kind, source_video_id, source_channel, niche_pack_id,
+                    start_sec, end_sec, title_or_template, content_body, takeaway_note,
+                    tags_json, outlier_multiplier, created_at_unix
+             FROM swipe_atoms
+             WHERE atom_kind = ?1
+             ORDER BY created_at_unix DESC, id ASC",
+        )?
+    } else {
+        conn.prepare_cached(
+            "SELECT id, platform, atom_kind, source_video_id, source_channel, niche_pack_id,
+                    start_sec, end_sec, title_or_template, content_body, takeaway_note,
+                    tags_json, outlier_multiplier, created_at_unix
+             FROM swipe_atoms
+             ORDER BY created_at_unix DESC, id ASC",
+        )?
+    };
+
+    let mut rows = if let Some(k) = kind {
+        stmt.query(params![k.as_code()])?
+    } else {
+        stmt.query([])?
+    };
+
     let mut results = Vec::new();
-    for row in rows {
-        let atom = row?;
+    while let Some(r) = rows.next()? {
+        let atom = map_swipe_atom_row(r)?;
         if !matches_tag_filter(&atom.tags, tag) {
             continue;
         }
@@ -331,7 +348,8 @@ pub fn search_swipe_atoms(
     Ok(results)
 }
 
-/// Searches local `video_study_notes` (enriched with cached `saved_outliers` metadata)
+/// Searches local `video_study_notes` (enriched with cached `saved_outliers` scalar summary fields via
+/// `json_extract` without deserializing full 5 KB descriptions or 15-upload arrays)
 /// by optional workflow `status`, exact case-insensitive `tag`, and free-text `query`.
 pub fn search_video_study_notes(
     conn: &Connection,
@@ -341,78 +359,94 @@ pub fn search_video_study_notes(
     limit: usize,
 ) -> StorageResult<Vec<StudyNoteSearchHit>> {
     let cap = limit.max(1);
-    let mut stmt = conn.prepare(
-        "SELECT n.video_id, n.workflow_status, n.takeaway_note, n.tags_json, n.updated_at_unix,
-                o.payload_json
-         FROM video_study_notes n
-         LEFT JOIN saved_outliers o ON o.video_id = n.video_id
-         WHERE (?1 IS NULL OR n.workflow_status = ?1)
-         ORDER BY n.updated_at_unix DESC, n.video_id ASC",
-    )?;
-    let status_param: Option<&str> = status.map(StudyWorkflowStatus::as_code);
-    let rows = stmt.query_map(params![status_param], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
-            r.get::<_, String>(3)?,
-            r.get::<_, i64>(4)?,
-            r.get::<_, Option<String>>(5)?,
-        ))
-    })?;
+    let mut stmt = if status.is_some() {
+        conn.prepare_cached(
+            "SELECT n.video_id, n.workflow_status, n.takeaway_note, n.tags_json, n.updated_at_unix,
+                    json_extract(o.payload_json, '$.title'),
+                    json_extract(o.payload_json, '$.channel_title'),
+                    json_extract(o.payload_json, '$.channel_handle'),
+                    json_extract(o.payload_json, '$.url'),
+                    json_extract(o.payload_json, '$.outlier_multiplier'),
+                    json_extract(o.payload_json, '$.views')
+             FROM video_study_notes n
+             LEFT JOIN saved_outliers o ON o.video_id = n.video_id
+             WHERE n.workflow_status = ?1
+             ORDER BY n.updated_at_unix DESC, n.video_id ASC",
+        )?
+    } else {
+        conn.prepare_cached(
+            "SELECT n.video_id, n.workflow_status, n.takeaway_note, n.tags_json, n.updated_at_unix,
+                    json_extract(o.payload_json, '$.title'),
+                    json_extract(o.payload_json, '$.channel_title'),
+                    json_extract(o.payload_json, '$.channel_handle'),
+                    json_extract(o.payload_json, '$.url'),
+                    json_extract(o.payload_json, '$.outlier_multiplier'),
+                    json_extract(o.payload_json, '$.views')
+             FROM video_study_notes n
+             LEFT JOIN saved_outliers o ON o.video_id = n.video_id
+             ORDER BY n.updated_at_unix DESC, n.video_id ASC",
+        )?
+    };
 
-    let query_lower = query
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase);
+    let mut rows = if let Some(st) = status {
+        stmt.query(params![st.as_code()])?
+    } else {
+        stmt.query([])?
+    };
+
+    let query_lower = query.map(str::trim).filter(|s| !s.is_empty()).map(|s| {
+        if s.is_ascii() {
+            s.to_ascii_lowercase()
+        } else {
+            s.to_lowercase()
+        }
+    });
     let mut hits = Vec::new();
-    for row in rows {
-        let (video_id, status_raw, takeaway_note, tags_raw, updated_at_unix, payload_opt) = row?;
+    while let Some(r) = rows.next()? {
+        let tags_raw: String = r.get(3)?;
         let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
         if !matches_tag_filter(&tags, tag) {
             continue;
         }
 
-        let outlier_opt: Option<VideoOutlier> = payload_opt
-            .as_deref()
-            .and_then(|raw| serde_json::from_str(raw).ok());
-        let hit = StudyNoteSearchHit {
+        let video_id: String = r.get(0)?;
+        let status_raw: String = r.get(1)?;
+        let takeaway_note: String = r.get(2)?;
+        let updated_at_unix: i64 = r.get(4)?;
+        let video_title: Option<String> = r.get(5)?;
+        let channel_title: Option<String> = r.get(6)?;
+        let channel_handle: Option<String> = r.get(7)?;
+        let url: Option<String> = r.get(8)?;
+        let outlier_multiplier: Option<f64> = r.get(9)?;
+        let views_i64: Option<i64> = r.get(10)?;
+        let views = views_i64.and_then(|v| u64::try_from(v.max(0)).ok());
+
+        if let Some(ref q) = query_lower {
+            let matched = contains_ci(&video_id, q)
+                || contains_ci(&takeaway_note, q)
+                || tags.iter().any(|t| contains_ci(t, q))
+                || video_title.as_deref().is_some_and(|t| contains_ci(t, q))
+                || channel_title.as_deref().is_some_and(|c| contains_ci(c, q))
+                || channel_handle.as_deref().is_some_and(|h| contains_ci(h, q));
+            if !matched {
+                continue;
+            }
+        }
+
+        hits.push(StudyNoteSearchHit {
             platform: PLATFORM_YOUTUBE.to_owned(),
             video_id,
             workflow_status: StudyWorkflowStatus::from_code(&status_raw),
             takeaway_note,
             tags,
             updated_at_unix,
-            video_title: outlier_opt.as_ref().map(|o| o.title.clone()),
-            channel_title: outlier_opt.as_ref().map(|o| o.channel_title.clone()),
-            channel_handle: outlier_opt.as_ref().map(|o| o.channel_handle.clone()),
-            url: outlier_opt.as_ref().map(|o| o.url.clone()),
-            outlier_multiplier: outlier_opt.as_ref().map(|o| o.outlier_multiplier),
-            views: outlier_opt.as_ref().map(|o| o.views),
-        };
-
-        if let Some(ref q) = query_lower {
-            let matched = contains_ci(&hit.video_id, q)
-                || contains_ci(&hit.takeaway_note, q)
-                || hit.tags.iter().any(|t| contains_ci(t, q))
-                || hit
-                    .video_title
-                    .as_deref()
-                    .is_some_and(|t| contains_ci(t, q))
-                || hit
-                    .channel_title
-                    .as_deref()
-                    .is_some_and(|c| contains_ci(c, q))
-                || hit
-                    .channel_handle
-                    .as_deref()
-                    .is_some_and(|h| contains_ci(h, q));
-            if !matched {
-                continue;
-            }
-        }
-
-        hits.push(hit);
+            video_title,
+            channel_title,
+            channel_handle,
+            url,
+            outlier_multiplier,
+            views,
+        });
         if hits.len() >= cap {
             break;
         }

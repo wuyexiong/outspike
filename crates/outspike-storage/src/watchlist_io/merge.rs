@@ -262,15 +262,13 @@ fn merge_resolved_watchlist_channels_inner(
         }
     }
 
-    if allow_inserts {
+    if allow_inserts && !newly_added.is_empty() {
         newly_added.sort_by(|a, b| {
             b.added_at_unix
                 .cmp(&a.added_at_unix)
                 .then_with(|| a.channel_id.cmp(&b.channel_id))
         });
-        for ch in newly_added.into_iter().rev() {
-            existing.insert(0, ch);
-        }
+        existing.splice(0..0, newly_added);
     }
 
     obsolete_stub_ids.sort();
@@ -418,13 +416,13 @@ pub fn assign_channels_to_group_deduped(
         }
     }
 
-    newly_added.sort_by(|a, b| {
-        b.added_at_unix
-            .cmp(&a.added_at_unix)
-            .then_with(|| a.channel_id.cmp(&b.channel_id))
-    });
-    for ch in newly_added.into_iter().rev() {
-        existing.insert(0, ch);
+    if !newly_added.is_empty() {
+        newly_added.sort_by(|a, b| {
+            b.added_at_unix
+                .cmp(&a.added_at_unix)
+                .then_with(|| a.channel_id.cmp(&b.channel_id))
+        });
+        existing.splice(0..0, newly_added);
     }
 
     obsolete_stub_ids.sort();

@@ -2,17 +2,21 @@ use crate::{
     StorageError, StorageResult,
     paths::{AppPaths, storyboard_sheet_path_in, thumb_file_path_in},
 };
-use atomic_write_file::AtomicWriteFile;
 use outspike_core::models::VideoOutlier;
 use std::{
+    collections::HashSet,
     io::Write as _,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use ureq::Agent;
 
 const MAX_THUMBNAIL_BYTES: usize = 10 * 1024 * 1024; // 10 MiB safety ceiling
 const DEFAULT_CONCURRENCY: usize = 6;
+static THUMB_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn validate_http_image_url(raw_url: &str, label: &str) -> StorageResult<()> {
     let trimmed = raw_url.trim();
@@ -55,8 +59,6 @@ pub fn fetch_or_cache_thumbnail(
     }
 
     validate_http_image_url(thumbnail_url, "Thumbnail")?;
-
-    std::fs::create_dir_all(thumb_dir)?;
 
     let resp = agent
         .get(thumbnail_url)
@@ -120,8 +122,6 @@ pub fn fetch_or_cache_storyboard_sheet(
 
     validate_http_image_url(sheet_url, "Storyboard sheet")?;
 
-    std::fs::create_dir_all(sb_dir)?;
-
     let resp = agent
         .get(sheet_url)
         .header("Accept", "image/jpeg,image/webp,image/*,*/*;q=0.8")
@@ -160,21 +160,42 @@ pub fn fetch_or_cache_storyboard_sheet(
     Ok(dst)
 }
 
-/// Atomically writes raw image bytes to `<dst>` via `AtomicWriteFile`.
+/// Atomically writes raw image bytes to `<dst>` via a same-directory temporary file and `rename`,
+/// guaranteeing readers never observe partial files without paying double hardware `fsync` barriers
+/// on every regenerable 25 KB thumbnail.
 pub fn write_thumbnail_bytes_atomic(dst: &Path, bytes: &[u8]) -> StorageResult<()> {
-    if let Some(parent) = dst.parent()
-        && !parent.as_os_str().is_empty()
+    let parent = dst.parent().filter(|p| !p.as_os_str().is_empty());
+    if let Some(dir) = parent
+        && !dir.exists()
     {
-        std::fs::create_dir_all(parent)?;
+        std::fs::create_dir_all(dir)?;
     }
-    let mut file = AtomicWriteFile::open(dst)?;
-    file.write_all(bytes)?;
-    file.commit()?;
+    let seq = THUMB_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let file_name = dst
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("thumb.bin");
+    let tmp_name = format!(".{file_name}.{pid}.{seq}.tmp");
+    let tmp_path = parent.map_or_else(|| PathBuf::from(&tmp_name), |d| d.join(&tmp_name));
+
+    let write_res = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp_path)?;
+        file.write_all(bytes)?;
+        drop(file);
+        std::fs::rename(&tmp_path, dst)
+    })();
+
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err.into());
+    }
     Ok(())
 }
 
 /// Downloads missing thumbnails concurrently using bounded OS worker threads sharing `&Agent` (zero `tokio`),
-/// populating `local_thumb_path` on every succeeded `VideoOutlier`.
+/// populating `local_thumb_path` on every succeeded `VideoOutlier` and skipping OS thread creation when
+/// all items are already warm on disk.
 pub fn cache_thumbnails_concurrently(
     agent: &Agent,
     thumb_dir: &Path,
@@ -184,18 +205,31 @@ pub fn cache_thumbnails_concurrently(
     if outliers.is_empty() {
         return Vec::new();
     }
-    let _ = std::fs::create_dir_all(thumb_dir);
+    if !thumb_dir.exists() {
+        let _ = std::fs::create_dir_all(thumb_dir);
+    }
 
-    let jobs: Vec<(usize, String, String)> = outliers
-        .iter()
-        .enumerate()
-        .map(|(idx, item)| (idx, item.video_id.clone(), item.thumbnail_url.clone()))
-        .collect();
+    // Single `read_dir` pass hydrates already-cached thumbnails first so warm scans spawn 0 threads.
+    hydrate_existing_local_thumbnails(thumb_dir, outliers);
+
+    let mut summary = Vec::with_capacity(outliers.len());
+    let mut jobs: Vec<(usize, String, String)> = Vec::new();
+    for (idx, item) in outliers.iter().enumerate() {
+        if let Some(ref existing) = item.local_thumb_path {
+            summary.push((item.video_id.clone(), existing.clone()));
+        } else {
+            jobs.push((idx, item.video_id.clone(), item.thumbnail_url.clone()));
+        }
+    }
+
+    if jobs.is_empty() {
+        return summary;
+    }
 
     let worker_count = max_workers.clamp(1, 16).min(jobs.len());
     let queue = Mutex::new(jobs.into_iter());
     let completed: Mutex<Vec<(usize, String, PathBuf)>> =
-        Mutex::new(Vec::with_capacity(outliers.len()));
+        Mutex::new(Vec::with_capacity(worker_count * 4));
 
     std::thread::scope(|scope| {
         for _ in 0..worker_count {
@@ -220,7 +254,6 @@ pub fn cache_thumbnails_concurrently(
     let mut results = completed.into_inner().unwrap_or_default();
     results.sort_by_key(|(idx, _, _)| *idx);
 
-    let mut summary = Vec::with_capacity(results.len());
     for (idx, vid, path) in results {
         if let Some(slot) = outliers.get_mut(idx) {
             Arc::make_mut(slot).local_thumb_path = Some(path.clone());
@@ -239,23 +272,132 @@ pub fn populate_outlier_thumbnails(
     cache_thumbnails_concurrently(agent, thumb_dir, outliers, DEFAULT_CONCURRENCY)
 }
 
-/// Attaches existing on-disk cached thumbnail paths (`<thumb_dir>/<video_id>.jpg`) without network I/O.
-pub fn hydrate_existing_local_thumbnails(thumb_dir: &Path, outliers: &mut [Arc<VideoOutlier>]) {
-    for slot in outliers {
-        let already_valid = slot
-            .local_thumb_path
-            .as_ref()
-            .and_then(|p| std::fs::metadata(p).ok())
-            .is_some_and(|m| m.is_file() && m.len() > 0);
-        if already_valid {
-            continue;
-        }
-        if let Some(candidate) = thumb_file_path_in(thumb_dir, &slot.video_id)
-            && let Ok(meta) = std::fs::metadata(&candidate)
+fn scan_existing_thumb_filenames(thumb_dir: &Path) -> HashSet<String> {
+    let Ok(entries) = std::fs::read_dir(thumb_dir) else {
+        return HashSet::new();
+    };
+    let mut names = HashSet::new();
+    for entry in entries.flatten() {
+        if let Ok(meta) = entry.metadata()
             && meta.is_file()
             && meta.len() > 0
+            && let Some(name) = entry.file_name().to_str()
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    names
+}
+
+/// Attaches existing on-disk cached thumbnail paths (`<thumb_dir>/<video_id>.jpg`) onto owned
+/// `[VideoOutlier]` slices via a single `read_dir` pass before wrapping in `Arc`.
+pub fn hydrate_existing_local_thumbnails_plain(thumb_dir: &Path, outliers: &mut [VideoOutlier]) {
+    if outliers.is_empty() {
+        return;
+    }
+    if outliers.len() <= 2 {
+        for item in outliers {
+            let already_valid = item
+                .local_thumb_path
+                .as_ref()
+                .and_then(|p| std::fs::metadata(p).ok())
+                .is_some_and(|m| m.is_file() && m.len() > 0);
+            if already_valid {
+                continue;
+            }
+            if let Some(candidate) = thumb_file_path_in(thumb_dir, &item.video_id)
+                && let Ok(meta) = std::fs::metadata(&candidate)
+                && meta.is_file()
+                && meta.len() > 0
+            {
+                item.local_thumb_path = Some(candidate);
+            } else {
+                item.local_thumb_path = None;
+            }
+        }
+        return;
+    }
+
+    let present = scan_existing_thumb_filenames(thumb_dir);
+    for item in outliers {
+        if let Some(ref existing) = item.local_thumb_path {
+            let still_valid = if existing.parent() == Some(thumb_dir) {
+                existing
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| present.contains(n))
+            } else {
+                std::fs::metadata(existing).is_ok_and(|m| m.is_file() && m.len() > 0)
+            };
+            if still_valid {
+                continue;
+            }
+            item.local_thumb_path = None;
+        }
+        if let Some(candidate) = thumb_file_path_in(thumb_dir, &item.video_id)
+            && candidate
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| present.contains(n))
+        {
+            item.local_thumb_path = Some(candidate);
+        }
+    }
+}
+
+/// Attaches existing on-disk cached thumbnail paths (`<thumb_dir>/<video_id>.jpg`) without network I/O,
+/// using a single `read_dir` scan for batches instead of `O(N)` individual `stat` syscalls.
+pub fn hydrate_existing_local_thumbnails(thumb_dir: &Path, outliers: &mut [Arc<VideoOutlier>]) {
+    if outliers.is_empty() {
+        return;
+    }
+    if outliers.len() <= 2 {
+        for slot in outliers {
+            let already_valid = slot
+                .local_thumb_path
+                .as_ref()
+                .and_then(|p| std::fs::metadata(p).ok())
+                .is_some_and(|m| m.is_file() && m.len() > 0);
+            if already_valid {
+                continue;
+            }
+            if let Some(candidate) = thumb_file_path_in(thumb_dir, &slot.video_id)
+                && let Ok(meta) = std::fs::metadata(&candidate)
+                && meta.is_file()
+                && meta.len() > 0
+            {
+                Arc::make_mut(slot).local_thumb_path = Some(candidate);
+            } else if slot.local_thumb_path.is_some() {
+                Arc::make_mut(slot).local_thumb_path = None;
+            }
+        }
+        return;
+    }
+
+    let present = scan_existing_thumb_filenames(thumb_dir);
+    for slot in outliers {
+        if let Some(ref existing) = slot.local_thumb_path {
+            let still_valid = if existing.parent() == Some(thumb_dir) {
+                existing
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| present.contains(n))
+            } else {
+                std::fs::metadata(existing).is_ok_and(|m| m.is_file() && m.len() > 0)
+            };
+            if still_valid {
+                continue;
+            }
+        }
+        if let Some(candidate) = thumb_file_path_in(thumb_dir, &slot.video_id)
+            && candidate
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| present.contains(n))
         {
             Arc::make_mut(slot).local_thumb_path = Some(candidate);
+        } else if slot.local_thumb_path.is_some() {
+            Arc::make_mut(slot).local_thumb_path = None;
         }
     }
 }
@@ -315,9 +457,8 @@ pub fn clear_thumbnail_cache_dir(thumb_dir: &Path) -> StorageResult<usize> {
     let mut removed = 0usize;
     for entry in std::fs::read_dir(thumb_dir)? {
         let entry = entry?;
-        let path = entry.path();
-        if path.is_file() {
-            std::fs::remove_file(path)?;
+        if entry.file_type().is_ok_and(|ft| ft.is_file()) {
+            std::fs::remove_file(entry.path())?;
             removed += 1;
         }
     }

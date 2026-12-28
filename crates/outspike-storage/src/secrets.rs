@@ -222,13 +222,20 @@ fn format_ikm_for_user_token(hw: &str, user_token: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+fn cached_hardware_machine_id() -> &'static str {
+    static HW_ID: OnceLock<String> = OnceLock::new();
+    HW_ID
+        .get_or_init(|| detect_hardware_machine_id().unwrap_or_else(|| "fallback-host".to_owned()))
+        .as_str()
+}
+
 fn machine_binding_material() -> &'static [u8] {
     static MATERIAL: OnceLock<Vec<u8>> = OnceLock::new();
     MATERIAL
         .get_or_init(|| {
-            let hw = detect_hardware_machine_id().unwrap_or_else(|| "fallback-host".to_owned());
+            let hw = cached_hardware_machine_id();
             let user = detect_canonical_user_identity();
-            format_ikm_for_user_token(&hw, &user)
+            format_ikm_for_user_token(hw, &user)
         })
         .as_slice()
 }
@@ -241,7 +248,7 @@ fn fallback_machine_binding_materials() -> &'static [Vec<u8>] {
     static FALLBACKS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
     FALLBACKS
         .get_or_init(|| {
-            let hw = detect_hardware_machine_id().unwrap_or_else(|| "fallback-host".to_owned());
+            let hw = cached_hardware_machine_id().to_owned();
             let primary = machine_binding_material();
             let (vars, home_vars): (&[&str], &[&str]) = if cfg!(windows) {
                 (&["USERNAME", "USER", "LOGNAME"], &["USERPROFILE", "HOME"])

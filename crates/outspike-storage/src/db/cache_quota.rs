@@ -28,12 +28,11 @@ pub fn get_api_cache_at(
     if ttl_secs <= 0 {
         return Ok(None);
     }
-    let row: Option<(String, i64)> = conn
-        .query_row(
-            "SELECT response_json, fetched_at_unix FROM api_cache WHERE cache_key = ?1",
-            params![cache_key],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+    let mut stmt = conn.prepare_cached(
+        "SELECT response_json, fetched_at_unix FROM api_cache WHERE cache_key = ?1",
+    )?;
+    let row: Option<(String, i64)> = stmt
+        .query_row(params![cache_key], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?;
 
     if let Some((payload, fetched_at)) = row
@@ -58,15 +57,15 @@ pub fn put_api_cache_at(
     response_json: &str,
     now_unix: i64,
 ) -> StorageResult<()> {
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "INSERT INTO api_cache (cache_key, endpoint, response_json, fetched_at_unix)
          VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(cache_key) DO UPDATE SET
             endpoint = excluded.endpoint,
             response_json = excluded.response_json,
             fetched_at_unix = excluded.fetched_at_unix",
-        params![cache_key, endpoint, response_json, now_unix],
     )?;
+    stmt.execute(params![cache_key, endpoint, response_json, now_unix])?;
     Ok(())
 }
 
@@ -104,7 +103,7 @@ pub fn clear_all_api_cache(conn: &Connection) -> StorageResult<usize> {
 /// from `api_cache` so the UI workbench can evaluate mode-context cache freshness and 0-unit
 /// cache-hit quota estimates synchronously at 120Hz without blocking on SQLite.
 pub fn list_pack_scan_cache_timestamps(conn: &Connection) -> StorageResult<HashMap<String, i64>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT cache_key, fetched_at_unix
          FROM api_cache
          WHERE cache_key >= 'pack_outliers:' AND cache_key < 'pack_outliers;'",
@@ -210,12 +209,27 @@ pub fn record_quota_spend_at(
         return Ok(());
     }
     let (pt_date, _) = pt_date_and_seconds_until_reset(at_utc);
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "INSERT INTO quota_ledger (pt_date, endpoint, units, created_at_unix)
          VALUES (?1, ?2, ?3, ?4)",
-        params![pt_date, endpoint, i64::from(units), at_utc.timestamp()],
     )?;
+    stmt.execute(params![
+        pt_date,
+        endpoint,
+        i64::from(units),
+        at_utc.timestamp()
+    ])?;
     Ok(())
+}
+
+/// Prunes historical `quota_ledger` rows from previous Pacific Time dates (`pt_date < today_pt`).
+pub fn purge_stale_quota_ledger(conn: &Connection, now_utc: DateTime<Utc>) -> StorageResult<usize> {
+    let (pt_date, _) = pt_date_and_seconds_until_reset(now_utc);
+    let removed = conn.execute(
+        "DELETE FROM quota_ledger WHERE pt_date < ?1",
+        params![pt_date],
+    )?;
+    Ok(removed)
 }
 
 /// Records a [`QuotaSpendEntry`] unless it was already persisted immediately by [`SqliteApiCache`].
@@ -235,11 +249,9 @@ pub fn record_quota_spend_entry_at(
 /// Crosses over to `0` automatically when `America/Los_Angeles` enters a new date.
 pub fn read_pt_quota_at(conn: &Connection, now_utc: DateTime<Utc>) -> StorageResult<QuotaStatus> {
     let (pt_date, seconds_until_reset) = pt_date_and_seconds_until_reset(now_utc);
-    let total_i64: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(units), 0) FROM quota_ledger WHERE pt_date = ?1",
-        params![pt_date],
-        |r| r.get(0),
-    )?;
+    let mut stmt =
+        conn.prepare_cached("SELECT COALESCE(SUM(units), 0) FROM quota_ledger WHERE pt_date = ?1")?;
+    let total_i64: i64 = stmt.query_row(params![pt_date], |r| r.get(0))?;
     let used_units = u32::try_from(total_i64.max(0)).unwrap_or(u32::MAX);
 
     Ok(QuotaStatus {

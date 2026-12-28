@@ -3,7 +3,8 @@ use atomic_write_file::AtomicWriteFile;
 use chrono::Local;
 use outspike_core::{
     export::{
-        ExportFormat, build_scoped_export_filename, serialize_outliers_csv, serialize_outliers_json,
+        ExportFormat, build_scoped_export_filename, serialize_outliers_csv,
+        serialize_outliers_json, write_outliers_json_to,
     },
     models::VideoOutlier,
 };
@@ -115,6 +116,22 @@ pub fn write_outlier_export_to_path(
     format: ExportFormat,
     outliers: &[Arc<VideoOutlier>],
 ) -> StorageResult<()> {
+    if format == ExportFormat::Json {
+        if let Some(parent) = dest_path.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.exists()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut file = AtomicWriteFile::open(dest_path)?;
+        {
+            let mut buf = io::BufWriter::with_capacity(64 * 1024, &mut file);
+            write_outliers_json_to(outliers, &mut buf)?;
+            buf.flush()?;
+        }
+        file.commit()?;
+        return Ok(());
+    }
     let body = serialize_outlier_export_body(format, outliers)?;
     write_text_export_to_path(dest_path, &body)
 }

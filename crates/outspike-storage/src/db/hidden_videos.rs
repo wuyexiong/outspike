@@ -38,15 +38,15 @@ pub fn unhide_videos_batch(conn: &Connection, video_ids: &[String]) -> StorageRe
     if video_ids.is_empty() {
         return Ok(0);
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = super::begin_immediate_tx(conn)?;
     let mut removed = 0usize;
-    for raw in video_ids {
-        let clean = raw.trim();
-        if !clean.is_empty() {
-            removed += tx.execute(
-                "DELETE FROM hidden_videos WHERE video_id = ?1",
-                params![clean],
-            )?;
+    {
+        let mut stmt = tx.prepare_cached("DELETE FROM hidden_videos WHERE video_id = ?1")?;
+        for raw in video_ids {
+            let clean = raw.trim();
+            if !clean.is_empty() {
+                removed += stmt.execute(params![clean])?;
+            }
         }
     }
     tx.commit()?;

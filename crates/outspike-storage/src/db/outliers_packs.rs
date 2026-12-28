@@ -9,7 +9,9 @@ pub use self::packs_crud::{
     update_builtin_niche_pack_config, upsert_custom_niche_pack,
 };
 
-use super::{PACK_RESULT_CACHE_PREFIX, now_unix, pt_date_and_seconds_until_reset};
+use super::{
+    PACK_RESULT_CACHE_PREFIX, begin_immediate_tx, now_unix, pt_date_and_seconds_until_reset,
+};
 use crate::{StorageError, StorageResult};
 use chrono::{DateTime, Utc};
 use outspike_core::models::{QuotaSpendEntry, RadarMode, VideoOutlier};
@@ -77,14 +79,16 @@ fn prepare_outlier_payload_preserving_discovery(
         ));
     }
 
-    let existing_row: Option<(String, Option<String>, i64, i64)> = conn
-        .query_row(
+    let existing_row: Option<(String, Option<String>, i64, i64)> = {
+        let mut sel = conn.prepare_cached(
             "SELECT payload_json, last_pack_id, in_outlier_pool, in_fresh_pool
              FROM saved_outliers WHERE video_id = ?1",
-            params![incoming.video_id.trim()],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?;
+        )?;
+        sel.query_row(params![incoming.video_id.trim()], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional()?
+    };
 
     let Some((raw_json, prev_last_pack, in_out, in_fresh)) = existing_row else {
         return Ok((
@@ -147,37 +151,41 @@ fn commit_results_with_pools_at(
     now_utc: DateTime<Utc>,
 ) -> StorageResult<()> {
     let now_unix = now_utc.timestamp();
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_immediate_tx(conn)?;
 
-    for entry in spent_entries {
-        if entry.units == 0 || entry.persisted {
-            continue;
-        }
-        let entry_dt = DateTime::from_timestamp(entry.created_at_unix, 0).unwrap_or(now_utc);
-        let (pt_date, _) = pt_date_and_seconds_until_reset(entry_dt);
-        tx.execute(
+    {
+        let mut quota_stmt = tx.prepare_cached(
             "INSERT INTO quota_ledger (pt_date, endpoint, units, created_at_unix)
              VALUES (?1, ?2, ?3, ?4)",
-            params![
+        )?;
+        for entry in spent_entries {
+            if entry.units == 0 || entry.persisted {
+                continue;
+            }
+            let entry_dt = DateTime::from_timestamp(entry.created_at_unix, 0).unwrap_or(now_utc);
+            let (pt_date, _) = pt_date_and_seconds_until_reset(entry_dt);
+            quota_stmt.execute(params![
                 pt_date,
                 entry.endpoint,
                 i64::from(entry.units),
                 entry.created_at_unix
-            ],
-        )?;
+            ])?;
+        }
     }
 
     let plain_vec: Vec<&VideoOutlier> = outliers.iter().map(Arc::as_ref).collect();
     let pack_cache_json = serde_json::to_string(&plain_vec)?;
     let cache_key = format!("{PACK_RESULT_CACHE_PREFIX}{pack_id}");
-    tx.execute(
-        "INSERT INTO api_cache (cache_key, endpoint, response_json, fetched_at_unix)
-         VALUES (?1, 'pack_outliers', ?2, ?3)
-         ON CONFLICT(cache_key) DO UPDATE SET
-            response_json = excluded.response_json,
-            fetched_at_unix = excluded.fetched_at_unix",
-        params![cache_key, pack_cache_json, now_unix],
-    )?;
+    {
+        let mut cache_stmt = tx.prepare_cached(
+            "INSERT INTO api_cache (cache_key, endpoint, response_json, fetched_at_unix)
+             VALUES (?1, 'pack_outliers', ?2, ?3)
+             ON CONFLICT(cache_key) DO UPDATE SET
+                response_json = excluded.response_json,
+                fetched_at_unix = excluded.fetched_at_unix",
+        )?;
+        cache_stmt.execute(params![cache_key, pack_cache_json, now_unix])?;
+    }
 
     let in_outlier_int = i64::from(pools.in_outlier_pool);
     let in_fresh_int = i64::from(pools.in_fresh_pool);
@@ -187,7 +195,7 @@ fn commit_results_with_pools_at(
         let (payload_json, resolved_last_pack) =
             prepare_outlier_payload_preserving_discovery(&tx, item, pack_id, preserve_discovery)?;
         let bookmarked_int = i64::from(item.is_bookmarked);
-        tx.execute(
+        let mut upsert_stmt = tx.prepare_cached(
             "INSERT INTO saved_outliers (
                 video_id, channel_id, payload_json, is_bookmarked, last_pack_id,
                 in_outlier_pool, in_fresh_pool, updated_at_unix
@@ -200,17 +208,17 @@ fn commit_results_with_pools_at(
                 in_outlier_pool = MAX(saved_outliers.in_outlier_pool, excluded.in_outlier_pool),
                 in_fresh_pool = MAX(saved_outliers.in_fresh_pool, excluded.in_fresh_pool),
                 updated_at_unix = excluded.updated_at_unix",
-            params![
-                item.video_id,
-                item.channel_id,
-                payload_json,
-                bookmarked_int,
-                resolved_last_pack,
-                in_outlier_int,
-                in_fresh_int,
-                now_unix,
-            ],
         )?;
+        upsert_stmt.execute(params![
+            item.video_id,
+            item.channel_id,
+            payload_json,
+            bookmarked_int,
+            resolved_last_pack,
+            in_outlier_int,
+            in_fresh_int,
+            now_unix,
+        ])?;
     }
 
     tx.commit()?;
@@ -424,10 +432,44 @@ pub fn list_all_cached_outliers(conn: &Connection) -> StorageResult<Vec<Arc<Vide
     Ok(entries.into_iter().map(|e| e.outlier).collect())
 }
 
+/// Lists cached outliers belonging to a specific set of `channel_id`s via `idx_saved_outliers_channel`,
+/// avoiding full-table JSON deserialization in `watchlist hot`.
+pub fn list_cached_outliers_for_channels(
+    conn: &Connection,
+    channel_ids: &[String],
+) -> StorageResult<Vec<Arc<VideoOutlier>>> {
+    if channel_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT payload_json, is_bookmarked FROM saved_outliers
+         WHERE channel_id = ?1
+         ORDER BY updated_at_unix DESC, video_id ASC",
+    )?;
+    let mut list = Vec::new();
+    let mut seen_cids = std::collections::HashSet::with_capacity(channel_ids.len());
+    for raw_cid in channel_ids {
+        let cid = raw_cid.trim();
+        if cid.is_empty() || !seen_cids.insert(cid) {
+            continue;
+        }
+        let rows = stmt.query_map(params![cid], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        for r in rows {
+            let (raw, bookmarked_int) = r?;
+            let mut parsed: VideoOutlier = serde_json::from_str(&raw)?;
+            parsed.is_bookmarked = bookmarked_int != 0;
+            list.push(Arc::new(parsed));
+        }
+    }
+    Ok(list)
+}
+
 /// Clears non-bookmarked scan history from `saved_outliers` alongside `api_cache` while preserving user bookmarks
 /// (resetting pool membership flags on preserved bookmarks so discovery pools start fresh).
 pub fn clear_transient_scan_cache(conn: &Connection) -> StorageResult<usize> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_immediate_tx(conn)?;
     let removed_api = tx.execute("DELETE FROM api_cache", [])?;
     let removed_unbookmarked =
         tx.execute("DELETE FROM saved_outliers WHERE is_bookmarked = 0", [])?;
@@ -448,7 +490,7 @@ pub fn save_cached_outlier(conn: &Connection, outlier: &VideoOutlier) -> Storage
             "Cached outlier video_id must not be empty".to_owned(),
         ));
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = begin_immediate_tx(conn)?;
     let preserve_discovery = is_non_discovery_pack_tag(&outlier.pack_id);
     let (payload_json, resolved_last_pack) = prepare_outlier_payload_preserving_discovery(
         &tx,
