@@ -36,6 +36,7 @@ OutputBaseFilename=Outspike-{#MyTarget}-Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+MinVersion=10.0.17763
 ArchitecturesAllowed={#MyArch}
 ArchitecturesInstallIn64BitMode={#MyArch}
 

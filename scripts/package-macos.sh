@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${REPO_ROOT}"
+
 TARGET="aarch64-apple-darwin"
 SKIP_SMOKE="${OUTSPIKE_SKIP_SMOKE:-0}"
 for arg in "$@"; do
@@ -45,11 +48,26 @@ cp assets/icons/*.icns "${APP_DIR}/Contents/Resources/Icons/"
 rm -rf "${APP_DIR}/Icon"$'\r'
 xattr -cr "${APP_DIR}"
 
-# 3. Run first-frame GPU smoke check when host architecture can execute TARGET natively
+# 3. Sign .app inside-out (explicitly sign companion CLI binary first so hardened runtime &
+#    Entitlements.plist apply to both executables; avoid deprecated `--deep` signing)
+SIGN_ID="${MACOS_CERT_NAME:--}"
+if [ "${SIGN_ID}" = "-" ]; then
+  codesign --force --sign - "${APP_DIR}/Contents/MacOS/outspike-cli"
+  codesign --force --sign - "${APP_DIR}"
+else
+  codesign --force --verbose --options runtime --timestamp \
+    --entitlements Entitlements.plist \
+    --sign "${SIGN_ID}" "${APP_DIR}/Contents/MacOS/outspike-cli"
+  codesign --force --verbose --options runtime --timestamp \
+    --entitlements Entitlements.plist \
+    --sign "${SIGN_ID}" "${APP_DIR}"
+fi
+codesign --verify --deep --strict --verbose=2 "${APP_DIR}"
+
+# 4. Run post-sign first-frame GPU smoke check against the assembled .app binary (30s watchdog)
 HOST_ARCH="$(uname -m)"
 CAN_EXEC_TARGET="0"
 if [ "${HOST_ARCH}" = "arm64" ]; then
-  # Apple Silicon can execute arm64 natively (x86_64 requires Rosetta, so only force native match)
   if [ "${TARGET}" = "aarch64-apple-darwin" ]; then
     CAN_EXEC_TARGET="1"
   fi
@@ -60,25 +78,27 @@ fi
 if [ "${SKIP_SMOKE}" != "1" ] && [ "${CAN_EXEC_TARGET}" = "1" ]; then
   SMOKE_TMP_DIR="$(mktemp -d)"
   trap 'rm -rf "${SMOKE_TMP_DIR}"' EXIT
-  SMOKE_OUT="$(
-    OUTSPIKE_SMOKE_TEST=1 \
-    OUTSPIKE_DISABLE_KEYCHAIN=1 \
-    OUTSPIKE_CONFIG_DIR="${SMOKE_TMP_DIR}" \
-      "target/${TARGET}/release/outspike"
-  )"
-  grep -q "OUTSPIKE_SMOKE_OK" <<<"${SMOKE_OUT}"
+  SMOKE_MARKER="${SMOKE_TMP_DIR}/smoke.ok"
+  OUTSPIKE_SMOKE_TEST=1 \
+  OUTSPIKE_DISABLE_KEYCHAIN=1 \
+  OUTSPIKE_CONFIG_DIR="${SMOKE_TMP_DIR}" \
+  OUTSPIKE_SMOKE_MARKER_FILE="${SMOKE_MARKER}" \
+    "${APP_DIR}/Contents/MacOS/outspike" &
+  SMOKE_PID=$!
+  SMOKE_ELAPSED=0
+  while kill -0 "${SMOKE_PID}" 2>/dev/null; do
+    if [ "${SMOKE_ELAPSED}" -ge 30 ]; then
+      kill -9 "${SMOKE_PID}" 2>/dev/null || true
+      echo "Outspike macOS .app smoke test timed out after 30s" >&2
+      exit 1
+    fi
+    sleep 1
+    SMOKE_ELAPSED=$((SMOKE_ELAPSED + 1))
+  done
+  wait "${SMOKE_PID}"
+  grep -q "OUTSPIKE_SMOKE_OK" "${SMOKE_MARKER}"
 else
   echo "Skipping first-frame GPU smoke test (skip=${SKIP_SMOKE}, host=${HOST_ARCH}, target=${TARGET})."
-fi
-
-# 4. Sign .app (Developer ID when MACOS_CERT_NAME is set, ad-hoc '-' locally)
-SIGN_ID="${MACOS_CERT_NAME:--}"
-if [ "${SIGN_ID}" = "-" ]; then
-  codesign --force --deep --sign - "${APP_DIR}"
-else
-  codesign --force --deep --verbose --options runtime --timestamp \
-    --entitlements Entitlements.plist \
-    --sign "${SIGN_ID}" "${APP_DIR}"
 fi
 
 # 5. Package DMG using ULMO (LZMA, native on macOS 10.15+; Outspike requires macOS 12.0+)

@@ -125,7 +125,11 @@ try {
     Write-Host "Packaging Outspike v$appVersion for $Target..."
 
     # 2. Static CRT release build (WIN-BC-07: zero external VCRUNTIME140.dll dependency)
-    $env:RUSTFLAGS = "-C target-feature=+crt-static"
+    if ([string]::IsNullOrWhiteSpace($origRustflags)) {
+        $env:RUSTFLAGS = "-C target-feature=+crt-static"
+    } else {
+        $env:RUSTFLAGS = "$origRustflags -C target-feature=+crt-static"
+    }
     Invoke-Checked "cargo build -p outspike -p outspike-cli --release --target $Target" {
         cargo build -p outspike -p outspike-cli --release --target $Target
     }
@@ -165,6 +169,7 @@ try {
         $markerFile = Join-Path $smokeDir "smoke.ok"
 
         $env:OUTSPIKE_SMOKE_TEST = "1"
+        $env:OUTSPIKE_DISABLE_KEYCHAIN = "1"
         $env:OUTSPIKE_CONFIG_DIR = $smokeDir
         $env:OUTSPIKE_SMOKE_MARKER_FILE = $markerFile
 
