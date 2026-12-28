@@ -44,10 +44,8 @@ pub(super) fn partition_transcript_by_chapters(
 
     for seg in transcript {
         let threshold = seg.start_sec + 1.0;
-        if let Some(ch_idx) = chapters
-            .iter()
-            .rposition(|ch| f64::from(ch.start_sec) <= threshold)
-        {
+        let split_ix = chapters.partition_point(|ch| f64::from(ch.start_sec) <= threshold);
+        if let Some(ch_idx) = split_ix.checked_sub(1) {
             chapter_buckets[ch_idx].push(seg.clone());
         } else {
             pre_segments.push(seg.clone());

@@ -1,7 +1,4 @@
-use super::heatmap::{
-    HeatmapCurve, extract_balanced_json_object, extract_heatmap_from_watch_html,
-    extract_player_chapters_from_watch_html,
-};
+use super::heatmap::{HeatmapCurve, extract_balanced_json_object};
 use crate::forensics::VideoChapter;
 use crate::i18n::{Locale, tr::inspector};
 use crate::scoring::{format_duration, round2};
@@ -268,17 +265,29 @@ pub fn extract_storyboard_from_watch_html(html: &str) -> Option<StoryboardSpec> 
     None
 }
 
+/// Extracts public watch-page signals in a single pass over `macroMarkersListEntity`,
+/// optionally skipping player chapter parsing when official description chapters already exist.
+pub fn extract_watch_page_signals_with_options(
+    html: &str,
+    video_duration_sec: Option<u32>,
+    need_chapters: bool,
+) -> WatchPageSignals {
+    let (heatmap, player_chapters) =
+        super::heatmap::extract_macro_markers_signals(html, video_duration_sec, need_chapters);
+    WatchPageSignals {
+        heatmap,
+        storyboard: extract_storyboard_from_watch_html(html),
+        player_chapters,
+    }
+}
+
 /// Extracts all public watch-page signals (`Most Replayed` heatmap, Storyboard spec, player chapters)
 /// in a single zero-network pass over already-fetched YouTube watch HTML.
 pub fn extract_watch_page_signals_from_html(
     html: &str,
     video_duration_sec: Option<u32>,
 ) -> WatchPageSignals {
-    WatchPageSignals {
-        heatmap: extract_heatmap_from_watch_html(html),
-        storyboard: extract_storyboard_from_watch_html(html),
-        player_chapters: extract_player_chapters_from_watch_html(html, video_duration_sec),
-    }
+    extract_watch_page_signals_with_options(html, video_duration_sec, true)
 }
 
 // ── Optional `SponsorBlock` Auxiliary Signal ──
@@ -431,7 +440,14 @@ pub fn fetch_sponsor_segments_from_base(
     let url = format!(
         "{clean_base}/skipSegments?videoID={trimmed_id}&categories=%5B%22sponsor%22%2C%22selfpromo%22%2C%22interaction%22%2C%22intro%22%2C%22outro%22%5D"
     );
-    match agent.get(&url).header("Accept", "application/json").call() {
+    let req = agent
+        .get(&url)
+        .header("Accept", "application/json")
+        .config()
+        .timeout_connect(Some(std::time::Duration::from_secs(3)))
+        .timeout_global(Some(std::time::Duration::from_secs(4)))
+        .build();
+    match req.call() {
         Ok(resp) if resp.status().as_u16() == 200 => resp
             .into_body()
             .read_to_string()

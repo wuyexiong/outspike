@@ -128,10 +128,30 @@ fn slice_to_owned_vec(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }
 
+static BUILTIN_NICHE_PACKS: std::sync::LazyLock<Vec<NichePack>> =
+    std::sync::LazyLock::new(build_builtin_niche_packs);
+
+static STARTER_NICHE_TEMPLATES: std::sync::LazyLock<Vec<NichePack>> =
+    std::sync::LazyLock::new(build_starter_niche_templates);
+
+/// Returns a zero-allocation static slice of the 9 built-in creator Niche Packs.
+pub fn builtin_niche_packs_slice() -> &'static [NichePack] {
+    BUILTIN_NICHE_PACKS.as_slice()
+}
+
+/// Returns a borrowed reference to a built-in pack by ID without cloning the remaining 8 packs.
+pub fn find_builtin_pack_ref(pack_id: &str) -> Option<&'static NichePack> {
+    builtin_niche_packs_slice().iter().find(|p| p.id == pack_id)
+}
+
 /// Returns the 9 built-in creator Niche Packs defined in PRD Section 7 with explicit
 /// dual-track seeds (`queries` for `RadarMode::Outlier` + `fresh_queries` for `RadarMode::FreshBreakout`)
 /// and default top-bar `is_pinned` flags.
 pub fn builtin_niche_packs() -> Vec<NichePack> {
+    BUILTIN_NICHE_PACKS.clone()
+}
+
+fn build_builtin_niche_packs() -> Vec<NichePack> {
     vec![
         NichePack {
             id: PACK_INDIE_SAAS.to_owned(),
@@ -336,7 +356,7 @@ pub fn builtin_niche_packs() -> Vec<NichePack> {
 
 /// Finds a built-in pack by ID.
 pub fn find_builtin_pack(pack_id: &str) -> Option<NichePack> {
-    builtin_niche_packs().into_iter().find(|p| p.id == pack_id)
+    find_builtin_pack_ref(pack_id).cloned()
 }
 
 /// High-recall 1--3 word factory topic queries tailored for `order=viewCount` short-window scans in
@@ -363,12 +383,12 @@ pub fn factory_queries_match_for_mode(
     mode: RadarMode,
     enabled_queries: &[String],
 ) -> bool {
-    let Some(factory) = find_builtin_pack(pack_id) else {
+    let Some(factory) = find_builtin_pack_ref(pack_id) else {
         return false;
     };
     let expected = match mode {
-        RadarMode::Outlier => factory.queries,
-        RadarMode::FreshBreakout => factory.fresh_queries,
+        RadarMode::Outlier => &factory.queries,
+        RadarMode::FreshBreakout => &factory.fresh_queries,
     };
     expected.len() == enabled_queries.len()
         && expected
@@ -521,6 +541,10 @@ const FRESH_PRODUCTIVITY_QUERIES: &[&str] = &[
 /// Curated high-signal starter templates with explicit dual-track seeds (`queries` + `fresh_queries`)
 /// for 1-click creation inside the Custom Niche Pack Builder.
 pub fn starter_niche_templates() -> Vec<NichePack> {
+    STARTER_NICHE_TEMPLATES.clone()
+}
+
+fn build_starter_niche_templates() -> Vec<NichePack> {
     vec![
         NichePack {
             id: "tpl_ai_agents_radar".to_owned(),

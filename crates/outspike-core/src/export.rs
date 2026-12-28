@@ -107,12 +107,101 @@ pub fn build_export_rows(outliers: &[Arc<VideoOutlier>]) -> Vec<OutlierExportRow
         .collect()
 }
 
-/// Serializes the filtered outlier list to pretty-printed UTF-8 JSON.
+#[derive(Serialize)]
+struct OutlierExportRowRef<'a> {
+    rank: usize,
+    video_id: &'a str,
+    url: &'a str,
+    title: &'a str,
+    channel_title: &'a str,
+    channel_handle: &'a str,
+    channel_id: &'a str,
+    channel_url: &'a str,
+    subs: u64,
+    views: u64,
+    median_views: u64,
+    outlier_multiplier: f64,
+    velocity_multiplier: f64,
+    views_to_subs: f64,
+    views_per_day: u64,
+    views_per_hour: u64,
+    likes: u64,
+    comments: u64,
+    duration_sec: u32,
+    duration_fmt: &'a str,
+    published_at: &'a str,
+    age_days: f64,
+    age_hours: f64,
+    is_consistent_winner: bool,
+    source_mode: &'static str,
+    content_style: &'static str,
+    pack_id: &'a str,
+    lane_label: &'a str,
+    matched_query: &'a str,
+    teardown_priority_score: f64,
+    is_bookmarked: bool,
+    thumbnail_url: &'a str,
+}
+
+impl<'a> OutlierExportRowRef<'a> {
+    fn from_outlier(rank: usize, v: &'a VideoOutlier) -> Self {
+        Self {
+            rank,
+            video_id: &v.video_id,
+            url: &v.url,
+            title: &v.title,
+            channel_title: &v.channel_title,
+            channel_handle: &v.channel_handle,
+            channel_id: &v.channel_id,
+            channel_url: &v.channel_url,
+            subs: v.subs,
+            views: v.views,
+            median_views: v.median_views,
+            outlier_multiplier: (v.outlier_multiplier * 100.0).round() / 100.0,
+            velocity_multiplier: (v.effective_velocity_multiplier() * 100.0).round() / 100.0,
+            views_to_subs: (v.views_to_subs * 100.0).round() / 100.0,
+            views_per_day: v.views_per_day,
+            views_per_hour: v.effective_views_per_hour(),
+            likes: v.likes,
+            comments: v.comments,
+            duration_sec: v.duration_sec,
+            duration_fmt: &v.duration_fmt,
+            published_at: &v.published_at,
+            age_days: (v.age_days * 100.0).round() / 100.0,
+            age_hours: (v.effective_age_hours() * 100.0).round() / 100.0,
+            is_consistent_winner: v.is_consistent_winner,
+            source_mode: v.source_mode.as_code(),
+            content_style: v.content_style.as_code(),
+            pack_id: &v.pack_id,
+            lane_label: &v.lane_label,
+            matched_query: &v.matched_query,
+            teardown_priority_score: (v.teardown_priority_score * 100.0).round() / 100.0,
+            is_bookmarked: v.is_bookmarked,
+            thumbnail_url: &v.thumbnail_url,
+        }
+    }
+}
+
+/// Streams pretty-printed UTF-8 JSON directly to `writer` without cloning `String` fields per row.
+pub fn write_outliers_json_to<W: std::io::Write>(
+    outliers: &[Arc<VideoOutlier>],
+    mut writer: W,
+) -> CoreResult<()> {
+    let rows: Vec<OutlierExportRowRef<'_>> = outliers
+        .iter()
+        .enumerate()
+        .map(|(idx, v)| OutlierExportRowRef::from_outlier(idx + 1, v.as_ref()))
+        .collect();
+    serde_json::to_writer_pretty(&mut writer, &rows)?;
+    writer.write_all(b"\n")?;
+    Ok(())
+}
+
+/// Serializes the filtered outlier list to pretty-printed UTF-8 JSON without intermediate `String` clones.
 pub fn serialize_outliers_json(outliers: &[Arc<VideoOutlier>]) -> CoreResult<String> {
-    let rows = build_export_rows(outliers);
-    let mut payload = serde_json::to_string_pretty(&rows)?;
-    payload.push('\n');
-    Ok(payload)
+    let mut buf = Vec::with_capacity(64 + outliers.len() * 640);
+    write_outliers_json_to(outliers, &mut buf)?;
+    String::from_utf8(buf).map_err(|e| crate::CoreError::InvalidInput(e.to_string()))
 }
 
 fn is_csv_formula_trigger(cell: &str) -> bool {
@@ -190,27 +279,27 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
         "thumbnail_url",
     ];
 
-    let rows = build_export_rows(outliers);
-    let mut out = String::with_capacity(260 + rows.len() * 280);
+    let mut out = String::with_capacity(260 + outliers.len() * 280);
     out.push_str(CSV_UTF8_BOM);
     out.push_str(&HEADERS.join(","));
     out.push('\n');
 
-    for r in rows {
+    for (idx, v) in outliers.iter().enumerate() {
+        let r = OutlierExportRowRef::from_outlier(idx + 1, v.as_ref());
         let _ = write!(out, "{},", r.rank);
-        push_csv_cell(&mut out, &r.video_id);
+        push_csv_cell(&mut out, r.video_id);
         out.push(',');
-        push_csv_cell(&mut out, &r.url);
+        push_csv_cell(&mut out, r.url);
         out.push(',');
-        push_csv_cell(&mut out, &r.title);
+        push_csv_cell(&mut out, r.title);
         out.push(',');
-        push_csv_cell(&mut out, &r.channel_title);
+        push_csv_cell(&mut out, r.channel_title);
         out.push(',');
-        push_csv_cell(&mut out, &r.channel_handle);
+        push_csv_cell(&mut out, r.channel_handle);
         out.push(',');
-        push_csv_cell(&mut out, &r.channel_id);
+        push_csv_cell(&mut out, r.channel_id);
         out.push(',');
-        push_csv_cell(&mut out, &r.channel_url);
+        push_csv_cell(&mut out, r.channel_url);
         let _ = write!(
             out,
             ",{},{},{},{:.2},{:.2},{:.2},{},{},{},{},{},",
@@ -226,29 +315,29 @@ pub fn serialize_outliers_csv(outliers: &[Arc<VideoOutlier>]) -> String {
             r.comments,
             r.duration_sec,
         );
-        push_csv_cell(&mut out, &r.duration_fmt);
+        push_csv_cell(&mut out, r.duration_fmt);
         out.push(',');
-        push_csv_cell(&mut out, &r.published_at);
+        push_csv_cell(&mut out, r.published_at);
         let _ = write!(
             out,
             ",{:.2},{:.2},{},",
             r.age_days, r.age_hours, r.is_consistent_winner
         );
-        push_csv_cell(&mut out, &r.source_mode);
+        push_csv_cell(&mut out, r.source_mode);
         out.push(',');
-        push_csv_cell(&mut out, &r.content_style);
+        push_csv_cell(&mut out, r.content_style);
         out.push(',');
-        push_csv_cell(&mut out, &r.pack_id);
+        push_csv_cell(&mut out, r.pack_id);
         out.push(',');
-        push_csv_cell(&mut out, &r.lane_label);
+        push_csv_cell(&mut out, r.lane_label);
         out.push(',');
-        push_csv_cell(&mut out, &r.matched_query);
+        push_csv_cell(&mut out, r.matched_query);
         let _ = write!(
             out,
             ",{:.2},{},",
             r.teardown_priority_score, r.is_bookmarked
         );
-        push_csv_cell(&mut out, &r.thumbnail_url);
+        push_csv_cell(&mut out, r.thumbnail_url);
         out.push('\n');
     }
 

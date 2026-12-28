@@ -294,36 +294,18 @@ pub fn run_four_stage_funnel_with_client_and_progress(
 
     // Stage 1: Search candidate video IDs (maxResults=50 costs the same 100 units as smaller counts)
     // Strictly skip any seed query marked paused in `pack.disabled_queries`.
-    let mut vid_to_query: Vec<(String, String)> = Vec::new();
-    let mut seen_search_vids: HashSet<String> = HashSet::new();
     let active_queries = pack.enabled_queries();
-    let total_seeds = active_queries.len();
-
-    for (seed_ix, q) in active_queries.iter().enumerate() {
-        on_progress(ScanStage::SearchingSeeds {
-            current: seed_ix + 1,
-            total: total_seeds,
-        });
-        for &vdur in durations {
-            let (ids, spend) = client.search_list(
-                q,
-                vdur,
-                &published_after,
-                &params.lang,
-                params.per_query.min(50),
-                params.search_order,
-                cache,
-            )?;
-            if let Some(s) = spend {
-                spent_entries.push(s);
-            }
-            for vid in ids {
-                if seen_search_vids.insert(vid.clone()) {
-                    vid_to_query.push((vid, q.clone()));
-                }
-            }
-        }
-    }
+    let (vid_to_query, stage1_spends) = client.search_list_batch(
+        &active_queries,
+        durations,
+        &published_after,
+        &params.lang,
+        params.per_query.min(50),
+        params.search_order,
+        cache,
+        |current, total| on_progress(ScanStage::SearchingSeeds { current, total }),
+    )?;
+    spent_entries.extend(stage1_spends);
 
     if vid_to_query.is_empty() {
         return Ok((Vec::new(), spent_entries));
@@ -513,44 +495,32 @@ pub fn run_four_stage_funnel_with_client_and_progress(
     on_progress(ScanStage::MiningBaselines {
         small_channel_count: qualifying_cids.len(),
     });
-    let mut cid_to_recent_vids: HashMap<String, Vec<String>> = HashMap::new();
+    let channel_playlists: Vec<(String, String)> = qualifying_cids
+        .iter()
+        .filter_map(|cid| {
+            let ch_info = small_channels.get(cid)?;
+            (!ch_info.uploads_playlist.is_empty())
+                .then(|| (cid.clone(), ch_info.uploads_playlist.clone()))
+        })
+        .collect();
+    let (cid_to_recent_vids, pl_spends) = client.playlist_items_list_for_channels(
+        &channel_playlists,
+        15,
+        now_utc.timestamp(),
+        cache,
+    )?;
+    spent_entries.extend(pl_spends);
+
     let mut missing_baseline_vids: Vec<String> = Vec::new();
     let mut seen_missing_baseline: HashSet<String> = HashSet::new();
-
     for cid in &qualifying_cids {
-        let Some(ch_info) = small_channels.get(cid) else {
-            continue;
-        };
-        if ch_info.uploads_playlist.is_empty() {
-            continue;
-        }
-        let (vids, spend) = match client.playlist_items_list(&ch_info.uploads_playlist, 15, cache) {
-            Ok(res) => res,
-            Err(crate::CoreError::YoutubeApi {
-                status, ref reason, ..
-            }) if matches!(status, 400 | 403 | 404)
-                && !super::client::is_global_youtube_api_failure(status, reason) =>
-            {
-                let mut degraded_spend = QuotaSpendEntry {
-                    endpoint: "playlistItems".to_owned(),
-                    units: 1,
-                    created_at_unix: now_utc.timestamp(),
-                    persisted: false,
-                };
-                cache.record_live_spend(&mut degraded_spend);
-                (Vec::new(), Some(degraded_spend))
-            }
-            Err(err) => return Err(err),
-        };
-        if let Some(s) = spend {
-            spent_entries.push(s);
-        }
-        for vid in &vids {
-            if !video_item_pool.contains_key(vid) && seen_missing_baseline.insert(vid.clone()) {
-                missing_baseline_vids.push(vid.clone());
+        if let Some(vids) = cid_to_recent_vids.get(cid) {
+            for vid in vids {
+                if !video_item_pool.contains_key(vid) && seen_missing_baseline.insert(vid.clone()) {
+                    missing_baseline_vids.push(vid.clone());
+                }
             }
         }
-        cid_to_recent_vids.insert(cid.clone(), vids);
     }
 
     if !missing_baseline_vids.is_empty() {
@@ -665,16 +635,19 @@ pub fn run_four_stage_funnel_with_client_and_progress(
             continue;
         };
 
-        if check_on_topic_and_organic(
-            &cand.title,
-            &cand.description,
-            &cand.channel_title,
-            cand.views,
-            cand.likes,
-            &pack.id,
-            params.enforce_domain_anchor,
-        )
-        .is_err()
+        // Stage 2 `SourceMode::Search` candidates already passed `check_on_topic_and_organic`;
+        // only deep-mined sibling videos (`SourceMode::Mined`) need validation here.
+        if cand.source_mode != SourceMode::Search
+            && check_on_topic_and_organic(
+                &cand.title,
+                &cand.description,
+                &cand.channel_title,
+                cand.views,
+                cand.likes,
+                &pack.id,
+                params.enforce_domain_anchor,
+            )
+            .is_err()
         {
             continue;
         }

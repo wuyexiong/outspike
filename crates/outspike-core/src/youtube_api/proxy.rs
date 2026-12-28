@@ -19,8 +19,22 @@ struct CachedSystemProxy {
     proxy: Option<(&'static str, String)>,
 }
 
+struct CachedAgentEntry {
+    expires_at: Option<Instant>,
+    agent: Agent,
+}
+
 static SYSTEM_PROXY_CACHE: LazyLock<Mutex<Option<CachedSystemProxy>>> =
     LazyLock::new(|| Mutex::new(None));
+
+static SHARED_TLS_CONFIG: LazyLock<TlsConfig> = LazyLock::new(|| {
+    TlsConfig::builder()
+        .root_certs(RootCerts::PlatformVerifier)
+        .build()
+});
+
+static SHARED_AGENT_POOL: LazyLock<Mutex<HashMap<String, CachedAgentEntry>>> =
+    LazyLock::new(|| Mutex::new(HashMap::with_capacity(4)));
 
 fn format_host_port(host: &str, port: &str) -> String {
     let clean_host = host.trim();
@@ -261,42 +275,54 @@ fn invalidate_system_proxy_cache() {
     if let Ok(mut guard) = SYSTEM_PROXY_CACHE.lock() {
         *guard = None;
     }
+    if let Ok(mut pool) = SHARED_AGENT_POOL.lock() {
+        pool.clear();
+    }
 }
 
 fn detect_system_proxy() -> Option<(&'static str, String)> {
-    if let Ok(guard) = SYSTEM_PROXY_CACHE.lock()
-        && let Some(ref entry) = *guard
+    let mut guard = SYSTEM_PROXY_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(ref entry) = *guard
         && entry.checked_at.elapsed() < SYSTEM_PROXY_CACHE_TTL
     {
         return entry.proxy.clone();
     }
 
+    // Hold `SYSTEM_PROXY_CACHE` across the OS probe so concurrent cold-start threads coalesce
+    // onto a single `/usr/sbin/scutil --proxy` or `reg.exe` subprocess execution.
     let detected = probe_os_system_proxy();
-
-    if let Ok(mut guard) = SYSTEM_PROXY_CACHE.lock() {
-        *guard = Some(CachedSystemProxy {
-            checked_at: Instant::now(),
-            proxy: detected.clone(),
-        });
-    }
+    *guard = Some(CachedSystemProxy {
+        checked_at: Instant::now(),
+        proxy: detected.clone(),
+    });
     detected
 }
 
-/// Resolves proxy across 3 priority tiers:
-/// 1. Explicit user setting (`"none"` forces direct; non-empty URI uses explicit proxy)
-/// 2. Environment variables (`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`)
-/// 3. OS system proxy fallback with 60s TTL cache (macOS `scutil --proxy` / Windows WinINET registry)
-pub fn resolve_proxy_setting(proxy_setting: &str) -> CoreResult<(Option<Proxy>, String)> {
+fn resolve_proxy_setting_internal(
+    proxy_setting: &str,
+) -> CoreResult<(Option<Proxy>, String, String, bool)> {
     let trimmed = proxy_setting.trim();
     if trimmed.eq_ignore_ascii_case("none") {
-        return Ok((None, "direct (forced)".to_owned()));
+        return Ok((
+            None,
+            "direct (forced)".to_owned(),
+            "direct:forced".to_owned(),
+            false,
+        ));
     }
     if !trimmed.is_empty() {
         let effective = upgrade_socks_to_remote_dns(trimmed);
         let redacted = redact_proxy_uri(&effective);
         let proxy = Proxy::new(&effective)
             .map_err(|e| CoreError::InvalidProxy(format!("{redacted}: {e}")))?;
-        return Ok((Some(proxy), format!("config ({redacted})")));
+        return Ok((
+            Some(proxy),
+            format!("config ({redacted})"),
+            format!("config:{effective}"),
+            false,
+        ));
     }
     for env_key in [
         "HTTPS_PROXY",
@@ -311,42 +337,90 @@ pub fn resolve_proxy_setting(proxy_setting: &str) -> CoreResult<(Option<Proxy>, 
             if !clean_val.is_empty() {
                 let effective = upgrade_socks_to_remote_dns(clean_val);
                 if let Ok(env_proxy) = Proxy::new(&effective) {
-                    return Ok((Some(env_proxy), "environment".to_owned()));
+                    return Ok((
+                        Some(env_proxy),
+                        "environment".to_owned(),
+                        format!("env:{effective}"),
+                        true,
+                    ));
                 }
             }
         }
     }
     if let Some(env_proxy) = Proxy::try_from_env() {
-        return Ok((Some(env_proxy), "environment".to_owned()));
+        return Ok((
+            Some(env_proxy),
+            "environment".to_owned(),
+            "env:ureq_auto".to_owned(),
+            true,
+        ));
     }
     if let Some((source, sys_uri)) = detect_system_proxy() {
         let effective = upgrade_socks_to_remote_dns(&sys_uri);
         let redacted = redact_proxy_uri(&effective);
         let proxy = Proxy::new(&effective)
             .map_err(|e| CoreError::InvalidProxy(format!("{redacted}: {e}")))?;
-        return Ok((Some(proxy), format!("{source} ({redacted})")));
+        return Ok((
+            Some(proxy),
+            format!("{source} ({redacted})"),
+            format!("sys:{source}:{effective}"),
+            true,
+        ));
     }
-    Ok((None, "direct".to_owned()))
+    Ok((None, "direct".to_owned(), "direct:auto".to_owned(), true))
 }
 
-/// Builds a reusable `ureq 3` keep-alive connection pool `Agent` with `PlatformVerifier` TLS and 3-tier proxy fallback.
+/// Resolves proxy across 3 priority tiers:
+/// 1. Explicit user setting (`"none"` forces direct; non-empty URI uses explicit proxy)
+/// 2. Environment variables (`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`)
+/// 3. OS system proxy fallback with 60s TTL cache (macOS `scutil --proxy` / Windows WinINET registry)
+pub fn resolve_proxy_setting(proxy_setting: &str) -> CoreResult<(Option<Proxy>, String)> {
+    let (proxy, source, _, _) = resolve_proxy_setting_internal(proxy_setting)?;
+    Ok((proxy, source))
+}
+
+/// Returns a process-shared `ureq 3` keep-alive connection pool `Agent` with `PlatformVerifier` TLS
+/// and 3-tier proxy fallback, preserving warm TCP/TLS sockets across background jobs and CLI stages.
 pub fn build_proxied_agent(proxy_setting: &str) -> CoreResult<Agent> {
-    let (proxy, source) = resolve_proxy_setting(proxy_setting)?;
+    let (proxy, source, pool_key, is_dynamic) = resolve_proxy_setting_internal(proxy_setting)?;
+    let now = Instant::now();
+    {
+        let pool = SHARED_AGENT_POOL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(entry) = pool.get(&pool_key)
+            && entry.expires_at.is_none_or(|exp| now < exp)
+        {
+            return Ok(entry.agent.clone());
+        }
+    }
+
     tracing::debug!(proxy_source = %source, "Initialized Outspike ureq 3 keep-alive agent");
     let config = Agent::config_builder()
         .user_agent(concat!("outspike/", env!("CARGO_PKG_VERSION")))
         .proxy(proxy)
         .http_status_as_error(false)
-        .tls_config(
-            TlsConfig::builder()
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
+        .tls_config(SHARED_TLS_CONFIG.clone())
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_global(Some(GLOBAL_TIMEOUT))
         .build();
+    let agent = config.new_agent();
+    let expires_at = is_dynamic.then(|| now + SYSTEM_PROXY_CACHE_TTL);
 
-    Ok(config.new_agent())
+    let mut pool = SHARED_AGENT_POOL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if pool.len() >= 16 {
+        pool.clear();
+    }
+    pool.insert(
+        pool_key,
+        CachedAgentEntry {
+            expires_at,
+            agent: agent.clone(),
+        },
+    );
+    Ok(agent)
 }
 
 /// Tests proxy reachability and round-trip latency (0 YouTube API quota when `api_key` is `None`).
@@ -362,11 +436,7 @@ pub fn ping_youtube_proxy(
         .user_agent(concat!("outspike/", env!("CARGO_PKG_VERSION")))
         .proxy(proxy)
         .http_status_as_error(false)
-        .tls_config(
-            TlsConfig::builder()
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
+        .tls_config(SHARED_TLS_CONFIG.clone())
         .timeout_connect(Some(Duration::from_secs(8)))
         .timeout_global(Some(Duration::from_secs(12)))
         .build();

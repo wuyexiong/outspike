@@ -1,7 +1,13 @@
 //! Language, off-topic noise, paid-ad fake spike, and domain-anchor hygiene guards.
 
 use crate::niche_presets::{
-    PACK_BIZ_FINANCE, PACK_INDIE_SAAS, TECH_BIZ_ANCHORS, domain_anchors_for_pack,
+    PACK_BIZ_FINANCE, PACK_CYCLING_GEAR, PACK_ENGLISH_LANG, PACK_GAMING_DEV, PACK_INDIE_SAAS,
+    PACK_PETS_ANIMALS, PACK_PRODUCTIVITY, PACK_TECH_AI, PACK_TRAVEL_VLOG, TECH_BIZ_ANCHORS,
+    domain_anchors_for_pack,
+};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
 };
 
 /// Reason a candidate video was rejected by the v2.1 hygiene guard.
@@ -27,6 +33,11 @@ pub(crate) const fn normalize_apostrophe(ch: char) -> char {
 /// mixed titles like `"如何用Claude写代码"` emit `"claude"` as a distinct token).
 pub(crate) fn tokenize_words(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
+    tokenize_words_into(text, None, &mut tokens);
+    tokens
+}
+
+fn tokenize_words_into(text: &str, max_chars: Option<usize>, tokens: &mut Vec<String>) {
     let mut cur = String::new();
     let mut cur_is_ascii: Option<bool> = None;
 
@@ -41,7 +52,10 @@ pub(crate) fn tokenize_words(text: &str) -> Vec<String> {
         *cur_is_ascii = None;
     };
 
-    for raw_ch in text.chars() {
+    for (char_ix, raw_ch) in text.chars().enumerate() {
+        if max_chars.is_some_and(|cap| char_ix >= cap) {
+            break;
+        }
         let ch = normalize_apostrophe(raw_ch);
         if ch == '\'' && cur_is_ascii == Some(true) && !cur.is_empty() {
             cur.push('\'');
@@ -50,18 +64,17 @@ pub(crate) fn tokenize_words(text: &str) -> Vec<String> {
             if let Some(prev_ascii) = cur_is_ascii
                 && prev_ascii != is_ascii
             {
-                flush(&mut cur, &mut cur_is_ascii, &mut tokens);
+                flush(&mut cur, &mut cur_is_ascii, tokens);
             }
             cur_is_ascii = Some(is_ascii);
             for lower in ch.to_lowercase() {
                 cur.push(lower);
             }
         } else {
-            flush(&mut cur, &mut cur_is_ascii, &mut tokens);
+            flush(&mut cur, &mut cur_is_ascii, tokens);
         }
     }
-    flush(&mut cur, &mut cur_is_ascii, &mut tokens);
-    tokens
+    flush(&mut cur, &mut cur_is_ascii, tokens);
 }
 
 pub(crate) fn contains_word_seq(tokens: &[String], seq: &[&str]) -> bool {
@@ -214,13 +227,74 @@ const OFF_TOPIC_PHRASES: &[&[&str]] = &[
     &["legendary", "memes", "explained"],
 ];
 
-fn matches_off_topic_noise(title: &str, channel_title: &str) -> bool {
-    if title.trim_start().to_ascii_lowercase().starts_with("pov:") {
-        return true;
+struct CompiledAnchorSet {
+    single_words: HashSet<&'static str>,
+    phrases: Vec<Vec<String>>,
+}
+
+impl CompiledAnchorSet {
+    fn from_raw(anchors: &'static [&'static str]) -> Self {
+        let mut single_words = HashSet::with_capacity(anchors.len());
+        let mut phrases = Vec::new();
+        for &anchor in anchors {
+            if anchor.contains(' ') || anchor.contains('-') {
+                let seq = tokenize_words(anchor);
+                if !seq.is_empty() {
+                    phrases.push(seq);
+                }
+            } else {
+                single_words.insert(anchor);
+            }
+        }
+        Self {
+            single_words,
+            phrases,
+        }
     }
 
-    let combined = format!("{title} | {channel_title}");
-    let tokens = tokenize_words(&combined);
+    fn matches(&self, tokens: &[String]) -> bool {
+        if tokens
+            .iter()
+            .any(|t| self.single_words.contains(t.as_str()))
+        {
+            return true;
+        }
+        self.phrases.iter().any(|seq| {
+            tokens.len() >= seq.len()
+                && tokens
+                    .windows(seq.len())
+                    .any(|win| win.iter().zip(seq.iter()).all(|(a, b)| a == b))
+        })
+    }
+}
+
+static COMPILED_PACK_ANCHORS: LazyLock<HashMap<&'static str, CompiledAnchorSet>> =
+    LazyLock::new(|| {
+        let mut map = HashMap::with_capacity(10);
+        map.insert("", CompiledAnchorSet::from_raw(TECH_BIZ_ANCHORS));
+        for pid in [
+            PACK_INDIE_SAAS,
+            PACK_TECH_AI,
+            PACK_BIZ_FINANCE,
+            PACK_ENGLISH_LANG,
+            PACK_TRAVEL_VLOG,
+            PACK_CYCLING_GEAR,
+            PACK_PETS_ANIMALS,
+            PACK_GAMING_DEV,
+            PACK_PRODUCTIVITY,
+        ] {
+            if let Some(raw) = domain_anchors_for_pack(pid) {
+                map.insert(pid, CompiledAnchorSet::from_raw(raw));
+            }
+        }
+        map
+    });
+
+fn matches_off_topic_tokens(title: &str, tokens: &[String]) -> bool {
+    let trimmed_title = title.trim_start();
+    if trimmed_title.len() >= 4 && trimmed_title.as_bytes()[..4].eq_ignore_ascii_case(b"pov:") {
+        return true;
+    }
 
     if OFF_TOPIC_SINGLE
         .iter()
@@ -231,7 +305,7 @@ fn matches_off_topic_noise(title: &str, channel_title: &str) -> bool {
 
     if OFF_TOPIC_PHRASES
         .iter()
-        .any(|seq| contains_word_seq(&tokens, seq))
+        .any(|seq| contains_word_seq(tokens, seq))
     {
         return true;
     }
@@ -249,25 +323,16 @@ fn matches_off_topic_noise(title: &str, channel_title: &str) -> bool {
     false
 }
 
-fn matches_any_anchor(
-    haystack: &str,
-    tokens: &[String],
-    anchors: &[&str],
-    allow_dollar: bool,
-) -> bool {
-    if allow_dollar && contains_dollar_amount(haystack) {
-        return true;
-    }
-    for anchor in anchors {
-        if anchor.contains(' ') || anchor.contains('-') {
-            let anchor_tokens = tokenize_words(anchor);
-            let refs: Vec<&str> = anchor_tokens.iter().map(String::as_str).collect();
-            if contains_word_seq(tokens, &refs) {
-                return true;
-            }
-        } else if tokens.iter().any(|t| t == anchor) {
+fn contains_dollar_amount_prefix(text: &str, max_chars: Option<usize>) -> bool {
+    let mut prev_dollar = false;
+    for (ix, ch) in text.chars().enumerate() {
+        if max_chars.is_some_and(|cap| ix >= cap) {
+            break;
+        }
+        if prev_dollar && ch.is_ascii_digit() {
             return true;
         }
+        prev_dollar = ch == '$';
     }
     false
 }
@@ -292,22 +357,37 @@ pub fn check_on_topic_and_organic(
         return Ok(());
     }
 
-    if matches_off_topic_noise(title, channel_title) {
+    let mut title_tokens = Vec::with_capacity(24);
+    tokenize_words_into(title, None, &mut title_tokens);
+
+    let mut noise_tokens = title_tokens.clone();
+    tokenize_words_into(channel_title, None, &mut noise_tokens);
+    if matches_off_topic_tokens(title, &noise_tokens) {
         return Err(DropReason::OffTopicNoise);
     }
 
-    let anchors = if pack_id.is_empty() {
-        Some(TECH_BIZ_ANCHORS)
+    let compiled_opt = if pack_id.is_empty() {
+        COMPILED_PACK_ANCHORS.get("")
     } else {
-        domain_anchors_for_pack(pack_id)
+        COMPILED_PACK_ANCHORS.get(pack_id)
     };
 
-    if let Some(anchor_list) = anchors {
-        let desc_head: String = description.chars().take(200).collect();
-        let combined = format!("{title} {desc_head}");
-        let tokens = tokenize_words(&combined);
+    if let Some(compiled) = compiled_opt {
         let allow_dollar = matches!(pack_id, "" | PACK_INDIE_SAAS | PACK_BIZ_FINANCE);
-        if !matches_any_anchor(&combined, &tokens, anchor_list, allow_dollar) {
+        if allow_dollar
+            && (contains_dollar_amount(title)
+                || contains_dollar_amount_prefix(description, Some(200)))
+        {
+            return Ok(());
+        }
+        tokenize_words_into(description, Some(200), &mut title_tokens);
+        if !compiled.matches(&title_tokens) {
+            return Err(DropReason::OffTopicNoise);
+        }
+    } else if let Some(anchor_list) = domain_anchors_for_pack(pack_id) {
+        tokenize_words_into(description, Some(200), &mut title_tokens);
+        let fallback = CompiledAnchorSet::from_raw(anchor_list);
+        if !fallback.matches(&title_tokens) {
             return Err(DropReason::OffTopicNoise);
         }
     }

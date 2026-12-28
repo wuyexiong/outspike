@@ -128,13 +128,68 @@ fn deserialize_flexible_f64<'de, D>(deserializer: D) -> Result<Option<f64>, D::E
 where
     D: Deserializer<'de>,
 {
-    let val: Option<serde_json::Value> = Option::deserialize(deserializer)?;
-    let parsed = match val {
-        Some(serde_json::Value::Number(num)) => num.as_f64(),
-        Some(serde_json::Value::String(text)) => text.trim().parse::<f64>().ok(),
-        _ => None,
-    };
-    Ok(parsed.filter(|v| v.is_finite()))
+    struct FlexibleF64Visitor;
+
+    impl<'de> serde::de::Visitor<'de> for FlexibleF64Visitor {
+        type Value = Option<f64>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a JSON number, numeric string, or null")
+        }
+
+        fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(v.is_finite().then_some(v))
+        }
+
+        fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v as f64))
+        }
+
+        fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(Some(v as f64))
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(v.trim().parse::<f64>().ok().filter(|n| n.is_finite()))
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_some<D2>(self, deserializer: D2) -> Result<Self::Value, D2::Error>
+        where
+            D2: Deserializer<'de>,
+        {
+            deserializer.deserialize_any(Self)
+        }
+
+        fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            while (seq.next_element::<serde::de::IgnoredAny>()?).is_some() {}
+            Ok(None)
+        }
+
+        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::MapAccess<'de>,
+        {
+            while (map.next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?).is_some() {}
+            Ok(None)
+        }
+    }
+
+    deserializer.deserialize_any(FlexibleF64Visitor)
 }
 
 // ── Dual-Path `Most Replayed` Heatmap Extraction ──
@@ -293,11 +348,63 @@ fn normalize_heatmap_buckets(
     })
 }
 
-fn extract_macro_markers_heatmap(html: &str) -> Option<HeatmapCurve> {
+fn build_chapters_from_markers(
+    markers: Vec<RawMacroMarker>,
+    video_duration_sec: Option<u32>,
+) -> Option<Vec<VideoChapter>> {
+    let mut raw_chapters: Vec<(u32, String)> = markers
+        .into_iter()
+        .filter_map(|m| {
+            let start_sec = (m.start_millis? / 1_000.0).max(0.0).round() as u32;
+            let title = m.title?.plain_text()?;
+            Some((start_sec, title))
+        })
+        .collect();
+    raw_chapters.sort_by_key(|(s, _)| *s);
+    raw_chapters.dedup_by_key(|(s, _)| *s);
+
+    if raw_chapters.len() < 2 {
+        return None;
+    }
+
+    let len = raw_chapters.len();
+    let mut out = Vec::with_capacity(len);
+    for (idx, (start_sec, title)) in raw_chapters.iter().enumerate() {
+        let end_sec = if idx + 1 < len {
+            Some(raw_chapters[idx + 1].0)
+        } else {
+            video_duration_sec.filter(|&dur| dur > *start_sec)
+        };
+        out.push(VideoChapter {
+            start_sec: *start_sec,
+            end_sec,
+            title: title.clone(),
+        });
+    }
+    Some(out)
+}
+
+/// Scans `macroMarkersListEntity` blocks once across YouTube watch HTML to extract both
+/// `Most Replayed` heatmap buckets and (when `need_chapters == true`) fallback player chapters,
+/// avoiding redundant 2 MB HTML scans and duplicate `RawMacroMarkersEntity` JSON deserialization.
+pub(super) fn extract_macro_markers_signals(
+    html: &str,
+    video_duration_sec: Option<u32>,
+    need_chapters: bool,
+) -> (Option<HeatmapCurve>, Vec<VideoChapter>) {
     const MARKER: &str = "\"macroMarkersListEntity\"";
     let mut cursor = html;
+    let mut heatmap: Option<HeatmapCurve> = None;
+    let mut chapters: Option<Vec<VideoChapter>> = if need_chapters {
+        None
+    } else {
+        Some(Vec::new())
+    };
 
     while let Some(pos) = cursor.find(MARKER) {
+        if heatmap.is_some() && chapters.is_some() {
+            break;
+        }
         let after = &cursor[pos + MARKER.len()..];
         cursor = after;
 
@@ -308,48 +415,71 @@ fn extract_macro_markers_heatmap(html: &str) -> Option<HeatmapCurve> {
         let Some(obj_json) = extract_balanced_json_object(after_colon) else {
             continue;
         };
-
         let Ok(entity) = serde_json::from_str::<RawMacroMarkersEntity>(obj_json) else {
             continue;
         };
         let Some(list) = entity.markers_list else {
             continue;
         };
-        let is_heatmap_type = list
+
+        let is_chapters_type = list
             .marker_type
             .as_deref()
-            .is_some_and(|t| t.eq_ignore_ascii_case("MARKER_TYPE_HEATMAP"));
-        let has_intensities = list
-            .markers
-            .iter()
-            .any(|m| m.intensity_score_normalized.is_some());
-
-        if !is_heatmap_type && !has_intensities {
+            .is_some_and(|t| t.eq_ignore_ascii_case("MARKER_TYPE_CHAPTERS"));
+        if is_chapters_type {
+            if chapters.is_none()
+                && let Some(parsed_ch) =
+                    build_chapters_from_markers(list.markers, video_duration_sec)
+            {
+                chapters = Some(parsed_ch);
+            }
             continue;
         }
 
-        let buckets: Vec<HeatmapBucket> = list
-            .markers
-            .into_iter()
-            .filter_map(|m| {
-                let start_ms = m.start_millis?;
-                let dur_ms = m.duration_millis?;
-                let intensity = m.intensity_score_normalized?;
-                Some(HeatmapBucket {
-                    start_sec: start_ms / 1_000.0,
-                    duration_sec: dur_ms / 1_000.0,
-                    intensity,
-                })
-            })
-            .collect();
+        if heatmap.is_none() {
+            let is_heatmap_type = list
+                .marker_type
+                .as_deref()
+                .is_some_and(|t| t.eq_ignore_ascii_case("MARKER_TYPE_HEATMAP"));
+            let has_intensities = list
+                .markers
+                .iter()
+                .any(|m| m.intensity_score_normalized.is_some());
 
-        if let Some(curve) =
-            normalize_heatmap_buckets(buckets, HeatmapSource::MacroMarkersListEntity)
-        {
-            return Some(curve);
+            if is_heatmap_type || has_intensities {
+                let buckets: Vec<HeatmapBucket> = list
+                    .markers
+                    .into_iter()
+                    .filter_map(|m| {
+                        let start_ms = m.start_millis?;
+                        let dur_ms = m.duration_millis?;
+                        let intensity = m.intensity_score_normalized?;
+                        Some(HeatmapBucket {
+                            start_sec: start_ms / 1_000.0,
+                            duration_sec: dur_ms / 1_000.0,
+                            intensity,
+                        })
+                    })
+                    .collect();
+
+                if let Some(curve) =
+                    normalize_heatmap_buckets(buckets, HeatmapSource::MacroMarkersListEntity)
+                {
+                    heatmap = Some(curve);
+                }
+            }
         }
     }
-    None
+
+    if heatmap.is_none() {
+        heatmap = extract_legacy_heat_markers(html);
+    }
+
+    (heatmap, chapters.unwrap_or_default())
+}
+
+fn extract_macro_markers_heatmap(html: &str) -> Option<HeatmapCurve> {
+    extract_macro_markers_signals(html, None, false).0
 }
 
 fn extract_legacy_heat_markers(html: &str) -> Option<HeatmapCurve> {
@@ -419,45 +549,14 @@ pub fn extract_player_chapters_from_watch_html(
         let Some(list) = entity.markers_list else {
             continue;
         };
-        if !list
+        if list
             .marker_type
             .as_deref()
             .is_some_and(|t| t.eq_ignore_ascii_case("MARKER_TYPE_CHAPTERS"))
+            && let Some(out) = build_chapters_from_markers(list.markers, video_duration_sec)
         {
-            continue;
+            return out;
         }
-
-        let mut raw_chapters: Vec<(u32, String)> = list
-            .markers
-            .into_iter()
-            .filter_map(|m| {
-                let start_sec = (m.start_millis? / 1_000.0).max(0.0).round() as u32;
-                let title = m.title?.plain_text()?;
-                Some((start_sec, title))
-            })
-            .collect();
-        raw_chapters.sort_by_key(|(s, _)| *s);
-        raw_chapters.dedup_by_key(|(s, _)| *s);
-
-        if raw_chapters.len() < 2 {
-            continue;
-        }
-
-        let len = raw_chapters.len();
-        let mut out = Vec::with_capacity(len);
-        for (idx, (start_sec, title)) in raw_chapters.iter().enumerate() {
-            let end_sec = if idx + 1 < len {
-                Some(raw_chapters[idx + 1].0)
-            } else {
-                video_duration_sec.filter(|&dur| dur > *start_sec)
-            };
-            out.push(VideoChapter {
-                start_sec: *start_sec,
-                end_sec,
-                title: title.clone(),
-            });
-        }
-        return out;
     }
 
     Vec::new()

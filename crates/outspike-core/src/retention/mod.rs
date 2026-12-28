@@ -571,21 +571,31 @@ pub fn fetch_video_forensics_ext_with_endpoints(
     watch_base_url: &str,
     sponsorblock_base_url: &str,
 ) -> ForensicsFetchReport {
-    let (watch_signals, watch_page_fetched, watch_page_error) =
-        match fetch_watch_page_html_from_base(agent, watch_base_url, &video.video_id) {
-            Ok(html) => (
-                Some(extract_watch_page_signals_from_html(
-                    &html,
-                    Some(video.duration_sec),
-                )),
-                true,
-                None,
-            ),
-            Err(err) => (None, false, Some(err.to_string())),
-        };
-
-    let sponsor_segments =
-        fetch_sponsor_segments_from_base(agent, sponsorblock_base_url, &video.video_id);
+    let has_desc_chapters =
+        !crate::forensics::parse_description_chapters(&video.description, Some(video.duration_sec))
+            .is_empty();
+    let ((watch_signals, watch_page_fetched, watch_page_error), sponsor_segments) =
+        std::thread::scope(|scope| {
+            let vid = video.video_id.as_str();
+            let dur_opt = Some(video.duration_sec);
+            let need_chapters = !has_desc_chapters;
+            let sb_handle = scope
+                .spawn(move || fetch_sponsor_segments_from_base(agent, sponsorblock_base_url, vid));
+            let watch_outcome = match fetch_watch_page_html_from_base(agent, watch_base_url, vid) {
+                Ok(html) => (
+                    Some(storyboard::extract_watch_page_signals_with_options(
+                        &html,
+                        dur_opt,
+                        need_chapters,
+                    )),
+                    true,
+                    None,
+                ),
+                Err(err) => (None, false, Some(err.to_string())),
+            };
+            let sb_segments = sb_handle.join().unwrap_or_default();
+            (watch_outcome, sb_segments)
+        });
     let now_unix = Utc::now().timestamp();
 
     let forensics = build_video_forensics_ext(

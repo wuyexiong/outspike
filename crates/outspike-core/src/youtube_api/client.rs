@@ -6,7 +6,7 @@ use crate::{
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt::Write as _,
 };
 use ureq::Agent;
@@ -196,20 +196,20 @@ pub(super) fn is_global_youtube_api_failure(status: u16, reason: &str) -> bool {
 // ── Strongly-Typed YouTube Data API v3 Wire Payloads ──
 
 #[derive(Debug, Deserialize)]
-struct SearchListResponse {
+pub(super) struct SearchListResponse {
     #[serde(default)]
-    items: Vec<SearchItem>,
+    pub(super) items: Vec<SearchItem>,
 }
 
 #[derive(Debug, Deserialize)]
-struct SearchItem {
-    id: Option<SearchItemId>,
+pub(super) struct SearchItem {
+    pub(super) id: Option<SearchItemId>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SearchItemId {
-    video_id: Option<String>,
+pub(super) struct SearchItemId {
+    pub(super) video_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -311,21 +311,21 @@ pub struct YtRelatedPlaylists {
 }
 
 #[derive(Debug, Deserialize)]
-struct PlaylistItemsListResponse {
+pub(super) struct PlaylistItemsListResponse {
     #[serde(default)]
-    items: Vec<PlaylistItemNode>,
+    pub(super) items: Vec<PlaylistItemNode>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PlaylistItemNode {
-    content_details: Option<PlaylistItemContentDetails>,
+pub(super) struct PlaylistItemNode {
+    pub(super) content_details: Option<PlaylistItemContentDetails>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PlaylistItemContentDetails {
-    video_id: Option<String>,
+pub(super) struct PlaylistItemContentDetails {
+    pub(super) video_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -363,6 +363,23 @@ struct CommentBodySnippet {
     published_at: Option<String>,
 }
 
+pub(super) fn normalize_relevance_lang(norm_lang: &str) -> &str {
+    match norm_lang {
+        "" | "any" => "",
+        "zh-cn" | "zh_cn" | "zh-sg" | "zh-hans" => "zh-Hans",
+        "zh-tw" | "zh_tw" | "zh-hk" | "zh-mo" | "zh-hant" => "zh-Hant",
+        other => other,
+    }
+}
+
+fn has_top_level_error_hint(body: &str) -> bool {
+    let trimmed = body.trim_start();
+    match trimmed.find("\"items\"") {
+        Some(items_pos) => trimmed[..items_pos].contains("\"error\""),
+        None => trimmed.contains("\"error\""),
+    }
+}
+
 /// High-efficiency YouTube Data API v3 client backed by a shared `ureq::Agent`.
 pub struct YouTubeApiClient<'a> {
     agent: &'a Agent,
@@ -391,20 +408,11 @@ impl<'a> YouTubeApiClient<'a> {
         self
     }
 
-    fn get_json_typed<T: serde::de::DeserializeOwned>(
+    pub(super) fn fetch_raw_validated(
         &self,
         endpoint: &str,
         params: &[(&str, &str)],
-        quota_cost: u32,
-        cache: &mut dyn ApiCacheStore,
-    ) -> CoreResult<(T, Option<QuotaSpendEntry>)> {
-        let cache_key = build_api_cache_key(endpoint, params);
-        if let Some(cached_body) = cache.get_cached(&cache_key)
-            && let Ok(parsed) = serde_json::from_str::<T>(&cached_body)
-        {
-            return Ok((parsed, None));
-        }
-
+    ) -> CoreResult<String> {
         let url = build_request_url(self.base_url, endpoint, params, self.api_key);
         let resp = self
             .agent
@@ -429,11 +437,33 @@ impl<'a> YouTubeApiClient<'a> {
             return Err(parse_youtube_error(status, &body, self.api_key));
         }
 
-        if let Ok(env) = serde_json::from_str::<YtApiErrorEnvelope>(&body)
+        // Fast header scan avoids a redundant full-document serde_json pass over 300 KB payloads
+        // while catching any 2xx JSON payload carrying a top-level YouTube `"error"` object.
+        if has_top_level_error_hint(&body)
+            && let Ok(env) = serde_json::from_str::<YtApiErrorEnvelope>(&body)
             && env.error.is_some()
         {
             return Err(parse_youtube_error(status, &body, self.api_key));
         }
+
+        Ok(body)
+    }
+
+    fn get_json_typed<T: serde::de::DeserializeOwned>(
+        &self,
+        endpoint: &str,
+        params: &[(&str, &str)],
+        quota_cost: u32,
+        cache: &mut dyn ApiCacheStore,
+    ) -> CoreResult<(T, Option<QuotaSpendEntry>)> {
+        let cache_key = build_api_cache_key(endpoint, params);
+        if let Some(cached_body) = cache.get_cached(&cache_key)
+            && let Ok(parsed) = serde_json::from_str::<T>(&cached_body)
+        {
+            return Ok((parsed, None));
+        }
+
+        let body = self.fetch_raw_validated(endpoint, params)?;
 
         let mut spend = QuotaSpendEntry {
             endpoint: endpoint.to_owned(),
@@ -465,12 +495,7 @@ impl<'a> YouTubeApiClient<'a> {
     ) -> CoreResult<(Vec<String>, Option<QuotaSpendEntry>)> {
         let capped = max_results.clamp(1, 50).to_string();
         let norm_lang = lang.trim().to_ascii_lowercase();
-        let rel_lang = match norm_lang.as_str() {
-            "" | "any" => "",
-            "zh-cn" | "zh_cn" | "zh-sg" | "zh-hans" => "zh-Hans",
-            "zh-tw" | "zh_tw" | "zh-hk" | "zh-mo" | "zh-hant" => "zh-Hant",
-            other => other,
-        };
+        let rel_lang = normalize_relevance_lang(&norm_lang);
 
         let params = [
             ("part", "id"),
@@ -494,59 +519,159 @@ impl<'a> YouTubeApiClient<'a> {
         Ok((ids, spend))
     }
 
-    /// `videos.list` (`part=snippet,contentDetails,statistics`), automatically batched in chunks of 50 (1 unit/batch).
+    /// `videos.list` (`part=snippet,contentDetails,statistics`), automatically batched in chunks of 50 (1 unit/batch),
+    /// with per-video item cache reuse across permuted batches and concurrent multi-chunk fetching.
     pub fn videos_list(
         &self,
         video_ids: &[String],
         cache: &mut dyn ApiCacheStore,
     ) -> CoreResult<(Vec<YtVideoItem>, Vec<QuotaSpendEntry>)> {
+        const PART: &str = "snippet,contentDetails,statistics";
         let mut all_items = Vec::with_capacity(video_ids.len());
         let mut spends = Vec::new();
+        let mut seen_requested: HashSet<&str> = HashSet::with_capacity(video_ids.len());
+        let mut missing_ids: Vec<String> = Vec::new();
 
         for batch in video_ids.chunks(50) {
             if batch.is_empty() {
                 continue;
             }
             let joined = batch.join(",");
-            let params = [
-                ("part", "snippet,contentDetails,statistics"),
-                ("id", joined.as_str()),
-            ];
-            let (parsed, spend): (VideosListResponse, _) =
-                self.get_json_typed("videos", &params, 1, cache)?;
-            if let Some(s) = spend {
-                spends.push(s);
+            let params = [("part", PART), ("id", joined.as_str())];
+            let batch_key = build_api_cache_key("videos", &params);
+            if let Some(cached_body) = cache.get_cached(&batch_key)
+                && let Ok(parsed) = serde_json::from_str::<VideosListResponse>(&cached_body)
+            {
+                all_items.extend(parsed.items);
+                continue;
             }
-            all_items.extend(parsed.items);
+
+            for vid in batch {
+                let clean = vid.trim();
+                if clean.is_empty() || !seen_requested.insert(clean) {
+                    continue;
+                }
+                let item_key = format!("item:video:{clean}");
+                if let Some(item_body) = cache.get_cached(&item_key)
+                    && let Ok(item) = serde_json::from_str::<YtVideoItem>(&item_body)
+                {
+                    all_items.push(item);
+                } else {
+                    missing_ids.push(clean.to_owned());
+                }
+            }
+        }
+
+        if !missing_ids.is_empty() {
+            let joined_batches: Vec<String> = missing_ids.chunks(50).map(|c| c.join(",")).collect();
+            let raw_bodies = self.fetch_id_batches_parallel("videos", PART, &joined_batches)?;
+            let now_unix = Utc::now().timestamp();
+
+            for (joined, body) in joined_batches.iter().zip(raw_bodies) {
+                let mut spend = QuotaSpendEntry {
+                    endpoint: "videos".to_owned(),
+                    units: 1,
+                    created_at_unix: now_unix,
+                    persisted: false,
+                };
+                cache.record_live_spend(&mut spend);
+                let parsed: VideosListResponse = serde_json::from_str(&body)?;
+                let params = [("part", PART), ("id", joined.as_str())];
+                let batch_key = build_api_cache_key("videos", &params);
+                cache.put_cached(&batch_key, "videos", &body);
+                for item in &parsed.items {
+                    if !item.id.is_empty()
+                        && let Ok(item_json) = serde_json::to_string(item)
+                    {
+                        cache.put_cached(
+                            &format!("item:video:{}", item.id),
+                            "video_item",
+                            &item_json,
+                        );
+                    }
+                }
+                spends.push(spend);
+                all_items.extend(parsed.items);
+            }
         }
 
         Ok((all_items, spends))
     }
 
-    /// `channels.list` (`part=snippet,statistics,contentDetails`), automatically batched in chunks of 50 (1 unit/batch).
+    /// `channels.list` (`part=snippet,statistics,contentDetails`), automatically batched in chunks of 50 (1 unit/batch),
+    /// with per-channel item cache reuse across permuted batches and concurrent multi-chunk fetching.
     pub fn channels_list(
         &self,
         channel_ids: &[String],
         cache: &mut dyn ApiCacheStore,
     ) -> CoreResult<(Vec<YtChannelItem>, Vec<QuotaSpendEntry>)> {
+        const PART: &str = "snippet,statistics,contentDetails";
         let mut all_items = Vec::with_capacity(channel_ids.len());
         let mut spends = Vec::new();
+        let mut seen_requested: HashSet<&str> = HashSet::with_capacity(channel_ids.len());
+        let mut missing_ids: Vec<String> = Vec::new();
 
         for batch in channel_ids.chunks(50) {
             if batch.is_empty() {
                 continue;
             }
             let joined = batch.join(",");
-            let params = [
-                ("part", "snippet,statistics,contentDetails"),
-                ("id", joined.as_str()),
-            ];
-            let (parsed, spend): (ChannelsListResponse, _) =
-                self.get_json_typed("channels", &params, 1, cache)?;
-            if let Some(s) = spend {
-                spends.push(s);
+            let params = [("part", PART), ("id", joined.as_str())];
+            let batch_key = build_api_cache_key("channels", &params);
+            if let Some(cached_body) = cache.get_cached(&batch_key)
+                && let Ok(parsed) = serde_json::from_str::<ChannelsListResponse>(&cached_body)
+            {
+                all_items.extend(parsed.items);
+                continue;
             }
-            all_items.extend(parsed.items);
+
+            for cid in batch {
+                let clean = cid.trim();
+                if clean.is_empty() || !seen_requested.insert(clean) {
+                    continue;
+                }
+                let item_key = format!("item:channel:{clean}");
+                if let Some(item_body) = cache.get_cached(&item_key)
+                    && let Ok(item) = serde_json::from_str::<YtChannelItem>(&item_body)
+                {
+                    all_items.push(item);
+                } else {
+                    missing_ids.push(clean.to_owned());
+                }
+            }
+        }
+
+        if !missing_ids.is_empty() {
+            let joined_batches: Vec<String> = missing_ids.chunks(50).map(|c| c.join(",")).collect();
+            let raw_bodies = self.fetch_id_batches_parallel("channels", PART, &joined_batches)?;
+            let now_unix = Utc::now().timestamp();
+
+            for (joined, body) in joined_batches.iter().zip(raw_bodies) {
+                let mut spend = QuotaSpendEntry {
+                    endpoint: "channels".to_owned(),
+                    units: 1,
+                    created_at_unix: now_unix,
+                    persisted: false,
+                };
+                cache.record_live_spend(&mut spend);
+                let parsed: ChannelsListResponse = serde_json::from_str(&body)?;
+                let params = [("part", PART), ("id", joined.as_str())];
+                let batch_key = build_api_cache_key("channels", &params);
+                cache.put_cached(&batch_key, "channels", &body);
+                for item in &parsed.items {
+                    if !item.id.is_empty()
+                        && let Ok(item_json) = serde_json::to_string(item)
+                    {
+                        cache.put_cached(
+                            &format!("item:channel:{}", item.id),
+                            "channel_item",
+                            &item_json,
+                        );
+                    }
+                }
+                spends.push(spend);
+                all_items.extend(parsed.items);
+            }
         }
 
         Ok((all_items, spends))

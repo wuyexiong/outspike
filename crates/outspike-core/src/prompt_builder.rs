@@ -104,8 +104,8 @@ fn active_chapter_for_time(chapters: &[VideoChapter], start_sec: f64) -> Option<
     }
     let threshold = start_sec + 1.0;
     chapters
-        .iter()
-        .rposition(|ch| f64::from(ch.start_sec) <= threshold)
+        .partition_point(|ch| f64::from(ch.start_sec) <= threshold)
+        .checked_sub(1)
 }
 
 fn format_chapters_outline(chapters: &[VideoChapter], locale: Locale) -> String {

@@ -41,27 +41,73 @@ pub fn resolve_yt_dlp_proxy_arg(proxy_setting: &str) -> Option<&str> {
     }
 }
 
+fn run_command_with_timeout_opts(
+    cmd: &mut Command,
+    timeout: Duration,
+    capture_stdout: bool,
+) -> std::io::Result<std::process::Output> {
+    use std::io::Read as _;
+
+    if capture_stdout {
+        cmd.stdout(Stdio::piped());
+    } else {
+        cmd.stdout(Stdio::null());
+    }
+    cmd.stderr(Stdio::piped());
+
+    let mut child = cmd.spawn()?;
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+
+    std::thread::scope(|scope| {
+        let out_reader = scope.spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(ref mut pipe) = stdout_pipe {
+                let _ = pipe.take(512 * 1024).read_to_end(&mut buf);
+            }
+            buf
+        });
+        let err_reader = scope.spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(ref mut pipe) = stderr_pipe {
+                let _ = pipe.take(512 * 1024).read_to_end(&mut buf);
+            }
+            buf
+        });
+
+        let deadline = Instant::now() + timeout;
+        let mut sleep_ms = 5_u64;
+        let status = loop {
+            if let Some(st) = child.try_wait()? {
+                break st;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "yt-dlp subprocess timed out",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(sleep_ms));
+            sleep_ms = (sleep_ms * 2).min(40);
+        };
+
+        let stdout = out_reader.join().unwrap_or_default();
+        let stderr = err_reader.join().unwrap_or_default();
+        Ok(std::process::Output {
+            status,
+            stdout,
+            stderr,
+        })
+    })
+}
+
 fn run_command_with_timeout(
     cmd: &mut Command,
     timeout: Duration,
 ) -> std::io::Result<std::process::Output> {
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn()?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        if child.try_wait()?.is_some() {
-            return child.wait_with_output();
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "yt-dlp subprocess timed out",
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(40));
-    }
+    run_command_with_timeout_opts(cmd, timeout, true)
 }
 
 /// Checks if `yt-dlp` CLI is installed and executable on the host machine (cached per process).
@@ -149,6 +195,8 @@ fn run_yt_dlp_in_dir(
     cmd.args([
         "--skip-download",
         "--no-playlist",
+        "--no-progress",
+        "--no-warnings",
         "--socket-timeout",
         "15",
         "--retries",
@@ -166,7 +214,7 @@ fn run_yt_dlp_in_dir(
     }
 
     cmd.arg("-o").arg(&out_tpl).arg("--").arg(&url);
-    let output = run_command_with_timeout(&mut cmd, YT_DLP_TIMEOUT)?;
+    let output = run_command_with_timeout_opts(&mut cmd, YT_DLP_TIMEOUT, false)?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(CoreError::TranscriptUnavailable(format!(

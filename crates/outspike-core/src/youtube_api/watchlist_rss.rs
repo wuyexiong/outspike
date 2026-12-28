@@ -346,7 +346,7 @@ pub fn fast_scan_watchlist_rss_with_client(
         }
     }
 
-    let worker_count = unique_channels.len().clamp(1, 4);
+    let worker_count = unique_channels.len().clamp(1, 8);
     let next_idx = std::sync::atomic::AtomicUsize::new(0);
     let probe_results: Mutex<Vec<(usize, CoreResult<Vec<RssChannelVideoEntry>>)>> =
         Mutex::new(Vec::with_capacity(unique_channels.len()));

@@ -432,6 +432,11 @@ pub fn analyze_channel_dna(input: ChannelDnaInput, now_utc: DateTime<Utc>) -> Ch
     let safe_median = median_views.max(100) as f64;
     let safe_subs = input.subs.max(1) as f64;
     let is_streak = (median_views as f64 / safe_subs) >= 2.0 && organic_longform.len() >= 3;
+    let sibling_vphs = crate::scoring::precompute_sibling_vphs(
+        &sibling_summaries,
+        MIN_LONGFORM_DURATION_SEC,
+        now_utc,
+    );
     for item in &mut organic_longform {
         item.subs = input.subs;
         item.channel_video_count = input.video_count;
@@ -449,12 +454,10 @@ pub fn analyze_channel_dna(input: ChannelDnaInput, now_utc: DateTime<Utc>) -> Ch
                     .effective_age_hours()
                     .max(crate::scoring::MIN_VELOCITY_AGE_HOURS)
         };
-        item.velocity_multiplier = crate::scoring::compute_velocity_multiplier(
+        item.velocity_multiplier = crate::scoring::compute_velocity_multiplier_from_vphs(
             &item.video_id,
             item_vph,
-            &sibling_summaries,
-            MIN_LONGFORM_DURATION_SEC,
-            now_utc,
+            &sibling_vphs,
             item.outlier_multiplier,
         );
         item.views_to_subs = round2(item.views as f64 / safe_subs);

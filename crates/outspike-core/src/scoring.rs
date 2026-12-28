@@ -371,35 +371,39 @@ pub fn compute_upload_hourly_velocity_at(
     Some(views as f64 / effective_hours)
 }
 
-/// Computes relative hourly velocity multiplier (`candidate_vph` vs median hourly velocity of
-/// the channel's recent 15 cleaned long-form uploads).
-///
-/// Falls back cleanly to `fallback_outlier_multiplier` (or `1.0`) when `recent_uploads` lacks
-/// parseable timestamps (e.g. legacy or synthetic records with empty `recent_uploads`).
-pub fn compute_velocity_multiplier(
-    target_video_id: &str,
-    candidate_vph: f64,
+pub(crate) fn precompute_sibling_vphs(
     recent_uploads: &[ChannelRecentUpload],
     min_duration_sec: u32,
     now_utc: chrono::DateTime<chrono::Utc>,
+) -> Vec<(&str, f64)> {
+    let mut out = Vec::with_capacity(recent_uploads.len());
+    for u in recent_uploads {
+        if u.duration_sec < min_duration_sec || u.views == 0 {
+            continue;
+        }
+        if let Some(vph) = compute_upload_hourly_velocity_at(u.views, &u.published_at, now_utc) {
+            out.push((u.video_id.as_str(), vph));
+        }
+    }
+    out
+}
+
+pub(crate) fn compute_velocity_multiplier_from_vphs(
+    target_video_id: &str,
+    candidate_vph: f64,
+    precomputed_vphs: &[(&str, f64)],
     fallback_outlier_multiplier: f64,
 ) -> f64 {
     if !candidate_vph.is_finite() || candidate_vph <= 0.0 {
         return 0.0;
     }
 
-    let mut other_vphs: Vec<f64> = Vec::with_capacity(recent_uploads.len());
-    let mut all_vphs: Vec<f64> = Vec::with_capacity(recent_uploads.len());
-
-    for u in recent_uploads {
-        if u.duration_sec < min_duration_sec || u.views == 0 {
-            continue;
-        }
-        if let Some(vph) = compute_upload_hourly_velocity_at(u.views, &u.published_at, now_utc) {
-            all_vphs.push(vph);
-            if u.video_id != target_video_id {
-                other_vphs.push(vph);
-            }
+    let mut other_vphs: Vec<f64> = Vec::with_capacity(precomputed_vphs.len());
+    let mut all_vphs: Vec<f64> = Vec::with_capacity(precomputed_vphs.len());
+    for &(vid, vph) in precomputed_vphs {
+        all_vphs.push(vph);
+        if vid != target_video_id {
+            other_vphs.push(vph);
         }
     }
 
@@ -417,6 +421,46 @@ pub fn compute_velocity_multiplier(
     } else {
         1.0
     }
+}
+
+/// Computes relative hourly velocity multiplier (`candidate_vph` vs median hourly velocity of
+/// the channel's recent 15 cleaned long-form uploads).
+///
+/// Falls back cleanly to `fallback_outlier_multiplier` (or `1.0`) when `recent_uploads` lacks
+/// parseable timestamps (e.g. legacy or synthetic records with empty `recent_uploads`).
+pub fn compute_velocity_multiplier(
+    target_video_id: &str,
+    candidate_vph: f64,
+    recent_uploads: &[ChannelRecentUpload],
+    min_duration_sec: u32,
+    now_utc: chrono::DateTime<chrono::Utc>,
+    fallback_outlier_multiplier: f64,
+) -> f64 {
+    if !candidate_vph.is_finite() || candidate_vph <= 0.0 {
+        return 0.0;
+    }
+    let precomputed = precompute_sibling_vphs(recent_uploads, min_duration_sec, now_utc);
+    compute_velocity_multiplier_from_vphs(
+        target_video_id,
+        candidate_vph,
+        &precomputed,
+        fallback_outlier_multiplier,
+    )
+}
+
+/// Zero-allocation ASCII case-insensitive substring matcher with automatic Unicode fallback
+/// when `needle_lower` contains non-ASCII characters.
+#[inline]
+pub fn contains_case_insensitive_fast(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if needle_lower.is_ascii() {
+        let nb = needle_lower.as_bytes();
+        let hb = haystack.as_bytes();
+        return hb.len() >= nb.len() && hb.windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb));
+    }
+    haystack.to_lowercase().contains(needle_lower)
 }
 
 /// Computes true long-form historical channel median, Streak Winner flag, and dual-track qualification.
@@ -491,7 +535,12 @@ pub fn evaluate_outlier_metrics(
 
 /// Applies millisecond in-memory filters, multi-dimensional sort, and per-channel anti-flooding cap.
 pub fn apply_local_filters(raw: &[Arc<VideoOutlier>], spec: &FilterSpec) -> Vec<Arc<VideoOutlier>> {
-    let kw = spec.keyword.trim().to_ascii_lowercase();
+    let trimmed_kw = spec.keyword.trim();
+    let kw = if trimmed_kw.is_ascii() {
+        trimmed_kw.to_ascii_lowercase()
+    } else {
+        trimmed_kw.to_lowercase()
+    };
     let max_age_hours = f64::from(spec.max_age_days) * 24.0;
 
     let mut filtered: Vec<Arc<VideoOutlier>> = raw
@@ -530,13 +579,12 @@ pub fn apply_local_filters(raw: &[Arc<VideoOutlier>], spec: &FilterSpec) -> Vec<
             if spec.only_streak_winners && !item.is_consistent_winner {
                 return false;
             }
-            if !kw.is_empty() {
-                let in_title = item.title.to_ascii_lowercase().contains(&kw);
-                let in_channel = item.channel_title.to_ascii_lowercase().contains(&kw);
-                let in_handle = item.channel_handle.to_ascii_lowercase().contains(&kw);
-                if !(in_title || in_channel || in_handle) {
-                    return false;
-                }
+            if !(kw.is_empty()
+                || contains_case_insensitive_fast(&item.title, &kw)
+                || contains_case_insensitive_fast(&item.channel_title, &kw)
+                || contains_case_insensitive_fast(&item.channel_handle, &kw))
+            {
+                return false;
             }
             true
         })
@@ -601,30 +649,80 @@ pub fn pacific_date_and_seconds_until_reset(
     (pt_date, seconds_until_reset)
 }
 
-/// Sorts outlier cards deterministically according to `SortBy`.
+/// Sorts outlier cards deterministically according to `SortBy`, precomputing derived velocity/age
+/// sort keys in `O(N)` so `O(N log N)` comparisons never re-parse RFC 3339 sibling timestamps.
 pub fn sort_outliers(items: &mut [Arc<VideoOutlier>], sort_by: SortBy) {
-    items.sort_by(|a, b| {
-        let primary = match sort_by {
-            SortBy::TeardownPriority => b
-                .teardown_priority_score
-                .total_cmp(&a.teardown_priority_score),
-            SortBy::OutlierMultiplier => b.outlier_multiplier.total_cmp(&a.outlier_multiplier),
-            SortBy::VelocityMultiplier => b
-                .effective_velocity_multiplier()
-                .total_cmp(&a.effective_velocity_multiplier()),
-            SortBy::ViewsPerHour => b
-                .effective_views_per_hour()
-                .cmp(&a.effective_views_per_hour()),
-            SortBy::ViewsToSubs => b.views_to_subs.total_cmp(&a.views_to_subs),
-            SortBy::TotalViews => b.views.cmp(&a.views),
-            SortBy::ViewsPerDay => b.views_per_day.cmp(&a.views_per_day),
-            SortBy::Newest => a.effective_age_hours().total_cmp(&b.effective_age_hours()),
-            SortBy::LowestSubs => (a.subs == 0)
-                .cmp(&(b.subs == 0))
-                .then_with(|| a.subs.cmp(&b.subs)),
-        };
-        primary
-            .then_with(|| b.views.cmp(&a.views))
-            .then_with(|| a.video_id.cmp(&b.video_id))
-    });
+    if items.len() <= 1 {
+        return;
+    }
+    match sort_by {
+        SortBy::VelocityMultiplier if items.iter().any(|v| v.velocity_multiplier <= 0.0) => {
+            let mut keyed: Vec<(f64, Arc<VideoOutlier>)> = items
+                .iter()
+                .map(|v| (v.effective_velocity_multiplier(), Arc::clone(v)))
+                .collect();
+            keyed.sort_by(|(ka, a), (kb, b)| {
+                kb.total_cmp(ka)
+                    .then_with(|| b.views.cmp(&a.views))
+                    .then_with(|| a.video_id.cmp(&b.video_id))
+            });
+            for (slot, (_, item)) in items.iter_mut().zip(keyed) {
+                *slot = item;
+            }
+        }
+        SortBy::ViewsPerHour if items.iter().any(|v| v.views_per_hour == 0 && v.views > 0) => {
+            let mut keyed: Vec<(u64, Arc<VideoOutlier>)> = items
+                .iter()
+                .map(|v| (v.effective_views_per_hour(), Arc::clone(v)))
+                .collect();
+            keyed.sort_by(|(ka, a), (kb, b)| {
+                kb.cmp(ka)
+                    .then_with(|| b.views.cmp(&a.views))
+                    .then_with(|| a.video_id.cmp(&b.video_id))
+            });
+            for (slot, (_, item)) in items.iter_mut().zip(keyed) {
+                *slot = item;
+            }
+        }
+        SortBy::Newest if items.iter().any(|v| v.age_hours <= 0.0) => {
+            let mut keyed: Vec<(f64, Arc<VideoOutlier>)> = items
+                .iter()
+                .map(|v| (v.effective_age_hours(), Arc::clone(v)))
+                .collect();
+            keyed.sort_by(|(ka, a), (kb, b)| {
+                ka.total_cmp(kb)
+                    .then_with(|| b.views.cmp(&a.views))
+                    .then_with(|| a.video_id.cmp(&b.video_id))
+            });
+            for (slot, (_, item)) in items.iter_mut().zip(keyed) {
+                *slot = item;
+            }
+        }
+        _ => {
+            items.sort_by(|a, b| {
+                let primary = match sort_by {
+                    SortBy::TeardownPriority => b
+                        .teardown_priority_score
+                        .total_cmp(&a.teardown_priority_score),
+                    SortBy::OutlierMultiplier => {
+                        b.outlier_multiplier.total_cmp(&a.outlier_multiplier)
+                    }
+                    SortBy::VelocityMultiplier => {
+                        b.velocity_multiplier.total_cmp(&a.velocity_multiplier)
+                    }
+                    SortBy::ViewsPerHour => b.views_per_hour.cmp(&a.views_per_hour),
+                    SortBy::ViewsToSubs => b.views_to_subs.total_cmp(&a.views_to_subs),
+                    SortBy::TotalViews => b.views.cmp(&a.views),
+                    SortBy::ViewsPerDay => b.views_per_day.cmp(&a.views_per_day),
+                    SortBy::Newest => a.age_hours.total_cmp(&b.age_hours),
+                    SortBy::LowestSubs => (a.subs == 0)
+                        .cmp(&(b.subs == 0))
+                        .then_with(|| a.subs.cmp(&b.subs)),
+                };
+                primary
+                    .then_with(|| b.views.cmp(&a.views))
+                    .then_with(|| a.video_id.cmp(&b.video_id))
+            });
+        }
+    }
 }

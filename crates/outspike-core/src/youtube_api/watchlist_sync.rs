@@ -47,7 +47,18 @@ pub(super) fn resolve_pending_handle_stubs_in_watchlist(
 
     let mut normalized = Vec::with_capacity(watched.len());
     let mut failures = Vec::new();
-    let mut resolved_by_handle: HashMap<String, DirectChannelMeta> = HashMap::new();
+    let stub_handles: Vec<String> = watched
+        .iter()
+        .filter(|ch| ch.is_handle_stub())
+        .filter_map(|ch| {
+            clean_channel_handle(&ch.channel_handle)
+                .or_else(|| clean_channel_handle(&ch.channel_id))
+        })
+        .collect();
+
+    let (handle_outcomes, handle_spends) =
+        client.channels_list_by_handles_batch(&stub_handles, cache);
+    spends.extend(handle_spends);
 
     for ch in watched {
         if !ch.is_handle_stub() {
@@ -66,41 +77,20 @@ pub(super) fn resolve_pending_handle_stubs_in_watchlist(
             continue;
         };
         let lower_key = handle.to_ascii_lowercase();
-        if let Some(meta) = resolved_by_handle.get(&lower_key) {
-            normalized.push(WatchedChannel {
-                channel_id: meta.channel_id.clone(),
-                channel_title: meta.channel_title.clone(),
-                channel_handle: meta.handle.clone(),
-                subs: if meta.subs > 0 { meta.subs } else { ch.subs },
-                median_views: ch.median_views,
-                group_name: ch.group_name.clone(),
-                added_at_unix: ch.added_at_unix,
-            });
-            continue;
-        }
-
-        match client.channels_list_by_handle(&handle, cache) {
-            Ok((Some(item), spend)) => {
-                if let Some(s) = spend {
-                    spends.push(s);
-                }
-                let meta = extract_direct_channel_meta(&item);
-                let upgraded = WatchedChannel {
-                    channel_id: meta.channel_id.clone(),
-                    channel_title: meta.channel_title.clone(),
-                    channel_handle: meta.handle.clone(),
+        match handle_outcomes.get(&lower_key) {
+            Some(Ok(Some(item))) => {
+                let meta = extract_direct_channel_meta(item);
+                normalized.push(WatchedChannel {
+                    channel_id: meta.channel_id,
+                    channel_title: meta.channel_title,
+                    channel_handle: meta.handle,
                     subs: if meta.subs > 0 { meta.subs } else { ch.subs },
                     median_views: ch.median_views,
                     group_name: ch.group_name.clone(),
                     added_at_unix: ch.added_at_unix,
-                };
-                resolved_by_handle.insert(lower_key, meta);
-                normalized.push(upgraded);
+                });
             }
-            Ok((None, spend)) => {
-                if let Some(s) = spend {
-                    spends.push(s);
-                }
+            Some(Ok(None)) | None => {
                 failures.push(RssChannelFailure {
                     channel_id: ch.channel_id.clone(),
                     channel_title: ch.channel_title.clone(),
@@ -108,7 +98,7 @@ pub(super) fn resolve_pending_handle_stubs_in_watchlist(
                 });
                 normalized.push(ch.clone());
             }
-            Err(err) => {
+            Some(Err(err)) => {
                 failures.push(RssChannelFailure {
                     channel_id: ch.channel_id.clone(),
                     channel_title: ch.channel_title.clone(),
@@ -222,45 +212,32 @@ pub fn refresh_watchlist_channels_with_client(
     }
 
     let capped_uploads = per_channel_uploads.clamp(5, 50);
-    let mut cid_to_vids: HashMap<String, Vec<String>> = HashMap::with_capacity(channel_ids.len());
+    let channel_playlists: Vec<(String, String)> = channel_ids
+        .iter()
+        .filter_map(|cid| {
+            let meta = meta_by_cid.get(cid)?;
+            (!meta.uploads_playlist.is_empty())
+                .then(|| (cid.clone(), meta.uploads_playlist.clone()))
+        })
+        .collect();
+    let (cid_to_vids, pl_spends) = client.playlist_items_list_for_channels(
+        &channel_playlists,
+        capped_uploads,
+        now_utc.timestamp(),
+        cache,
+    )?;
+    spends.extend(pl_spends);
+
     let mut all_vid_ids: Vec<String> = Vec::new();
     let mut seen_video_ids: HashSet<String> = HashSet::new();
-
     for cid in &channel_ids {
-        let Some(meta) = meta_by_cid.get(cid) else {
-            continue;
-        };
-        if meta.uploads_playlist.is_empty() {
-            continue;
-        }
-        let (vids, pl_spend) =
-            match client.playlist_items_list(&meta.uploads_playlist, capped_uploads, cache) {
-                Ok(res) => res,
-                Err(crate::CoreError::YoutubeApi {
-                    status, ref reason, ..
-                }) if matches!(status, 400 | 403 | 404)
-                    && !super::client::is_global_youtube_api_failure(status, reason) =>
-                {
-                    let mut degraded_spend = QuotaSpendEntry {
-                        endpoint: "playlistItems".to_owned(),
-                        units: 1,
-                        created_at_unix: now_utc.timestamp(),
-                        persisted: false,
-                    };
-                    cache.record_live_spend(&mut degraded_spend);
-                    (Vec::new(), Some(degraded_spend))
+        if let Some(vids) = cid_to_vids.get(cid) {
+            for vid in vids {
+                if seen_video_ids.insert(vid.clone()) {
+                    all_vid_ids.push(vid.clone());
                 }
-                Err(err) => return Err(err),
-            };
-        if let Some(s) = pl_spend {
-            spends.push(s);
-        }
-        for vid in &vids {
-            if seen_video_ids.insert(vid.clone()) {
-                all_vid_ids.push(vid.clone());
             }
         }
-        cid_to_vids.insert(cid.clone(), vids);
     }
 
     let mut video_pool: HashMap<String, YtVideoItem> = HashMap::new();
@@ -436,33 +413,39 @@ pub fn resolve_channels_for_watchlist_with_client(
         }
     }
 
-    for (handle, group_name) in handle_requests {
-        match client.channels_list_by_handle(&handle, cache) {
-            Ok((Some(item), spend)) => {
-                if let Some(s) = spend {
-                    spends.push(s);
+    if !handle_requests.is_empty() {
+        let raw_handles: Vec<String> = handle_requests.iter().map(|(h, _)| h.clone()).collect();
+        let (handle_outcomes, h_spends) =
+            client.channels_list_by_handles_batch(&raw_handles, cache);
+        spends.extend(h_spends);
+        for (handle, group_name) in handle_requests {
+            let trimmed = handle.trim();
+            let normalized = if trimmed.starts_with('@') {
+                trimmed.to_ascii_lowercase()
+            } else {
+                format!("@{}", trimmed.to_ascii_lowercase())
+            };
+            match handle_outcomes.get(&normalized) {
+                Some(Ok(Some(item))) => {
+                    let meta = extract_direct_channel_meta(item);
+                    if seen_cids.insert(meta.channel_id.clone()) {
+                        resolved.push(WatchedChannel {
+                            channel_id: meta.channel_id,
+                            channel_title: meta.channel_title,
+                            channel_handle: meta.handle,
+                            subs: meta.subs,
+                            median_views: 0,
+                            group_name,
+                            added_at_unix,
+                        });
+                    }
                 }
-                let meta = extract_direct_channel_meta(&item);
-                if seen_cids.insert(meta.channel_id.clone()) {
-                    resolved.push(WatchedChannel {
-                        channel_id: meta.channel_id,
-                        channel_title: meta.channel_title,
-                        channel_handle: meta.handle,
-                        subs: meta.subs,
-                        median_views: 0,
-                        group_name,
-                        added_at_unix,
-                    });
+                Some(Ok(None)) | None => {
+                    failed_inputs.push((handle, "YouTube channel handle not found".to_owned()));
                 }
-            }
-            Ok((None, spend)) => {
-                if let Some(s) = spend {
-                    spends.push(s);
+                Some(Err(err)) => {
+                    failed_inputs.push((handle, err.to_string()));
                 }
-                failed_inputs.push((handle, "YouTube channel handle not found".to_owned()));
-            }
-            Err(err) => {
-                failed_inputs.push((handle, err.to_string()));
             }
         }
     }

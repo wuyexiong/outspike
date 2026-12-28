@@ -1,3 +1,4 @@
+mod batch;
 mod client;
 mod direct_lookup;
 mod funnel;
@@ -15,6 +16,8 @@ pub const DEFAULT_LOCAL_PROXY: &str = "http://127.0.0.1:7897";
 pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const GLOBAL_TIMEOUT: Duration = Duration::from_secs(25);
 pub(super) const SYSTEM_PROXY_CACHE_TTL: Duration = Duration::from_secs(60);
+
+pub use ureq::Agent as HttpAgent;
 
 pub use self::{
     client::{
