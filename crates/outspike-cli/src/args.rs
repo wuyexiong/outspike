@@ -13,7 +13,7 @@ use std::path::PathBuf;
 const DEFAULT_ATOM_SEARCH_LIMIT: usize = 50;
 const DEFAULT_DISCOVERY_LIMIT: usize = 50;
 const ALLOWED_WATCHLIST_WINDOW_DAYS: [u32; 4] = [1, 5, 7, 30];
-const ALLOWED_SCAN_WINDOW_DAYS: [u32; 5] = [1, 5, 7, 14, 30];
+const ALLOWED_SCAN_WINDOW_DAYS: [u32; 8] = [1, 5, 7, 14, 30, 90, 180, 365];
 
 fn next_flag_value(args: &[String], idx: &mut usize, flag: &str) -> Result<String, CliError> {
     *idx += 1;
@@ -300,67 +300,85 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
             let mut search_lang: Option<String> = None;
             let mut include_long = false;
             let mut limit = DEFAULT_DISCOVERY_LIMIT;
+            let mut end_of_flags = false;
 
             while idx < args.len() {
                 let tok = args[idx].as_str();
-                if matches!(tok, "-h" | "--help") {
-                    return Ok(ParsedInvocation {
-                        global,
-                        command: CliCommand::Help,
-                    });
-                }
-                if try_consume_global_flag(args, &mut idx, &mut global)? {
-                    idx += 1;
-                    continue;
-                }
-                match tok {
-                    "--days" => {
-                        let val = next_flag_value(args, &mut idx, "--days")?;
-                        days_override = Some(parse_window_days_flag(
-                            &val,
-                            &ALLOWED_SCAN_WINDOW_DAYS,
-                            "1, 5, 7, 14, 30",
-                        )?);
+                if !end_of_flags {
+                    if tok == "--" {
+                        end_of_flags = true;
+                        idx += 1;
+                        continue;
                     }
-                    "--mode" => {
-                        let val = next_flag_value(args, &mut idx, "--mode")?;
-                        mode = parse_radar_mode_flag(&val)?;
+                    if matches!(tok, "-h" | "--help") {
+                        return Ok(ParsedInvocation {
+                            global,
+                            command: CliCommand::Help,
+                        });
                     }
-                    "--include-long" => {
-                        include_long = true;
+                    if try_consume_global_flag(args, &mut idx, &mut global)? {
+                        idx += 1;
+                        continue;
                     }
-                    "--search-lang" => {
-                        let val = next_flag_value(args, &mut idx, "--search-lang")?;
-                        if val.trim().is_empty() {
-                            return Err(CliError::Usage(
-                                "--search-lang cannot be empty".to_owned(),
-                            ));
+                    match tok {
+                        "--days" => {
+                            let val = next_flag_value(args, &mut idx, "--days")?;
+                            days_override = Some(parse_window_days_flag(
+                                &val,
+                                &ALLOWED_SCAN_WINDOW_DAYS,
+                                "1, 5, 7, 14, 30, 90, 180, 365",
+                            )?);
+                            idx += 1;
+                            continue;
                         }
-                        search_lang = Some(val.trim().to_ascii_lowercase());
-                    }
-                    "--limit" => {
-                        let val = next_flag_value(args, &mut idx, "--limit")?;
-                        limit = parse_positive_limit(&val)?;
-                    }
-                    other if other.starts_with('-') => {
-                        return Err(CliError::Usage(format!(
-                            "unknown flag '{other}' for `scan`"
-                        )));
-                    }
-                    positional => {
-                        if target.is_some() {
+                        "--mode" => {
+                            let val = next_flag_value(args, &mut idx, "--mode")?;
+                            mode = parse_radar_mode_flag(&val)?;
+                            idx += 1;
+                            continue;
+                        }
+                        "--include-long" => {
+                            include_long = true;
+                            idx += 1;
+                            continue;
+                        }
+                        "--search-lang" => {
+                            let val = next_flag_value(args, &mut idx, "--search-lang")?;
+                            if val.trim().is_empty() {
+                                return Err(CliError::Usage(
+                                    "--search-lang cannot be empty".to_owned(),
+                                ));
+                            }
+                            search_lang = Some(val.trim().to_ascii_lowercase());
+                            idx += 1;
+                            continue;
+                        }
+                        "--limit" => {
+                            let val = next_flag_value(args, &mut idx, "--limit")?;
+                            limit = parse_positive_limit(&val)?;
+                            idx += 1;
+                            continue;
+                        }
+                        other if other.starts_with('-') => {
                             return Err(CliError::Usage(format!(
-                                "unexpected extra argument '{positional}' for `scan` (quote multi-word queries)"
+                                "unknown flag '{other}' for `scan`"
                             )));
                         }
-                        if positional.trim().is_empty() {
-                            return Err(CliError::Usage(
-                                "`scan` <query-or-pack> cannot be empty".to_owned(),
-                            ));
-                        }
-                        target = Some(positional.trim().to_owned());
+                        _ => {}
                     }
                 }
+
+                if target.is_some() {
+                    return Err(CliError::Usage(format!(
+                        "unexpected extra argument '{tok}' for `scan` (quote multi-word queries)"
+                    )));
+                }
+                if tok.trim().is_empty() {
+                    return Err(CliError::Usage(
+                        "`scan` <query-or-pack> cannot be empty".to_owned(),
+                    ));
+                }
+                target = Some(tok.trim().to_owned());
                 idx += 1;
             }
 
@@ -387,31 +405,56 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
             let mut include_transcript = true;
             let mut include_forensics = true;
             let mut include_sponsorblock = true;
+            let mut end_of_flags = false;
 
             while idx < args.len() {
                 let tok = args[idx].as_str();
-                if matches!(tok, "-h" | "--help") {
-                    return Ok(ParsedInvocation {
-                        global,
-                        command: CliCommand::Help,
-                    });
-                }
-                if try_consume_global_flag(args, &mut idx, &mut global)? {
-                    idx += 1;
-                    continue;
-                }
-                match tok {
-                    "--no-comments" => include_comments = false,
-                    "--no-transcript" => include_transcript = false,
-                    "--no-forensics" => include_forensics = false,
-                    "--no-sponsorblock" => include_sponsorblock = false,
-                    other if other.starts_with('-') => {
-                        return Err(CliError::Usage(format!(
-                            "unknown flag '{other}' for `dossier`"
-                        )));
+                if !end_of_flags {
+                    if tok == "--" {
+                        end_of_flags = true;
+                        idx += 1;
+                        continue;
                     }
-                    positional => targets.push(positional.to_owned()),
+                    if matches!(tok, "-h" | "--help") {
+                        return Ok(ParsedInvocation {
+                            global,
+                            command: CliCommand::Help,
+                        });
+                    }
+                    if try_consume_global_flag(args, &mut idx, &mut global)? {
+                        idx += 1;
+                        continue;
+                    }
+                    match tok {
+                        "--no-comments" => {
+                            include_comments = false;
+                            idx += 1;
+                            continue;
+                        }
+                        "--no-transcript" => {
+                            include_transcript = false;
+                            idx += 1;
+                            continue;
+                        }
+                        "--no-forensics" => {
+                            include_forensics = false;
+                            idx += 1;
+                            continue;
+                        }
+                        "--no-sponsorblock" => {
+                            include_sponsorblock = false;
+                            idx += 1;
+                            continue;
+                        }
+                        other if other.starts_with('-') && !is_bare_hyphen_video_id(other) => {
+                            return Err(CliError::Usage(format!(
+                                "unknown flag '{other}' for `dossier`"
+                            )));
+                        }
+                        _ => {}
+                    }
                 }
+                targets.push(tok.to_owned());
                 idx += 1;
             }
 
@@ -437,38 +480,61 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
             let mut include_transcript = true;
             let mut include_forensics = true;
             let mut include_sponsorblock = true;
+            let mut end_of_flags = false;
 
             while idx < args.len() {
                 let tok = args[idx].as_str();
-                if matches!(tok, "-h" | "--help") {
-                    return Ok(ParsedInvocation {
-                        global,
-                        command: CliCommand::Help,
-                    });
-                }
-                if try_consume_global_flag(args, &mut idx, &mut global)? {
-                    idx += 1;
-                    continue;
-                }
-                match tok {
-                    "--no-comments" => include_comments = false,
-                    "--no-transcript" => include_transcript = false,
-                    "--no-forensics" => include_forensics = false,
-                    "--no-sponsorblock" => include_sponsorblock = false,
-                    other if other.starts_with('-') => {
-                        return Err(CliError::Usage(format!(
-                            "unknown flag '{other}' for `{subcmd}`"
-                        )));
+                if !end_of_flags {
+                    if tok == "--" {
+                        end_of_flags = true;
+                        idx += 1;
+                        continue;
                     }
-                    positional => {
-                        if target.is_some() {
+                    if matches!(tok, "-h" | "--help") {
+                        return Ok(ParsedInvocation {
+                            global,
+                            command: CliCommand::Help,
+                        });
+                    }
+                    if try_consume_global_flag(args, &mut idx, &mut global)? {
+                        idx += 1;
+                        continue;
+                    }
+                    match tok {
+                        "--no-comments" => {
+                            include_comments = false;
+                            idx += 1;
+                            continue;
+                        }
+                        "--no-transcript" => {
+                            include_transcript = false;
+                            idx += 1;
+                            continue;
+                        }
+                        "--no-forensics" => {
+                            include_forensics = false;
+                            idx += 1;
+                            continue;
+                        }
+                        "--no-sponsorblock" => {
+                            include_sponsorblock = false;
+                            idx += 1;
+                            continue;
+                        }
+                        other if other.starts_with('-') && !is_bare_hyphen_video_id(other) => {
                             return Err(CliError::Usage(format!(
-                                "unexpected extra argument '{positional}' for `{subcmd}`"
+                                "unknown flag '{other}' for `{subcmd}`"
                             )));
                         }
-                        target = Some(positional.to_owned());
+                        _ => {}
                     }
                 }
+                if target.is_some() {
+                    return Err(CliError::Usage(format!(
+                        "unexpected extra argument '{tok}' for `{subcmd}`"
+                    )));
+                }
+                target = Some(tok.to_owned());
                 idx += 1;
             }
 
@@ -495,22 +561,30 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
         }
         "channel" => {
             let mut target: Option<String> = None;
+            let mut end_of_flags = false;
             while idx < args.len() {
                 let tok = args[idx].as_str();
-                if matches!(tok, "-h" | "--help") {
-                    return Ok(ParsedInvocation {
-                        global,
-                        command: CliCommand::Help,
-                    });
-                }
-                if try_consume_global_flag(args, &mut idx, &mut global)? {
-                    idx += 1;
-                    continue;
-                }
-                if tok.starts_with('-') {
-                    return Err(CliError::Usage(format!(
-                        "unknown flag '{tok}' for `channel`"
-                    )));
+                if !end_of_flags {
+                    if tok == "--" {
+                        end_of_flags = true;
+                        idx += 1;
+                        continue;
+                    }
+                    if matches!(tok, "-h" | "--help") {
+                        return Ok(ParsedInvocation {
+                            global,
+                            command: CliCommand::Help,
+                        });
+                    }
+                    if try_consume_global_flag(args, &mut idx, &mut global)? {
+                        idx += 1;
+                        continue;
+                    }
+                    if tok.starts_with('-') {
+                        return Err(CliError::Usage(format!(
+                            "unknown flag '{tok}' for `channel`"
+                        )));
+                    }
                 }
                 if target.is_some() {
                     return Err(CliError::Usage(format!(
@@ -528,36 +602,59 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
         "compare" => {
             let mut targets: Vec<String> = Vec::new();
             let mut as_ai_prompt = false;
+            let mut explicit_json = args.iter().take(idx).any(|a| a == "--json");
             let mut target_niche: Option<String> = None;
+            let mut end_of_flags = false;
             while idx < args.len() {
                 let tok = args[idx].as_str();
-                if matches!(tok, "-h" | "--help") {
-                    return Ok(ParsedInvocation {
-                        global,
-                        command: CliCommand::Help,
-                    });
-                }
-                if try_consume_global_flag(args, &mut idx, &mut global)? {
-                    idx += 1;
-                    continue;
-                }
-                match tok {
-                    "--prompt" => {
-                        as_ai_prompt = true;
-                        global.format = OutputFormat::Markdown;
+                if !end_of_flags {
+                    if tok == "--" {
+                        end_of_flags = true;
+                        idx += 1;
+                        continue;
                     }
-                    "--niche" => {
-                        let val = next_flag_value(args, &mut idx, "--niche")?;
-                        target_niche = Some(val);
+                    if matches!(tok, "-h" | "--help") {
+                        return Ok(ParsedInvocation {
+                            global,
+                            command: CliCommand::Help,
+                        });
                     }
-                    other if other.starts_with('-') => {
-                        return Err(CliError::Usage(format!(
-                            "unknown flag '{other}' for `compare`"
-                        )));
+                    if tok == "--json" {
+                        explicit_json = true;
                     }
-                    positional => targets.push(positional.to_owned()),
+                    if try_consume_global_flag(args, &mut idx, &mut global)? {
+                        idx += 1;
+                        continue;
+                    }
+                    match tok {
+                        "--prompt" => {
+                            as_ai_prompt = true;
+                            global.format = OutputFormat::Markdown;
+                            idx += 1;
+                            continue;
+                        }
+                        "--niche" => {
+                            let val = next_flag_value(args, &mut idx, "--niche")?;
+                            target_niche = Some(val);
+                            idx += 1;
+                            continue;
+                        }
+                        other if other.starts_with('-') && !is_bare_hyphen_video_id(other) => {
+                            return Err(CliError::Usage(format!(
+                                "unknown flag '{other}' for `compare`"
+                            )));
+                        }
+                        _ => {}
+                    }
                 }
+                targets.push(tok.to_owned());
                 idx += 1;
+            }
+            if as_ai_prompt && explicit_json {
+                return Err(CliError::Usage(
+                    "--prompt and --json cannot be combined on `compare` (AI prompt output is Markdown)"
+                        .to_owned(),
+                ));
             }
             if targets.len() < MIN_COMPARE_VIDEOS || targets.len() > MAX_COMPARE_VIDEOS {
                 return Err(CliError::Usage(format!(
@@ -595,63 +692,81 @@ pub fn parse_args(args: &[String]) -> Result<ParsedInvocation, CliError> {
             let mut status: Option<StudyWorkflowStatus> = None;
             let mut query: Option<String> = None;
             let mut limit = DEFAULT_ATOM_SEARCH_LIMIT;
+            let mut end_of_flags = false;
 
             while idx < args.len() {
                 let tok = args[idx].as_str();
-                if matches!(tok, "-h" | "--help") {
-                    return Ok(ParsedInvocation {
-                        global,
-                        command: CliCommand::Help,
-                    });
-                }
-                if try_consume_global_flag(args, &mut idx, &mut global)? {
-                    idx += 1;
-                    continue;
-                }
-                match tok {
-                    "--kind" => {
-                        let val = next_flag_value(args, &mut idx, "--kind")?;
-                        // Validate eagerly so bad --kind returns exit code 2
-                        let _ = AtomSearchScope::parse(&val)
-                            .map_err(|e| CliError::Usage(e.to_string()))?;
-                        kind = Some(val);
+                if !end_of_flags {
+                    if tok == "--" {
+                        end_of_flags = true;
+                        idx += 1;
+                        continue;
                     }
-                    "--tag" => {
-                        let val = next_flag_value(args, &mut idx, "--tag")?;
-                        tag = Some(val);
+                    if matches!(tok, "-h" | "--help") {
+                        return Ok(ParsedInvocation {
+                            global,
+                            command: CliCommand::Help,
+                        });
                     }
-                    "--status" => {
-                        let val = next_flag_value(args, &mut idx, "--status")?;
-                        status = Some(parse_status_flag(&val)?);
+                    if try_consume_global_flag(args, &mut idx, &mut global)? {
+                        idx += 1;
+                        continue;
                     }
-                    "--query" | "-q" => {
-                        let val = next_flag_value(args, &mut idx, tok)?;
-                        query = Some(val);
-                    }
-                    "--limit" => {
-                        let val = next_flag_value(args, &mut idx, "--limit")?;
-                        let parsed_limit = val.trim().parse::<usize>().map_err(|_| {
-                            CliError::Usage(format!("invalid --limit '{val}'; expected integer"))
-                        })?;
-                        if parsed_limit == 0 {
-                            return Err(CliError::Usage("--limit must be >= 1".to_owned()));
+                    match tok {
+                        "--kind" => {
+                            let val = next_flag_value(args, &mut idx, "--kind")?;
+                            let _ = AtomSearchScope::parse(&val)
+                                .map_err(|e| CliError::Usage(e.to_string()))?;
+                            kind = Some(val);
+                            idx += 1;
+                            continue;
                         }
-                        limit = parsed_limit;
-                    }
-                    other if other.starts_with('-') => {
-                        return Err(CliError::Usage(format!(
-                            "unknown flag '{other}' for `atoms search`"
-                        )));
-                    }
-                    positional => {
-                        if query.is_none() {
-                            query = Some(positional.to_owned());
-                        } else {
+                        "--tag" => {
+                            let val = next_flag_value(args, &mut idx, "--tag")?;
+                            tag = Some(val);
+                            idx += 1;
+                            continue;
+                        }
+                        "--status" => {
+                            let val = next_flag_value(args, &mut idx, "--status")?;
+                            status = Some(parse_status_flag(&val)?);
+                            idx += 1;
+                            continue;
+                        }
+                        "--query" | "-q" => {
+                            let val = next_flag_value(args, &mut idx, tok)?;
+                            query = Some(val);
+                            idx += 1;
+                            continue;
+                        }
+                        "--limit" => {
+                            let val = next_flag_value(args, &mut idx, "--limit")?;
+                            let parsed_limit = val.trim().parse::<usize>().map_err(|_| {
+                                CliError::Usage(format!(
+                                    "invalid --limit '{val}'; expected integer"
+                                ))
+                            })?;
+                            if parsed_limit == 0 {
+                                return Err(CliError::Usage("--limit must be >= 1".to_owned()));
+                            }
+                            limit = parsed_limit;
+                            idx += 1;
+                            continue;
+                        }
+                        other if other.starts_with('-') => {
                             return Err(CliError::Usage(format!(
-                                "unexpected extra argument '{positional}' for `atoms search`"
+                                "unknown flag '{other}' for `atoms search`"
                             )));
                         }
+                        _ => {}
                     }
+                }
+                if query.is_none() {
+                    query = Some(tok.to_owned());
+                } else {
+                    return Err(CliError::Usage(format!(
+                        "unexpected extra argument '{tok}' for `atoms search`"
+                    )));
                 }
                 idx += 1;
             }
@@ -687,6 +802,10 @@ fn is_valid_video_id(candidate: &str) -> bool {
         && candidate
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn is_bare_hyphen_video_id(token: &str) -> bool {
+    !token.starts_with("--") && is_valid_video_id(token)
 }
 
 /// Resolves a YouTube video URL (`watch?v=`, `youtu.be/`, `/shorts/`, `/live/`, `/embed/`) or bare 11-char ID.

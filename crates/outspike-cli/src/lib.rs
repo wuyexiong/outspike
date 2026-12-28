@@ -150,23 +150,22 @@ struct RuntimeEnv {
 }
 
 impl RuntimeEnv {
-    fn resolve(global: &GlobalOptions) -> Result<Self, CliError> {
+    fn resolve(global: &GlobalOptions) -> Self {
         let paths = match &global.config_dir {
             Some(dir) => AppPaths::resolve_with_override(Some(OsStr::new(dir))),
             None => AppPaths::resolve(),
         };
-        let settings = load_settings_from(&paths.settings_file_path())
-            .map_err(|e| CliError::Runtime(format!("failed to load settings.json: {e}")))?;
+        let settings = load_settings_from(&paths.settings_file_path()).unwrap_or_default();
         let proxy_setting = global
             .proxy_override
             .clone()
             .unwrap_or_else(|| settings.proxy_url.clone());
         let locale = global.locale.unwrap_or(settings.locale);
-        Ok(Self {
+        Self {
             paths,
             proxy_setting,
             locale,
-        })
+        }
     }
 }
 

@@ -294,19 +294,22 @@ fn resolve_video_inspect_report_in_session<WErr: Write>(
         }
     }
 
+    let prior_cached_forensics = get_video_forensics_ext(conn, video_id)
+        .map_err(|e| CliError::Runtime(format!("SQLite forensics lookup failed: {e}")))?;
+
     // 3. Single-video extended forensics (Most Replayed, Storyboard, optional SponsorBlock, PacingTelemetry)
-    let mut forensics = if global.refresh {
+    let mut forensics = if !opts.include_forensics || global.refresh {
         None
     } else {
-        get_video_forensics_ext(conn, video_id)
-            .map_err(|e| CliError::Runtime(format!("SQLite forensics lookup failed: {e}")))?
+        prior_cached_forensics.clone()
     };
 
-    if forensics.is_some() {
+    if let Some(ref mut ext) = forensics {
         "cache".clone_into(&mut sources.forensics_source);
-        sources.sponsorblock_included = forensics
-            .as_ref()
-            .is_some_and(|f| !f.sponsor_segments.is_empty());
+        if !opts.include_sponsorblock {
+            ext.sponsor_segments.clear();
+        }
+        sources.sponsorblock_included = !ext.sponsor_segments.is_empty();
     } else if !global.offline && opts.fetch_missing_enrichment && opts.include_forensics {
         match session.agent() {
             Ok(agent) => {
@@ -389,7 +392,7 @@ fn resolve_video_inspect_report_in_session<WErr: Write>(
                         (sig, sb)
                     }
                 };
-                let built = build_video_forensics_ext(
+                let mut built = build_video_forensics_ext(
                     &outlier,
                     &comments,
                     &transcript,
@@ -397,7 +400,19 @@ fn resolve_video_inspect_report_in_session<WErr: Write>(
                     sponsor_segments,
                     Utc::now().timestamp(),
                 );
-                let _ = upsert_video_forensics_ext(conn, &built);
+                let mut to_persist = built.clone();
+                if !opts.include_sponsorblock
+                    && let Some(ref prev) = prior_cached_forensics
+                    && !prev.sponsor_segments.is_empty()
+                {
+                    to_persist
+                        .sponsor_segments
+                        .clone_from(&prev.sponsor_segments);
+                }
+                let _ = upsert_video_forensics_ext(conn, &to_persist);
+                if !opts.include_sponsorblock {
+                    built.sponsor_segments.clear();
+                }
                 sources.forensics_source = if built.heatmap.is_some() {
                     "live_watch_page".to_owned()
                 } else {
@@ -410,6 +425,15 @@ fn resolve_video_inspect_report_in_session<WErr: Write>(
                 let _ = writeln!(stderr, "note: forensics proxy init failed: {err}");
             }
         }
+    }
+
+    if !opts.include_comments {
+        comments.clear();
+        "excluded".clone_into(&mut sources.comments_source);
+    }
+    if !opts.include_transcript {
+        transcript.clear();
+        "excluded".clone_into(&mut sources.transcript_source);
     }
 
     let study_note = get_video_study_note(conn, video_id)
@@ -560,7 +584,7 @@ pub(super) fn run_dossier<WOut: Write, WErr: Write>(
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> Result<(), CliError> {
-    let env = RuntimeEnv::resolve(global)?;
+    let env = RuntimeEnv::resolve(global);
     let mut video_ids = Vec::with_capacity(targets.len());
     for raw in targets {
         let vid = parse_video_id_arg(raw)?;
@@ -620,7 +644,7 @@ pub(super) fn run_inspect<WOut: Write, WErr: Write>(
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> Result<(), CliError> {
-    let env = RuntimeEnv::resolve(global)?;
+    let env = RuntimeEnv::resolve(global);
     let video_id = parse_video_id_arg(target)?;
     let report = resolve_video_inspect_report(&env, global, &video_id, opts, stderr)?;
     write_video_inspect(&report, global.format, env.locale, stdout)
@@ -633,7 +657,7 @@ pub(super) fn run_blueprint<WOut: Write, WErr: Write>(
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> Result<(), CliError> {
-    let env = RuntimeEnv::resolve(global)?;
+    let env = RuntimeEnv::resolve(global);
     let video_id = parse_video_id_arg(target)?;
     let report = resolve_video_inspect_report(&env, global, &video_id, opts, stderr)?;
     let blueprint = build_story_blueprint(&report, env.locale);
@@ -646,7 +670,7 @@ pub(super) fn run_channel<WOut: Write, WErr: Write>(
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> Result<(), CliError> {
-    let env = RuntimeEnv::resolve(global)?;
+    let env = RuntimeEnv::resolve(global);
     let channel_ref = parse_channel_ref_arg(target)?;
     let lookup_key = match &channel_ref {
         ChannelLookupRef::Handle(h) | ChannelLookupRef::Id(h) => h.as_str(),
@@ -654,10 +678,15 @@ pub(super) fn run_channel<WOut: Write, WErr: Write>(
     let conn = open_db(&env.paths.sqlite_db_path())
         .map_err(|e| CliError::Runtime(format!("failed to open SQLite database: {e}")))?;
 
+    let now_unix = Utc::now().timestamp();
     let existing_cached = find_channel_dna_profile_by_handle_or_id(&conn, lookup_key)
         .map_err(|e| CliError::Runtime(format!("SQLite channel lookup failed: {e}")))?;
+    let cache_fresh = existing_cached.as_ref().is_some_and(|prof| {
+        global.offline || now_unix.saturating_sub(prof.last_synced_unix) <= DEFAULT_CACHE_TTL_SECS
+    });
 
     let (profile, from_cache) = if !global.refresh
+        && cache_fresh
         && let Some(found) = existing_cached
     {
         (found, true)
@@ -691,6 +720,21 @@ pub(super) fn run_channel<WOut: Write, WErr: Write>(
         .map_err(|e| CliError::Runtime(format!("failed to analyze channel '{lookup_key}': {e}")))?;
         upsert_channel_dna_profile(&conn, &fetched)
             .map_err(|e| CliError::Runtime(format!("failed to cache channel DNA profile: {e}")))?;
+        if !fetched.recent_uploads.is_empty() {
+            let upload_arcs: Vec<std::sync::Arc<_>> = fetched
+                .recent_uploads
+                .iter()
+                .cloned()
+                .map(std::sync::Arc::new)
+                .collect();
+            let cache_tag = format!("creator_lab:{}", fetched.channel_id);
+            let _ = outspike_storage::db::commit_non_discovery_results(
+                &conn,
+                &cache_tag,
+                &upload_arcs,
+                &[],
+            );
+        }
         for spend in &spends {
             if let Err(err) = record_quota_spend_entry_at(&conn, spend, Utc::now()) {
                 let _ = writeln!(stderr, "note: quota ledger write warning: {err}");
@@ -721,7 +765,7 @@ pub(super) fn run_compare<WOut: Write, WErr: Write>(
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> Result<(), CliError> {
-    let env = RuntimeEnv::resolve(global)?;
+    let env = RuntimeEnv::resolve(global);
     let mut video_ids = Vec::with_capacity(params.targets.len());
     for raw in params.targets {
         let vid = parse_video_id_arg(raw)?;
@@ -737,10 +781,10 @@ pub(super) fn run_compare<WOut: Write, WErr: Write>(
     }
 
     let opts = InspectOptions {
-        include_comments: global.refresh,
-        include_transcript: global.refresh,
-        include_forensics: global.refresh,
-        include_sponsorblock: false,
+        include_comments: true,
+        include_transcript: true,
+        include_forensics: true,
+        include_sponsorblock: true,
         fetch_missing_enrichment: global.refresh,
     };
 

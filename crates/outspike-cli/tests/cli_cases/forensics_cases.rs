@@ -263,3 +263,142 @@ fn cli_handles_downstream_broken_pipe_gracefully_with_zero_stderr() -> TestResul
     assert_eq!(stderr.len(), 0);
     Ok(())
 }
+
+#[test]
+fn cli_supports_hyphen_video_ids_cached_suppression_flags_handle_watchlist_and_bom_settings()
+-> TestResult {
+    use outspike_core::models::{RadarMode, WatchedChannel};
+    use outspike_storage::db::{
+        commit_scan_results_for_mode, get_cached_outlier_by_id, open_db, save_cached_outlier,
+        upsert_watched_channel,
+    };
+    use std::sync::Arc;
+
+    let (_temp, paths) = seed_isolated_cli_workspace()?;
+
+    // 1. Write UTF-8 BOM + unknown future enum variant into settings.json: CLI must still load cleanly
+    std::fs::write(
+        paths.settings_file_path(),
+        "\u{FEFF}{\"proxy_url\":\"none\",\"locale\":\"en\",\"ui_scale\":\"FutureUltraScale\"}",
+    )?;
+
+    // 2. Seed a bare hyphen-prefixed 11-char YouTube ID `-Y7_abc1234` and a `@handle`-stubbed Watchlist entry
+    {
+        let conn = open_db(&paths.sqlite_db_path())?;
+        let base_vid =
+            get_cached_outlier_by_id(&conn, "vidCLI00001")?.ok_or("missing seeded vidCLI00001")?;
+        let mut hyphen_vid = (*base_vid).clone();
+        hyphen_vid.video_id = "-Y7_abc1234".to_owned();
+        hyphen_vid.url = "https://www.youtube.com/watch?v=-Y7_abc1234".to_owned();
+        hyphen_vid.channel_id = "UC_HANDLE_MATCH_00000001".to_owned();
+        hyphen_vid.channel_handle = "@stubhandleonly".to_owned();
+        hyphen_vid.age_days = 5.0;
+        hyphen_vid.age_hours = 120.0;
+        save_cached_outlier(&conn, &hyphen_vid)?;
+
+        // Seed canonical Desktop UI 24h Outlier snapshot `pack_outliers:indie_saas`
+        commit_scan_results_for_mode(
+            &conn,
+            "indie_saas",
+            RadarMode::Outlier,
+            &[Arc::new(hyphen_vid)],
+            &[],
+        )?;
+
+        upsert_watched_channel(
+            &conn,
+            &WatchedChannel {
+                channel_id: "@stubhandleonly".to_owned(),
+                channel_title: "@stubhandleonly".to_owned(),
+                channel_handle: "@stubhandleonly".to_owned(),
+                subs: 0,
+                median_views: 0,
+                group_name: "HandleStubGroup".to_owned(),
+                added_at_unix: 1_766_000_000,
+            },
+        )?;
+    }
+
+    // Bare `-Y7_abc1234` and `-- -Y7_abc1234` both succeed
+    let bare_out = run_cli_bin(&paths, &["inspect", "-Y7_abc1234", "--offline", "--json"])?;
+    assert!(
+        bare_out.status.success(),
+        "bare hyphen video_id failed: {}",
+        String::from_utf8_lossy(&bare_out.stderr)
+    );
+    let dash_out = run_cli_bin(
+        &paths,
+        &["inspect", "--offline", "--json", "--", "-Y7_abc1234"],
+    )?;
+    assert!(dash_out.status.success());
+
+    // `--no-comments --no-transcript --no-sponsorblock` strips cached fields on warm SQLite hit
+    let suppressed = run_cli_bin(
+        &paths,
+        &[
+            "inspect",
+            "vidCLI00001",
+            "--offline",
+            "--no-comments",
+            "--no-transcript",
+            "--no-sponsorblock",
+            "--json",
+        ],
+    )?;
+    assert!(suppressed.status.success());
+    let sup_rep: VideoInspectReport = serde_json::from_slice(&suppressed.stdout)?;
+    assert_eq!(sup_rep.hot_comments.len(), 0);
+    assert_eq!(sup_rep.transcript.len(), 0);
+    assert_eq!(sup_rep.sponsor_segments.len(), 0);
+    assert!(!sup_rep.data_sources.sponsorblock_included);
+
+    // `compare --prompt --json` must reject conflicting format flags with exit code 2 and 0 stdout bytes
+    let bad_cmp = run_cli_bin(
+        &paths,
+        &[
+            "compare",
+            "vidCLI00001",
+            "vidCLI00002",
+            "--prompt",
+            "--json",
+        ],
+    )?;
+    assert_eq!(bad_cmp.status.code(), Some(2));
+    assert_eq!(bad_cmp.stdout.len(), 0);
+
+    // `watchlist hot --group HandleStubGroup --offline` matches `@stubhandleonly` against `UC...` cached outliers
+    let wl_stub = run_cli_bin(
+        &paths,
+        &[
+            "watchlist",
+            "hot",
+            "--group",
+            "HandleStubGroup",
+            "--days",
+            "30",
+            "--offline",
+            "--json",
+        ],
+    )?;
+    assert!(
+        wl_stub.status.success(),
+        "watchlist hot handle stub failed: {}",
+        String::from_utf8_lossy(&wl_stub.stderr)
+    );
+    let wl_json: serde_json::Value = serde_json::from_slice(&wl_stub.stdout)?;
+    assert_eq!(wl_json["video_count"].as_u64(), Some(1));
+
+    // `scan indie_saas --json` (online default 30d) reuses warm 24h Desktop UI `pack_outliers:indie_saas` at 0 quota,
+    // and `--days 90` is accepted by CLI grammar
+    let ui_cache_reuse = run_cli_bin(&paths, &["scan", "indie_saas", "--days", "90", "--json"])?;
+    assert!(
+        ui_cache_reuse.status.success(),
+        "scan --days 90 ui cache reuse failed: {}",
+        String::from_utf8_lossy(&ui_cache_reuse.stderr)
+    );
+    let scan_rep: serde_json::Value = serde_json::from_slice(&ui_cache_reuse.stdout)?;
+    assert_eq!(scan_rep["from_cache"].as_bool(), Some(true));
+    assert_eq!(scan_rep["quota_units_spent"].as_u64(), Some(0));
+    assert_eq!(scan_rep["days"].as_u64(), Some(90));
+    Ok(())
+}

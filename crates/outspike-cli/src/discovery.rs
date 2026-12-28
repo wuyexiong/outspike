@@ -69,7 +69,7 @@ pub(super) fn run_watchlist_hot<WOut: Write, WErr: Write>(
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> Result<(), CliError> {
-    let env = RuntimeEnv::resolve(global)?;
+    let env = RuntimeEnv::resolve(global);
     let conn = open_db(&env.paths.sqlite_db_path())
         .map_err(|e| CliError::Runtime(format!("failed to open SQLite database: {e}")))?;
 
@@ -261,7 +261,7 @@ pub(super) fn run_scan<WOut: Write>(
     cmd: &ScanCommandParams<'_>,
     stdout: &mut WOut,
 ) -> Result<(), CliError> {
-    let env = RuntimeEnv::resolve(global)?;
+    let env = RuntimeEnv::resolve(global);
     let conn = open_db(&env.paths.sqlite_db_path())
         .map_err(|e| CliError::Runtime(format!("failed to open SQLite database: {e}")))?;
 
@@ -326,8 +326,21 @@ pub(super) fn run_scan<WOut: Write>(
         } else {
             cache_ttl_secs
         };
-        load_cached_pack_outliers_at(&conn, &cache_pack_key, now_unix, ttl)
-            .map_err(|e| CliError::Runtime(format!("SQLite pack cache lookup failed: {e}")))?
+        let direct = load_cached_pack_outliers_at(&conn, &cache_pack_key, now_unix, ttl)
+            .map_err(|e| CliError::Runtime(format!("SQLite pack cache lookup failed: {e}")))?;
+        if direct.is_some()
+            || cmd.mode != RadarMode::Outlier
+            || cmd.days > 90
+            || cmd.include_long
+            || target_kind != "pack"
+        {
+            direct
+        } else {
+            // Reuse warm 24h Desktop UI canonical `pack_outliers:<pack_id>` (`90d/180d`) superset snapshot
+            // without burning ~660 duplicate quota units, then filter locally to `cmd.days`.
+            load_cached_pack_outliers_at(&conn, &base_cache_key, now_unix, ttl)
+                .map_err(|e| CliError::Runtime(format!("SQLite base cache lookup failed: {e}")))?
+        }
     };
 
     let (mut result_arcs, from_cache, data_source, quota_units_spent) = if let Some(cached) =
@@ -455,7 +468,7 @@ pub(super) fn run_atoms_search<WOut: Write>(
     params: &AtomsSearchParams<'_>,
     stdout: &mut WOut,
 ) -> Result<(), CliError> {
-    let env = RuntimeEnv::resolve(global)?;
+    let env = RuntimeEnv::resolve(global);
     let conn = open_db(&env.paths.sqlite_db_path())
         .map_err(|e| CliError::Runtime(format!("failed to open SQLite database: {e}")))?;
 
@@ -520,9 +533,9 @@ pub(super) fn run_atoms_search<WOut: Write>(
                 .as_deref()
                 .is_none_or(|vid| !hidden_ids.contains(vid))
         });
-        study_notes.truncate(params.limit);
-        atoms.truncate(params.limit);
     }
+    study_notes.truncate(params.limit);
+    atoms.truncate(params.limit);
 
     let report = AtomSearchReport {
         platform: PLATFORM_YOUTUBE.to_owned(),
