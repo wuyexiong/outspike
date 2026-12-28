@@ -26,21 +26,63 @@ use outspike_core::{
     },
     transcript::fetch_video_transcript_with_watch_html,
     youtube_api::{
-        ChannelLookupRef, YouTubeApiClient, build_proxied_agent, fetch_channel_dna_profile,
-        inspect_single_video,
+        ChannelLookupRef, HttpAgent, YouTubeApiClient, build_proxied_agent,
+        fetch_channel_dna_profile, inspect_single_video,
     },
 };
 use outspike_storage::{
     db::{
-        DEFAULT_CACHE_TTL_SECS, SqliteApiCache, find_channel_dna_profile_by_handle_or_id,
-        get_cached_outlier_by_id, get_self_channel_dna_profile, get_video_forensics_ext,
-        get_video_study_note, load_cached_teardown_record, open_db, record_quota_spend_entry_at,
-        save_cached_outlier, save_hot_comments, save_transcript, upsert_channel_dna_profile,
-        upsert_video_forensics_ext,
+        DEFAULT_CACHE_TTL_SECS, DbConnection, SqliteApiCache,
+        find_channel_dna_profile_by_handle_or_id, get_cached_outlier_by_id,
+        get_self_channel_dna_profile, get_video_forensics_ext, get_video_study_note,
+        load_cached_teardown_record, open_db, record_quota_spend_entry_at, save_cached_outlier,
+        save_hot_comments, save_transcript, upsert_channel_dna_profile, upsert_video_forensics_ext,
     },
     secrets::read_youtube_api_key_with_paths,
 };
-use std::io::Write;
+use std::{cell::OnceCell, collections::HashMap, io::Write, sync::Mutex};
+
+struct CliForensicsSession<'a> {
+    env: &'a RuntimeEnv,
+    conn: DbConnection,
+    api_key: OnceCell<Result<String, String>>,
+    agent: OnceCell<Result<HttpAgent, String>>,
+}
+
+impl<'a> CliForensicsSession<'a> {
+    fn open(env: &'a RuntimeEnv) -> Result<Self, CliError> {
+        let conn = open_db(&env.paths.sqlite_db_path())
+            .map_err(|e| CliError::Runtime(format!("failed to open SQLite database: {e}")))?;
+        Ok(Self {
+            env,
+            conn,
+            api_key: OnceCell::new(),
+            agent: OnceCell::new(),
+        })
+    }
+
+    fn api_key(&self) -> Result<&str, &str> {
+        self.api_key
+            .get_or_init(|| {
+                read_youtube_api_key_with_paths(&self.env.paths).map_err(|e| e.to_string())
+            })
+            .as_deref()
+            .map_err(String::as_str)
+    }
+
+    fn agent(&self) -> Result<&HttpAgent, &str> {
+        self.agent
+            .get_or_init(|| build_proxied_agent(&self.env.proxy_setting).map_err(|e| e.to_string()))
+            .as_ref()
+            .map_err(String::as_str)
+    }
+}
+
+struct PrefetchedZeroQuotaSignals {
+    transcript: Option<Result<Vec<outspike_core::models::TranscriptSegment>, CoreError>>,
+    watch_html: Option<Result<String, CoreError>>,
+    sponsor_segments: Option<Vec<outspike_core::retention::SponsorSegment>>,
+}
 
 pub(super) struct InspectOptions {
     pub(super) include_comments: bool,
@@ -57,15 +99,16 @@ pub(super) struct CompareParams<'a> {
     pub(super) target_niche: Option<&'a str>,
 }
 
-fn resolve_video_inspect_report<WErr: Write>(
-    env: &RuntimeEnv,
+fn resolve_video_inspect_report_in_session<WErr: Write>(
+    session: &CliForensicsSession<'_>,
     global: &GlobalOptions,
     video_id: &str,
     opts: &InspectOptions,
+    mut prefetched: Option<PrefetchedZeroQuotaSignals>,
     stderr: &mut WErr,
 ) -> Result<VideoInspectReport, CliError> {
-    let conn = open_db(&env.paths.sqlite_db_path())
-        .map_err(|e| CliError::Runtime(format!("failed to open SQLite database: {e}")))?;
+    let conn = &session.conn;
+    let env = session.env;
 
     let mut sources = InspectDataSources {
         video_source: "cache".to_owned(),
@@ -79,46 +122,49 @@ fn resolve_video_inspect_report<WErr: Write>(
     let cached_outlier = if global.refresh {
         None
     } else {
-        get_cached_outlier_by_id(&conn, video_id)
+        get_cached_outlier_by_id(conn, video_id)
             .map_err(|e| CliError::Runtime(format!("SQLite lookup failed: {e}")))?
     };
 
     let outlier = if let Some(found) = cached_outlier {
-        (*found).clone()
+        std::sync::Arc::unwrap_or_clone(found)
     } else {
         if global.offline {
             return Err(CliError::Runtime(format!(
                 "video '{video_id}' is not in local SQLite cache (running in --offline mode). Re-run without --offline to fetch."
             )));
         }
-        let api_key = read_youtube_api_key_with_paths(&env.paths).map_err(|e| {
+        let api_key = session.api_key().map_err(|e| {
             CliError::Runtime(format!(
                 "YouTube API Key required to fetch '{video_id}': {e} (configure in Outspike Settings or set OUTSPIKE_YOUTUBE_API_KEY)"
             ))
         })?;
-        let agent = build_proxied_agent(&env.proxy_setting)
+        let agent = session
+            .agent()
             .map_err(|e| CliError::Runtime(format!("proxy configuration failed: {e}")))?;
         let ttl = if global.refresh {
             0
         } else {
             DEFAULT_CACHE_TTL_SECS
         };
-        let mut sqlite_cache = SqliteApiCache::new(&conn).with_ttl_secs(ttl);
-        let (fetched, spends) = inspect_single_video(&agent, &api_key, video_id, &mut sqlite_cache)
-            .map_err(|e| CliError::Runtime(format!("failed to inspect video '{video_id}': {e}")))?;
-        save_cached_outlier(&conn, &fetched)
+        let mut sqlite_cache = SqliteApiCache::new(conn).with_ttl_secs(ttl);
+        let (fetched, spends) = inspect_single_video(agent, api_key, video_id, &mut sqlite_cache)
+            .map_err(|e| {
+            CliError::Runtime(format!("failed to inspect video '{video_id}': {e}"))
+        })?;
+        save_cached_outlier(conn, &fetched)
             .map_err(|e| CliError::Runtime(format!("failed to cache outlier '{video_id}': {e}")))?;
         for spend in &spends {
-            if let Err(err) = record_quota_spend_entry_at(&conn, spend, Utc::now()) {
+            if let Err(err) = record_quota_spend_entry_at(conn, spend, Utc::now()) {
                 let _ = writeln!(stderr, "note: quota ledger write warning: {err}");
             }
         }
         "live_api".clone_into(&mut sources.video_source);
-        (*fetched).clone()
+        std::sync::Arc::unwrap_or_clone(fetched)
     };
 
     // 2. Teardown materials (Top 20 hot comments + timeline transcript)
-    let cached_mats = load_cached_teardown_record(&conn, video_id)
+    let cached_mats = load_cached_teardown_record(conn, video_id)
         .map_err(|e| CliError::Runtime(format!("SQLite teardown lookup failed: {e}")))?;
 
     let mut comments = cached_mats
@@ -146,22 +192,33 @@ fn resolve_video_inspect_report<WErr: Write>(
         let need_comments = opts.include_comments && (global.refresh || !has_cached_comments);
 
         if need_transcript || need_comments {
-            match build_proxied_agent(&env.proxy_setting) {
+            match session.agent() {
                 Ok(agent) => {
                     if need_transcript {
-                        let preferred_lang = env.locale.preferred_caption_lang();
-                        let fetched = fetch_video_transcript_with_watch_html(
-                            &agent,
-                            video_id,
-                            preferred_lang,
-                            &env.proxy_setting,
-                            true,
-                        );
-                        captured_watch_html = fetched.watch_html;
-                        match fetched.transcript {
+                        let (tx_res, maybe_html) = if let Some(pre) =
+                            prefetched.as_mut().and_then(|p| p.transcript.take())
+                        {
+                            let html = prefetched
+                                .as_mut()
+                                .and_then(|p| p.watch_html.take())
+                                .and_then(Result::ok);
+                            (pre, html)
+                        } else {
+                            let preferred_lang = env.locale.preferred_caption_lang();
+                            let fetched = fetch_video_transcript_with_watch_html(
+                                agent,
+                                video_id,
+                                preferred_lang,
+                                &env.proxy_setting,
+                                true,
+                            );
+                            (fetched.transcript, fetched.watch_html)
+                        };
+                        captured_watch_html = maybe_html;
+                        match tx_res {
                             Ok(segments) => {
                                 transcript = segments;
-                                if let Err(err) = save_transcript(&conn, video_id, &transcript) {
+                                if let Err(err) = save_transcript(conn, video_id, &transcript) {
                                     let _ =
                                         writeln!(stderr, "note: transcript cache warning: {err}");
                                 }
@@ -171,7 +228,7 @@ fn resolve_video_inspect_report<WErr: Write>(
                                 if matches!(err, CoreError::TranscriptUnavailable(_))
                                     && captured_watch_html.is_some()
                                 {
-                                    let _ = save_transcript(&conn, video_id, &[]);
+                                    let _ = save_transcript(conn, video_id, &[]);
                                 }
                                 let _ = writeln!(
                                     stderr,
@@ -183,61 +240,50 @@ fn resolve_video_inspect_report<WErr: Write>(
                     }
 
                     if need_comments {
-                        match read_youtube_api_key_with_paths(&env.paths) {
-                            Ok(api_key) => {
-                                if let Ok(client) = YouTubeApiClient::new(&agent, &api_key) {
-                                    let ttl = if global.refresh {
-                                        0
-                                    } else {
-                                        DEFAULT_CACHE_TTL_SECS
-                                    };
-                                    let mut sqlite_cache =
-                                        SqliteApiCache::new(&conn).with_ttl_secs(ttl);
-                                    match client.comment_threads_list(
-                                        video_id,
-                                        20,
-                                        &mut sqlite_cache,
-                                    ) {
-                                        Ok((fetched_comments, spend_opt)) => {
-                                            comments = fetched_comments;
-                                            if let Err(err) =
-                                                save_hot_comments(&conn, video_id, &comments)
-                                            {
-                                                let _ = writeln!(
-                                                    stderr,
-                                                    "note: hot comments cache warning: {err}"
-                                                );
-                                            }
-                                            if let Some(ref sp) = spend_opt
-                                                && let Err(err) = record_quota_spend_entry_at(
-                                                    &conn,
-                                                    sp,
-                                                    Utc::now(),
-                                                )
-                                            {
-                                                let _ = writeln!(
-                                                    stderr,
-                                                    "note: quota ledger write warning: {err}"
-                                                );
-                                            }
-                                            "live_api".clone_into(&mut sources.comments_source);
-                                        }
-                                        Err(err) => {
+                        if let Ok(api_key) = session.api_key() {
+                            if let Ok(client) = YouTubeApiClient::new(agent, api_key) {
+                                let ttl = if global.refresh {
+                                    0
+                                } else {
+                                    DEFAULT_CACHE_TTL_SECS
+                                };
+                                let mut sqlite_cache = SqliteApiCache::new(conn).with_ttl_secs(ttl);
+                                match client.comment_threads_list(video_id, 20, &mut sqlite_cache) {
+                                    Ok((fetched_comments, spend_opt)) => {
+                                        comments = fetched_comments;
+                                        if let Err(err) =
+                                            save_hot_comments(conn, video_id, &comments)
+                                        {
                                             let _ = writeln!(
                                                 stderr,
-                                                "note: hot comments unavailable for {video_id}: {err}"
+                                                "note: hot comments cache warning: {err}"
                                             );
-                                            "unavailable".clone_into(&mut sources.comments_source);
                                         }
+                                        if let Some(ref sp) = spend_opt
+                                            && let Err(err) =
+                                                record_quota_spend_entry_at(conn, sp, Utc::now())
+                                        {
+                                            let _ = writeln!(
+                                                stderr,
+                                                "note: quota ledger write warning: {err}"
+                                            );
+                                        }
+                                        "live_api".clone_into(&mut sources.comments_source);
+                                    }
+                                    Err(err) => {
+                                        let _ = writeln!(
+                                            stderr,
+                                            "note: hot comments unavailable for {video_id}: {err}"
+                                        );
+                                        "unavailable".clone_into(&mut sources.comments_source);
                                     }
                                 }
                             }
-                            Err(_) => {
-                                let _ = writeln!(
-                                    stderr,
-                                    "note: skipping live hot comments for {video_id} (no YouTube API key configured)"
-                                );
-                            }
+                        } else {
+                            let _ = writeln!(
+                                stderr,
+                                "note: skipping live hot comments for {video_id} (no YouTube API key configured)"
+                            );
                         }
                     }
                 }
@@ -252,7 +298,7 @@ fn resolve_video_inspect_report<WErr: Write>(
     let mut forensics = if global.refresh {
         None
     } else {
-        get_video_forensics_ext(&conn, video_id)
+        get_video_forensics_ext(conn, video_id)
             .map_err(|e| CliError::Runtime(format!("SQLite forensics lookup failed: {e}")))?
     };
 
@@ -262,16 +308,29 @@ fn resolve_video_inspect_report<WErr: Write>(
             .as_ref()
             .is_some_and(|f| !f.sponsor_segments.is_empty());
     } else if !global.offline && opts.fetch_missing_enrichment && opts.include_forensics {
-        match build_proxied_agent(&env.proxy_setting) {
+        match session.agent() {
             Ok(agent) => {
-                let watch_signals = match captured_watch_html.take() {
-                    Some(html) => Some(extract_watch_page_signals_from_html(
-                        &html,
-                        Some(outlier.duration_sec),
-                    )),
-                    None => {
-                        match fetch_watch_page_html_from_base(&agent, YOUTUBE_WATCH_BASE, video_id)
-                        {
+                let pre_sb = prefetched.as_mut().and_then(|p| p.sponsor_segments.take());
+                let pre_html = prefetched.as_mut().and_then(|p| p.watch_html.take());
+
+                let (watch_signals, sponsor_segments) = match (captured_watch_html.take(), pre_html)
+                {
+                    (Some(html), _) => {
+                        let sb = if opts.include_sponsorblock {
+                            pre_sb.unwrap_or_else(|| fetch_sponsor_segments(agent, video_id))
+                        } else {
+                            Vec::new()
+                        };
+                        (
+                            Some(extract_watch_page_signals_from_html(
+                                &html,
+                                Some(outlier.duration_sec),
+                            )),
+                            sb,
+                        )
+                    }
+                    (None, Some(html_res)) => {
+                        let sig = match html_res {
                             Ok(html) => Some(extract_watch_page_signals_from_html(
                                 &html,
                                 Some(outlier.duration_sec),
@@ -283,13 +342,52 @@ fn resolve_video_inspect_report<WErr: Write>(
                                 );
                                 None
                             }
-                        }
+                        };
+                        let sb = if opts.include_sponsorblock {
+                            pre_sb.unwrap_or_else(|| fetch_sponsor_segments(agent, video_id))
+                        } else {
+                            Vec::new()
+                        };
+                        (sig, sb)
                     }
-                };
-                let sponsor_segments = if opts.include_sponsorblock {
-                    fetch_sponsor_segments(&agent, video_id)
-                } else {
-                    Vec::new()
+                    (None, None) => {
+                        let want_sb = opts.include_sponsorblock && pre_sb.is_none();
+                        let (html_res, sb) = if want_sb {
+                            std::thread::scope(|scope| {
+                                let sb_job =
+                                    scope.spawn(|| fetch_sponsor_segments(agent, video_id));
+                                let h = fetch_watch_page_html_from_base(
+                                    agent,
+                                    YOUTUBE_WATCH_BASE,
+                                    video_id,
+                                );
+                                (h, sb_job.join().unwrap_or_default())
+                            })
+                        } else {
+                            (
+                                fetch_watch_page_html_from_base(
+                                    agent,
+                                    YOUTUBE_WATCH_BASE,
+                                    video_id,
+                                ),
+                                pre_sb.unwrap_or_default(),
+                            )
+                        };
+                        let sig = match html_res {
+                            Ok(html) => Some(extract_watch_page_signals_from_html(
+                                &html,
+                                Some(outlier.duration_sec),
+                            )),
+                            Err(err) => {
+                                let _ = writeln!(
+                                    stderr,
+                                    "note: watch-page retention fetch degraded for {video_id}: {err}"
+                                );
+                                None
+                            }
+                        };
+                        (sig, sb)
+                    }
                 };
                 let built = build_video_forensics_ext(
                     &outlier,
@@ -299,7 +397,7 @@ fn resolve_video_inspect_report<WErr: Write>(
                     sponsor_segments,
                     Utc::now().timestamp(),
                 );
-                let _ = upsert_video_forensics_ext(&conn, &built);
+                let _ = upsert_video_forensics_ext(conn, &built);
                 sources.forensics_source = if built.heatmap.is_some() {
                     "live_watch_page".to_owned()
                 } else {
@@ -314,7 +412,7 @@ fn resolve_video_inspect_report<WErr: Write>(
         }
     }
 
-    let study_note = get_video_study_note(&conn, video_id)
+    let study_note = get_video_study_note(conn, video_id)
         .map_err(|e| CliError::Runtime(format!("SQLite study note lookup failed: {e}")))?;
 
     let mats = TeardownMaterials {
@@ -332,6 +430,127 @@ fn resolve_video_inspect_report<WErr: Write>(
         sources,
         Utc::now().timestamp(),
     ))
+}
+
+/// Resolves `1..=5` video inspect reports sharing a single SQLite connection, API key lookup,
+/// and keep-alive `ureq::Agent`, parallelizing uncached watch-HTML / timedtext / SponsorBlock
+/// fetches across videos via `std::thread::scope` (zero Tokio).
+fn resolve_video_inspect_reports_batch<WErr: Write>(
+    env: &RuntimeEnv,
+    global: &GlobalOptions,
+    video_ids: &[String],
+    opts: &InspectOptions,
+    stderr: &mut WErr,
+) -> Result<Vec<VideoInspectReport>, CliError> {
+    let session = CliForensicsSession::open(env)?;
+    let mut prefetched_map: HashMap<String, PrefetchedZeroQuotaSignals> = HashMap::new();
+
+    if !global.offline
+        && opts.fetch_missing_enrichment
+        && video_ids.len() > 1
+        && (opts.include_transcript || opts.include_forensics)
+        && let Ok(agent) = session.agent()
+    {
+        let mut jobs: Vec<(String, bool, bool, bool)> = Vec::new();
+        for vid in video_ids {
+            let has_transcript = !global.refresh
+                && load_cached_teardown_record(&session.conn, vid)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|r| r.transcript.is_some());
+            let has_forensics = !global.refresh
+                && get_video_forensics_ext(&session.conn, vid)
+                    .ok()
+                    .flatten()
+                    .is_some();
+            let want_transcript = opts.include_transcript && !has_transcript;
+            let want_forensics = opts.include_forensics && !has_forensics;
+            let want_sponsorblock = want_forensics && opts.include_sponsorblock;
+            if want_transcript || want_forensics {
+                jobs.push((
+                    vid.clone(),
+                    want_transcript,
+                    want_forensics,
+                    want_sponsorblock,
+                ));
+            }
+        }
+
+        if jobs.len() > 1 {
+            let pref_lang = env.locale.preferred_caption_lang();
+            let proxy_str = env.proxy_setting.as_str();
+            let out_mutex: Mutex<Vec<(String, PrefetchedZeroQuotaSignals)>> =
+                Mutex::new(Vec::with_capacity(jobs.len()));
+
+            std::thread::scope(|scope| {
+                for (vid, want_transcript, want_forensics, want_sponsorblock) in &jobs {
+                    let out_ref = &out_mutex;
+                    scope.spawn(move || {
+                        let sb_opt = want_sponsorblock.then(|| fetch_sponsor_segments(agent, vid));
+                        let (tx_opt, html_opt) = if *want_transcript {
+                            let res = fetch_video_transcript_with_watch_html(
+                                agent,
+                                vid,
+                                pref_lang,
+                                proxy_str,
+                                *want_forensics,
+                            );
+                            (Some(res.transcript), res.watch_html.map(Ok))
+                        } else if *want_forensics {
+                            (
+                                None,
+                                Some(fetch_watch_page_html_from_base(
+                                    agent,
+                                    YOUTUBE_WATCH_BASE,
+                                    vid,
+                                )),
+                            )
+                        } else {
+                            (None, None)
+                        };
+                        let mut guard = out_ref
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        guard.push((
+                            vid.clone(),
+                            PrefetchedZeroQuotaSignals {
+                                transcript: tx_opt,
+                                watch_html: html_opt,
+                                sponsor_segments: sb_opt,
+                            },
+                        ));
+                    });
+                }
+            });
+
+            for (vid, sigs) in out_mutex
+                .into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+            {
+                prefetched_map.insert(vid, sigs);
+            }
+        }
+    }
+
+    let mut reports = Vec::with_capacity(video_ids.len());
+    for vid in video_ids {
+        let pre = prefetched_map.remove(vid);
+        reports.push(resolve_video_inspect_report_in_session(
+            &session, global, vid, opts, pre, stderr,
+        )?);
+    }
+    Ok(reports)
+}
+
+fn resolve_video_inspect_report<WErr: Write>(
+    env: &RuntimeEnv,
+    global: &GlobalOptions,
+    video_id: &str,
+    opts: &InspectOptions,
+    stderr: &mut WErr,
+) -> Result<VideoInspectReport, CliError> {
+    let session = CliForensicsSession::open(env)?;
+    resolve_video_inspect_report_in_session(&session, global, video_id, opts, None, stderr)
 }
 
 pub(super) fn run_dossier<WOut: Write, WErr: Write>(
@@ -356,9 +575,9 @@ pub(super) fn run_dossier<WOut: Write, WErr: Write>(
         )));
     }
 
-    let mut inputs = Vec::with_capacity(video_ids.len());
-    for vid in &video_ids {
-        let report = resolve_video_inspect_report(&env, global, vid, opts, stderr)?;
+    let reports = resolve_video_inspect_reports_batch(&env, global, &video_ids, opts, stderr)?;
+    let mut inputs = Vec::with_capacity(reports.len());
+    for report in reports {
         let mats = if report.hot_comments.is_empty() && report.transcript.is_empty() {
             None
         } else {
@@ -525,9 +744,9 @@ pub(super) fn run_compare<WOut: Write, WErr: Write>(
         fetch_missing_enrichment: global.refresh,
     };
 
-    let mut inputs = Vec::with_capacity(video_ids.len());
-    for vid in &video_ids {
-        let report = resolve_video_inspect_report(&env, global, vid, &opts, stderr)?;
+    let reports = resolve_video_inspect_reports_batch(&env, global, &video_ids, &opts, stderr)?;
+    let mut inputs = Vec::with_capacity(reports.len());
+    for report in reports {
         let mats = if report.hot_comments.is_empty() && report.transcript.is_empty() {
             None
         } else {

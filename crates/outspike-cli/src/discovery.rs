@@ -15,7 +15,7 @@ use outspike_core::{
         UNLIMITED_MAX_SUBS, VideoOutlier, WatchlistDurationMode,
     },
     niche_presets::effective_pack_for_mode,
-    scoring::{apply_local_filters, sort_outliers},
+    scoring::{apply_local_filters, contains_case_insensitive_fast, sort_outliers},
     youtube_api::{
         build_proxied_agent, fast_scan_watchlist_rss, refresh_watchlist_channels,
         run_four_stage_funnel_with_params,
@@ -24,10 +24,10 @@ use outspike_core::{
 use outspike_storage::{
     db::{
         SqliteApiCache, commit_non_discovery_results, commit_scan_results_for_mode,
-        list_all_cached_outliers, list_cached_outliers_for_mode, list_channel_dna_profiles,
-        list_hidden_video_ids, list_niche_packs, list_watched_channels,
-        load_cached_pack_outliers_at, open_db, search_swipe_atoms, search_video_study_notes,
-        sync_watched_channels_resolving_stubs,
+        list_all_cached_outliers, list_cached_outliers_for_channels, list_cached_outliers_for_mode,
+        list_channel_dna_uploads_for_channels, list_hidden_video_ids, list_niche_packs,
+        list_watched_channels, load_cached_pack_outliers_at, open_db, search_swipe_atoms,
+        search_video_study_notes, sync_watched_channels_resolving_stubs,
     },
     secrets::read_youtube_api_key_with_paths,
 };
@@ -102,23 +102,19 @@ pub(super) fn run_watchlist_hot<WOut: Write, WErr: Write>(
         )));
     }
 
-    let target_ids: HashSet<&str> = targets.iter().map(|c| c.channel_id.as_str()).collect();
+    let target_id_vec: Vec<String> = targets.iter().map(|c| c.channel_id.clone()).collect();
 
-    // Gather locally cached videos for these tracked channels (`saved_outliers` first, then Creator Lab fallback).
+    // Gather locally cached videos strictly for these tracked channels via `idx_saved_outliers_channel`
+    // and primary-key `channel_dna_profiles(channel_id)`, skipping stale preloads on `--refresh`.
     let mut by_video_id: HashMap<String, Arc<VideoOutlier>> = HashMap::new();
-    for item in list_all_cached_outliers(&conn)
-        .map_err(|e| CliError::Runtime(format!("failed to read cached outliers: {e}")))?
-    {
-        if target_ids.contains(item.channel_id.as_str()) {
+    if !global.refresh {
+        for item in list_cached_outliers_for_channels(&conn, &target_id_vec)
+            .map_err(|e| CliError::Runtime(format!("failed to read cached outliers: {e}")))?
+        {
             by_video_id.entry(item.video_id.clone()).or_insert(item);
         }
-    }
-    if let Ok(profiles) = list_channel_dna_profiles(&conn) {
-        for prof in profiles {
-            if !target_ids.contains(prof.channel_id.as_str()) {
-                continue;
-            }
-            for upload in prof.recent_uploads {
+        if let Ok(uploads) = list_channel_dna_uploads_for_channels(&conn, &target_id_vec) {
+            for upload in uploads {
                 by_video_id
                     .entry(upload.video_id.clone())
                     .or_insert_with(|| Arc::new(upload));
@@ -241,7 +237,7 @@ pub(super) fn run_watchlist_hot<WOut: Write, WErr: Write>(
     sort_outliers(&mut filtered, params.sort);
     filtered.truncate(params.limit);
 
-    let videos: Vec<VideoOutlier> = filtered.into_iter().map(|a| (*a).clone()).collect();
+    let videos: Vec<VideoOutlier> = filtered.into_iter().map(Arc::unwrap_or_clone).collect();
     let report = WatchlistHotReport {
         platform: PLATFORM_YOUTUBE.to_owned(),
         data_source,
@@ -355,7 +351,11 @@ pub(super) fn run_scan<WOut: Write>(
         };
 
         if fallback_pool.is_empty() {
-            let needle = cmd.target.to_ascii_lowercase();
+            let needle = if cmd.target.is_ascii() {
+                cmd.target.to_ascii_lowercase()
+            } else {
+                cmd.target.to_lowercase()
+            };
             let candidates = if target_kind == "pack" {
                 list_cached_outliers_for_mode(&conn, cmd.mode)
             } else {
@@ -369,9 +369,9 @@ pub(super) fn run_scan<WOut: Write>(
                         v.pack_id.eq_ignore_ascii_case(&pack.id)
                     } else {
                         v.pack_id.eq_ignore_ascii_case(&pack.id)
-                            || v.matched_query.to_ascii_lowercase().contains(&needle)
-                            || v.title.to_ascii_lowercase().contains(&needle)
-                            || v.channel_title.to_ascii_lowercase().contains(&needle)
+                            || contains_case_insensitive_fast(&v.matched_query, &needle)
+                            || contains_case_insensitive_fast(&v.title, &needle)
+                            || contains_case_insensitive_fast(&v.channel_title, &needle)
                     }
                 })
                 .collect();
@@ -411,6 +411,7 @@ pub(super) fn run_scan<WOut: Write>(
             .map_err(|e| CliError::Runtime(format!("failed to persist scan results: {e}")))?;
         let spent_units: u32 = spends.iter().map(|s| s.units).sum();
         let filtered = apply_local_filters(&scanned, &filters);
+        drop(scanned);
         let src = if global.refresh {
             "live_refresh"
         } else {
@@ -427,7 +428,7 @@ pub(super) fn run_scan<WOut: Write>(
         result_arcs.retain(|v| !hidden_ids.contains(&v.video_id));
     }
     result_arcs.truncate(cmd.limit);
-    let videos: Vec<VideoOutlier> = result_arcs.into_iter().map(|a| (*a).clone()).collect();
+    let videos: Vec<VideoOutlier> = result_arcs.into_iter().map(Arc::unwrap_or_clone).collect();
     let report = ScanDiscoveryReport {
         platform: PLATFORM_YOUTUBE.to_owned(),
         target_input: cmd.target.to_owned(),
@@ -467,6 +468,7 @@ pub(super) fn run_atoms_search<WOut: Write>(
         .unwrap_or_default()
         .into_iter()
         .collect();
+    let fetch_limit = params.limit.saturating_add(hidden_ids.len());
 
     let (mut atoms, mut study_notes) = match scope {
         AtomSearchScope::All => {
@@ -475,14 +477,14 @@ pub(super) fn run_atoms_search<WOut: Write>(
                 params.status,
                 params.tag,
                 params.query,
-                params.limit,
+                fetch_limit,
             )
             .map_err(|e| CliError::Runtime(format!("study note search failed: {e}")))?;
             // If user filtered explicitly by workflow --status without --kind, focus on study notes.
             let atoms = if params.status.is_some() {
                 Vec::new()
             } else {
-                search_swipe_atoms(&conn, None, params.tag, params.query, params.limit)
+                search_swipe_atoms(&conn, None, params.tag, params.query, fetch_limit)
                     .map_err(|e| CliError::Runtime(format!("swipe_atoms search failed: {e}")))?
             };
             (atoms, notes)
@@ -493,7 +495,7 @@ pub(super) fn run_atoms_search<WOut: Write>(
                 params.status,
                 params.tag,
                 params.query,
-                params.limit,
+                fetch_limit,
             )
             .map_err(|e| CliError::Runtime(format!("study note search failed: {e}")))?;
             (Vec::new(), notes)
@@ -504,7 +506,7 @@ pub(super) fn run_atoms_search<WOut: Write>(
                 Some(atom_kind),
                 params.tag,
                 params.query,
-                params.limit,
+                fetch_limit,
             )
             .map_err(|e| CliError::Runtime(format!("swipe_atoms search failed: {e}")))?;
             (atoms, Vec::new())
@@ -518,6 +520,8 @@ pub(super) fn run_atoms_search<WOut: Write>(
                 .as_deref()
                 .is_none_or(|vid| !hidden_ids.contains(vid))
         });
+        study_notes.truncate(params.limit);
+        atoms.truncate(params.limit);
     }
 
     let report = AtomSearchReport {

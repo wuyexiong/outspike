@@ -8,9 +8,8 @@ use outspike_core::{
         render_atom_search_markdown, render_channel_dna_markdown, render_comparison_brief_markdown,
         render_scan_discovery_markdown, render_story_blueprint_markdown,
         render_video_inspect_markdown, render_watchlist_hot_markdown,
-        serialize_comparison_brief_json,
     },
-    dossier::{SourceDossier, render_source_dossier_markdown, serialize_source_dossier_json},
+    dossier::{SourceDossier, render_source_dossier_markdown},
     i18n::Locale,
 };
 use std::io::Write;
@@ -90,6 +89,26 @@ fn write_raw<WOut: Write>(stdout: &mut WOut, content: &str) -> Result<(), CliErr
     }
 }
 
+fn write_pretty_json_streaming<T: serde::Serialize, WOut: Write>(
+    payload: &T,
+    stdout: &mut WOut,
+) -> Result<(), CliError> {
+    let mut buffered = std::io::BufWriter::with_capacity(64 * 1024, stdout);
+    if let Err(err) = serde_json::to_writer_pretty(&mut buffered, payload) {
+        if err.io_error_kind() == Some(std::io::ErrorKind::BrokenPipe) {
+            return Ok(());
+        }
+        return Err(CliError::Runtime(format!(
+            "JSON serialization failed: {err}"
+        )));
+    }
+    match buffered.write_all(b"\n").and_then(|()| buffered.flush()) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(CliError::Runtime(format!("stdout write failed: {err}"))),
+    }
+}
+
 fn write_formatted<T, WOut, F>(
     payload: &T,
     format: OutputFormat,
@@ -102,12 +121,7 @@ where
     F: FnOnce(&T) -> String,
 {
     match format {
-        OutputFormat::Json => {
-            let mut body = serde_json::to_string_pretty(payload)
-                .map_err(|e| CliError::Runtime(format!("JSON serialization failed: {e}")))?;
-            body.push('\n');
-            write_raw(stdout, &body)
-        }
+        OutputFormat::Json => write_pretty_json_streaming(payload, stdout),
         OutputFormat::Markdown => {
             let md = render_md(payload);
             write_raw(stdout, &md)
@@ -152,17 +166,9 @@ pub(super) fn write_source_dossier<WOut: Write>(
     locale: Locale,
     stdout: &mut WOut,
 ) -> Result<(), CliError> {
-    match format {
-        OutputFormat::Json => {
-            let json = serialize_source_dossier_json(dossier)
-                .map_err(|e| CliError::Runtime(e.to_string()))?;
-            write_raw(stdout, &json)
-        }
-        OutputFormat::Markdown => {
-            let md = render_source_dossier_markdown(dossier, locale);
-            write_raw(stdout, &md)
-        }
-    }
+    write_formatted(dossier, format, stdout, |d| {
+        render_source_dossier_markdown(d, locale)
+    })
 }
 
 pub(super) fn write_video_inspect<WOut: Write>(
@@ -211,17 +217,9 @@ pub(super) fn write_comparison_brief<WOut: Write>(
         return write_raw(stdout, &prompt);
     }
 
-    match format {
-        OutputFormat::Json => {
-            let json = serialize_comparison_brief_json(brief)
-                .map_err(|e| CliError::Runtime(e.to_string()))?;
-            write_raw(stdout, &json)
-        }
-        OutputFormat::Markdown => {
-            let md = render_comparison_brief_markdown(brief, locale);
-            write_raw(stdout, &md)
-        }
-    }
+    write_formatted(brief, format, stdout, |b| {
+        render_comparison_brief_markdown(b, locale)
+    })
 }
 
 pub(super) fn write_atom_search<WOut: Write>(
