@@ -362,7 +362,7 @@ pub fn list_channel_dna_profiles(conn: &Connection) -> StorageResult<Vec<Channel
     Ok(out)
 }
 
-/// Loads only `recent_uploads_json` for a specific set of `channel_id`s by PRIMARY KEY,
+/// Loads only `recent_uploads_json` for a specific set of `channel_id`s (or `@handle` stubs),
 /// avoiding full-table `channel_dna_profiles` deserialization in `watchlist hot`.
 pub fn list_channel_dna_uploads_for_channels(
     conn: &Connection,
@@ -372,26 +372,39 @@ pub fn list_channel_dna_uploads_for_channels(
         return Ok(Vec::new());
     }
     let bookmarked_ids = super::load_bookmarked_video_ids(conn)?;
-    let mut stmt = conn.prepare_cached(
+    let mut id_stmt = conn.prepare_cached(
         "SELECT recent_uploads_json FROM channel_dna_profiles WHERE channel_id = ?1",
     )?;
+    let mut handle_stmt = conn.prepare_cached(
+        "SELECT recent_uploads_json FROM channel_dna_profiles WHERE LOWER(channel_handle) = ?1",
+    )?;
     let mut out = Vec::new();
-    let mut seen_cids = std::collections::HashSet::with_capacity(channel_ids.len());
+    let mut seen_channel_keys = std::collections::HashSet::with_capacity(channel_ids.len());
+    let mut seen_video_ids = std::collections::HashSet::new();
     for raw_cid in channel_ids {
         let cid = raw_cid.trim();
-        if cid.is_empty() || !seen_cids.insert(cid) {
+        if cid.is_empty() || !seen_channel_keys.insert(cid.to_ascii_lowercase()) {
             continue;
         }
-        if let Some(raw_uploads) = stmt
-            .query_row(params![cid], |r| r.get::<_, String>(0))
-            .optional()?
-            && let Ok(mut uploads) =
+        let maybe_raw = if cid.starts_with('@') {
+            handle_stmt
+                .query_row(params![cid.to_ascii_lowercase()], |r| r.get::<_, String>(0))
+                .optional()?
+        } else {
+            id_stmt
+                .query_row(params![cid], |r| r.get::<_, String>(0))
+                .optional()?
+        };
+        if let Some(raw_uploads) = maybe_raw
+            && let Ok(uploads) =
                 serde_json::from_str::<Vec<outspike_core::models::VideoOutlier>>(&raw_uploads)
         {
-            for item in &mut uploads {
-                item.is_bookmarked = bookmarked_ids.contains(&item.video_id);
+            for mut item in uploads {
+                if seen_video_ids.insert(item.video_id.clone()) {
+                    item.is_bookmarked = bookmarked_ids.contains(&item.video_id);
+                    out.push(item);
+                }
             }
-            out.extend(uploads);
         }
     }
     Ok(out)

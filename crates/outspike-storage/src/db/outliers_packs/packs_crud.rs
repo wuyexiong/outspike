@@ -63,7 +63,7 @@ pub fn seed_builtin_niche_packs(conn: &Connection) -> StorageResult<usize> {
 
 /// Force-resets all 9 built-in Niche Packs back to factory defaults while keeping custom packs untouched.
 pub fn reset_builtin_niche_packs(conn: &Connection) -> StorageResult<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = crate::db::begin_immediate_tx(conn)?;
     let packs = builtin_niche_packs();
     for pack in &packs {
         let queries_json = serde_json::to_string(&pack.queries)?;
@@ -421,6 +421,8 @@ pub fn delete_custom_niche_pack(conn: &Connection, pack_id: &str) -> StorageResu
             let exact_key = format!("pack_outliers:{pack_id}");
             let prefix_lo = format!("pack_outliers:{pack_id}:");
             let prefix_hi = format!("pack_outliers:{pack_id};");
+            let raw_prefix_lo = format!("{pack_id}:");
+            let raw_prefix_hi = format!("{pack_id};");
             conn.execute(
                 "DELETE FROM api_cache
                  WHERE cache_key = ?1 OR (cache_key >= ?2 AND cache_key < ?3)",
@@ -429,8 +431,18 @@ pub fn delete_custom_niche_pack(conn: &Connection, pack_id: &str) -> StorageResu
             conn.execute(
                 "DELETE FROM saved_outliers
                  WHERE is_bookmarked = 0
-                   AND (last_pack_id = ?1 OR last_pack_id = ?2 OR (last_pack_id >= ?3 AND last_pack_id < ?4))",
-                params![pack_id, exact_key, prefix_lo, prefix_hi],
+                   AND (last_pack_id = ?1
+                        OR (last_pack_id >= ?2 AND last_pack_id < ?3)
+                        OR last_pack_id = ?4
+                        OR (last_pack_id >= ?5 AND last_pack_id < ?6))",
+                params![
+                    pack_id,
+                    raw_prefix_lo,
+                    raw_prefix_hi,
+                    exact_key,
+                    prefix_lo,
+                    prefix_hi
+                ],
             )?;
         }
         Ok(deleted > 0)

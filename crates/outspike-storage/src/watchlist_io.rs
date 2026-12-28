@@ -137,6 +137,15 @@ pub(super) fn validate_group_name(raw: &str) -> StorageResult<String> {
             "Watchlist group name must not contain Unicode emoji (Zero-Emoji policy).".to_owned(),
         ));
     }
+    if trimmed
+        .chars()
+        .any(|c| matches!(c, '\r' | '\n' | '[' | ']') || c.is_control())
+    {
+        return Err(StorageError::Validation(
+            "Watchlist group name must not contain control characters or '[' / ']' brackets."
+                .to_owned(),
+        ));
+    }
     Ok(trimmed.to_owned())
 }
 

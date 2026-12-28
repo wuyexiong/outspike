@@ -125,6 +125,9 @@ fn prepare_outlier_payload_preserving_discovery(
         merged.views_to_subs =
             outspike_core::scoring::round2(merged.views as f64 / merged.subs as f64);
     }
+    if merged.channel_video_count == 0 && existing.channel_video_count > 0 {
+        merged.channel_video_count = existing.channel_video_count;
+    }
     if existing.recent_uploads.len() > merged.recent_uploads.len() && existing.median_views > 0 {
         merged.median_views = existing.median_views;
         merged.recent_longform_count = existing.recent_longform_count;
@@ -133,6 +136,38 @@ fn prepare_outlier_payload_preserving_discovery(
         merged.outlier_multiplier = outspike_core::scoring::round2(
             merged.views as f64 / merged.median_views.max(100) as f64,
         );
+        let ref_utc = outspike_core::scoring::derive_snapshot_reference_utc(
+            &merged.published_at,
+            merged.effective_age_hours(),
+        )
+        .unwrap_or_else(Utc::now);
+        let cand_vph = if merged.views == 0 {
+            0.0
+        } else {
+            merged.views as f64
+                / merged
+                    .effective_age_hours()
+                    .max(outspike_core::scoring::MIN_VELOCITY_AGE_HOURS)
+        };
+        merged.velocity_multiplier = outspike_core::scoring::compute_velocity_multiplier(
+            &merged.video_id,
+            cand_vph,
+            &merged.recent_uploads,
+            180,
+            ref_utc,
+            merged.outlier_multiplier,
+        );
+    }
+    let recomputed_eff =
+        outspike_core::scoring::round2(merged.outlier_multiplier.max(merged.views_to_subs * 1.15));
+    if recomputed_eff > 0.0 {
+        merged.effective_outlier_score = recomputed_eff;
+        merged.teardown_priority_score =
+            if merged.content_style == outspike_core::models::ContentStyle::Teardown {
+                outspike_core::scoring::round2(recomputed_eff * 1.15)
+            } else {
+                recomputed_eff
+            };
     }
 
     let resolved_last_pack = prev_last_pack
@@ -432,35 +467,50 @@ pub fn list_all_cached_outliers(conn: &Connection) -> StorageResult<Vec<Arc<Vide
     Ok(entries.into_iter().map(|e| e.outlier).collect())
 }
 
-/// Lists cached outliers belonging to a specific set of `channel_id`s via `idx_saved_outliers_channel`,
-/// avoiding full-table JSON deserialization in `watchlist hot`.
+/// Lists cached outliers belonging to a specific set of `channel_id`s (or `@handle` stubs) via
+/// `idx_saved_outliers_channel` (with handle fallback for unresolved `@handle` watchlist entries).
 pub fn list_cached_outliers_for_channels(
     conn: &Connection,
     channel_ids: &[String],
 ) -> StorageResult<Vec<Arc<VideoOutlier>>> {
+    fn map_saved_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<(String, i64)> {
+        Ok((r.get(0)?, r.get(1)?))
+    }
+
     if channel_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let mut stmt = conn.prepare_cached(
+    let mut id_stmt = conn.prepare_cached(
         "SELECT payload_json, is_bookmarked FROM saved_outliers
          WHERE channel_id = ?1
          ORDER BY updated_at_unix DESC, video_id ASC",
     )?;
+    let mut handle_stmt = conn.prepare_cached(
+        "SELECT payload_json, is_bookmarked FROM saved_outliers
+         WHERE LOWER(json_extract(payload_json, '$.channel_handle')) = ?1
+         ORDER BY updated_at_unix DESC, video_id ASC",
+    )?;
+
     let mut list = Vec::new();
-    let mut seen_cids = std::collections::HashSet::with_capacity(channel_ids.len());
+    let mut seen_channel_keys = std::collections::HashSet::with_capacity(channel_ids.len());
+    let mut seen_video_ids = std::collections::HashSet::new();
     for raw_cid in channel_ids {
         let cid = raw_cid.trim();
-        if cid.is_empty() || !seen_cids.insert(cid) {
+        if cid.is_empty() || !seen_channel_keys.insert(cid.to_ascii_lowercase()) {
             continue;
         }
-        let rows = stmt.query_map(params![cid], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-        })?;
+        let rows = if cid.starts_with('@') {
+            handle_stmt.query_map(params![cid.to_ascii_lowercase()], map_saved_row)?
+        } else {
+            id_stmt.query_map(params![cid], map_saved_row)?
+        };
         for r in rows {
             let (raw, bookmarked_int) = r?;
             let mut parsed: VideoOutlier = serde_json::from_str(&raw)?;
             parsed.is_bookmarked = bookmarked_int != 0;
-            list.push(Arc::new(parsed));
+            if seen_video_ids.insert(parsed.video_id.clone()) {
+                list.push(Arc::new(parsed));
+            }
         }
     }
     Ok(list)

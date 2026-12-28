@@ -341,3 +341,161 @@ fn open_db_heals_stale_uncustomized_builtin_pack_seeds_even_when_user_version_ma
     assert_eq!(tech.fresh_queries, vec!["custom_ai_seed".to_owned()]);
     Ok(())
 }
+
+#[test]
+fn custom_pack_delete_purges_parameterized_last_pack_id_outliers_and_builtin_heal_checks_all_packs()
+-> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+    paths.ensure_dirs()?;
+    let conn = open_db(&paths.sqlite_db_path())?;
+
+    // 1. Create custom pack `coffee_roasting` and commit unprefixed parameterized `cache_pack_key`
+    let custom_pack = outspike_core::models::NichePack {
+        id: "coffee_roasting".to_owned(),
+        name_en: "Coffee Roasting".to_owned(),
+        name_zh: "咖啡烘焙".to_owned(),
+        icon: "Flame".to_owned(),
+        queries: vec!["home coffee roasting".to_owned()],
+        fresh_queries: vec!["espresso workflow".to_owned()],
+        default_lang: "en".to_owned(),
+        default_max_subs: 30_000,
+        is_builtin: false,
+        is_pinned: true,
+        sort_order: 250,
+        ..outspike_core::models::NichePack::default()
+    };
+    outspike_storage::db::upsert_custom_niche_pack(&conn, &custom_pack)?;
+
+    let mut unbookmarked = make_discovery_outlier("vid_coffee_unbm", 90_000);
+    unbookmarked.pack_id = "coffee_roasting".to_owned();
+    let mut bookmarked = make_discovery_outlier("vid_coffee_bm", 120_000);
+    bookmarked.pack_id = "coffee_roasting".to_owned();
+    bookmarked.is_bookmarked = true;
+
+    let cache_pack_key =
+        "coffee_roasting:outlier:90d:md180:s30000:v15000:m35:vs30:o_relevance:q_abc123";
+    outspike_storage::db::commit_scan_results_for_mode(
+        &conn,
+        cache_pack_key,
+        RadarMode::Outlier,
+        &[Arc::new(unbookmarked), Arc::new(bookmarked)],
+        &[],
+    )?;
+
+    assert!(outspike_storage::db::delete_custom_niche_pack(
+        &conn,
+        "coffee_roasting"
+    )?);
+    assert!(
+        get_cached_outlier_by_id(&conn, "vid_coffee_unbm")?.is_none(),
+        "deleting custom pack must purge unbookmarked rows keyed by `{cache_pack_key}`"
+    );
+    assert!(
+        get_cached_outlier_by_id(&conn, "vid_coffee_bm")?.is_some(),
+        "deleting custom pack must preserve bookmarked rows"
+    );
+
+    // 2. Customizing `indie_saas` must NOT prevent `open_db` from healing stale `biz_finance` seeds
+    conn.execute(
+        "UPDATE niche_packs SET queries_json = '[\"my_indie\"]', seeds_customized = 1 WHERE id = 'indie_saas'",
+        [],
+    )?;
+    conn.execute(
+        "UPDATE niche_packs SET fresh_queries_json = '[\"stale_fin\"]' WHERE id = 'biz_finance' AND seeds_customized = 0",
+        [],
+    )?;
+    drop(conn);
+
+    let reopened = open_db(&paths.sqlite_db_path())?;
+    let fin = outspike_storage::db::get_niche_pack(&reopened, "biz_finance")?
+        .ok_or("biz_finance missing")?;
+    let exp_fin = outspike_core::niche_presets::find_builtin_pack("biz_finance")
+        .ok_or("factory biz_finance missing")?;
+    assert_eq!(fin.fresh_queries, exp_fin.fresh_queries);
+    Ok(())
+}
+
+#[test]
+fn non_discovery_merge_recomputes_velocity_multiplier_and_ensure_dirs_rejects_symlinks()
+-> TestResult {
+    let temp = TempDir::new()?;
+    let paths = AppPaths::from_isolated_root(temp.path());
+    paths.ensure_dirs()?;
+    let conn = open_db(&paths.sqlite_db_path())?;
+
+    let mut disc = make_discovery_outlier("vid_vel_merge", 100_000);
+    disc.published_at = "2026-12-20T00:00:00Z".to_owned();
+    disc.age_hours = 10.0;
+    disc.views_per_hour = 10_000;
+    disc.channel_video_count = 42;
+    disc.median_views = 10_000;
+    disc.recent_uploads = vec![
+        ChannelRecentUpload {
+            video_id: "sib_1".to_owned(),
+            title: "Sibling 1".to_owned(),
+            views: 10_000,
+            duration_sec: 600,
+            published_at: "2026-12-19T14:00:00Z".to_owned(),
+        },
+        ChannelRecentUpload {
+            video_id: "sib_2".to_owned(),
+            title: "Sibling 2".to_owned(),
+            views: 10_000,
+            duration_sec: 600,
+            published_at: "2026-12-19T14:00:00Z".to_owned(),
+        },
+    ];
+    commit_scan_results_at(
+        &conn,
+        "indie_saas",
+        &[Arc::new(disc)],
+        &[],
+        Utc.with_ymd_and_hms(2026, 12, 20, 10, 0, 0)
+            .single()
+            .ok_or("invalid timestamp")?,
+    )?;
+
+    // Simulate a later unbaselined 0-median Watchlist RSS hit updating views to 150_000
+    let mut rss_hit = make_discovery_outlier("vid_vel_merge", 150_000);
+    rss_hit.pack_id = "watchlist_rss".to_owned();
+    rss_hit.published_at = "2026-12-20T00:00:00Z".to_owned();
+    rss_hit.age_hours = 10.0;
+    rss_hit.views_per_hour = 15_000;
+    rss_hit.subs = 0;
+    rss_hit.channel_video_count = 0;
+    rss_hit.median_views = 0;
+    rss_hit.recent_uploads.clear();
+    rss_hit.outlier_multiplier = 1.0;
+    rss_hit.velocity_multiplier = 1.0;
+    rss_hit.effective_outlier_score = 1.0;
+    rss_hit.teardown_priority_score = 1.0;
+
+    commit_non_discovery_results(&conn, "watchlist_rss", &[Arc::new(rss_hit)], &[])?;
+
+    let merged =
+        get_cached_outlier_by_id(&conn, "vid_vel_merge")?.ok_or("merged outlier missing")?;
+    assert_eq!(merged.channel_video_count, 42);
+    assert_eq!(merged.outlier_multiplier, 15.0);
+    assert!(
+        merged.velocity_multiplier > 10.0,
+        "expected recomputed velocity_multiplier > 10.0, got {}",
+        merged.velocity_multiplier
+    );
+    assert!(merged.effective_outlier_score >= 15.0);
+
+    #[cfg(unix)]
+    {
+        let real_target = temp.path().join("real_dir");
+        std::fs::create_dir_all(&real_target)?;
+        let symlink_cfg = temp.path().join("sym_cfg");
+        std::os::unix::fs::symlink(&real_target, &symlink_cfg)?;
+        let bad_paths = AppPaths::from_isolated_root(&symlink_cfg);
+        assert!(
+            bad_paths.ensure_dirs().is_err(),
+            "ensure_dirs must reject symlinked config_dir"
+        );
+    }
+
+    Ok(())
+}

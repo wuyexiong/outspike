@@ -260,41 +260,75 @@ fn target_schema_user_version() -> i32 {
     })
 }
 
-fn expected_indie_saas_seed_jsons() -> &'static (String, String) {
+fn expected_builtin_seed_jsons() -> &'static Vec<(String, String, String)> {
     use std::sync::OnceLock;
-    static EXPECTED: OnceLock<(String, String)> = OnceLock::new();
+    static EXPECTED: OnceLock<Vec<(String, String, String)>> = OnceLock::new();
     EXPECTED.get_or_init(|| {
-        outspike_core::niche_presets::find_builtin_pack(
-            outspike_core::niche_presets::PACK_INDIE_SAAS,
-        )
-        .map_or_else(
-            || ("[]".to_owned(), "[]".to_owned()),
-            |p| {
-                (
-                    serde_json::to_string(&p.queries).unwrap_or_default(),
-                    serde_json::to_string(&p.fresh_queries).unwrap_or_default(),
-                )
-            },
-        )
+        outspike_core::niche_presets::builtin_niche_packs()
+            .into_iter()
+            .map(|p| {
+                let q = serde_json::to_string(&p.queries).unwrap_or_else(|_| "[]".to_owned());
+                let fq =
+                    serde_json::to_string(&p.fresh_queries).unwrap_or_else(|_| "[]".to_owned());
+                (p.id, q, fq)
+            })
+            .collect()
     })
 }
 
-/// Fast single-row primary-key check verifying uncustomized built-in dual-track seeds were not
-/// overwritten by an older binary sharing the SQLite file without resetting `PRAGMA user_version`.
+/// Verifies all 9 built-in Niche Packs exist and that every uncustomized built-in pack's dual-track
+/// seeds match current factory presets (preventing customizing `indie_saas` from masking drift in other packs).
 fn builtin_seeds_in_sync(conn: &Connection) -> bool {
-    use rusqlite::OptionalExtension as _;
-    let (exp_q, exp_f) = expected_indie_saas_seed_jsons();
-    conn.query_row(
-        "SELECT (seeds_customized != 0 OR (queries_json = ?2 AND fresh_queries_json = ?3))
+    use std::collections::HashMap;
+    let expected = expected_builtin_seed_jsons();
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, queries_json, fresh_queries_json, seeds_customized
          FROM niche_packs
-         WHERE id = ?1 AND is_builtin = 1",
-        rusqlite::params![outspike_core::niche_presets::PACK_INDIE_SAAS, exp_q, exp_f],
-        |r| r.get::<_, i64>(0),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .is_some_and(|ok| ok != 0)
+         WHERE is_builtin = 1",
+    ) else {
+        return false;
+    };
+    let Ok(rows) = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, i64>(3)?,
+        ))
+    }) else {
+        return false;
+    };
+
+    let mut by_id: HashMap<String, (String, String, bool)> = HashMap::with_capacity(expected.len());
+    for row in rows {
+        let Ok((id, q, fq, cust)) = row else {
+            return false;
+        };
+        by_id.insert(id, (q, fq, cust != 0));
+    }
+
+    expected.iter().all(|(id, exp_q, exp_fq)| {
+        by_id
+            .get(id)
+            .is_some_and(|(q, fq, customized)| *customized || (q == exp_q && fq == exp_fq))
+    })
+}
+
+fn connection_schema_ready(conn: &Connection, target_ver: i32) -> bool {
+    let current_ver: i32 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap_or(0);
+    if current_ver != target_ver {
+        return false;
+    }
+    let has_core_tables: bool = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('niche_packs', 'saved_outliers', 'hidden_videos')",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .is_ok_and(|cnt| cnt == 3);
+    has_core_tables && builtin_seeds_in_sync(conn)
 }
 
 /// Applies `busy_timeout` BEFORE `journal_mode = WAL`, enables zero-copy `mmap_size` and in-memory
@@ -307,32 +341,23 @@ pub fn init_connection(conn: &Connection) -> StorageResult<()> {
          PRAGMA foreign_keys = ON;
          PRAGMA temp_store = MEMORY;",
     )?;
-    // Set WAL mode, synchronous, cache_size, and 64 MiB mmap_size after busy_timeout is active
-    // (ignore readonly/in-memory errors cleanly).
+    // Apply persistent WAL mode separately so a readonly DB error does not abort per-connection pragmas.
+    let _ = conn.execute_batch("PRAGMA journal_mode = WAL;");
     let _ = conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;
+        "PRAGMA synchronous = NORMAL;
          PRAGMA cache_size = -8000;
          PRAGMA mmap_size = 67108864;",
     );
 
     let target_ver = target_schema_user_version();
-    let current_ver: i32 = conn
-        .query_row("PRAGMA user_version", [], |r| r.get(0))
-        .unwrap_or(0);
-    let has_core_tables: bool = conn
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('niche_packs', 'saved_outliers', 'hidden_videos')",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
-        .is_ok_and(|cnt| cnt == 3);
-
-    if current_ver == target_ver && has_core_tables && builtin_seeds_in_sync(conn) {
+    if connection_schema_ready(conn, target_ver) {
         return Ok(());
     }
 
     let tx = begin_immediate_tx(conn)?;
+    if connection_schema_ready(&tx, target_ver) {
+        return Ok(());
+    }
     // Drop legacy low-selectivity index replaced by partial covering indexes in SCHEMA_REV 5.
     let _ = tx.execute_batch("DROP INDEX IF EXISTS idx_saved_outliers_bookmarked;");
     tx.execute_batch(SCHEMA_SQL)?;

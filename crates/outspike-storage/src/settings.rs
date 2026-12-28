@@ -127,8 +127,8 @@ impl WindowGeometry {
     /// Clamps persisted window bounds to Outspike's minimum `1120 x 640` desktop constraints.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
-        self.width = self.width.max(1120.0);
-        self.height = self.height.max(640.0);
+        self.width = self.width.clamp(1120.0, 8192.0);
+        self.height = self.height.clamp(640.0, 8192.0);
         self.left_sidebar_width = self.left_sidebar_width.clamp(180.0, 360.0);
         self
     }
@@ -208,13 +208,98 @@ impl AppSettings {
 }
 
 /// Loads `AppSettings` from `path`, returning `AppSettings::default()` if the file does not exist yet.
+/// Strips any leading UTF-8 BOM and gracefully defaults individual fields with unknown future enum variants.
 pub fn load_settings_from(path: &Path) -> StorageResult<AppSettings> {
     if !path.exists() {
         return Ok(AppSettings::default());
     }
     let raw = std::fs::read_to_string(path)?;
-    let parsed: AppSettings = serde_json::from_str(&raw)?;
-    Ok(parsed.sanitized())
+    let body = raw.trim_start_matches('\u{FEFF}');
+    let primary_err = match serde_json::from_str::<AppSettings>(body) {
+        Ok(parsed) => return Ok(parsed.sanitized()),
+        Err(err) => err,
+    };
+    let val: serde_json::Value = serde_json::from_str(body)?;
+    let Some(obj) = val.as_object() else {
+        return Err(primary_err.into());
+    };
+    let mut out = AppSettings::default();
+    if let Some(v) = obj.get("proxy_url").and_then(serde_json::Value::as_str) {
+        v.clone_into(&mut out.proxy_url);
+    }
+    if let Some(v) = obj
+        .get("my_channel_handle")
+        .and_then(serde_json::Value::as_str)
+    {
+        v.clone_into(&mut out.my_channel_handle);
+    }
+    if let Some(v) = obj
+        .get("locale")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.locale = v;
+    }
+    if let Some(v) = obj
+        .get("follow_system_locale")
+        .and_then(serde_json::Value::as_bool)
+    {
+        out.follow_system_locale = v;
+    }
+    if let Some(v) = obj
+        .get("previous_locale")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.previous_locale = v;
+    }
+    if let Some(v) = obj
+        .get("theme")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.theme = v;
+    }
+    if let Some(v) = obj.get("theme_dark").and_then(serde_json::Value::as_str) {
+        v.clone_into(&mut out.theme_dark);
+    }
+    if let Some(v) = obj.get("theme_light").and_then(serde_json::Value::as_str) {
+        v.clone_into(&mut out.theme_light);
+    }
+    if let Some(v) = obj
+        .get("ui_radius")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.ui_radius = v;
+    }
+    if let Some(v) = obj
+        .get("ui_scale")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.ui_scale = v;
+    }
+    if let Some(v) = obj
+        .get("app_icon")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.app_icon = v;
+    }
+    if let Some(v) = obj
+        .get("outlier_view_mode")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.outlier_view_mode = v;
+    }
+    if let Some(v) = obj
+        .get("fresh_view_mode")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.fresh_view_mode = v;
+    }
+    if let Some(v) = obj
+        .get("window")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+    {
+        out.window = v;
+    }
+    Ok(out.sanitized())
 }
 
 /// Atomically writes `AppSettings` to `path` via temporary file + rename (`AtomicWriteFile`).

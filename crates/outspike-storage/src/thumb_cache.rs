@@ -36,9 +36,44 @@ fn validate_http_image_url(raw_url: &str, label: &str) -> StorageResult<()> {
     Ok(())
 }
 
+fn with_path_singleflight<T>(dst: &Path, f: impl FnOnce() -> T) -> T {
+    use std::collections::HashMap;
+    use std::sync::LazyLock;
+
+    static IN_FLIGHT: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    let path_lock = {
+        let mut table = IN_FLIGHT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(
+            table
+                .entry(dst.to_path_buf())
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
+    };
+
+    let path_guard = path_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let out = f();
+    drop(path_guard);
+
+    let mut table = IN_FLIGHT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // `table` holds 1 strong ref and `path_lock` holds 1 strong ref -> no waiters queued
+    if Arc::strong_count(&path_lock) <= 2 {
+        table.remove(dst);
+    }
+    out
+}
+
 /// Downloads a single video thumbnail through the proxied `ureq::Agent` and commits it atomically
 /// to `<thumb_dir>/<video_id>.jpg`, returning its local `PathBuf`.
-/// Returns immediately without network I/O if a non-empty cached file already exists.
+/// Returns immediately without network I/O if a non-empty cached file already exists, and coalesces
+/// concurrent duplicate requests targeting the same destination file.
 pub fn fetch_or_cache_thumbnail(
     agent: &Agent,
     thumb_dir: &Path,
@@ -60,46 +95,56 @@ pub fn fetch_or_cache_thumbnail(
 
     validate_http_image_url(thumbnail_url, "Thumbnail")?;
 
-    let resp = agent
-        .get(thumbnail_url)
-        .header("Accept", "image/jpeg,image/webp,image/*,*/*;q=0.8")
-        .call()
-        .map_err(|e| StorageError::ThumbnailDownload {
-            video_id: video_id.to_owned(),
-            message: e.to_string(),
-        })?;
+    with_path_singleflight(&dst, || {
+        if let Ok(meta) = std::fs::metadata(&dst)
+            && meta.is_file()
+            && meta.len() > 0
+        {
+            return Ok(dst.clone());
+        }
 
-    let status = resp.status().as_u16();
-    if !(200..300).contains(&status) {
-        return Err(StorageError::ThumbnailDownload {
-            video_id: video_id.to_owned(),
-            message: format!("HTTP {status} from {thumbnail_url}"),
-        });
-    }
+        let resp = agent
+            .get(thumbnail_url)
+            .header("Accept", "image/jpeg,image/webp,image/*,*/*;q=0.8")
+            .call()
+            .map_err(|e| StorageError::ThumbnailDownload {
+                video_id: video_id.to_owned(),
+                message: e.to_string(),
+            })?;
 
-    let bytes = resp
-        .into_body()
-        .with_config()
-        .limit(MAX_THUMBNAIL_BYTES as u64)
-        .read_to_vec()
-        .map_err(|e| StorageError::ThumbnailDownload {
-            video_id: video_id.to_owned(),
-            message: e.to_string(),
-        })?;
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(StorageError::ThumbnailDownload {
+                video_id: video_id.to_owned(),
+                message: format!("HTTP {status} from {thumbnail_url}"),
+            });
+        }
 
-    if bytes.is_empty() {
-        return Err(StorageError::ThumbnailDownload {
-            video_id: video_id.to_owned(),
-            message: "Empty image payload".to_owned(),
-        });
-    }
+        let bytes = resp
+            .into_body()
+            .with_config()
+            .limit(MAX_THUMBNAIL_BYTES as u64)
+            .read_to_vec()
+            .map_err(|e| StorageError::ThumbnailDownload {
+                video_id: video_id.to_owned(),
+                message: e.to_string(),
+            })?;
 
-    write_thumbnail_bytes_atomic(&dst, &bytes)?;
-    Ok(dst)
+        if bytes.is_empty() {
+            return Err(StorageError::ThumbnailDownload {
+                video_id: video_id.to_owned(),
+                message: "Empty image payload".to_owned(),
+            });
+        }
+
+        write_thumbnail_bytes_atomic(&dst, &bytes)?;
+        Ok(dst.clone())
+    })
 }
 
 /// Downloads a single YouTube Storyboard sprite sheet through the proxied `ureq::Agent` and commits it
-/// atomically to `<sb_dir>/<video_id>_s<sheet_index>.jpg`. Returns immediately from disk cache if present.
+/// atomically to `<sb_dir>/<video_id>_s<sheet_index>.jpg`. Returns immediately from disk cache if present,
+/// and coalesces rapid hover sweeps targeting the same sprite sheet onto a single HTTP download.
 pub fn fetch_or_cache_storyboard_sheet(
     agent: &Agent,
     sb_dir: &Path,
@@ -122,42 +167,51 @@ pub fn fetch_or_cache_storyboard_sheet(
 
     validate_http_image_url(sheet_url, "Storyboard sheet")?;
 
-    let resp = agent
-        .get(sheet_url)
-        .header("Accept", "image/jpeg,image/webp,image/*,*/*;q=0.8")
-        .call()
-        .map_err(|e| StorageError::ThumbnailDownload {
-            video_id: video_id.to_owned(),
-            message: e.to_string(),
-        })?;
+    with_path_singleflight(&dst, || {
+        if let Ok(meta) = std::fs::metadata(&dst)
+            && meta.is_file()
+            && meta.len() > 0
+        {
+            return Ok(dst.clone());
+        }
 
-    let status = resp.status().as_u16();
-    if !(200..300).contains(&status) {
-        return Err(StorageError::ThumbnailDownload {
-            video_id: video_id.to_owned(),
-            message: format!("HTTP {status} from storyboard sheet {sheet_url}"),
-        });
-    }
+        let resp = agent
+            .get(sheet_url)
+            .header("Accept", "image/jpeg,image/webp,image/*,*/*;q=0.8")
+            .call()
+            .map_err(|e| StorageError::ThumbnailDownload {
+                video_id: video_id.to_owned(),
+                message: e.to_string(),
+            })?;
 
-    let bytes = resp
-        .into_body()
-        .with_config()
-        .limit(MAX_THUMBNAIL_BYTES as u64)
-        .read_to_vec()
-        .map_err(|e| StorageError::ThumbnailDownload {
-            video_id: video_id.to_owned(),
-            message: e.to_string(),
-        })?;
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(StorageError::ThumbnailDownload {
+                video_id: video_id.to_owned(),
+                message: format!("HTTP {status} from storyboard sheet {sheet_url}"),
+            });
+        }
 
-    if bytes.is_empty() {
-        return Err(StorageError::ThumbnailDownload {
-            video_id: video_id.to_owned(),
-            message: "Empty storyboard sheet payload".to_owned(),
-        });
-    }
+        let bytes = resp
+            .into_body()
+            .with_config()
+            .limit(MAX_THUMBNAIL_BYTES as u64)
+            .read_to_vec()
+            .map_err(|e| StorageError::ThumbnailDownload {
+                video_id: video_id.to_owned(),
+                message: e.to_string(),
+            })?;
 
-    write_thumbnail_bytes_atomic(&dst, &bytes)?;
-    Ok(dst)
+        if bytes.is_empty() {
+            return Err(StorageError::ThumbnailDownload {
+                video_id: video_id.to_owned(),
+                message: "Empty storyboard sheet payload".to_owned(),
+            });
+        }
+
+        write_thumbnail_bytes_atomic(&dst, &bytes)?;
+        Ok(dst.clone())
+    })
 }
 
 /// Atomically writes raw image bytes to `<dst>` via a same-directory temporary file and `rename`,

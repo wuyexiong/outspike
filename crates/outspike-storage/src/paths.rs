@@ -135,16 +135,47 @@ impl AppPaths {
     }
 
     pub fn ensure_dirs(&self) -> std::io::Result<()> {
+        let reject_if_symlink = |p: &Path| -> std::io::Result<()> {
+            if let Ok(meta) = std::fs::symlink_metadata(p)
+                && meta.file_type().is_symlink()
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("refusing symlinked storage directory {}", p.display()),
+                ));
+            }
+            Ok(())
+        };
+
+        reject_if_symlink(&self.config_dir)?;
         let config_existed = self.config_dir.exists();
         std::fs::create_dir_all(&self.config_dir)?;
+        reject_if_symlink(&self.config_dir)?;
+
         #[cfg(unix)]
-        if !config_existed {
+        {
             use std::os::unix::fs::PermissionsExt as _;
-            let _ =
-                std::fs::set_permissions(&self.config_dir, std::fs::Permissions::from_mode(0o700));
+            let in_shared_tmp = self.config_dir.starts_with(std::env::temp_dir())
+                && self
+                    .config_dir
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(APP_IDENTIFIER));
+            if in_shared_tmp {
+                // `chmod` fails with EPERM if another UID pre-created `/tmp/com.outspike.app-<user>`,
+                // blocking multi-user `/tmp` directory hijack without requiring `unsafe` `geteuid()`.
+                std::fs::set_permissions(&self.config_dir, std::fs::Permissions::from_mode(0o700))?;
+            } else if !config_existed {
+                let _ = std::fs::set_permissions(
+                    &self.config_dir,
+                    std::fs::Permissions::from_mode(0o700),
+                );
+            }
         }
         #[cfg(not(unix))]
         let _ = config_existed;
+
+        reject_if_symlink(&self.cache_dir)?;
         std::fs::create_dir_all(self.thumb_cache_dir())?;
         std::fs::create_dir_all(self.storyboard_cache_dir())?;
         std::fs::create_dir_all(self.logs_dir())?;
