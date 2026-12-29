@@ -373,14 +373,17 @@ fn write_encrypted_secret_file(path: &Path, secret: &str) -> StorageResult<()> {
 
     let envelope = encrypt_secret_with_key_material(secret.trim(), machine_binding_material())?;
 
-    let mut opts = atomic_write_file::OpenOptions::new();
     #[cfg(unix)]
-    {
+    let opts = {
         use atomic_write_file::unix::OpenOptionsExt as _;
         use std::os::unix::fs::OpenOptionsExt as _;
+        let mut opts = atomic_write_file::OpenOptions::new();
         opts.mode(0o600);
         opts.preserve_mode(false);
-    }
+        opts
+    };
+    #[cfg(not(unix))]
+    let opts = atomic_write_file::OpenOptions::new();
     let mut file = opts.open(path)?;
     #[cfg(unix)]
     {
