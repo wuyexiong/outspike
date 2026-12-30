@@ -145,9 +145,9 @@ Outspike follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 
 
 1. Add user-facing entries under `## [Unreleased]` in [`CHANGELOG.md`](../CHANGELOG.md) as features or fixes land (or preview Conventional Commits with `git cliff --unreleased`).
 2. When ready to cut `vX.Y.Z`:
-   - Optionally generate a draft with `git cliff --tag vX.Y.Z -o CHANGELOG.md`, then curate entries into user-focused `Added` / `Changed` / `Fixed` / `Security` bullets (strictly Zero-Emoji) and keep an empty `## [Unreleased]` section on top.
+   - Optionally generate a draft with `git cliff --tag vX.Y.Z -o CHANGELOG.md`, then lead the release section with a plain-language **`### Highlights`** block (2--4 user-benefit upgrade takeaways that Watch/Star subscribers can understand and share at a glance) before curating `Added` / `Changed` / `Fixed` / `Security` bullets (strictly Zero-Emoji), keeping an empty `## [Unreleased]` section on top.
    - Update `[workspace.package] version` and workspace dependency versions in root [`Cargo.toml`](../Cargo.toml), then run `cargo check --workspace` to refresh `Cargo.lock`.
-   - Preview the exact GitHub Release body locally: `python3 scripts/extract-changelog.py vX.Y.Z`.
+   - Preview the exact GitHub Release body locally (including the automatic download, Discussions, and Star/Watch footer): `python3 scripts/extract-changelog.py vX.Y.Z`.
    - Run all local gates (`python3 scripts/check-static-gates.py`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `OUTSPIKE_CONFIG_DIR="$(mktemp -d)" cargo test --workspace`).
    - Commit `chore(release): prepare vX.Y.Z`, create an annotated tag `git tag -a vX.Y.Z -m "Release vX.Y.Z"`, and push both `main` and the tag.
 

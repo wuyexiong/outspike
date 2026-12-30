@@ -1,6 +1,3 @@
-> [!NOTE]
-> **Outspike is under active development** and shipping fast -- features and defaults may continue to evolve. Give the repo a **Star**, **Watch** releases, or follow [CHANGELOG.md](CHANGELOG.md) to stay notified as new builds land.
-
 <p align="center">
   <img src="assets/icon.png" width="128" alt="Outspike" />
 </p>
@@ -22,6 +19,9 @@
   <img alt="GPUI Kit 1.0" src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz)-06B6D4?style=flat" />
   <img alt="5 Languages" src="https://img.shields.io/badge/i18n-EN_%7C_%E7%AE%80_%7C_%E7%B9%81_%7C_%E6%97%A5_%7C_%ED%95%9C-1D4ED8?style=flat" />
   <img alt="Pricing BYOK $0/mo" src="https://img.shields.io/badge/pricing-BYOK_$0%2Fmo-D97706?style=flat" />
+  <a href="https://github.com/wuyexiong/outspike/discussions">
+    <img alt="GitHub Discussions" src="https://img.shields.io/github/discussions/wuyexiong/outspike?style=flat&amp;label=discussions&amp;color=0284C7" />
+  </a>
   <a href="#license">
     <img alt="License MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%2FApache--2.0-3B82F6?style=flat" />
   </a>
@@ -44,6 +44,7 @@
   <a href="#themes-scaling--dynamic-app-icons">Themes &amp; Icons</a> &middot;
   <a href="#install">Install</a> &middot;
   <a href="#1-minute-free-byok-setup-youtube-data-api-v3">1-Min Setup</a> &middot;
+  <a href="#community--feedback">Community</a> &middot;
   <a href="CHANGELOG.md">Changelog</a> &middot;
   <a href="docs/DEVELOPMENT.md">Developing</a>
 </p>
@@ -391,9 +392,24 @@ Outspike requires **zero paid subscriptions** and **zero accounts**. Connect you
 - **Encrypted Secret Storage & Zero-Disk Env Mode**: Your API key is never written to `settings.json`, SQLite, exports, or logs. Windows uses `Windows Credential Manager` (DPAPI); Linux uses `Linux Secret Service` (with automatic `AES-256-GCM` `0600` fallback on headless systems); macOS uses a machine-bound `AES-256-GCM` (`HKDF-SHA256` from `IOPlatformUUID` + local user) `0600` vault file (`~/Library/Application Support/com.outspike.app/.youtube_api_key`) so ad-hoc signed open-source builds never trigger repetitive Keychain password prompts. Set `OUTSPIKE_YOUTUBE_API_KEY` to supply the key strictly in memory without touching disk.
 - **Sandbox Override**: Set `OUTSPIKE_CONFIG_DIR=/path/to/dir` to run completely isolated from your personal database, cache, and credential vault.
 
+## Community & Feedback
+
+Outspike is built in the open for YouTube creators, researchers, and indie developers. Join the conversation:
+
+- **Q&A & Setup Help**: Ask questions, troubleshoot BYOK API / proxy setup, or compare workflows in [GitHub Discussions (Q&A)](https://github.com/wuyexiong/outspike/discussions/categories/q-a).
+- **Share Niche Packs, Watchlists & Themes**: Post custom Niche Pack seeds, Watchlist channel lists, or `themes/*.json` palettes in [Show & Tell](https://github.com/wuyexiong/outspike/discussions/categories/show-and-tell), or propose new features in [Ideas](https://github.com/wuyexiong/outspike/discussions/categories/ideas).
+- **Bug Reports**: Report reproducible issues or platform edge cases in [GitHub Issues](https://github.com/wuyexiong/outspike/issues).
+- **Creator Chat Groups (Discord / QQ / WeChat)**: Dedicated real-time chat channels will be linked here as the community grows -- follow [Announcements](https://github.com/wuyexiong/outspike/discussions/categories/announcements) to hear first.
+
+> [!TIP]
+> **Enjoying Outspike?** If it saves you `$29--$79/month` on YouTube topic research, consider giving the repo a **Star**, clicking **Watch -> Custom -> Releases** to get notified when new builds ship, or sharing it with fellow creators and indie builders.
+
 ## Changelog & Releases
 
 All notable changes are documented in [CHANGELOG.md](CHANGELOG.md) following [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/). Prebuilt installers and portable archives are published on [GitHub Releases](https://github.com/wuyexiong/outspike/releases).
+
+> [!NOTE]
+> **Active Development**: Outspike is shipping rapidly and defaults may continue to evolve. **Star** the repo or **Watch** releases to stay notified as new builds land.
 
 ## Developing
 

@@ -1,6 +1,3 @@
-> [!NOTE]
-> **Outspike 仍在积极演进中**，功能与默认配置仍可能持续优化。欢迎点个 **Star**、**Watch** 发布动态，或关注 [CHANGELOG.md](CHANGELOG.md) 第一时间掌握更新内容。
-
 <p align="center">
   <img src="assets/icon.png" width="128" alt="Outspike" />
 </p>
@@ -22,6 +19,9 @@
   <img alt="GPUI Kit 1.0" src="https://img.shields.io/badge/UI-GPUI_Kit_1.0_(120Hz)-06B6D4?style=flat" />
   <img alt="五语种支持" src="https://img.shields.io/badge/i18n-EN_%7C_%E7%AE%80_%7C_%E7%B9%81_%7C_%E6%97%A5_%7C_%ED%95%9C-1D4ED8?style=flat" />
   <img alt="BYOK 零月费" src="https://img.shields.io/badge/pricing-BYOK_%E9%9B%B6%E6%9C%88%E8%B4%B9-D97706?style=flat" />
+  <a href="https://github.com/wuyexiong/outspike/discussions">
+    <img alt="GitHub Discussions" src="https://img.shields.io/github/discussions/wuyexiong/outspike?style=flat&amp;label=%E7%A4%BE%E5%8C%BA%E8%AE%A8%E8%AE%BA&amp;color=0284C7" />
+  </a>
   <a href="#开源许可">
     <img alt="License MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%2FApache--2.0-3B82F6?style=flat" />
   </a>
@@ -44,6 +44,7 @@
   <a href="#主题缩放与动态应用图标">主题与图标</a> &middot;
   <a href="#下载与安装">下载安装</a> &middot;
   <a href="#1-分钟免费配置-byokyoutube-data-api-v3">1 分钟配置</a> &middot;
+  <a href="#社区与交流">社区交流</a> &middot;
   <a href="CHANGELOG.md">更新日志</a> &middot;
   <a href="docs/DEVELOPMENT.md">参与开发</a>
 </p>
@@ -391,9 +392,24 @@ Outspike **没有任何中转收费服务器**，只需一次性填入你免费�
 - **加密密钥存储与零落盘环境变量模式**：API Key 绝不写入 `settings.json`、SQLite、导出文件或日志。Windows 使用 `Windows 凭据管理器`（DPAPI）；Linux 使用 `Secret Service`（无桌面密钥环时自动回退至 `AES-256-GCM` `0600` 加密文件）；macOS 采用绑定本机硬件 `IOPlatformUUID` 与当前用户的 `AES-256-GCM`（`HKDF-SHA256`）`0600` 加密文件（`~/Library/Application Support/com.outspike.app/.youtube_api_key`），彻底杜绝开源 ad-hoc 签名在 macOS 启动或升级时反复弹出钥匙串密码框。设置环境变量 `OUTSPIKE_YOUTUBE_API_KEY` 即可纯内存注入密钥、硬盘零落盘。
 - **独立沙箱目录**：设置环境变量 `OUTSPIKE_CONFIG_DIR=/path/to/dir` 即可与个人数据库、缓存和凭据库完全隔离运行（目录明细见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)）。
 
+## 社区与交流
+
+Outspike 面向 YouTube 创作者、内容研究者与独立开发者开源共建，欢迎通过以下入口参与讨论：
+
+- **使用答疑与配置求助**：关于免费 BYOK API 申请、代理配置或拆解工作流的问题，欢迎前往 [GitHub Discussions (Q&A)](https://github.com/wuyexiong/outspike/discussions/categories/q-a)。
+- **分享赛道包、频道池与主题**：欢迎在 [Show & Tell](https://github.com/wuyexiong/outspike/discussions/categories/show-and-tell) 分享你的垂直赛道种子词、关注频道清单或 `themes/*.json` 配色，或在 [Ideas](https://github.com/wuyexiong/outspike/discussions/categories/ideas) 提交功能建议。
+- **问题反馈**：可复现的 Bug 或跨平台兼容问题请提交至 [GitHub Issues](https://github.com/wuyexiong/outspike/issues)。
+- **创作者交流群（微信 / QQ / Discord）**：随着社区规模增长，官方实时交流群入口将直接补充在此处；欢迎订阅 [Announcements](https://github.com/wuyexiong/outspike/discussions/categories/announcements) 第一时间获取通知。
+
+> [!TIP]
+> **觉得 Outspike 顺手？** 如果它帮你省下了每月 `$29--$79` 的 YouTube 选题分析订阅费，欢迎顺手点一个 **Star**、点击 **Watch -> Custom -> Releases** 订阅新版本发布，或分享给同在做视频与出海创作的朋友。
+
 ## 更新日志与版本发布
 
 所有面向用户的版本演进均遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/) 与 [语义化版本 2.0.0](https://semver.org/lang/zh-CN/) 规范记录于 [CHANGELOG.md](CHANGELOG.md)，各平台预编译安装包发布于 [GitHub Releases](https://github.com/wuyexiong/outspike/releases)。
+
+> [!NOTE]
+> **持续演进提示**：Outspike 仍在高频迭代中，部分默认配置与交互可能继续优化。欢迎 **Star** 仓库或 **Watch** Release 动态，第一时间获取新版本。
 
 ## 参与开发
 

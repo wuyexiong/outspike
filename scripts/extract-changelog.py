@@ -15,9 +15,22 @@ import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_CHANGELOG = REPO_ROOT / "CHANGELOG.md"
+REPO_URL = "https://github.com/wuyexiong/outspike"
 
 HEADING_RE = re.compile(r"^##\s+\[([^\]]+)\](?:\s*-\s*(\S+))?\s*$")
 REF_LINK_RE = re.compile(r"^\[([^\]]+)\]:\s*(\S+)\s*$")
+
+RELEASE_FOOTER = (
+    "---\n\n"
+    "### Install & Community\n\n"
+    "- **Prebuilt Downloads**: Grab the installer or portable archive for macOS (`.dmg`), "
+    "Windows (`Setup.exe` / `.zip`), or Linux (`.deb` / `.tar.gz`) in **Assets** below "
+    "(with `.sha256` checksums). Every desktop package bundles the companion `outspike-cli` binary.\n"
+    f"- **Feedback & Niche Packs**: Share upgrade feedback, custom Niche Packs, or creator workflows "
+    f"in [GitHub Discussions]({REPO_URL}/discussions).\n"
+    "- **Stay Updated**: If Outspike saves you time or `$29--$79/month` on YouTube research, "
+    "give the repo a **Star**, click **Watch -> Releases**, or share this release with fellow creators."
+)
 
 
 def parse_changelog_sections(text: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -50,6 +63,7 @@ def extract_release_notes(
     tag: str,
     *,
     fallback_unreleased: bool = False,
+    include_footer: bool = True,
 ) -> tuple[str, str]:
     """Extracts the Markdown release notes body for `tag`.
 
@@ -84,6 +98,8 @@ def extract_release_notes(
     compare_url = ref_links.get(matched_key)
     if compare_url:
         body = f"{body}\n\n**Full Changelog**: {compare_url}"
+    if include_footer:
+        body = f"{body}\n\n{RELEASE_FOOTER}"
 
     return matched_key, f"{body}\n"
 
@@ -111,6 +127,11 @@ def main() -> int:
         action="store_true",
         help="Fall back to the [Unreleased] section when the exact tag section is absent.",
     )
+    parser.add_argument(
+        "--no-footer",
+        action="store_true",
+        help="Omit the standard GitHub Release install/community/star footer.",
+    )
     args = parser.parse_args()
 
     if not args.changelog.is_file():
@@ -123,6 +144,7 @@ def main() -> int:
             text,
             args.tag,
             fallback_unreleased=args.fallback_unreleased,
+            include_footer=not args.no_footer,
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)

@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+<!-- Lead each release with a user-benefit `### Highlights` section (2--4 plain-language upgrade takeaways) before `### Added` / `### Changed` / `### Fixed`. -->
+
 ## [0.2.2] - 2026-12-27
+
+### Highlights
+
+- **Desktop + Headless CLI in One Download**: Every macOS `.dmg`, Windows installer/portable `.zip`, and Linux `.deb`/`.tar.gz` now ships `outspike-cli` alongside the 120Hz desktop app -- automate scans, `watchlist hot` RSS checks, and `SourceDossier` exports without compiling from source.
+- **Smoother Multi-Channel Scans & Chinese Discovery**: Private, suspended, or unsupported channel playlists no longer abort batch Fresh Breakouts or Watchlist refreshes, and `zh-CN` / `zh-TW` searches now query YouTube with normalized `zh-Hans` / `zh-Hant` language codes.
+- **Reliable Local Vault Across Desktop, Shell & Cron**: Encrypted API keys now decrypt cleanly across upgrades, headless terminals, and scheduled jobs, with 5-language one-click recovery guidance if a vault is moved between machines.
 
 ### Added
 
